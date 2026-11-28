@@ -6,6 +6,7 @@ import json
 import os
 import re
 import tomllib
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -25,6 +26,7 @@ from lighthouse.application.dashboard import (
 
 _ID = re.compile(r"[a-z0-9][a-z0-9-]{0,63}")
 _SHA = re.compile(r"[0-9a-f]{40}")
+_REF = re.compile(r"LIGHTHOUSE_DASHBOARD_READ_[A-Z0-9_]{1,48}")
 
 
 def _text(path: Path) -> str:
@@ -91,6 +93,7 @@ class SelectedProject:
     configuration: LocalConfiguration
     ledger: LocalLedger
     receipt: Path | None
+    github_read_ref: str | None = None
 
     def registration(self) -> Registration:
         """Read only this profile and require the operator-selected identity."""
@@ -107,7 +110,17 @@ class SelectedProject:
             registration = None
         receipt = _receipt(self.receipt, registration) if self.receipt and registration else None
         view = DashboardQuery(_Captured(registration, receipt), self.ledger).read(now)
-        return DashboardReading(view, registration.fingerprint if registration else None)
+        return DashboardReading(view, registration, self.github_read_ref,
+                                lambda sha, remaining: self._currency(registration, sha, remaining))
+
+    def _currency(self, registration: Registration | None, revision: str, remaining: float) -> str:
+        if registration is None or self.configuration.git is None:
+            return "unknown"
+        identity = registration.identity
+        if identity.approved_revision is None or identity.approved_digest is None:
+            return "unknown"
+        return self.configuration.git.currency(identity.repository, identity.approved_revision,
+                                               identity.approved_digest, revision, remaining)
 
 
 @dataclass(frozen=True, repr=False)
@@ -115,7 +128,13 @@ class DashboardReading:
     """A private server-side observation; the fingerprint never reaches JSON."""
 
     view: ProjectView
-    fingerprint: str | None = None
+    registration: Registration | None = None
+    github_read_ref: str | None = None
+    verify_definition: Callable[[str, float], str] = lambda _sha, _remaining: "unknown"
+
+    @property
+    def fingerprint(self) -> str | None:
+        return self.registration.fingerprint if self.registration else None
 
 
 @dataclass(frozen=True, repr=False)
@@ -144,7 +163,7 @@ def load_selection(path: Path) -> tuple[SelectedProject, ...]:
     seen: set[str] = set()
     selected = []
     for entry in projects:
-        item = _table(entry, {"id", "profile", "ledger"}, {"activation", "git"})
+        item = _table(entry, {"id", "profile", "ledger"}, {"activation", "git", "github_read_ref"})
         key = item["id"]
         if not isinstance(key, str) or not _ID.fullmatch(key) or key in seen:
             raise ValueError("Invalid dashboard project ID.")
@@ -159,6 +178,9 @@ def load_selection(path: Path) -> tuple[SelectedProject, ...]:
             configuration = replace(configuration, git=LocalGit(
                 _path(git["executable"]), _path(git["workspace"]), environment, git["base"],
             ))
+        reference = item.get("github_read_ref")
+        if "github_read_ref" in item and (not isinstance(reference, str) or not _REF.fullmatch(reference)):
+            raise ValueError("Invalid dashboard read capability reference.")
         selected.append(SelectedProject(key, configuration, LocalLedger(_path(item["ledger"])),
-                                        _path(item["activation"]) if "activation" in item else None))
+                                        _path(item["activation"]) if "activation" in item else None, reference))
     return tuple(selected)

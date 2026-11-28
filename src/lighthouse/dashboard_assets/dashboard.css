@@ -62,3 +62,15 @@ footer span { font-weight: 400; }
 @media (max-width: 980px) { body { grid-template-columns: 179px minmax(0,1fr); } .rail { padding: 23px 13px; } main { padding: 26px 23px; } .card { padding: 16px; } }
 @media (max-width: 760px) { body { display: block; } .rail { flex-direction: row; justify-content: space-between; align-items: center; gap: 10px; border-right: 0; border-bottom: 1px solid var(--stroke); } .rail-body, .rail-foot { display: none; } main { padding: 20px 15px; } .mast { flex-wrap: wrap; } .overview-grid { grid-template-columns: 1fr; } }
 @media (max-width: 580px) { .detail-grid { grid-template-columns: 1fr; } }
+
+.github-panel { margin-top: 16px; }
+.github-actions { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 12px; margin-bottom: 12px; }
+.github-actions p { margin: 0; align-self: center; font-size: 13px; color: var(--muted); }
+.github-actions label { display: block; color: var(--muted); margin-bottom: 6px; font-size: 13px; }
+.github-actions :is(button, select) { min-height: 39px; padding: 8px 12px; color: var(--ink); border: 1px solid #4b5e76; border-radius: 8px; background: #23354b; }
+.github-actions button { font-weight: 650; cursor: pointer; }
+.github-actions :disabled { opacity: .65; cursor: default; }
+.github-actions select { width: min(52vw, 420px); }
+.detail-controls { margin-top: 18px; }
+.inspection { overflow-wrap: anywhere; }
+.inspection p { margin-bottom: 8px; }

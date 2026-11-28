@@ -1,6 +1,7 @@
 """Foreground loopback HTTP adapter over the existing public dashboard query."""
 
 import json
+import os
 import re
 from collections.abc import Callable
 from dataclasses import asdict
@@ -13,7 +14,10 @@ from secrets import token_hex
 from socket import socket
 from typing import Protocol, cast
 
+from lighthouse.adapters.dashboard_remote import DashboardRemote
 from lighthouse.adapters.dashboard_selection import DashboardReading, load_selection
+from lighthouse.adapters.github.dashboard_inventory import DashboardGitHub
+from lighthouse.adapters.github.transport import Held
 
 HOST = "127.0.0.1"
 _REQUEST_HEADER = "X-Lighthouse-Dashboard"
@@ -22,7 +26,7 @@ _ASSETS = {
     "/dashboard.css": ("dashboard.css", "text/css; charset=utf-8"),
     "/dashboard.js": ("dashboard.js", "text/javascript; charset=utf-8"),
 }
-_PROJECT = re.compile(r"/api/projects/([a-z0-9][a-z0-9-]{0,63})")
+_PROJECT = re.compile(r"/api/projects/([a-z0-9][a-z0-9-]{0,63})(/github(?:/(issues|pulls)/([1-9][0-9]{0,18}))?)?")
 
 
 class ProjectSource(Protocol):
@@ -44,12 +48,13 @@ class DashboardServer(HTTPServer):
 
     def __init__(
         self, projects: tuple[ProjectSource, ...], port: int = 0,
-        *, clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+        *, clock: Callable[[], datetime] = lambda: datetime.now(UTC), github: DashboardGitHub | None = None,
     ) -> None:
         if type(port) is not int or not 0 <= port <= 65535:
             raise ValueError("Invalid dashboard port.")
         self.projects = {item.key: item for item in projects}
         self.clock = clock
+        self.remote = DashboardRemote(github if github is not None else DashboardGitHub(os.environ.get))
         self._bindings: dict[str, tuple[str, str]] = {}
         super().__init__((HOST, port), DashboardHandler)
 
@@ -157,6 +162,19 @@ class DashboardHandler(BaseHTTPRequestHandler):
             selected = server.projects[key].observe(server.clock())
             view = asdict(selected.view)
             view["display_binding"] = server.display_binding(key, selected.fingerprint)
+            if matched[3]:
+                numeric = int(matched[4])
+                try:
+                    view["inspection"] = asdict(server.remote.inspect(key, selected, matched[3], numeric, server.clock))
+                except Held:
+                    view["inspection"] = None
+                    view["inspection_error"] = "resource-unavailable"
+                return self._json(view)
+            if matched[2]:
+                view["github"] = asdict(server.remote.inventory(key, selected, server.clock))
+        except Held:
+            self.send_error(409)
+            return
         except Exception:
             self.send_error(503)
             return

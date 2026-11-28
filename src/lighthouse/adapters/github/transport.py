@@ -6,6 +6,11 @@ from dataclasses import dataclass
 from typing import Protocol
 from urllib.parse import parse_qsl, urlsplit
 
+from lighthouse.adapters.github.dashboard_deadline import (
+    DASHBOARD_LANE,
+    DashboardHTTPSConnection,
+    Lease,
+)
 from lighthouse.adapters.github.facts import API_VERSION
 
 ORIGIN = "https://api.github.com"
@@ -72,6 +77,7 @@ class Response:
     status: int
     headers: dict[str, str]
     body: bytes = b""
+    complete: bool = True
 
 
 class GetTransport(Protocol):
@@ -80,15 +86,21 @@ class GetTransport(Protocol):
     def get(self, url: str, *, etag: str | None, timeout: float) -> Response: ...
 
 
-class HTTPSGet:
+class ReadTarget(Protocol):
+    def target(self, url: str) -> str: ...
+
+
+class HTTPSGet[ScopeType: ReadTarget]:
     """Dormant stdlib GET transport with an explicitly injected bearer."""
 
-    def __init__(self, scope: Scope, bearer: str) -> None:
+    def __init__(self, scope: ScopeType, bearer: str) -> None:
         self.scope = scope
         self._bearer = bearer
 
-    def get(self, url: str, *, etag: str | None, timeout: float) -> Response:
-        if not 0 < timeout <= 30:
+    def get(
+        self, url: str, *, etag: str | None, timeout: float, max_bytes: int | None = None,
+    ) -> Response:
+        if not 0 < timeout <= 30 or (max_bytes is not None and not 0 < max_bytes <= MAX_BODY):
             raise Held("invalid-timeout")
         target = self.scope.target(url)
         headers = {
@@ -97,11 +109,43 @@ class HTTPSGet:
         }
         if etag:
             headers["If-None-Match"] = etag
+        if max_bytes is not None:
+            return DASHBOARD_LANE.run(timeout, lambda lease: self._dashboard_request(target, headers, max_bytes, lease))
         conn = http.client.HTTPSConnection("api.github.com", timeout=timeout)
         try:
             conn.request("GET", target, headers=headers)
             with conn.getresponse() as response:
                 body = response.read(MAX_BODY + 1) if response.status == 200 else b""
                 return Response(response.status, {k.lower(): v for k, v in response.getheaders()}, body)
+        finally:
+            conn.close()
+
+    @staticmethod
+    def _dashboard_request(target: str, headers: dict[str, str], maximum: int, lease: Lease) -> Response:
+        """Read status, headers and body under the same independently enforced deadline."""
+        conn = DashboardHTTPSConnection(lease)
+        try:
+            conn.connect()
+            lease.remaining()
+            wire = conn.sock
+            if wire is None:
+                raise OSError("dashboard transport unavailable")
+            wire.settimeout(lease.remaining())
+            conn.request("GET", target, headers=headers)
+            wire.settimeout(lease.remaining())
+            with conn.getresponse() as response:
+                lease.remaining()
+                metadata = {key.lower(): value for key, value in response.getheaders()}
+                if response.status != 200:
+                    return Response(response.status, metadata)
+                body = bytearray()
+                while not response.isclosed() and len(body) < maximum:
+                    wire.settimeout(lease.remaining())
+                    chunk = response.read1(min(65536, maximum - len(body)))
+                    if not chunk:
+                        break
+                    body.extend(chunk)
+                lease.remaining()
+                return Response(response.status, metadata, bytes(body), response.isclosed())
         finally:
             conn.close()

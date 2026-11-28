@@ -37,8 +37,8 @@ def selection(tmp_path: Path) -> Path:
 
 
 @contextmanager
-def running(projects):
-    with DashboardServer(projects, clock=lambda: NOW) as server:
+def running(projects, **settings):
+    with DashboardServer(projects, clock=lambda: NOW, **settings) as server:
         worker = Thread(target=server.serve_forever, kwargs={"poll_interval": 0.025}, daemon=True)
         worker.start()
         try:
