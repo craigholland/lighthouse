@@ -1,7 +1,7 @@
 ---
 title: "Lighthouse Initial Development Plan"
 created_date: 2026-11-23
-update_date: 2026-11-25
+update_date: 2026-11-28
 status: APPROVED
 ---
 
@@ -21,10 +21,17 @@ in RQ-05. The [work intake contract](work-intake.md) records delegated label and
 conventions. The contracts and sequence below are adopted design requirements;
 their implementation and integration evidence remain to be produced.
 
-Craig approved the recovery amendment on 2026-11-25; it takes effect after this
-documentation PR merges. It replaces the blanket Gate A foundation block with
+Craig approved the recovery amendment on 2026-11-25, recorded in merged PR #16.
+It replaces the blanket Gate A foundation block with
 capability-specific gates. This records scope and sequencing approval, not a
 T03 assignment, proof acceptance, merge authorization or live-operation approval.
+
+Craig approved the [assisted interim-release amendment](interim-release.md) on
+2026-11-28. It selects manual Dot handoffs, defers incomplete T02 and automatic
+T08, and replaces the first T09 outcome with an assisted demonstration. The
+original automatic handoff remains future scope. This amendment needs independent
+Dot review and Craig's documentation merge before a bounded T09 assignment;
+concrete live targets and Koios activation remain separately gated.
 
 ## Adoption and delegation
 
@@ -77,11 +84,15 @@ flowchart LR
     T04 --> G["T06: GitHub fact mapping"]
     T05 --> R["T06: persisted reconciliation"]
     G --> R --> T07
-    T01 --> T07 --> T08 --> T09
-    D["Accepted minimal Dot delivery contract"] --> T08
+    T01 --> T07 --> T09["T09: assisted demonstration"]
+    M["Manual Dot handoffs; approved exact work"] --> T09
+    D["Deferred: accepted Dot delivery contract"] -.-> T08["Deferred automatic T08"]
+    T07 -.-> T08
+    T08 -.-> A["Deferred automatic demonstration"]
 ```
 
-Deliver T03, T04, T05, complete T06, then T07, T08 and T09. T06 fact mapping
+The interim sequence is T03, T04, T05, complete T06, accepted T07, then assisted
+T09 after the merged amendment and its own readiness. T06 fact mapping
 needs stable domain/configuration contracts; persisted reconciliation also needs
 T05. These are logical dependencies, not permission for concurrent writers or
 intermediate merges. Production dispatch and live activation retain their gates.
@@ -131,6 +142,10 @@ current PR head, evidence, findings and next actor for independent review.
   record runtime versions, session/turn correlation, PR head and review actor.
 
 ### T02 — Dot notification-to-local-worker proof
+
+**Deferred and incomplete for the interim release.** PR #15 remains frozen
+under the recovery amendment. The original capability contract below is future
+scope; no proof or repair resumes from this plan update.
 
 - **Depends on:** T00 and Craig's approval of any concrete connectivity/access setup.
 - **Surface:** isolated `experiments/dot-events/` transport/claim proof and evidence;
@@ -246,6 +261,11 @@ independent configuration, deterministic rules or storage work.
 
 ### T07 — Coordinator and production Codex adapter
 
+Craig [accepted the bounded one-shot capability](https://github.com/craigholland/lighthouse/issues/10#issuecomment-7242196910)
+and closed Issue #10. The accepted basis combines a controlled live review and
+publication with independently reviewed offline safeguards. Each future real
+run retains its own exact approval; a background service is not activated.
+
 - **Depends on:** T01 and T03–T06; Craig-accepted Codex capability contract.
   Dot capability is not a prerequisite for offline composition or the Codex adapter.
 - **Surface:** application coordination/dispatch contracts, explicit composition,
@@ -261,6 +281,10 @@ independent configuration, deterministic rules or storage work.
 
 ### T08 — Production Dot bridge and revision handoffs
 
+**Deferred and incomplete for the interim release.** Craig selected manual
+handoffs to the existing Dot. The [delivery assessment](dot-delivery-assessment.md)
+remains reference evidence; this future contract authorizes no bridge or trial.
+
 - **Depends on:** T07 and Craig's acceptance of T02's minimal supported delivery,
   connectivity and claim contract. Stand-ins or callback capture do not satisfy it.
 - **Surface:** `adapters/dot/`, claim/status boundary, delivery metadata and tests.
@@ -273,7 +297,7 @@ independent configuration, deterministic rules or storage work.
 - **Verification:** receiver-claim, interrupted delivery, stale revision, repeated
   notification, shutdown and status-reconciliation cases; controlled live proof.
 
-## Gate D — First complete project demonstration
+## Gate D — Assisted interim-release demonstration
 
 RQ-05 establishes controlled Lighthouse work for the integration proofs and
 Koios as the first real configured project. Codex verifies the private project
@@ -281,21 +305,34 @@ bindings and presents the exact live targets before execution. The Koios profile
 stays inactive until verification and Craig's activation approval; rollout-policy
 approval alone does not activate it.
 
-### T09 — Approved Koios profile and end-to-end handoff
+### T09 — Assisted workflow demonstration
 
-- **Depends on:** T03–T08, approved project bindings, and Craig-selected live work.
-- **Surface:** the private active project configuration, inactive public example,
-  controlled integration scenarios and a delivery-evidence report.
-- **Outcome:** complete the first-outcome sequence in the system architecture
-  without Craig relaying handoff messages between agents.
+- **Depends on:** delivered T03–T06, accepted T07, the merged interim amendment,
+  verified project bindings, a bounded assignment and Craig-selected exact work.
+  Deferred T02/T08 are excluded from this assisted dependency chain, not completed.
+- **Surface:** the assisted operating procedure, applicable private configuration
+  and inactive examples, one small authorized sequence and a short evidence report.
+- **Outcome:** demonstrate the [interim workflow](interim-release.md), recording
+  Craig's manual handoffs to the existing Dot and explicit Codex review selection.
 - **Acceptance:** authorization → Dot PR → exact-head Codex review → requested
   revision on that PR → fresh approval → awaiting Craig → actual Craig merge →
-  next eligible Issue. Before the merge, the next task stays blocked. Duplicate
-  observation and restart exercises preserve the audit and one active task.
-- **Verification:** fake-provider negative cases and explicitly approved live
-  actions. Record actor/run/PR/head references, required project test evidence,
-  actual merge, restart result and final ledger state. Do not inject uncontrolled
-  failures into unrelated work or report a manual-relay run as full automation.
+  identification of next eligible work for a later manual handoff. Before the
+  merge, the next implementation stays blocked. Revisions stay on the same PR.
+  At least one review in this sequence uses the production T07 runner, with an
+  independently matched exact-head GitHub review receipt and confirmed owned
+  cleanup. Additional reviews may use the ordinary independent Codex process;
+  an ordinary review alone cannot satisfy the runner-use criterion.
+  Keep the original automatic demonstration deferred and state the remaining gap.
+- **Verification:** reuse applicable accepted safeguards and test only actual
+  changes or unresolved invariants. Record manual actions, exact actor/PR/head/
+  review/verification/merge evidence and only the ledger states actually observed.
+  Each new real action needs its exact approval; no old proof is re-armed. Avoid
+  another proof framework, outage campaign or a forced review verdict for a demo.
+
+The [interim contract](interim-release.md) defines the acceptance report and
+readiness boundary. Scope approval chooses no live target and activates no Koios
+profile. The assisted result requires Craig's acceptance; release promotion and
+tagging remain separate Owner actions.
 
 ## Verification strategy and evidence
 

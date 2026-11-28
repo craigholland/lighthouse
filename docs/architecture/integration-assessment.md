@@ -1,7 +1,7 @@
 ---
 title: "Lighthouse Integration Assessment"
 created_date: 2026-11-23
-update_date: 2026-11-25
+update_date: 2026-11-28
 status: APPROVED
 ---
 
@@ -11,6 +11,15 @@ Craig adopted this evidence and feasibility plan with the architecture and initi
 plan on 2026-11-23. Candidates remain conditional on the proofs below; approval
 does not establish a completed integration. Read it with the
 [system architecture](proposal.md) and [initial plan](../development/initial-plan.md).
+
+## Current release disposition
+
+Craig [accepted T07's bounded one-shot review/publication capability](https://github.com/craigholland/lighthouse/issues/10#issuecomment-7242196910)
+and selected the [assisted interim release](../development/interim-release.md)
+on 2026-11-28. Manual Dot handoffs remain; T02 and automatic T08 are deferred.
+The automatic handoff goal remains unfinished. Historical candidates and
+bootstrap observations below retain their stated dates and evidence limits;
+this scope amendment performs no new public-provider capability investigation.
 
 ## Observed bootstrap facts
 
@@ -61,10 +70,11 @@ draft protocol's polling or streaming modes. Event payloads are data; subscriber
 behavior comes from the user's authorized instructions.
 [MCP Events](https://developers.openai.com/plugins/build/mcp-events).
 
-Test a small Dot adapter that exposes work availability and a claim/status
-surface. Its claim is checked against the ledger and returns a stable dispatch
+The deferred Dot adapter would expose work availability and a claim/status
+surface, with its claim checked against the ledger and a stable dispatch
 identity. A notification acknowledgement is not proof of worker acceptance or
-completion. T02 must prove the full cloud-to-local chain and duplicate handling.
+completion. T02 would need to prove that chain and duplicate handling before
+automatic delivery; no such implementation or experiment is now assigned.
 
 Secure MCP Tunnel offers an outbound-HTTPS connection to a private MCP server.
 It requires appropriate Platform/workspace associations and tunnel permissions.
@@ -109,13 +119,14 @@ application reconciliation path, without changing core rules.
 
 Craig approved the feasibility-first stage in RQ-04 as part of the initial plan.
 The 2026-11-25 recovery amendment changes the blanket foundation gate to
-capability-specific gates after its documentation PR merges. Offline configuration,
+capability-specific gates, recorded in merged PR #16. Offline configuration,
 workflow and storage need no proven Dot transport. Production adapters/dispatch
 still require Craig's acceptance of their respective capability contracts and
 concrete live-target/access approvals. Accepting a plan does not accept proof results.
 The [T01 report](../../experiments/codex-review/README.md) records one controlled
-Codex review and COMMENT; production orchestration and the complete Dot path remain
-unproved. Fakes and native stand-ins are not hosted integration evidence.
+Codex review and COMMENT. T07's later scoped acceptance is recorded above;
+automatic orchestration and the complete Dot path remain unproved. Fakes and
+native stand-ins are not hosted integration evidence.
 
 RQ-05 approves controlled Lighthouse work for the proofs and Koios as the first
 real project. Its profile stays inactive until verified and approved for activation.

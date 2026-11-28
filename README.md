@@ -6,6 +6,12 @@ Lighthouse coordinates development handoffs between AI collaborators through
 GitHub, while preserving independent review and human ownership. It is a reusable
 platform; Koios Cold will be its first real configured project.
 
+Craig approved an [assisted interim release](docs/development/interim-release.md)
+on 2026-11-28: manual handoffs to the existing Dot, explicitly selected Codex
+reviews, and Craig's merges. T02 and automatic Dot delivery/T08 are deferred;
+T09 will demonstrate the assisted sequence. The original automatic handoff goal
+remains unfinished. This scope approval activates no runtime or project.
+
 ## Governing architecture
 
 Craig approved adoption of [Craig Architecture](docs/architecture/standards/Craig-Architecture.md)
@@ -30,11 +36,13 @@ Craig also approved the work-admission policy and delegated exact labels and
 Issue fields to Codex. The [work intake contract](docs/development/work-intake.md)
 records those conventions. The 2026-11-25 recovery amendment permits offline
 provider-neutral foundation work while integration-specific gates remain closed.
-It takes effect after its documentation PR merges; it starts no assignment.
+It was recorded in merged [PR #16](https://github.com/craigholland/lighthouse/pull/16);
+new assignments retain their own readiness.
 The [T01 capability report](experiments/codex-review/README.md)
-records one controlled exact-head Codex review and COMMENT. Production
-orchestration and Dot handoff remain unproved; execution, acceptance and
-concrete live activation still require their applicable approvals.
+records one controlled exact-head Codex review and COMMENT. Production Dot
+handoff remains unproved. Craig separately accepted the bounded
+[T07 one-shot review/publication capability](https://github.com/craigholland/lighthouse/issues/10#issuecomment-7242196910).
+Each future real run and project activation retains its applicable approval.
 
 The approved rollout uses controlled Lighthouse work for integration proofs and
 keeps Koios as the first real project, inactive until its profile is verified and
@@ -44,7 +52,9 @@ The [architecture and initial-plan package](docs/README.md) is approved. Codex m
 define and publish bounded task Issues and select compatible project-local
 versions and dependency pins within that plan. Implementation starts from the
 approved baseline on `development` after the planning PR merges; live execution
-retains its explicit task gates. The orchestration design has not yet been implemented.
+retains its explicit task gates. Delivered components include validated
+configuration, workflow decisions, SQLite persistence, GitHub evidence collection
+and the explicit one-shot review runner. No automatic orchestration service is active.
 
 ## Development profile
 
@@ -76,14 +86,14 @@ parks draft PR #15 as an experimental reference outside that sequencing slot;
 it does not complete T02, release uncertain executions or permit concurrent writers.
 See the [amended sequence](docs/development/initial-plan.md) and
 [verification selection policy](docs/development/verification-contract.md).
-The orchestration engine has not been implemented.
+The assisted interim release keeps Dot implementation and revision delivery manual.
 
 ## Contributor entry points
 
 Read [agent instructions](AGENTS.md), the [root local contract](__ai__.md), and the
 [verification contract](docs/development/verification-contract.md) before changing
 the project. This repository is currently establishing its documentation and
-development foundation.
+development foundation and the explicitly selected review path.
 
 ## Install and verify the Python foundation
 

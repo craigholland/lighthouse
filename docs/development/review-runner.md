@@ -5,6 +5,10 @@ is scheduled or selected automatically. A deployed/merged runner is not
 permission to run it against a real account or publish a review. The release
 profile stays inactive pending independent review and Craig's exact approval.
 
+The [accepted T07 capability and assisted interim scope](interim-release.md)
+preserve this per-run boundary. Previous proof approval and acceptance authorize
+no new model run or publication, and do not establish automatic Dot delivery.
+
 ```powershell
 python -m lighthouse review --settings <private-absolute-toml> --dispatch <committed-dispatch-id>
 ```

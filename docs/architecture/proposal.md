@@ -1,7 +1,7 @@
 ---
 title: "Lighthouse System Architecture"
 created_date: 2026-11-23
-update_date: 2026-11-25
+update_date: 2026-11-28
 status: APPROVED
 ---
 
@@ -15,15 +15,19 @@ bounded delegation and remaining execution/evidence gates.
 
 ## Product boundary and first outcome
 
-Lighthouse automates authorized development handoffs between independent agents,
-using GitHub as the shared coordination record. Craig keeps consequential decision
-and merge authority. Koios Cold is the first real configured project; its rules,
-repository, workspaces, and verification commands belong to its profile.
+The target architecture automates authorized development handoffs between
+independent agents using GitHub as the shared coordination record. Craig keeps
+consequential decision and merge authority. Koios Cold remains the first real
+configured project; its rules, repository, workspaces and verification commands
+belong to its profile.
 
-The first complete demonstration follows one authorized Issue through Dot's PR,
-Codex review, a revision on that PR, Craig's actual merge, and release of the next
-eligible Issue. A second synthetic project profile proves isolation without a
-core-code change. Publishing a notification alone does not satisfy this outcome.
+Craig approved an [assisted interim release](../development/interim-release.md)
+on 2026-11-28. Its first demonstration follows an authorized Issue through Dot's
+PR, exact-head Codex review, a revision on that PR, Craig's actual merge and the
+next manual handoff. Craig relays the implementation/revision work to the
+existing Dot. T02 and automatic Dot delivery/T08 are deferred; the original
+automatic handoff goal remains unfinished. Synthetic-profile evidence retains
+its offline isolation meaning. Notification delivery alone proves no worker claim.
 
 Under the approved RQ-05 rollout policy, the earlier integration proofs use
 controlled Lighthouse work and Dot-authored PRs. Koios is the first real configured
@@ -58,7 +62,8 @@ transaction. [SQLite transactional guarantees](https://www.sqlite.org/transactio
 | Adapters | GitHub translation, SQLite transactions, Codex sessions, Dot delivery and receipts, secret resolution | Implement narrow contracts and translate failures into application vocabulary |
 | Composition and CLI | Load validated configuration, select adapters, wire dependencies, start/stop and show status | Outer entry points; imports do not launch services or open connections |
 
-Runtime calls follow this shape; source dependencies point inward:
+The full target architecture follows this shape; source dependencies point
+inward. Its Dot adapter/worker delivery edge is deferred for the interim release:
 
 ```mermaid
 flowchart LR
@@ -98,7 +103,9 @@ dependency needs an explicit Lead/Owner resolution before admission. Captured
 scope changes require renewed authorization before another dispatch. The
 [work intake contract](../development/work-intake.md) defines label names, Issue
 fields, dependency evidence and PR linkage under Craig's delegation. The execution
-phases below are design requirements to verify before production dispatch.
+phases below describe the full target workflow. The interim release uses the
+manual operating boundary in [its scope contract](../development/interim-release.md);
+the table grants no automatic implementation/revision dispatch.
 
 | Phase | Entry evidence | Next permitted action |
 | --- | --- | --- |
@@ -233,11 +240,12 @@ commands that manufacture approvals, merges, or completion. Windows autostart,
 additional concurrency and an optional dashboard are later decisions.
 
 Craig approved the [initial plan's](../development/initial-plan.md) feasibility-first
-stage in RQ-04. The 2026-11-25 recovery amendment, effective after its documentation
-PR merges, permits independent offline foundations while production adapters and
+stage in RQ-04. The 2026-11-25 recovery amendment, recorded in merged PR #16,
+permits independent offline foundations while production adapters and
 dispatch wait for acceptance of their respective capability evidence. The plan's
 explicit parked PR #15 exception changes development sequencing only; it does not
 add a runtime reservation-release transition or permit uncertain retries. One
 implementation writer, independent review, Craig-only merges and separate live
-activation approvals remain required. Lighthouse's first complete demonstration
-still removes routine Owner relay, including revisions and merge-gated next work.
+activation approvals remain required. The 2026-11-28 interim amendment selects
+manual Dot handoffs for assisted T09. Removing routine Owner relay, including
+revisions and merge-gated next work, remains the deferred automatic outcome.
