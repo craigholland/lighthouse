@@ -42,7 +42,7 @@ function browser(initial) {
     return inputs.get(id);
   }
   const document = {
-    getElementById: get, createElement: element,
+    getElementById: get, createElement: element, createTextNode: (text) => ({ textContent: text }),
     addEventListener(name, fn) { events[name] = fn; },
   };
   const window = {
@@ -62,6 +62,9 @@ function browser(initial) {
   return {
     ready: () => new Promise(setImmediate),
     refresh(value) { queue.push(value); return get("refresh").click(); },
+    remote(value) { queue.push(value); return get("github-refresh").click(); },
+    inspect(value) { queue.push(value); return get("github-inspect").click(); },
+    metric(index) { return get("github-metrics").children[index].children[1].textContent; },
     select(key, value) { get("project").value = key; queue.push(value); return get("project").change(); },
     advance(ms, event) { tick = base + ms; events[event](); },
     state(index) { return get("source-list").children[index].children[1].textContent; },
@@ -123,4 +126,34 @@ test("no prior success remains unavailable after failure", async () => {
   assert.equal(page.state(0), "Unavailable");
   assert.equal(page.state(1), "Unavailable");
   assert.doesNotMatch(page.text("message"), /stale/i);
+});
+
+
+test("GitHub never loads automatically; explicit reads retain scoped partial or stale evidence", async () => {
+  const page = browser(response("alpha", "first"));
+  await page.ready();
+  assert.deepEqual(page.urls, ["/api/projects", "/api/projects/alpha"]);
+  assert.equal(page.metric(0), "Unavailable");
+  const issue = { number: 7, title: "<em>literal</em>", url: "https://github.com/example/alpha/issues/7" };
+  const inventory = {
+    issues: { observed: good.observed, complete: false, resources: [issue] },
+    pulls: { observed: good.observed, complete: true, resources: [] },
+  };
+  await page.remote(response("alpha", "first", { github: inventory }));
+  assert.equal(page.urls.at(-1), "/api/projects/alpha/github");
+  assert.equal(page.metric(0), "At least 1");
+  assert.equal(page.metric(1), "0");
+  await page.inspect(response("alpha", "first", { inspection: {
+    resource: issue, observed: good.observed, association: "provider-only", review_state: "not-applicable", reviews: [],
+  } }));
+  assert.equal(page.urls.at(-1), "/api/projects/alpha/github/issues/7");
+  await page.refresh(response("alpha", "first"));
+  assert.equal(page.urls.at(-1), "/api/projects/alpha");
+  assert.equal(page.metric(0), "At least 1");
+  await page.remote(response("alpha", "first", { github: {error: "inventory-incomplete"} }));
+  assert.equal(page.metric(0), "At least 1 · Stale");
+  assert.equal(page.metric(1), "0 · Stale");
+  await page.select("beta", response("beta", "second"));
+  assert.equal(page.urls.at(-1), "/api/projects/beta");
+  assert.equal(page.metric(0), "Unavailable");
 });

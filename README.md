@@ -120,7 +120,8 @@ the test, lint, and type checks and the clean-room install procedure.
 The [dashboard query contract](docs/development/dashboard.md) describes the
 local read and evidence boundaries. Start the foreground loopback overview
 with python -m lighthouse dashboard --settings and a private selection TOML.
-It shows selected local evidence; GitHub inventory is not collected yet.
+It shows selected local evidence and optionally reads bounded GitHub inventory
+only on explicit request with a separately provisioned read capability.
 
 ## Offline configuration (T03)
 

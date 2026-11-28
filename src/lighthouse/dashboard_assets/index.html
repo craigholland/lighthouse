@@ -40,8 +40,23 @@
       </article>
       <article class="card" id="sources"><p class="eyebrow">OBSERVABILITY / SOURCES</p><h2>Source health</h2>
         <ul id="source-list" class="data-list"><li>No observation yet.</li></ul>
-        <p class="detail">GitHub inventory is unavailable in this release. No counts are inferred.</p>
+        <p class="detail">GitHub is read only when you explicitly request it. No counts are inferred.</p>
       </article>
+    </section>
+    <section class="card github-panel" aria-labelledby="github-title">
+      <p class="eyebrow">REMOTE / SELECTED PROJECT</p><h2 id="github-title">GitHub inventory</h2>
+      <div class="github-actions">
+        <button id="github-refresh" type="button" disabled>Refresh GitHub</button>
+        <p id="github-message" role="status" aria-live="polite">Not read. Local sources remain available.</p>
+      </div>
+      <ul id="github-metrics" class="data-list"><li>Counts unavailable until an explicit read.</li></ul>
+      <p id="github-currency" class="detail">Integration definition currency: unknown.</p>
+      <div class="github-actions detail-controls">
+        <div><label for="github-resource">Observed Issue or PR</label>
+          <select id="github-resource" disabled><option>Nothing to inspect yet</option></select></div>
+        <button id="github-inspect" type="button" disabled>Inspect selected</button>
+      </div>
+      <div id="github-inspection" class="inspection" aria-live="polite"></div>
     </section>
     <footer>LIGHTHOUSE <span>LOCAL WORKFLOW OBSERVATION</span></footer>
   </main>

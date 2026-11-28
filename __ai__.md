@@ -71,9 +71,10 @@ Unsupported arguments exit nonzero. Imports and help/version are inert;
 [offline SQLite ledger](docs/development/ledger.md).
 The [dashboard query contract](docs/development/dashboard.md) adds typed,
 read-only projections over explicitly selected local evidence. It does not
-collect provider data or write to the ledger. Only an explicit dashboard
-command starts the dedicated foreground loopback server; help, version and
-status remain inert with respect to the dashboard.
+write to the ledger. Only the explicit dashboard command starts the local
+loopback server; help, version and status remain inert. GitHub inventory uses
+separate repository-scoped read capability only for explicit actions and never
+uses the durable work-intake cache.
 The [GitHub mapper](docs/development/github-facts.md) only normalizes supplied facts.
 The [bounded collector and cache](docs/development/github-collection.md) serve
 the explicit review selection, not automatic admission. The

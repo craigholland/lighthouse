@@ -3,6 +3,7 @@
 import http.client
 import re
 from dataclasses import dataclass
+from time import monotonic
 from typing import Protocol
 from urllib.parse import parse_qsl, urlsplit
 
@@ -72,6 +73,7 @@ class Response:
     status: int
     headers: dict[str, str]
     body: bytes = b""
+    complete: bool = True
 
 
 class GetTransport(Protocol):
@@ -80,15 +82,21 @@ class GetTransport(Protocol):
     def get(self, url: str, *, etag: str | None, timeout: float) -> Response: ...
 
 
-class HTTPSGet:
+class ReadTarget(Protocol):
+    def target(self, url: str) -> str: ...
+
+
+class HTTPSGet[ScopeType: ReadTarget]:
     """Dormant stdlib GET transport with an explicitly injected bearer."""
 
-    def __init__(self, scope: Scope, bearer: str) -> None:
+    def __init__(self, scope: ScopeType, bearer: str) -> None:
         self.scope = scope
         self._bearer = bearer
 
-    def get(self, url: str, *, etag: str | None, timeout: float) -> Response:
-        if not 0 < timeout <= 30:
+    def get(
+        self, url: str, *, etag: str | None, timeout: float, max_bytes: int | None = None,
+    ) -> Response:
+        if not 0 < timeout <= 30 or (max_bytes is not None and not 0 < max_bytes <= MAX_BODY):
             raise Held("invalid-timeout")
         target = self.scope.target(url)
         headers = {
@@ -97,11 +105,40 @@ class HTTPSGet:
         }
         if etag:
             headers["If-None-Match"] = etag
+        deadline = monotonic() + timeout
         conn = http.client.HTTPSConnection("api.github.com", timeout=timeout)
         try:
+            if max_bytes is not None:
+                conn.connect()
+                left = deadline - monotonic()
+                if left <= 0:
+                    raise TimeoutError
+                if conn.sock is not None:
+                    conn.sock.settimeout(left)
             conn.request("GET", target, headers=headers)
+            wire = conn.sock if max_bytes is not None else None
+            if wire is not None:
+                left = deadline - monotonic()
+                if left <= 0:
+                    raise TimeoutError
+                wire.settimeout(left)
             with conn.getresponse() as response:
-                body = response.read(MAX_BODY + 1) if response.status == 200 else b""
-                return Response(response.status, {k.lower(): v for k, v in response.getheaders()}, body)
+                metadata = {k.lower(): v for k, v in response.getheaders()}
+                if response.status != 200:
+                    return Response(response.status, metadata)
+                if max_bytes is None:
+                    return Response(response.status, metadata, response.read(MAX_BODY + 1))
+                body = bytearray()
+                while not response.isclosed() and len(body) < max_bytes:
+                    left = deadline - monotonic()
+                    if left <= 0:
+                        raise TimeoutError
+                    if wire is not None:
+                        wire.settimeout(left)
+                    chunk = response.read1(min(65536, max_bytes - len(body)))
+                    if not chunk:
+                        break
+                    body.extend(chunk)
+                return Response(response.status, metadata, bytes(body), response.isclosed())
         finally:
             conn.close()

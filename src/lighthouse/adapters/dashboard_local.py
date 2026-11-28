@@ -19,6 +19,7 @@ from lighthouse.application.dashboard_board import RecordedWork
 from lighthouse.application.ledger import LedgerError
 from lighthouse.configuration import (
     ConfigurationError,
+    DefinitionPin,
     LocalBinding,
     load_configuration,
     profile_fingerprint,
@@ -47,11 +48,28 @@ class LocalGit:
                 or not {"SystemRoot", "TEMP"} <= env.keys() <= _ENV or len(env) != len(self.environment)
                 or any(not value or "\0" in value for value in env.values())):
             raise ConfigurationError("Dashboard Git selection unavailable.")
-        deadline = monotonic() + 8
+        return self._at_revision(binding.repository, binding.definition, self.selected_base)
+
+    def _at_revision(self, repository: str, pin: DefinitionPin, revision: str, budget: float = 8) -> bytes:
+        deadline = monotonic() + min(budget, 8)
+        env = dict(self.environment)
         return approved_definition(
             lambda *args: evidence_git(self.executable, self.workspace, env, deadline, *args),
-            repository=binding.repository, workspace=self.workspace, pin=binding.definition, base=self.selected_base,
+            repository=repository, workspace=self.workspace, pin=pin, base=revision,
         )
+
+
+    def currency(self, repository: str, commit: str, digest: str, revision: str, budget: float) -> str:
+        """Compare a provider branch SHA with the existing approved local one; never fetch."""
+        try:
+            self._at_revision(repository, DefinitionPin(commit, digest), revision, budget)
+            return "matches-approved-definition"
+        except ConfigurationError as error:
+            if str(error) == "Selected base definition requires a new approved pin.":
+                return "needs-pin-refresh"
+            return "unknown"
+        except (ValueError, OSError):
+            return "unknown"
 
 
 @dataclass(frozen=True, repr=False)

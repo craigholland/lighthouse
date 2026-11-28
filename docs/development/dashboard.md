@@ -40,8 +40,9 @@ counts as unknown. Observation scope is the explicitly selected repository.
 
 The query returns allowlisted display fields, not raw records or exception
 details. Local paths, activation-binding fingerprints, tokens, aliases and raw
-provider payloads stay private. The foreground D02 overview consumes these views. D02 does not implement
-provider collection, live integration or write operations. A synthetic
+provider payloads stay private. The foreground overview consumes these views. The
+dashboard implements only
+explicit read-only provider observation and no workflow writes. A synthetic
 preview is not operational acceptance.
 
 
@@ -89,7 +90,7 @@ unavailable and is never created.
 The server exposes only the bundled shell/assets and same-origin GET queries.
 It refuses foreign hosts/origins and requires the dashboard request header on
 API reads. Browser rendering uses text, does not expose private paths, and
-shows per-source health; GitHub counts remain unavailable until D03. This
+shows per-source health. This
 boundary grants no operational approval or write capability.
 
 Each open dashboard tab retains one last-success display snapshot per selected
@@ -99,3 +100,42 @@ binding change clears older data for that project. Without prior success the
 source is unavailable. Open tabs age labels at five minutes using their local
 clock, including when a tab resumes, without reading files or polling providers
 in the background. Reloading the page clears its display history.
+
+
+## Read GitHub on demand
+
+An explicitly selected project's private packet can include an optional
+github_read_ref field at project level, before any projects.git table. It is
+the name of an independently provisioned read capability in the server process,
+using the LIGHTHOUSE_DASHBOARD_READ_ prefix (for example,
+LIGHTHOUSE_DASHBOARD_READ_DEMO), not the token itself. The dashboard does not
+load App keys, create access, fall back anonymously or resolve that reference
+until the user explicitly clicks Refresh GitHub or Inspect selected. Local
+configuration, activation and ledger remain useful without the capability.
+Never put token values in the packet or commit any real settings.
+
+Refresh reads all-label open Issues (excluding embedded PRs), open PRs
+separately, at most one recent closed-PR page for confirmed merges, and the
+configured integration branch. Open totals require a complete read; a bounded
+partial result is a lower bound and an unavailable result is unknown. Recent
+merges are evidence in the sampled page, never a lifetime total. The selected
+inspection can read only previously observed numeric resource IDs for the
+same verified binding. Reviews are attributed to the configured Lead and
+current PR head; old-head, dismissed and other-role records are historical.
+An approval alone is not verified merge readiness. A manual/bootstrap Issue
+marker is not a ledger work order; a managed association requires matching
+recorded work and repository/actor/head evidence.
+
+A single action allows at most 20 fixed GitHub GETs, three seconds per request,
+a shared ten-second monotonic deadline, 2,000,000 body bytes per page and
+8,000,000 aggregate. The open collections can read up to five 100-item pages.
+No retries, redirects, host fallback or durable cache are used. A timed-out,
+foreign or contradictory observation is not used as current evidence.
+Definition currency compares a fresh branch revision with the existing pin
+using available local objects only; a changed or missing definition is never
+adopted from GitHub or a working tree. No fetch or profile change is implied.
+
+The UI keeps bounded last-success memory per selected project, verified
+binding and source and uses the original observation times after failure.
+Reading local sources or switching projects does not refresh GitHub. Neither
+the live provider nor any actual credential is used in author verification.
