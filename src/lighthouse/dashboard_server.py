@@ -9,11 +9,11 @@ from enum import Enum
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from importlib.resources import files
 from pathlib import Path
+from secrets import token_hex
 from socket import socket
 from typing import Protocol, cast
 
-from lighthouse.adapters.dashboard_selection import load_selection
-from lighthouse.application.dashboard import ProjectView
+from lighthouse.adapters.dashboard_selection import DashboardReading, load_selection
 
 HOST = "127.0.0.1"
 _REQUEST_HEADER = "X-Lighthouse-Dashboard"
@@ -28,7 +28,7 @@ _PROJECT = re.compile(r"/api/projects/([a-z0-9][a-z0-9-]{0,63})")
 class ProjectSource(Protocol):
     @property
     def key(self) -> str: ...
-    def read(self, now: datetime) -> ProjectView: ...
+    def observe(self, now: datetime) -> DashboardReading: ...
 
 
 def _json_field(value: object) -> object:
@@ -50,7 +50,18 @@ class DashboardServer(HTTPServer):
             raise ValueError("Invalid dashboard port.")
         self.projects = {item.key: item for item in projects}
         self.clock = clock
+        self._bindings: dict[str, tuple[str, str]] = {}
         super().__init__((HOST, port), DashboardHandler)
+
+    def display_binding(self, project: str, fingerprint: str | None) -> str | None:
+        """Issue an opaque display generation, keeping private bindings in memory."""
+        if fingerprint is None:
+            return None
+        prior = self._bindings.get(project)
+        if prior is None or prior[0] != fingerprint:
+            prior = fingerprint, token_hex(16)
+            self._bindings[project] = prior
+        return prior[1]
 
     @property
     def authority(self) -> str:
@@ -142,7 +153,10 @@ class DashboardHandler(BaseHTTPRequestHandler):
             return
         assert matched
         try:
-            view = asdict(server.projects[matched[1]].read(server.clock()))
+            key = matched[1]
+            selected = server.projects[key].observe(server.clock())
+            view = asdict(selected.view)
+            view["display_binding"] = server.display_binding(key, selected.fingerprint)
         except Exception:
             self.send_error(503)
             return

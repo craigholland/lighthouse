@@ -1,5 +1,7 @@
 """Compose selected existing local dashboard inputs; never start a listener."""
 
+from __future__ import annotations
+
 import json
 import os
 import re
@@ -97,14 +99,23 @@ class SelectedProject:
             raise ValueError("Dashboard project identity does not match selection.")
         return registration
 
-    def read(self, now: datetime) -> ProjectView:
-        """Run one manual refresh using a single registration snapshot."""
+    def observe(self, now: datetime) -> DashboardReading:
+        """Return a single consistent query result and its private registration identity."""
         try:
             registration = self.registration()
         except Exception:
             registration = None
         receipt = _receipt(self.receipt, registration) if self.receipt and registration else None
-        return DashboardQuery(_Captured(registration, receipt), self.ledger).read(now)
+        view = DashboardQuery(_Captured(registration, receipt), self.ledger).read(now)
+        return DashboardReading(view, registration.fingerprint if registration else None)
+
+
+@dataclass(frozen=True, repr=False)
+class DashboardReading:
+    """A private server-side observation; the fingerprint never reaches JSON."""
+
+    view: ProjectView
+    fingerprint: str | None = None
 
 
 @dataclass(frozen=True, repr=False)

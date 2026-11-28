@@ -91,3 +91,11 @@ It refuses foreign hosts/origins and requires the dashboard request header on
 API reads. Browser rendering uses text, does not expose private paths, and
 shows per-source health; GitHub counts remain unavailable until D03. This
 boundary grants no operational approval or write capability.
+
+Each open dashboard tab retains one last-success display snapshot per selected
+project/source, in memory only. Failed reads retain previous success and its
+timestamp as stale; unknown binding is labelled unverified, and a verified
+binding change clears older data for that project. Without prior success the
+source is unavailable. Open tabs age labels at five minutes using their local
+clock, including when a tab resumes, without reading files or polling providers
+in the background. Reloading the page clears its display history.

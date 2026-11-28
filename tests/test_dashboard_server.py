@@ -108,7 +108,7 @@ def test_http_contract_guards_before_source(method, path, headers, expected, cap
     class NeverRead:
         key = "alpha"
 
-        def read(self, now):
+        def observe(self, now):
             raise AssertionError("unexpected-read-secret")
 
     with running((NeverRead(),)) as server:
@@ -125,11 +125,11 @@ def test_concurrent_http_refresh_and_private_source_error(tmp_path: Path) -> Non
         key = "alpha"
         reads = 0
 
-        def read(self, now):
+        def observe(self, now):
             self.reads += 1
             if self.reads == 2:
                 raise OSError("private-error-sentinel")
-            return alpha.read(now)
+            return alpha.observe(now)
 
     source = Source()
     with running((source,)) as server, ThreadPoolExecutor(max_workers=2) as pool:
@@ -174,3 +174,47 @@ def test_split_receipt_matches_definition_and_accepts_offset(tmp_path: Path) -> 
                                ("profile_fingerprint", "foreign"), ("repository", "another/example")):
         path.write_text(json.dumps({**data, field: replacement}), encoding="utf-8")
         assert _receipt(path, registration) is None
+
+
+def test_http_binding_generation_changes_only_after_a_new_verified_profile(tmp_path: Path) -> None:
+    from dataclasses import replace
+
+    from test_dashboard_local import recorded_fixture
+
+    from lighthouse.domain.workflow import Outcome
+
+    source = load_selection(selection(tmp_path))[0]
+    profile = tmp_path / "selected-profile.toml"
+    original = source.configuration.profile.read_text(encoding="utf-8")
+    profile.write_text(original, encoding="utf-8")
+    source = replace(source, configuration=replace(source.configuration, profile=profile))
+    path = tmp_path / "alpha.sqlite"
+    ledger = SQLiteLedger.initialize(path)
+    recorded_fixture(ledger, phase=Outcome.AWAIT_OWNER)
+    before = path.read_bytes()
+    initial_fingerprint = source.registration().fingerprint
+
+    with running((source,)) as server:
+        def read() -> dict:
+            status, _, body = request(server, "/api/projects/alpha", headers=HEADER)
+            assert status == 200 and initial_fingerprint.encode() not in body
+            return json.loads(body)
+
+        first = read()
+        assert first["ledger"]["phase"] == "await-owner"
+        assert first["ledger_source"]["state"] == "current"
+        assert first["display_binding"] and read()["display_binding"] == first["display_binding"]
+        retained = path.rename(tmp_path / "owned-ledger-retained")
+        missing = read()
+        assert missing["ledger"] is None and missing["ledger_source"]["state"] == "unavailable"
+        assert missing["display_binding"] == first["display_binding"]
+        assert retained.read_bytes() == before and not path.exists()
+        profile.write_text("invalid profile", encoding="utf-8")
+        unverified = read()
+        assert unverified["project"] is None and unverified["display_binding"] is None
+        profile.write_text(original.replace("lead = 102", "lead = 402"), encoding="utf-8")
+        changed = read()
+        assert changed["project"]["roster"][1]["account_id"] == 402
+        assert changed["display_binding"] and changed["display_binding"] != first["display_binding"]
+        assert changed["ledger"] is None and changed["ledger_source"]["state"] == "unavailable"
+    assert retained.read_bytes() == before and not path.exists()
