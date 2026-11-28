@@ -40,7 +40,62 @@ counts as unknown. Observation scope is the explicitly selected repository.
 
 The query returns allowlisted display fields, not raw records or exception
 details. Local paths, activation-binding fingerprints, tokens, aliases and raw
-provider payloads stay private. D01 carries no server, browser assets, provider
-collection, listener, live integration or write operations. Later dashboard
-tasks add those read-only views and inventory behind the same contract; one
-synthetic local adapter test is not operational acceptance.
+provider payloads stay private. The foreground D02 overview consumes these views. D02 does not implement
+provider collection, live integration or write operations. A synthetic
+preview is not operational acceptance.
+
+
+## Start the local overview
+
+On the supported Windows/Python setup, run from your preferred directory with
+the installed interpreter:
+
+```powershell
+python -m lighthouse dashboard --settings C:/example/private/dashboard.toml
+```
+
+Open the printed IPv4 loopback URL, and press Ctrl+C in that terminal to stop.
+Use optional --port (1 through 65535) to choose a local port; the default is an
+ephemeral port. The browser is not launched automatically, and the dashboard
+does not run as a service or poll provider data.
+
+Keep the selection file private. This illustration references existing local
+files; it does not copy their policies or configure an integration:
+
+```toml
+version = 1
+service = "C:/example/private/service.toml"
+
+[[projects]]
+id = "demo"
+profile = "C:/example/private/demo.toml"
+ledger = "C:/example/private/demo.sqlite"
+activation = "C:/example/private/demo-activation.json"
+
+# Include this table only for a split v2 binding.
+[projects.git]
+executable = "C:/example/Git/bin/git.exe"
+workspace = "C:/example/private/demo-review"
+base = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+```
+
+Use one to 16 explicit selections, each with its existing profile's project ID.
+The Git workspace must be the selected v2 binding's review workspace. Omit the
+optional activation file when no record exists; missing or unverified evidence is
+unknown, not inactive. Only the selected project's files are read on initial
+selection, a selector change or manual refresh. A missing ledger remains
+unavailable and is never created.
+
+The server exposes only the bundled shell/assets and same-origin GET queries.
+It refuses foreign hosts/origins and requires the dashboard request header on
+API reads. Browser rendering uses text, does not expose private paths, and
+shows per-source health; GitHub counts remain unavailable until D03. This
+boundary grants no operational approval or write capability.
+
+Each open dashboard tab retains one last-success display snapshot per selected
+project/source, in memory only. Failed reads retain previous success and its
+timestamp as stale; unknown binding is labelled unverified, and a verified
+binding change clears older data for that project. Without prior success the
+source is unavailable. Open tabs age labels at five minutes using their local
+clock, including when a tab resumes, without reading files or polling providers
+in the background. Reloading the page clears its display history.

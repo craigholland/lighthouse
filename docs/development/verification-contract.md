@@ -123,7 +123,13 @@ that venv's absolute Python path. Compare the two `python -m pip list
 second venv from outside the repository root to run both `python -m lighthouse
 --help` and `python -m lighthouse --version`, without changing `PYTHONPATH`.
 Verify an invalid argument exits nonzero. Tests exercise these installed CLI
-paths and guard against integration side effects.
+paths and guard against integration side effects. For the dashboard packaging
+checkpoint, verify the real installed command from outside the checkout with
+synthetic settings and confirm it serves its HTML, CSS, JavaScript and one
+selected local query; stop the test server. Inspect the rendered shell in a
+real browser at recorded dimensions using synthetic sources only. When changing
+dashboard freshness behavior, also run node --test tests/dashboard_freshness.test.cjs
+with an existing Node interpreter (no npm packages or installed runtime dependency).
 
 Record the exact checks and exit statuses, interpreter and tool versions,
 checked commit and tree state, and current review head in the PR. This is local
