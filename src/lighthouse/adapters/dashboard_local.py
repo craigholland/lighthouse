@@ -110,7 +110,8 @@ class LocalLedger:
         )
         recorded = RecordedWork(
             work.issue, view.state.outcome, work.pr,
-            head if isinstance(head, str) and re.fullmatch("[0-9a-f]{40}", head) else None, owner_hold,
+            head if isinstance(head, str) and re.fullmatch("[0-9a-f]{40}", head) else None,
+            owner_hold, work.binding.profile == project.fingerprint,
         ) if work else None
 
         def field(name: str) -> str | None:

@@ -19,8 +19,10 @@ schema field does not decide activation.
 
 The selected [ledger](ledger.md) is opened read-only and must already exist in
 its supported SQLite format. File, schema and repository mismatches are
-unavailable, not idle. An initialized empty ledger is idle; a held or
-interrupted claim remains qualified using existing operator-status meanings.
+unavailable, not idle. A captured profile mismatch makes recorded work
+historical and unclassified rather than current for the selected profile.
+An initialized empty ledger is idle; a held or interrupted claim remains
+visible with its existing uncertainty, including when its binding is stale.
 These queries cannot create, migrate or repair a ledger, reconcile work or
 admit actions.
 
@@ -28,7 +30,9 @@ admit actions.
 supplied evidence, not a workflow engine. Recorded work and provider evidence
 stay distinct. Old-head and dismissed reviews do not decide the current head;
 a draft/open PR is not execution, approval alone is not merge readiness, and
-closure without a merge is not completion. Conflicting or insufficient records
+closure without a merge is not completion. A fresh, complete Issue closure
+that disagrees with unfinished recorded work shows both facts as a conflict.
+Conflicting or insufficient records
 stay unclassified. Source health is independent: a failed refresh with prior
 success retains stale data, five minutes without success is stale, and no
 success means unavailable. Show partial counts as lower bounds and unavailable

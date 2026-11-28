@@ -231,12 +231,15 @@ class DashboardQuery:
             item = classify(selected_issue, saved, lead=lead, complete=bool(provider.complete))
             if selected_issue is not None and provider.state is Currency.STALE:
                 managed = classify(None, saved, lead=lead, complete=False) if saved else None
-                if managed and managed.category is not Category.UNCLASSIFIED:
+                if managed and managed.qualification != "insufficient-evidence":
                     item = replace(item, category=managed.category, qualification=managed.qualification)
                 else:
                     item = replace(item, category=Category.UNCLASSIFIED, qualification="stale-provider-evidence")
             board.append(item)
+        ledger_source = current if ledger else unavailable
+        if work and not work.binding_matches:
+            ledger_source = replace(ledger_source, state=Currency.STALE)
         return ProjectView(identity, current, activation, activation_time, ledger,
-                           current if ledger else unavailable, provider,
+                           ledger_source, provider,
                            len(issues) if inventory else None,
                            inventory is not None and provider.complete is False, tuple(board))

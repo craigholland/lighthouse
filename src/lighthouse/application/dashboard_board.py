@@ -52,13 +52,14 @@ class IssueEvidence:
 
 @dataclass(frozen=True)
 class RecordedWork:
-    """Current ledger disposition for an explicitly attributable issue and PR."""
+    """Ledger disposition with an explicit current-profile attribution check."""
 
     issue: int
     outcome: Outcome
     pull: int | None = None
     head: str | None = None
     owner_hold: bool = False
+    binding_matches: bool = True
 
 
 @dataclass(frozen=True)
@@ -76,6 +77,7 @@ class BoardItem:
     current_review: Verdict | None
     historical_reviews: tuple[ReviewEvidence, ...]
     head: str | None
+    recorded_binding_matches: bool | None
 
 
 _RECORDED = {
@@ -89,6 +91,7 @@ _RECORDED = {
 }
 
 
+_UNFINISHED = (_RECORDED.keys() - {Outcome.COMPLETE}) | {Outcome.HOLD}
 _SHA = re.compile(r"[0-9a-f]{40}")
 
 
@@ -118,17 +121,21 @@ def classify(
     projection = _RECORDED.get(recorded.outcome) if recorded else None
     conflict = bool(
         invalid_pull or issue and issue.conflicted or len(verdicts) > 1 or pull and pull.open and pull.merged
+        or complete and issue and not issue.open and (not pull or not pull.merged)
+        and recorded and recorded.outcome in _UNFINISHED
         or recorded and pull and (
             (recorded.pull is not None and recorded.pull != pull.number)
             or (recorded.head is not None and recorded.head != pull.head)
             or (recorded.outcome is Outcome.COMPLETE and pull.open)
-            or (pull.merged and projection is not None and recorded.outcome is not Outcome.COMPLETE)
+            or (pull.merged and recorded.outcome in _UNFINISHED)
             or (recorded.outcome is Outcome.REVISE and verdict is Verdict.APPROVED)
             or (recorded.outcome is Outcome.AWAIT_OWNER and verdict is Verdict.CHANGES)
         )
     )
     if conflict:
         category, reason = Category.UNCLASSIFIED, "conflicting-evidence"
+    elif recorded and not recorded.binding_matches:
+        category, reason = Category.UNCLASSIFIED, "recorded-profile-binding-mismatch"
     elif pull and pull.merged:
         category, reason = Category.COMPLETED, "provider-confirmed-merge"
     elif pull and not pull.open:
@@ -155,4 +162,5 @@ def classify(
         pull.open if pull else None, pull.merged if pull else None, verdict,
         tuple(review for review in reviews if review not in current),
         pull.head if pull else (recorded.head if recorded else None),
+        recorded.binding_matches if recorded else None,
     )
