@@ -66,9 +66,14 @@ After this amendment merges, Codex supplies a bounded Issue #12 assignment:
    checkouts/Apps and applicable verification commands. Record the human handoffs.
 2. Craig manually passes that durable assignment to the existing Dot. Dot
    produces one linked PR in the approved repository and reports its exact head.
-3. Codex independently reviews that head. Prepare any new Lighthouse model run
-   through the existing T07 selection, snapshot, approval and one-use procedure;
-   no consumed case or earlier consent permits another run.
+3. Codex independently reviews that head. At least one review in this T09
+   sequence must use Lighthouse's production T07 foreground runner and produce
+   an independently verified exact-head GitHub review receipt with confirmed
+   owned cleanup. An ordinary Codex review alone cannot satisfy this runner
+   criterion; additional reviews may use the ordinary independent Codex process
+   and must be identified as such. Prepare each new runner execution through
+   the existing selection, snapshot, approval and one-use procedure. No consumed
+   case or earlier consent permits another run.
 4. Demonstrate a revision on the same PR for a real finding or a separately
    owner-approved benign scope change, followed by current-head review and
    verification. Do not manufacture a defect or force a review verdict for a demo.
@@ -90,7 +95,7 @@ Produce a short delivery-evidence report with these observations:
 | --- | --- |
 | Authorized Issue and manual handoff | Name the exact scope and who relayed it; do not call it automatic delivery. |
 | Dot PR and each revised head | Verify repository, implementer, base and same-PR linkage from GitHub. |
-| Codex review and verification | Bind each review to its exact head and actor; identify the independent verification evidence separately. |
+| Codex review and verification | Bind each review to its exact head and actor; include at least one real T07 runner review with independently matched receipt and confirmed cleanup. Identify other review methods and independent verification evidence separately. |
 | Craig's merge | Confirm the actual actor, reviewed head and resulting merge commit; a test-merge SHA or closed Issue is insufficient. |
 | Next work and ledger status | Show that next implementation waited; report only states the existing interfaces actually recorded. |
 | Failure and restart safeguards | Reuse applicable accepted offline evidence; identify its checked version and limits. Preserve uncertainty without replay. |
@@ -101,6 +106,12 @@ remaining automation gap. Use task-appropriate checks from the
 outage or provider matrices solely for this demonstration. Reuse accepted T07
 evidence where it applies. Add a check only for an actual change or unresolved
 invariant. No new proof framework or orchestration implementation is assigned.
+
+The earlier accepted T07 proof supports the component's capability but does not
+replace using it once in this assisted sequence. An invocation held before a
+matched receipt does not pass the runner criterion; preserve its outcome and
+request the applicable decision rather than retrying implicitly. No additional
+runner matrix or forced review verdict is required.
 
 Exact live actions, access/cost changes, profile activation, demonstration
 acceptance and release promotion/tagging each retain their applicable Owner

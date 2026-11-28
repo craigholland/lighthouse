@@ -318,6 +318,10 @@ approval alone does not activate it.
   revision on that PR → fresh approval → awaiting Craig → actual Craig merge →
   identification of next eligible work for a later manual handoff. Before the
   merge, the next implementation stays blocked. Revisions stay on the same PR.
+  At least one review in this sequence uses the production T07 runner, with an
+  independently matched exact-head GitHub review receipt and confirmed owned
+  cleanup. Additional reviews may use the ordinary independent Codex process;
+  an ordinary review alone cannot satisfy the runner-use criterion.
   Keep the original automatic demonstration deferred and state the remaining gap.
 - **Verification:** reuse applicable accepted safeguards and test only actual
   changes or unresolved invariants. Record manual actions, exact actor/PR/head/
