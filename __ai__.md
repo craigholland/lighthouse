@@ -55,6 +55,11 @@ are version-pinned; see [pyproject.toml](pyproject.toml) and
 [requirements-dev.lock](requirements-dev.lock). Governing standards link
 within this repository and do not rely on another checkout. The experiment pins its SDK separately and is not importable by the installed package.
 
+Configuration may resolve a fixed, operator-pinned repository definition with
+private local bindings, or retain an unchanged legacy full-local profile. The
+current PR cannot authorize or replace its own governing definition. See the
+[configuration contract](docs/development/configuration.md).
+
 ## Public API / Key Exports
 
 `python -m lighthouse --help` describes the available options.

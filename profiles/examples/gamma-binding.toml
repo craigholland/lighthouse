@@ -1,0 +1,15 @@
+# Synthetic operator-local binding, not an operational profile.
+version = 2
+project = "gamma"
+repository = "example-org/gamma"
+credential_ref = "ref:gamma-scm"
+active = false
+
+[workspaces]
+implementation = "X:/synthetic/gamma/implementation"
+review = "X:/synthetic/gamma/review"
+
+[definition]
+# This illustrative commit is not an approved ref. Digest is for the companion example's exact UTF-8 bytes.
+commit = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+sha256 = "701c451ddda9c22bae07f72d88a00b1b5e7b9019eb42da74715becea5c54d342"

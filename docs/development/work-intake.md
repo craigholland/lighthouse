@@ -117,6 +117,10 @@ and work-order ID; each distinct dispatch still has its own stable dispatch ID.
 Ambiguous or conflicting links hold the task for attention.
 
 T03 supplies the Issue and PR templates and offline profile validation.
+Admission captures the validated project fingerprint, including approved
+definition provenance and local bindings for an explicitly split profile.
+A proposed PR definition is review evidence, not the policy source for that
+PR. See the [configuration contract](configuration.md).
 During manually coordinated bootstrap, omit the work-order field if no ledger
 issued one and cite the verified readiness and dependency evidence instead.
 Do not fabricate an ID. T04 and T06 will verify policy and provider evidence.

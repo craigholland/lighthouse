@@ -118,7 +118,10 @@ the test, lint, and type checks and the clean-room install procedure.
 ## Offline configuration (T03)
 
 The Python configuration boundary validates shared service settings and explicit
-project TOML profiles offline. See the [schema and examples](docs/development/configuration.md).
+project TOML profiles offline. A project may keep the explicit legacy local
+profile or use a repository-owned definition pinned by its private local
+binding. See the [schema and examples](docs/development/configuration.md).
+Neither format activates Koios or another project.
 The [T07 foreground review entry](docs/development/review-runner.md) selects
 one already committed review with explicit private settings and captured
 authority. There is no automatic discovery or activation. Operational use
