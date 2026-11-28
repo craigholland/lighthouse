@@ -1,5 +1,11 @@
 # Dot delivery assessment
 
+Craig selected this assessment's manual-handoff recommendation for the
+[assisted interim release](interim-release.md) on 2026-11-28. T02 and automatic
+T08 are deferred and incomplete. The original automatic goal remains future
+scope; no new provider capability investigation or live action is part of that
+scope decision. The public documentation assessment below is dated 2026-11-27.
+
 **Decision: no-go for production T08.** The complete Lighthouse-to-existing-Dot
 delivery path is **not established**. The supported pieces are event
 notification and local work on a connected and permitted device. The
@@ -50,7 +56,9 @@ tunnel, local task, cancellation, SDK, or integration runtime.
   read-only existing-ledger status command. They are usable as documentary
   inputs under the [Lead's scoped resolution](https://github.com/craigholland/lighthouse/issues/11#issuecomment-7228718408).
   Status reports Lighthouse's records; it cannot look up an uncorrelated
-  remote submission. T07 operational acceptance remains pending.
+  remote submission. Craig subsequently [accepted T07's bounded one-shot
+  review/publication capability](https://github.com/craigholland/lighthouse/issues/10#issuecomment-7242196910);
+  that session is not the Dot implementation worker.
 
 ## Minimum contract before a bridge could be accepted
 
@@ -126,6 +134,6 @@ separately owner-approved harmless trial only when a supported operation can
 bind the intended worker with a durable receiver-owned claim. Demonstrate that
 an acknowledgement gap either reconciles to exact evidence or leaves a durable
 attention hold with no replay or replacement; provider lookup is not required.
-Full T07 operational acceptance, T02 production capability acceptance, and
-T08 implementation, setup and execution remain gated; no proof is accepted
-or authority granted by this assessment.
+T07's later scoped acceptance stands separately. T02 production capability and
+automatic T08 implementation, setup and execution remain deferred and gated;
+no Dot proof is accepted or live authority granted by this assessment.

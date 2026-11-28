@@ -1,7 +1,7 @@
 ---
 title: "Lighthouse Architecture Review Questions"
 created_date: 2026-11-23
-update_date: 2026-11-25
+update_date: 2026-11-28
 status: APPROVED
 ---
 
@@ -22,6 +22,21 @@ concrete live targets, access/cost and activation retain their explicit owner ga
 | RQ-05 | RESOLVED — activation pending | Craig approved controlled Lighthouse Issues and Dot-authored PRs for integration proofs, with ordinary review and his merge authority preserved, on 2026-11-23. Koios remains the first real configured project and stays inactive until its profile is verified. Codex verifies branches, separate checkouts, identities, labels and verification commands, keeping machine configuration private. Concrete live targets require Craig's separate approval before execution; disruptive failure cases use fakes. | Approved rollout policy; verified bindings and live-target approval still gate T01/T02/T09 |
 
 ## Package approval and execution gates
+
+### Assisted interim-release decision — 2026-11-28
+
+Craig [approved](https://github.com/craigholland/lighthouse/issues/12#issuecomment-7242320442)
+manual handoffs to the existing Dot, deferring incomplete T02 and automatic T08,
+and an assisted T09 demonstration that records the remaining automation gap.
+The [interim-release contract](../development/interim-release.md) amends the
+first release outcome and T09 dependency chain. The original automatic outcome
+remains deferred; no coordinator replacement or further delivery experiment was
+selected. T07's [scoped acceptance](https://github.com/craigholland/lighthouse/issues/10#issuecomment-7242196910)
+stands. The documentation amendment requires Dot's independent review and Craig's
+merge before a new T09 assignment. Exact live targets, activation, demonstration
+acceptance and release retain their own gates. This approval starts none of them.
+
+### Original package adoption and delegation
 
 Craig formally adopted the architecture and T00–T09 initial plan as a whole on
 2026-11-23. He granted bounded delegation for Codex to select compatible

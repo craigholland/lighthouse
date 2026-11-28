@@ -34,7 +34,13 @@ readiness, dependencies, captured scope, priority, and PR linkage.
 Automatic provider-backed admission and background discovery are not implemented.
 The foreground review runner reads only evidence for its selected accepted work.
 
-The 2026-11-25 recovery amendment, effective after its documentation PR merges,
+The [2026-11-28 interim-release amendment](docs/development/interim-release.md)
+selects manual Dot handoffs and assisted T09, while deferring T02 and automatic
+T08. Keep the automatic handoff goal and incomplete capability evidence visible.
+The documentation amendment needs independent Dot review and Craig's merge;
+subsequent assignments and real actions retain their own gates.
+
+The 2026-11-25 recovery amendment, recorded in merged PR #16,
 allows bounded offline provider-neutral foundations without T02 completion.
 It parks draft PR #15 outside the implementation sequencing slot, preserves one
 active writer and ordinary merge-before-next-task rules, and never releases an
@@ -84,7 +90,9 @@ or COMMENT. Separate exact owner approval is still required for any real run.
 The [concrete bindings](docs/development/runtime-bindings.md) and explicit runner
 require separately approved private inputs. There is no orchestration service,
 automatic dispatch, activated project profile or CI. The T01 experiment is not
-a production integration, and the T07 runner has only offline evidence. Compatibility is targeted to CPython 3.14.x on Windows
+a production integration. T07 has a scoped accepted one-shot review/publication
+proof plus offline safeguards; its acceptance starts no new run. Automatic Dot
+handoff remains deferred. Compatibility is targeted to CPython 3.14.x on Windows
 AMD64, not asserted for other environments. Integration proofs and production
 activation retain their approval gates in the
 [decision register](docs/decisions/open-questions.md). Basic branch protection

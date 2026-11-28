@@ -13,12 +13,18 @@ are resolved. Implementation starts after the planning PR merges into
 merges and releases retain their explicit owner gates. Approval describes design
 and authority, not a completed integration.
 
-Craig approved a recovery amendment on 2026-11-25, effective after its
-documentation PR merges. The updated plan permits offline provider-neutral
+Craig approved the recovery amendment recorded in merged PR #16 on 2026-11-25.
+The updated plan permits offline provider-neutral
 foundations, parks draft PR #15 as an experimental reference outside the
 implementation sequencing slot, and retains capability-specific production/live
 gates. The verification contract selects checks by change and checkpoint.
-This documentation change starts no T03 assignment or live operation.
+Each new assignment and live operation retains its own readiness and approvals.
+
+Craig approved the [assisted interim release](development/interim-release.md)
+on 2026-11-28: manual Dot handoffs, accepted explicitly selected Codex reviews,
+deferred T02/automatic T08 and an assisted T09 demonstration. The original
+automatic handoff goal remains unfinished. Dot independently reviews this
+amendment; Craig merges before T09 receives its bounded assignment and approvals.
 
 - [System architecture](architecture/proposal.md): responsibilities, state
   ownership, workflow safeguards, configuration, and a candidate source layout.
@@ -26,6 +32,8 @@ This documentation change starts no T03 assignment or live operation.
   evidence, supported candidates, and the proof still required.
 - [Initial development plan](development/initial-plan.md): bounded candidate
   tasks, dependencies, acceptance, verification, and approval gates.
+- [Assisted interim release](development/interim-release.md): approved scope,
+  manual operating boundary, T09 evidence and deferred automatic outcome.
 - [Work intake contract](development/work-intake.md): approved admission policy
   and label/Issue-field conventions selected under Craig's delegation.
 - [Dormant Codex review dispatch](development/review-dispatch.md): offline

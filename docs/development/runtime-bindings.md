@@ -77,7 +77,8 @@ harmless Python root and descendant, each within 10 seconds plus up to 3
 seconds emergency teardown. It proves local pipe/Job behavior only; stop
 after unexpected output, deadline or unconfirmed cleanup.
 
-A future one-use smoke is only a proposal. Craig must separately approve the
+T07's [accepted one-shot evidence](interim-release.md) starts no future run.
+For every new one-use execution, Craig must separately approve the
 exact repository/PR/head, current authorization, Lead publishing identity and
 independently sourced bearer, pinned executable/hash and scoped workspace,
 approved managed Codex home/account/model/retention, environment and owners.
