@@ -4,7 +4,7 @@ import json
 import re
 from pathlib import Path
 
-from lighthouse.adapters.sqlite.ledger import SQLiteLedger
+from lighthouse.adapters.sqlite.ledger import OperatorSnapshot, SQLiteLedger
 from lighthouse.application.ledger import IntentStatus
 from lighthouse.application.review_dispatch import Stage
 from lighthouse.domain.workflow import Outcome
@@ -22,8 +22,13 @@ def render_status(path: Path, repository: str, dispatch: str | None) -> str:
             or (dispatch is not None and _reference(dispatch, r"[0-9a-f]{64}") is None)):
         raise ValueError("invalid status selector")
     ledger = SQLiteLedger(path, read_only=True)
-    view = ledger.operator_snapshot(repository, dispatch)
+    return json.dumps(status_fields(ledger.operator_snapshot(repository, dispatch), dispatch), sort_keys=True)
+
+
+def status_fields(view: OperatorSnapshot, dispatch: str | None = None) -> dict[str, object]:
+    """Project existing operator status meanings without acquiring a source."""
     state, intent, attempt = view.state, view.intent, view.attempt
+    repository = state.repository
     work = state.work if dispatch is None else None
     stage = attempt.stage if attempt else None
     if stage in {Stage.CLAIMED, Stage.STARTING}:
@@ -77,4 +82,4 @@ def render_status(path: Path, repository: str, dispatch: str | None) -> str:
             decision_actor=view.decision.actor,
             next_actor=next_actor,
         )
-    return json.dumps(result, sort_keys=True)
+    return result

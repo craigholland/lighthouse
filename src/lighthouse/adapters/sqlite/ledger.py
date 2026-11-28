@@ -293,10 +293,15 @@ class SQLiteLedger:
             raise LedgerError(_REJECTED)
         return result
 
-    def operator_snapshot(self, repository: str, dispatch: str | None) -> OperatorSnapshot:
+    def operator_snapshot(
+        self, repository: str, dispatch: str | None, *, reject_unrelated: bool = False,
+    ) -> OperatorSnapshot:
         """Select current guidance and original dispatch admission atomically."""
         with self._connection() as conn:
             state = self._state(conn, repository)
+            if (reject_unrelated and state.version < 0
+                    and conn.execute("SELECT 1 FROM projects WHERE repo<>? LIMIT 1", (repository,)).fetchone()):
+                raise LedgerError(_REJECTED)
             latest = conn.execute("SELECT change FROM audit WHERE repo=? AND version=?",
                                   (repository, state.version)).fetchone()
             decision = _load(latest[0], change_from).decision if latest else None

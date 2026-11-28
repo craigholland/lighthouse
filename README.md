@@ -115,6 +115,12 @@ selection. Unsupported arguments are rejected. See the
 [verification contract](docs/development/verification-contract.md) for
 the test, lint, and type checks and the clean-room install procedure.
 
+## Read-only dashboard foundation
+
+The [dashboard query contract](docs/development/dashboard.md) describes the
+local read and evidence boundaries. This foundation does not yet ship a screen
+or collect GitHub inventory.
+
 ## Offline configuration (T03)
 
 The Python configuration boundary validates shared service settings and explicit
