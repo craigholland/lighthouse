@@ -40,6 +40,11 @@ blocks another request on that instance. Historical lookup requires a
 complete bounded page and exact receipt attribution. Credential values stay
 out of the child environment, review input, status and diagnostics.
 
+Project policy and machine binding may be resolved using the
+[split configuration contract](configuration.md). The approved repository
+blob cannot provide runtime/workspace paths, credential references, permission
+to run, or control its own review. Existing runtime and status limits remain.
+
 ## Inert operator status
 
 Supply the path locally, not in a shared transcript:

@@ -67,6 +67,16 @@ private input evidence and checkout paths outside the repository. Set
   Only externally established `unmanaged` provenance can use this comment
   path. A managed or unknown dependency holds; a closed Issue is not proof.
 
+A split v2 local profile requires all four exact snapshot fields, including
+the selected integration base, even for existing attempt selection. The
+[configuration contract](configuration.md) defines the approved fixed Git
+source and machine binding; the PR diff's proposed file cannot govern that PR.
+The runner validates the pin/blob and base before resolving credentials,
+requires the fresh GitHub base to match, and rechecks the resolved binding and
+Git evidence at worker/publication authority and receipt observation. The
+worker gets public definition provenance and proposed diff, not local bindings.
+Legacy v1 selection and lookup-only recovery remain unchanged.
+
 The candidate has exactly one required `## Dependencies` section with
 `None` (optionally followed by a period) and no rows, or one line per
 captured unmanaged dependency:

@@ -123,3 +123,13 @@ GitHub review evidence must not be attributed to that new head.
 
 Resolve questions iteratively. A later general expression of agreement must not
 silently resolve an unproven capability, grant new access, or approve a release.
+
+### 2026-11-28: Repository definitions and local bindings
+
+Craig authorized [Issue #36](https://github.com/craigholland/lighthouse/issues/36#issuecomment-7244211525)
+before Koios adoption: portable policy lives in the participating repository;
+sensitive and machine-specific bindings remain local. The explicit pin and
+versioned fingerprint preserve the reviewed governing definition while a PR
+proposes a change. See the [configuration contract](../development/configuration.md).
+The accepted assisted T09 demonstration is unchanged. Actual Koios adoption
+and activation remain separate decisions not authorized by this task.

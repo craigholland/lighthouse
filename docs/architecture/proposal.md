@@ -193,6 +193,12 @@ independently misused App credential.
 
 ## Project profiles and candidate layout
 
+A participating repository may own portable project policy at the fixed
+`.lighthouse/project.toml` path. A separately approved definition commit/digest
+and local machine bindings resolve into the existing validated profile; the
+repository supplies neither paths nor credential references or activation
+authority. See the [split configuration contract](../development/configuration.md).
+
 Separate shared service settings from per-project TOML profiles. A profile
 identifies the source-control adapter and repository, integration/release
 branches, Owner/Lead/implementer identities, separate workspace references,

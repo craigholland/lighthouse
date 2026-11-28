@@ -1,0 +1,14 @@
+# Synthetic portable definition: a participating repository would track this at .lighthouse/project.toml.
+version = 1
+project = "gamma"
+repository = "example-org/gamma"
+adapter = "github"
+
+[actors]
+owner = 301
+lead = 302
+implementer = 303
+
+[verification]
+directory = "."
+commands = ["python -m pytest -q tests"]

@@ -18,6 +18,7 @@ from lighthouse.adapters.codex.windows_session import (
     PrivateWindowsReview,
     WindowsReviewOwner,
 )
+from lighthouse.adapters.git_definition import approved_definition
 from lighthouse.adapters.github.cache import Cache
 from lighthouse.adapters.github.collection import GitHubCollector
 from lighthouse.adapters.github.dependency_evidence import Resolution
@@ -27,7 +28,12 @@ from lighthouse.adapters.sqlite.ledger import SQLiteLedger
 from lighthouse.application.coordinator import Bundle, Coordinator, Cycle
 from lighthouse.application.ledger import Intent
 from lighthouse.application.review_dispatch import ReviewInput, Stage, Target
-from lighthouse.configuration import load_configuration, profile_fingerprint
+from lighthouse.configuration import (
+    Configuration,
+    LocalBinding,
+    load_configuration,
+    profile_fingerprint,
+)
 from lighthouse.domain.workflow import Execution, Outcome, Project, State, Workflow
 from lighthouse.operator_status import render_status
 from lighthouse.review_evidence import capture, paths
@@ -81,7 +87,32 @@ def run_review(settings: Path, dispatch: str, *, resolve: Callable[[str], str] =
     } or (present and present != snapshot_fields) or type(raw["version"]) is not int or raw["version"] != 1:
         raise ValueError("invalid settings")
     issue, pr, ready_id = (_number(raw[k]) for k in ("issue", "pr", "readiness_event"))
-    configuration = load_configuration(_path(raw["service"]), [_path(raw["profile"])])
+    def windows_for(repository: str, review_workspace: str) -> PrivateWindowsReview:
+        return PrivateWindowsReview(
+            repository, _path(review_workspace), _path(raw["runtime"]), raw["runtime_sha256"],
+            _path(raw["git"]), _path(raw["codex_home"]), tuple(raw["environment"].items()),
+        )
+
+    def definition_for(binding: LocalBinding) -> bytes:
+        base = raw.get("base_revision")
+        if (not present or not isinstance(base, str) or re.fullmatch(r"[0-9a-f]{40}", base) is None
+                or not isinstance(raw["snapshot_sha256"], str) or not _ID.fullmatch(raw["snapshot_sha256"])
+                or (binding.repository, binding.project) != (raw["repository"], raw["profile_id"])):
+            raise ValueError("Split review requires exact registration and snapshot authority.")
+        paths(raw["changed_paths"])
+        paths(raw["context_paths"], guidance=True)
+        selected = windows_for(binding.repository, str(binding.review_workspace))
+        git_owner = WindowsReviewOwner(selected)
+        deadline = monotonic() + 8
+        return approved_definition(
+            lambda *args: git_owner.evidence_git(deadline, *args), repository=binding.repository,
+            workspace=selected.workspace, pin=binding.definition, base=base,
+        )
+
+    def selected_configuration() -> Configuration:
+        return load_configuration(_path(raw["service"]), [_path(raw["profile"])], definition=definition_for)
+
+    configuration = selected_configuration()
     profile, = configuration.projects
     if profile.repository != raw["repository"] or profile.project != raw["profile_id"]:
         raise ValueError("profile mismatch")
@@ -122,10 +153,7 @@ def run_review(settings: Path, dispatch: str, *, resolve: Callable[[str], str] =
         for entry in dependencies
     ):
         raise ValueError("dependency evidence unavailable")
-    windows = PrivateWindowsReview(
-        project.repository, _path(str(profile.review_workspace)), _path(raw["runtime"]),
-        raw["runtime_sha256"], _path(raw["git"]), _path(raw["codex_home"]), tuple(raw["environment"].items()),
-    )
+    windows = windows_for(project.repository, str(profile.review_workspace))
     windows.inputs()
     digest = sha256()
     maximum = MAX_RUNTIME_ARTIFACT_BYTES
@@ -198,6 +226,18 @@ def run_review(settings: Path, dispatch: str, *, resolve: Callable[[str], str] =
         )
         if snapshot_digest(snapshot) != raw["snapshot_sha256"]:
             raise ValueError("exact review snapshot changed")
+    def configuration_current() -> bool:
+        if profile.definition is None:
+            return True
+        try:
+            fresh = selected_configuration()
+            fresh_profile, = fresh.projects
+            return profile_fingerprint(fresh.service, fresh_profile) == project.profile
+        except (OSError, ValueError, RuntimeError, TypeError, KeyError):
+            return False
+
+    if not configuration_current():
+        raise ValueError("Selected configuration authority changed.")
     intake, publisher = resolve(ref1), resolve(ref2)
     if (intake == publisher or not intake or not publisher
             or any(not re.fullmatch(r"[!-~]{1,512}", value) for value in (intake, publisher))):
@@ -218,7 +258,11 @@ def run_review(settings: Path, dispatch: str, *, resolve: Callable[[str], str] =
                 or snapshot.decision is None or snapshot.decision.outcome not in {Outcome.REVIEW, Outcome.UNCHANGED}
                 or snapshot.decision.evidence[:1] != (target.head,)):
             return False
+        if not configuration_current():
+            return False
         facts, evidence = observe()
+        if not configuration_current():
+            return False
         candidate, pull = facts.candidate, facts.pull
         return (
             sha256(evidence.encode()).hexdigest() == proof and facts.hold is None
@@ -242,12 +286,19 @@ def run_review(settings: Path, dispatch: str, *, resolve: Callable[[str], str] =
         if sha256(execution_input.encode()).hexdigest() != proof:
             raise ValueError("review evidence changed")
 
+    review_context = {"request": execution_input, "snapshot": json.loads(snapshot) if snapshot else None}
+    if profile.definition is not None:
+        review_context["definition_policy"] = {
+            "approved": {"commit": profile.definition.commit, "sha256": profile.definition.sha256},
+            "proposed_head": target.head,
+            "rule": "A definition in the proposed diff is review evidence, not current policy.",
+        }
+
     dispatch_service = bind_review(
         project, ledger, PrivateRuntimeBinding(target, windows, model, publisher),
         current_authority=current, current_lead=lead, enqueue=lambda action: action(), structured=True,
         worker_context=(_INSTRUCTIONS, json.dumps(
-            {"request": execution_input, "snapshot": json.loads(snapshot) if snapshot else None},
-            ensure_ascii=False, separators=(",", ":"),
+            review_context, ensure_ascii=False, separators=(",", ":"),
         )), expected_event=event,
     )
     if view.attempt is not None and view.attempt.stage is Stage.PUBLISHING:
@@ -262,7 +313,11 @@ def run_review(settings: Path, dispatch: str, *, resolve: Callable[[str], str] =
         # delimit observation. Reconcile only the matched real receipt.
         def collect_receipt() -> Bundle:
             try:
+                if not configuration_current():
+                    return Bundle(held=True)
                 facts, refreshed = observe()
+                if not configuration_current():
+                    return Bundle(held=True)
             except (OSError, RuntimeError, ValueError):
                 return Bundle(held=True)
             review = facts.review

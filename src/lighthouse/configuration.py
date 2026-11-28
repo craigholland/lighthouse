@@ -6,14 +6,14 @@ import json
 import ntpath
 import re
 import tomllib
-from collections.abc import Iterable
-from dataclasses import asdict, dataclass
+from collections.abc import Callable, Iterable
+from dataclasses import asdict, dataclass, replace
 from hashlib import sha256
 from pathlib import Path, PureWindowsPath
 from typing import cast
 
 _TABLE = dict[str, object]
-_MAX_BYTES = 64 * 1024
+MAX_CONFIGURATION_BYTES = 64 * 1024
 
 
 class ConfigurationError(ValueError):
@@ -57,6 +57,26 @@ class Verification:
     commands: tuple[str, ...]
 
 
+@dataclass(frozen=True)
+class DefinitionPin:
+    """Exact operator-approved repository revision and blob digest."""
+
+    commit: str
+    sha256: str
+
+
+@dataclass(frozen=True, repr=False)
+class LocalBinding:
+    """Private registration inputs; none are portable policy overrides."""
+
+    project: str
+    repository: str
+    implementation_workspace: PureWindowsPath
+    review_workspace: PureWindowsPath
+    credential_ref: str
+    definition: DefinitionPin
+
+
 @dataclass(frozen=True, repr=False)
 class ProjectProfile:
     """One inactive project profile; no client, secret or workspace is opened."""
@@ -72,6 +92,7 @@ class ProjectProfile:
     credential_ref: str
     labels: Labels
     verification: Verification
+    definition: DefinitionPin | None = None
 
 
 @dataclass(frozen=True, repr=False)
@@ -87,8 +108,11 @@ def profile_fingerprint(service: ServiceSettings, profile: ProjectProfile) -> st
     values = asdict(profile)
     values["implementation_workspace"] = profile.implementation_workspace.as_posix()
     values["review_workspace"] = profile.review_workspace.as_posix()
+    if profile.definition is None:
+        del values["definition"]
+    identity = "lighthouse-profile-v2" if profile.definition is not None else "lighthouse-profile-v1"
     canonical = json.dumps(
-        {"format": "lighthouse-profile-v1", "service": asdict(service), "project": values},
+        {"format": identity, "service": asdict(service), "project": values},
         ensure_ascii=True, sort_keys=True, separators=(",", ":"),
     )
     return sha256(canonical.encode("ascii")).hexdigest()
@@ -97,8 +121,8 @@ def profile_fingerprint(service: ServiceSettings, profile: ProjectProfile) -> st
 def _read(path: Path) -> _TABLE:
     try:
         with path.open("rb") as stream:
-            raw = stream.read(_MAX_BYTES + 1)
-        if len(raw) <= _MAX_BYTES:
+            raw = stream.read(MAX_CONFIGURATION_BYTES + 1)
+        if len(raw) <= MAX_CONFIGURATION_BYTES:
             return tomllib.loads(raw.decode("utf-8"))
     except (OSError, ValueError):
         pass
@@ -232,7 +256,50 @@ def _profile(data: _TABLE) -> ProjectProfile:
     )
 
 
-def load_configuration(service: Path, projects: Iterable[Path]) -> Configuration:
+def _local_binding(data: _TABLE) -> LocalBinding:
+    _schema(data, "local binding", ("version", "project", "repository", "credential_ref", "workspaces", "definition"),
+            ("active",))
+    if data.get("active", False) is not False:
+        raise ConfigurationError("Unsupported activation policy.")
+    workspaces = _table(data, "workspaces")
+    _schema(workspaces, "workspaces", ("implementation", "review"))
+    definition = _table(data, "definition")
+    _schema(definition, "definition pin", ("commit", "sha256"))
+    return LocalBinding(
+        _text(data["project"], "project", r"[a-z0-9][a-z0-9-]*"),
+        _text(data["repository"], "repository", r"[A-Za-z0-9_][A-Za-z0-9_.-]*/[A-Za-z0-9_][A-Za-z0-9_.-]*"),
+        _workspace(workspaces["implementation"]), _workspace(workspaces["review"]),
+        _text(data["credential_ref"], "credential reference", r"ref:[A-Za-z][A-Za-z0-9_.-]{0,63}"),
+        DefinitionPin(_text(definition["commit"], "definition commit", r"[a-f0-9]{40}"),
+                      _text(definition["sha256"], "definition digest", r"[a-f0-9]{64}")),
+    )
+
+
+def _resolve(binding: LocalBinding, raw: bytes) -> ProjectProfile:
+    if (not isinstance(raw, bytes) or not raw or len(raw) > MAX_CONFIGURATION_BYTES or b"\0" in raw
+            or sha256(raw).hexdigest() != binding.definition.sha256):
+        raise ConfigurationError("Approved definition does not match its digest or format.")
+    try:
+        portable = tomllib.loads(raw.decode("utf-8"))
+    except (UnicodeError, ValueError):
+        raise ConfigurationError("Invalid portable definition TOML.") from None
+    _schema(portable, "portable definition", ("version", "project", "repository", "adapter", "actors", "verification"),
+            ("branches", "labels"))
+    if (portable["project"], portable["repository"]) != (binding.project, binding.repository):
+        raise ConfigurationError("Portable definition does not match local registration.")
+    # The layers are disjoint by schema. Resolve once through the legacy policy
+    # validator without precedence-based local overrides.
+    profile = _profile({
+        **portable, "credential_ref": binding.credential_ref, "workspaces": {
+            "implementation": str(binding.implementation_workspace), "review": str(binding.review_workspace),
+        },
+    })
+    return replace(profile, definition=binding.definition)
+
+
+def load_configuration(
+    service: Path, projects: Iterable[Path], *, definition: Callable[[LocalBinding], bytes] | None = None,
+) -> Configuration:
     """Read only explicit TOML files, then validate registrations and isolation."""
     settings = _service(_read(service))
     profiles: list[ProjectProfile] = []
@@ -240,7 +307,14 @@ def load_configuration(service: Path, projects: Iterable[Path]) -> Configuration
     repositories: set[str] = set()
     workspaces: list[PureWindowsPath] = []
     for path in projects:
-        profile = _profile(_read(path))
+        data = _read(path)
+        if type(data.get("version")) is int and data["version"] == 2:
+            if definition is None:
+                raise ConfigurationError("Approved definition source required.")
+            binding = _local_binding(data)
+            profile = _resolve(binding, definition(binding))
+        else:
+            profile = _profile(data)
         repo = profile.repository.casefold()
         if profile.project in project_ids or repo in repositories:
             raise ConfigurationError("Duplicate project or repository registration.")
