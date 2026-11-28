@@ -34,6 +34,8 @@ amendment; Craig merges before T09 receives its bounded assignment and approvals
   tasks, dependencies, acceptance, verification, and approval gates.
 - [Assisted interim release](development/interim-release.md): approved scope,
   manual operating boundary, T09 evidence and deferred automatic outcome.
+- [Assisted workflow checklist](development/assisted-workflow-checklist.md):
+  manual handoff, exact-head review, verification, merge and evidence.
 - [Work intake contract](development/work-intake.md): approved admission policy
   and label/Issue-field conventions selected under Craig's delegation.
 - [Dormant Codex review dispatch](development/review-dispatch.md): offline
