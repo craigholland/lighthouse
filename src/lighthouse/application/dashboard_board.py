@@ -48,6 +48,7 @@ class IssueEvidence:
     pull: PullEvidence | None = None
     reviews: tuple[ReviewEvidence, ...] = ()
     conflicted: bool = False
+    reviews_observed: bool = True
 
 
 @dataclass(frozen=True)
@@ -150,6 +151,8 @@ def classify(
         category, reason = projection
     elif verdict is Verdict.APPROVED:
         category, reason = Category.UNCLASSIFIED, "approval-without-verified-merge-readiness"
+    elif pull and pull.open and not pull.draft and not (issue and issue.reviews_observed):
+        category, reason = Category.UNCLASSIFIED, "review-metadata-unobserved"
     elif pull and pull.open and not pull.draft and complete:
         category, reason = Category.AWAITING_REVIEW, "provider-only"
     elif issue and issue.open:

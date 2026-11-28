@@ -95,7 +95,7 @@ class LocalConfiguration:
             profile.definition.sha256 if profile.definition else None,
             self.git.selected_base if profile.definition and self.git else None,
         )
-        return Registration(identity, profile_fingerprint(config.service, profile))
+        return Registration(identity, profile_fingerprint(config.service, profile), profile.labels.blocked)
 
     def activation(self) -> ActivationReceipt | None:
         """Return optional recorded evidence, not schema defaults or live authority."""

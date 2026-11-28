@@ -12,6 +12,13 @@ const observed = (time) => new Date(time).toLocaleString();
 const views = new Map(); // Only the server's bounded, explicitly selected projects.
 let generation = 0;
 let visible = null;
+let busy = false;
+let selectedCard = null;
+let selectedHead = null;
+let selectedBinding = null;
+let cardButtons = new Map();
+let cardAges = [];
+const dialog = byId("board-detail");
 
 function freshness(source, now) {
   const state = source?.state ?? "unavailable";
@@ -51,6 +58,12 @@ function qualify(view, previous, remote = false) {
     } else {
       output.github = previous.github;
     }
+  }
+  if (output.binding_unverified && previous.console) {
+    output.console = {
+      metrics: previous.console.metrics.map((metric) => metric.observed ? { ...metric, state: "stale" } : metric),
+      cards: previous.console.cards.map((card) => ({ ...card, stale: true, inspection: null })),
+    };
   }
   if (previous.inspection) output.inspection = remote || output.binding_unverified
     ? { ...previous.inspection, stale: true } : previous.inspection;
@@ -95,6 +108,7 @@ function render(view) {
   const roles = (project?.roster ?? []).map((r) => row(words(r.name), r.login ?? "#" + r.account_id));
   byId("roles").replaceChildren(...(roles.length ? roles : [row("Configuration", "Unavailable")]));
   renderGitHub(view);
+  renderBoard(view?.console);
   renderFreshness();
 }
 
@@ -128,6 +142,7 @@ function renderFreshness() {
   });
   byId("source-list").replaceChildren(...health);
   renderGitHubFreshness(view?.github);
+  renderBoardFreshness(view?.console);
 }
 
 const collections = [
@@ -222,10 +237,181 @@ function renderGitHub(view) {
   }
 }
 
+const stages = [
+  ["backlog", "Backlog"], ["implementation", "Implementation"], ["awaiting-review", "Awaiting review"],
+  ["changes-requested", "Changes requested"], ["awaiting-owner", "Awaiting owner"], ["completed", "Completed"],
+  ["unclassified", "Unclassified / needs attention"],
+];
+const explanations = {
+  "provider-only": "Observed on GitHub; no managed work is implied.",
+  "observed-open-issue": "Open issue; no later stage verified.",
+  "review-metadata-unobserved": "Current-head reviews not inspected.",
+  "provider-confirmed-pr-merge-only": "PR merge confirmed; no issue completion inferred.",
+  "approval-without-verified-merge-readiness": "Approval alone does not verify merge readiness.",
+  "insufficient-evidence": "Incomplete or unavailable evidence.",
+  "conflicting-evidence": "The observed sources disagree.",
+  "recorded-profile-binding-mismatch": "Recorded work belongs to an earlier profile binding.",
+  "unobserved-related-issue": "Related issue was not observed.",
+  "unlinked-pull-request": "No verified issue link.",
+  "stale-provider-evidence": "Provider evidence is stale.",
+};
+
+function make(tag, text, type) {
+  const element = document.createElement(tag);
+  if (text != null) element.textContent = text;
+  if (type) element.className = type;
+  return element;
+}
+
+function detailRow(label, value) {
+  return make("p", label + " · " + value);
+}
+
+function linkFor(value, label) {
+  const link = make("a", label);
+  link.href = value;
+  link.rel = "noreferrer";
+  return link;
+}
+
+function describe(card, now = Date.now()) {
+  if (card.stale || (card.observed && freshness({ state: "current", success: card.observed }, now) === "stale")) {
+    return "Stale · " + (explanations[card.reason] ?? words(card.reason));
+  }
+  return explanations[card.reason] ?? words(card.reason);
+}
+
+function currentCard() {
+  if (!selectedBinding || visible?.display_binding !== selectedBinding) return null;
+  return visible?.console?.cards.find((card) => card.key === selectedCard);
+}
+
+function renderBoardDetail(card) {
+  const content = byId("board-detail-data");
+  content.replaceChildren();
+  const button = byId("board-inspect");
+  button.disabled = busy || !card?.inspection || !!visible?.binding_unverified;
+  if (!card) {
+    show("board-detail-title", "No current resource");
+    show("board-detail-note", "This card is no longer observed in the selected project.");
+    return;
+  }
+  show("board-detail-title", (card.kind === "pull" ? "PR #" : "Issue #") + card.number + " · " + card.title);
+  show("board-detail-note", selectedHead !== card.head ? "Head changed. Prior review evidence is no longer attached."
+    : describe(card));
+  if (card.url) content.append(linkFor(card.url, "Open canonical GitHub resource"));
+  if (card.pull && card.kind !== "pull") {
+    const related = make("p");
+    related.append(linkFor(card.pull.url, "Related PR #" + card.pull.number));
+    content.append(related);
+  }
+  content.append(detailRow("Association", words(card.association)));
+  if (card.issue) {
+    content.append(detailRow("Issue status", card.issue.open ? "Open" : "Closed"));
+    if (card.issue.blocked === true) content.append(detailRow("Issue label", "Configured blocked label"));
+  }
+  if (card.pull) content.append(detailRow("PR status", card.pull.merged_at ? "Confirmed merge"
+    : !card.pull.open ? "Closed without confirmed merge" : card.pull.draft ? "Open draft" : "Open"));
+  if (card.pull?.issue && !card.issue) content.append(detailRow("Referenced issue", "#" + card.pull.issue + " (not observed)"));
+  if (card.head) content.append(detailRow("Observed PR head", card.head.slice(0, 12)));
+  if (card.recorded) content.append(detailRow("Last recorded ledger phase", words(card.recorded)));
+  if (card.owner_hold) content.append(detailRow("Known hold", "Owner attention (recorded)"));
+  if (card.cleanup) content.append(detailRow("Local cleanup", words(card.cleanup)));
+  if (card.remote) content.append(detailRow("Remote disposition", words(card.remote)));
+  if (card.review_state !== "not-applicable") content.append(detailRow("Review evidence", words(card.review_state)));
+  if (card.reviews.length) {
+    const reviews = make("ul", null, "data-list");
+    for (const review of card.reviews) {
+      const item = make("li");
+      item.append(linkFor(review.url, (review.login ?? "#" + review.actor) + " · " + words(review.verdict.toLowerCase())),
+                  make("span", review.current ? "Effective at observation" : "Historical / not effective"));
+      reviews.append(item);
+    }
+    content.append(reviews);
+  }
+}
+
+function renderBoard(model) {
+  cardButtons = new Map();
+  cardAges = [];
+  const board = byId("workflow-board");
+  const attention = byId("board-unclassified");
+  board.replaceChildren();
+  attention.replaceChildren();
+  const cards = model?.cards ?? [];
+  for (const [stage, label] of stages) {
+    const section = stage === "unclassified" ? attention : make("section", null, "board-column");
+    section.dataset.stage = stage;
+    const rows = cards.filter((card) => card.category === stage);
+    const title = make("h3", label);
+    title.append(make("span", String(rows.length)));
+    const stack = make("div", null, "card-stack");
+    for (const card of rows) {
+      const button = make("button", null, "workflow-card");
+      button.type = "button";
+      button.dataset.card = card.key;
+      const qualification = make("span", describe(card));
+      button.append(make("small", (card.kind === "pull" ? "PR #" : "Issue #") + card.number),
+                    make("strong", card.title), qualification);
+      button.addEventListener("click", () => {
+        selectedCard = card.key;
+        selectedHead = card.head;
+        selectedBinding = visible?.display_binding;
+        renderBoardDetail(currentCard());
+        dialog.showModal();
+      });
+      cardButtons.set(card.key, button);
+      cardAges.push([card, qualification]);
+      stack.append(button);
+    }
+    if (!rows.length) stack.append(make("p", "No observed items", "detail"));
+    section.append(title, stack);
+    if (stage !== "unclassified") board.append(section);
+  }
+  show("board-summary", cards.length ? "Last projected observations. Columns do not imply live agent activity."
+    : "No qualified cards observed. Local evidence is available without GitHub; use Refresh GitHub for remote evidence.");
+  if (dialog.open) renderBoardDetail(currentCard());
+}
+
+function renderBoardFreshness(model) {
+  const now = Date.now();
+  const metrics = (model?.metrics ?? []).map((metric) => {
+    const item = make("li");
+    const state = freshness({ state: metric.state, success: metric.observed }, now);
+    const value = metric.value == null ? "Unavailable" : (metric.complete ? "" : "At least ") + metric.value;
+    const count = make("strong", value);
+    count.dataset.state = state;
+    item.append(make("span", metric.name), count,
+                make("small", words(state) + " · " + metric.scope
+                  + (metric.observed ? " · " + observed(metric.observed) : "")));
+    return item;
+  });
+  byId("workflow-metrics").replaceChildren(...metrics);
+  for (const [card, label] of cardAges) label.textContent = describe(card, now);
+  const card = currentCard();
+  if (dialog.open && card && selectedHead === card.head) {
+    const reviewOld = card.review_observed && freshness({ state: "current", success: card.review_observed }, now) === "stale";
+    show("board-detail-note", describe(card, now) + (reviewOld ? " · Review observation is stale." : ""));
+  }
+}
+
+byId("board-close").addEventListener("click", () => dialog.close());
+dialog.addEventListener("close", () => {
+  (cardButtons.get(selectedCard) ?? byId("workflow-title")).focus();
+  selectedCard = null;
+  selectedHead = null;
+  selectedBinding = null;
+});
+byId("board-inspect").addEventListener("click", () => {
+  const card = currentCard();
+  if (!busy && card?.inspection) void inspect(card.inspection);
+});
+
 async function update(remote = false) {
   const selected = selector.value;
   if (!selected) return;
   const request = ++generation;
+  busy = true;
   const previous = views.get(selected);
   render(previous ?? null);
   refresh.disabled = true;
@@ -257,7 +443,11 @@ async function update(remote = false) {
     if (remote) show("github-message", "GitHub refresh failed. Prior evidence is stale.");
     show("message", display ? "Refresh failed. Showing stale evidence." : "Selected project could not be read.");
   } finally {
-    if (request === generation) refresh.disabled = false;
+    if (request === generation) {
+      busy = false;
+      refresh.disabled = false;
+      byId("board-inspect").disabled = !currentCard()?.inspection || !!visible?.binding_unverified;
+    }
   }
 }
 
@@ -278,13 +468,14 @@ async function start() {
   }
 }
 
-async function inspect() {
+async function inspect(target = remoteResource.value) {
+  if (busy) return;
   const selected = selector.value;
-  const target = remoteResource.value;
   const previous = views.get(selected);
   if (!previous?.display_binding || !/^(issues|pulls)\/[1-9][0-9]*$/.test(target)) return;
   const request = ++generation;
-  remoteInspect.disabled = true;
+  busy = true;
+  refresh.disabled = remoteRefresh.disabled = remoteInspect.disabled = byId("board-inspect").disabled = true;
   show("github-message", "Reading selected GitHub resource…");
   try {
     const result = await get("/api/projects/" + encodeURIComponent(selected) + "/github/" + target);
@@ -296,7 +487,13 @@ async function inspect() {
       show("github-message", "Selected binding changed. Refresh local and GitHub data.");
       return;
     }
-    if (!result.inspection) throw new Error("Selected resource unavailable");
+    if (!result.inspection) {
+      const display = qualify(result, previous);
+      views.set(selected, display);
+      render(display);
+      show("github-message", "Selected resource unavailable.");
+      return;
+    }
     const display = { ...qualify(result, previous), inspection: result.inspection };
     views.set(selected, display);
     render(display);
@@ -310,14 +507,20 @@ async function inspect() {
     render(display);
     show("github-message", "Selected resource unavailable.");
   } finally {
-    if (request === generation) remoteInspect.disabled = remoteResource.disabled;
+    if (request === generation) {
+      busy = false;
+      refresh.disabled = false;
+      remoteRefresh.disabled = !visible?.project;
+      remoteInspect.disabled = remoteResource.disabled;
+      byId("board-inspect").disabled = !currentCard()?.inspection || !!visible?.binding_unverified;
+    }
   }
 }
 
 selector.addEventListener("change", () => update());
 refresh.addEventListener("click", () => update());
 remoteRefresh.addEventListener("click", () => update(true));
-remoteInspect.addEventListener("click", inspect);
+remoteInspect.addEventListener("click", () => inspect());
 window.setInterval(renderFreshness, 1_000);
 window.addEventListener("focus", renderFreshness);
 document.addEventListener("visibilitychange", renderFreshness);
