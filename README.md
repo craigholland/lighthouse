@@ -118,8 +118,9 @@ the test, lint, and type checks and the clean-room install procedure.
 ## Read-only dashboard foundation
 
 The [dashboard query contract](docs/development/dashboard.md) describes the
-local read and evidence boundaries. This foundation does not yet ship a screen
-or collect GitHub inventory.
+local read and evidence boundaries. Start the foreground loopback overview
+with python -m lighthouse dashboard --settings and a private selection TOML.
+It shows selected local evidence; GitHub inventory is not collected yet.
 
 ## Offline configuration (T03)
 

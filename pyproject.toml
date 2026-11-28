@@ -17,6 +17,9 @@ dev = ["mypy==2.4.1", "pytest==9.2.0", "ruff==0.17.6"]
 where = ["src"]
 namespaces = false
 
+[tool.setuptools.package-data]
+lighthouse = ["dashboard_assets/index.html", "dashboard_assets/dashboard.css", "dashboard_assets/dashboard.js"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 

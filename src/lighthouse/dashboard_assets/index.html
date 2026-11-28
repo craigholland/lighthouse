@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Lighthouse · Operations</title>
+  <link rel="stylesheet" href="/dashboard.css">
+  <script defer src="/dashboard.js"></script>
+</head>
+<body>
+  <a class="skip" href="#overview">Skip to overview</a>
+  <aside class="rail" aria-label="Workspace">
+    <div class="brand"><span class="mark" aria-hidden="true">◈</span><div>Lighthouse<small>OPERATIONS CONSOLE</small></div></div>
+    <div class="rail-body">
+      <p class="eyebrow">WORKSPACE</p>
+      <a class="nav" href="#overview" aria-current="page"><span aria-hidden="true">▦</span> Overview</a>
+      <a class="nav secondary" href="#sources"><span aria-hidden="true">◉</span> Source health</a>
+    </div>
+    <p class="rail-foot"><span class="dot"></span> Loopback only<br><small>Stop the server with Ctrl+C.</small></p>
+  </aside>
+  <main id="overview">
+    <header class="mast">
+      <div><p class="eyebrow">WORKSPACE / OVERVIEW</p><h1>Project overview</h1><p class="sub">Inspect local project evidence without changing workflow state.</p></div>
+      <span class="badge">READ ONLY</span>
+    </header>
+    <section class="toolbar" aria-label="Project controls">
+      <div><label for="project">Selected project</label><select id="project" disabled><option>Loading selections…</option></select></div>
+      <p id="message" role="status" aria-live="polite">Loading dashboard…</p>
+      <button id="refresh" type="button" disabled>↻ Refresh local data</button>
+    </section>
+    <section class="overview-grid" aria-label="Selected project overview">
+      <article class="card"><p class="eyebrow">01 / IDENTITY</p><h2>Repository</h2><p class="value" id="repository">Unavailable</p><p class="detail" id="branches">No valid configuration yet.</p></article>
+      <article class="card"><p class="eyebrow">02 / ACTIVATION</p><h2>Recorded activation</h2><p class="value" id="activation">Unknown</p><p class="detail" id="activated-at">No matching activation receipt.</p></article>
+      <article class="card"><p class="eyebrow">03 / WORKFLOW</p><h2>Local ledger</h2><p class="value" id="ledger">Unavailable</p><p class="detail" id="hold">No recorded disposition available.</p></article>
+    </section>
+    <section class="detail-grid" aria-label="Operations detail">
+      <article class="card"><p class="eyebrow">PROJECT / ROLES</p><h2>Configured roster</h2>
+        <ul id="roles" class="data-list"><li>Configuration unavailable.</li></ul>
+        <p class="detail">Configured identities do not indicate availability or execution.</p>
+      </article>
+      <article class="card" id="sources"><p class="eyebrow">OBSERVABILITY / SOURCES</p><h2>Source health</h2>
+        <ul id="source-list" class="data-list"><li>No observation yet.</li></ul>
+        <p class="detail">GitHub inventory is unavailable in this release. No counts are inferred.</p>
+      </article>
+    </section>
+    <footer>LIGHTHOUSE <span>LOCAL WORKFLOW OBSERVATION</span></footer>
+  </main>
+</body>
+</html>

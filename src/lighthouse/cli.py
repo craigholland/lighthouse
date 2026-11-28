@@ -26,7 +26,17 @@ def main(argv: list[str] | None = None) -> int:
     review = commands.add_parser("review", allow_abbrev=False, help="run one already committed review")
     review.add_argument("--settings", required=True, type=Path)
     review.add_argument("--dispatch", required=True)
+    dashboard = commands.add_parser("dashboard", allow_abbrev=False, help="serve a read-only local dashboard")
+    dashboard.add_argument("--settings", required=True, type=Path, help="absolute private selection TOML path")
+    dashboard.add_argument("--port", type=int, default=0, help="loopback port; default selects a free port")
     args = parser.parse_args(argv)
+    if args.command == "dashboard":
+        from lighthouse.dashboard_server import run_dashboard
+
+        try:
+            run_dashboard(args.settings, args.port)
+        except (OSError, ValueError, RuntimeError, TypeError, KeyError):
+            parser.exit(2, "Lighthouse dashboard unavailable: check the private selection and local port.\n")
     if args.command == "review":
         from lighthouse.review_runner import run_review
 
