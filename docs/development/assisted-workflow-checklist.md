@@ -19,6 +19,18 @@ Authorized scope: <durable assignment link and bounded change>
 Verification: <exact commands or governing contract link>
 ```
 
+### Fictional same-PR revision example
+
+Illustration only. Every value below is fictional and grants no authority.
+
+```text
+Assignment: example/assisted-demo#4
+Operation: same-PR revision
+Revision target: https://github.com/example/assisted-demo/pull/7 @ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+Authorized scope: https://github.com/example/assisted-demo/issues/4 — clarify the glossary definition only.
+Verification: follow the fictional Issue's documentation check; report the tested head and result.
+```
+
 The handoff is a human message, not a receiver claim, verification receipt,
 or work order. Use a work-order marker only if the ledger actually issued one
 under the governing process. Missing authority or contradictory scope means stop.
