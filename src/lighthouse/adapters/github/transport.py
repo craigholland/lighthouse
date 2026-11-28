@@ -3,10 +3,14 @@
 import http.client
 import re
 from dataclasses import dataclass
-from time import monotonic
 from typing import Protocol
 from urllib.parse import parse_qsl, urlsplit
 
+from lighthouse.adapters.github.dashboard_deadline import (
+    DASHBOARD_LANE,
+    DashboardHTTPSConnection,
+    Lease,
+)
 from lighthouse.adapters.github.facts import API_VERSION
 
 ORIGIN = "https://api.github.com"
@@ -105,40 +109,43 @@ class HTTPSGet[ScopeType: ReadTarget]:
         }
         if etag:
             headers["If-None-Match"] = etag
-        deadline = monotonic() + timeout
+        if max_bytes is not None:
+            return DASHBOARD_LANE.run(timeout, lambda lease: self._dashboard_request(target, headers, max_bytes, lease))
         conn = http.client.HTTPSConnection("api.github.com", timeout=timeout)
         try:
-            if max_bytes is not None:
-                conn.connect()
-                left = deadline - monotonic()
-                if left <= 0:
-                    raise TimeoutError
-                if conn.sock is not None:
-                    conn.sock.settimeout(left)
             conn.request("GET", target, headers=headers)
-            wire = conn.sock if max_bytes is not None else None
-            if wire is not None:
-                left = deadline - monotonic()
-                if left <= 0:
-                    raise TimeoutError
-                wire.settimeout(left)
             with conn.getresponse() as response:
-                metadata = {k.lower(): v for k, v in response.getheaders()}
+                body = response.read(MAX_BODY + 1) if response.status == 200 else b""
+                return Response(response.status, {k.lower(): v for k, v in response.getheaders()}, body)
+        finally:
+            conn.close()
+
+    @staticmethod
+    def _dashboard_request(target: str, headers: dict[str, str], maximum: int, lease: Lease) -> Response:
+        """Read status, headers and body under the same independently enforced deadline."""
+        conn = DashboardHTTPSConnection(lease)
+        try:
+            conn.connect()
+            lease.remaining()
+            wire = conn.sock
+            if wire is None:
+                raise OSError("dashboard transport unavailable")
+            wire.settimeout(lease.remaining())
+            conn.request("GET", target, headers=headers)
+            wire.settimeout(lease.remaining())
+            with conn.getresponse() as response:
+                lease.remaining()
+                metadata = {key.lower(): value for key, value in response.getheaders()}
                 if response.status != 200:
                     return Response(response.status, metadata)
-                if max_bytes is None:
-                    return Response(response.status, metadata, response.read(MAX_BODY + 1))
                 body = bytearray()
-                while not response.isclosed() and len(body) < max_bytes:
-                    left = deadline - monotonic()
-                    if left <= 0:
-                        raise TimeoutError
-                    if wire is not None:
-                        wire.settimeout(left)
-                    chunk = response.read1(min(65536, max_bytes - len(body)))
+                while not response.isclosed() and len(body) < maximum:
+                    wire.settimeout(lease.remaining())
+                    chunk = response.read1(min(65536, maximum - len(body)))
                     if not chunk:
                         break
                     body.extend(chunk)
+                lease.remaining()
                 return Response(response.status, metadata, bytes(body), response.isclosed())
         finally:
             conn.close()

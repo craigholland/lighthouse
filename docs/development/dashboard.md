@@ -129,8 +129,13 @@ recorded work and repository/actor/head evidence.
 A single action allows at most 20 fixed GitHub GETs, three seconds per request,
 a shared ten-second monotonic deadline, 2,000,000 body bytes per page and
 8,000,000 aggregate. The open collections can read up to five 100-item pages.
-No retries, redirects, host fallback or durable cache are used. A timed-out,
-foreign or contradictory observation is not used as current evidence.
+No retries, redirects, host fallback or durable cache are used. Timeouts cover
+connection/TLS, response status/headers and body/framing, not just idle waits.
+Expiry interrupts the exact owned socket and discards any late result. An
+uncancellable OS DNS call may occupy the one dashboard transport slot until
+it returns; while occupied, another manual read fails without sending, and the
+expired call cannot open a socket or send a GET. A timed-out, foreign or
+contradictory observation is not used as current evidence.
 Definition currency compares a fresh branch revision with the existing pin
 using available local objects only; a changed or missing definition is never
 adopted from GitHub or a working tree. No fetch or profile change is implied.
