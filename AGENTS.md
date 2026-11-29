@@ -15,7 +15,12 @@
   [backend](src/backend/__ai__.md), [frontend](src/frontend/__ai__.md), and
   [development documentation](docs/development/__ai__.md) contracts describe
   the current provisional boundaries and their unresolved decisions.
-- Implementation is currently limited to the approved domain data types and
-  permission definitions. Directory scaffolding grants no further approval
-  of functionality, contracts, frameworks, or integrations. Archived
+- Python 3.15 is the minimum supported interpreter for all implementation work
+  unless Craig explicitly revises it. Use the root `pyproject.toml` and the
+  [development verification contract](docs/development/__ai__.md#verification-contract).
+  Do not substitute Python 3.14 or earlier verification.
+- Implementation is currently limited to the approved domain data types,
+  permission definitions, and Project models, CRUD service, and repository
+  Protocol. Directory scaffolding grants no further approval of functionality,
+  contracts, frameworks, or integrations. Archived
   Lighthouse-specific architectural decisions do not apply automatically.

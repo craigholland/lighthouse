@@ -6,8 +6,10 @@ to implement a domain model, service, interface, or integration.
 
 - [Craig Architecture](Craig-Architecture.md): dependency direction, responsibility
   boundaries, explicit wiring, state ownership, and incremental evolution.
-- [Python guidance](Craig-Architecture-Python.md): guidance for future approved
-  Python work; runtime and tool configuration remain undefined.
+- [Python guidance](Craig-Architecture-Python.md): Python architecture guidance;
+  the root [project metadata](../../../pyproject.toml) and
+  [development contract](../../development/__ai__.md#verification-contract)
+  define the approved runtime baseline and current verification.
 - [Planning and decomposition](Craig-Architecture-Planning-And-Decomposition.md):
   bounded work, integration ownership, and reviewable delivery.
 - [Local contract standard](Craig-Architecture-__ai__-Template.md): the sections
