@@ -65,7 +65,7 @@ and additional domain behavior are **not yet defined**.
 
 ## File Index
 
-| Path | Reserved responsibility |
+| Path | Responsibility |
 | --- | --- |
 | `domain/project.py` | Immutable project data. |
 | `domain/project_role.py` | Immutable project role data and declared permissions. |
