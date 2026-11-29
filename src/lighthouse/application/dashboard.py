@@ -102,6 +102,7 @@ class Registration:
 
     identity: ProjectIdentity
     fingerprint: str
+    blocked_label: str = "lighthouse:blocked"
 
 
 @dataclass(frozen=True)

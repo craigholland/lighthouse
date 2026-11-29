@@ -25,6 +25,7 @@ class Resource:
     issue: int | None = None
     author: int | None = None
     base: str | None = None
+    blocked: bool | None = None
 
 
 @dataclass(frozen=True)
@@ -35,6 +36,7 @@ class ResourceList:
     complete: bool
     resources: tuple[Resource, ...]
     scope: str
+    stale: bool = False
 
 
 @dataclass(frozen=True)
@@ -44,6 +46,7 @@ class IntegrationCurrency:
     observed: datetime
     revision: str
     state: str
+    stale: bool = False
 
 
 @dataclass(frozen=True)
@@ -80,3 +83,4 @@ class Inspection:
     association: str
     review_state: str
     reviews: tuple[Review, ...] = ()
+    stale: bool = False

@@ -59,7 +59,9 @@ def _association(text: object, repository: str) -> int | None:
     return number(int(match[2])) if match and match[1] == repository else None
 
 
-def _resource(row: dict[str, Any], repository: str, kind: str, expected: int | None = None) -> Resource:
+def _resource(
+    row: dict[str, Any], repository: str, kind: str, expected: int | None = None, *, blocked_label: str = "",
+) -> Resource:
     item = number(row.get("number"))
     if ((expected is not None and item != expected)
             or row.get("url") != f"{ORIGIN}/repos/{repository}/{kind}/{item}"
@@ -70,7 +72,12 @@ def _resource(row: dict[str, Any], repository: str, kind: str, expected: int | N
     if kind == "issues":
         if "pull_request" in row:
             raise Held("invalid-provider-evidence")
-        return Resource(item, title, f"https://github.com/{repository}/issues/{item}", opened)
+        labels = row.get("labels")
+        blocked = None
+        if isinstance(labels, list) and all(isinstance(label, dict) and isinstance(label.get("name"), str)
+                                           for label in labels):
+            blocked = any(label["name"].casefold() == blocked_label.casefold() for label in labels)
+        return Resource(item, title, f"https://github.com/{repository}/issues/{item}", opened, blocked=blocked)
     base = object_row(row.get("base"))
     if (object_row(base.get("repo")).get("full_name") != repository or not isinstance(base.get("ref"), str)
             or not re.fullmatch(r"[A-Za-z0-9_.\-/]{1,250}", base["ref"]) or type(row.get("draft")) is not bool):
@@ -85,8 +92,8 @@ def _resource(row: dict[str, Any], repository: str, kind: str, expected: int | N
                     base["ref"])
 
 
-def _records(rows: tuple[dict[str, Any], ...], repository: str, kind: str, opened: bool) -> tuple[Resource, ...]:
-    current = tuple(_resource(row, repository, kind) for row in rows
+def _records(rows: tuple[dict[str, Any], ...], profile: Registration, kind: str, opened: bool) -> tuple[Resource, ...]:
+    current = tuple(_resource(row, profile.identity.repository, kind, blocked_label=profile.blocked_label) for row in rows
                     if kind != "issues" or "pull_request" not in row)
     if len({item.number for item in current}) != len(current) or any(item.open != opened for item in current):
         raise Held("contradictory-provider-evidence")
@@ -147,7 +154,7 @@ class DashboardGitHub:
             try:
                 ordering = {"sort": "updated", "direction": "desc"} if key == "merged" else {}
                 items = action.pages(suffix, limit, state=state, **ordering)
-                full = _records(items.rows, profile.identity.repository, suffix[1:], state == "open")
+                full = _records(items.rows, profile, suffix[1:], state == "open")
                 if key == "merged":
                     opened = {p.number for p in outcomes["pulls"].resources} if "pulls" in outcomes else set()
                     if opened & {p.number for p in full}:
@@ -178,7 +185,7 @@ class DashboardGitHub:
         kind, target = known
         path = f"/{kind}/{target}"
         raw = action.detail(path)
-        resource = _resource(raw, profile.identity.repository, kind, target)
+        resource = _resource(raw, profile.identity.repository, kind, target, blocked_label=profile.blocked_label)
         if kind == "issues":
             return Inspection(resource, clock(), "provider-only", "not-applicable")
         lead = next(item.account_id for item in profile.identity.roster if item.name == "lead")

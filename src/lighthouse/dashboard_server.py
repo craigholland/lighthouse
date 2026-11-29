@@ -169,9 +169,11 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 except Held:
                     view["inspection"] = None
                     view["inspection_error"] = "resource-unavailable"
+                view["console"] = asdict(server.remote.projection(key, selected, server.clock()))
                 return self._json(view)
             if matched[2]:
                 view["github"] = asdict(server.remote.inventory(key, selected, server.clock))
+            view["console"] = asdict(server.remote.projection(key, selected, server.clock()))
         except Held:
             self.send_error(409)
             return

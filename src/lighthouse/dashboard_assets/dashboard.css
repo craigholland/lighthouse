@@ -74,3 +74,39 @@ footer span { font-weight: 400; }
 .detail-controls { margin-top: 18px; }
 .inspection { overflow-wrap: anywhere; }
 .inspection p { margin-bottom: 8px; }
+
+.workflow { margin-top: 24px; padding: 20px; border: 1px solid var(--stroke); border-radius: 15px; background: #141b29; }
+.workflow-head, .dialog-head { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; }
+.workflow-head h2 { margin-bottom: 8px; font-size: 23px; letter-spacing: -.02em; }
+.metric-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); padding: 0; gap: 10px; list-style: none; margin: 16px 0 18px; }
+.metric-grid li { background: #1b2536; border: 1px solid var(--stroke); border-radius: 10px; padding: 11px; min-width: 0; }
+.metric-grid strong, .metric-grid small, .metric-grid span { display: block; overflow-wrap: anywhere; }
+.metric-grid strong { margin: 4px 0; font-size: 20px; }
+.metric-grid span { color: var(--muted); font-size: 12px; min-height: 2.5em; }
+.metric-grid small { font-size: 10px; color: var(--muted); line-height: 1.35; }
+.board-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 9px; }
+.board-column, .attention { background: #151e2d; padding: 10px; border: 1px solid var(--stroke); border-top: 2px solid #587997; border-radius: 9px; min-width: 0; }
+.board-column h3, .attention h3 { margin: 0 0 9px; font-size: 12px; min-height: 2em; display: flex; gap: 6px; justify-content: space-between; align-items: baseline; }
+.board-column h3 span, .attention h3 span { color: var(--muted); }
+.board-column[data-stage="completed"] { border-top-color: #68ac90; }
+.board-column[data-stage="changes-requested"], .attention { border-top-color: #b99762; }
+.board-column .detail, .attention .detail { font-size: 11px; }
+.attention { margin-top: 12px; }
+.attention .card-stack { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.card-stack { display: grid; gap: 8px; }
+.workflow-card { width: 100%; text-align: left; border: 1px solid #3f5067; border-radius: 8px; background: #263347; padding: 9px; color: var(--ink); min-width: 0; cursor: pointer; }
+.workflow-card:hover { background: #314561; }
+.workflow-card > * { display: block; overflow-wrap: anywhere; }
+.workflow-card strong { margin: 4px 0; font-size: 12px; line-height: 1.38; }
+.workflow-card small { font-size: 10px; color: var(--accent); }
+.workflow-card span { color: var(--muted); font-size: 11px; line-height: 1.35; }
+dialog { width: min(660px, calc(100% - 30px)); max-height: 84vh; overflow: auto; padding: 22px; border: 1px solid #465f7b; border-radius: 12px; background: #192437; color: var(--ink); }
+dialog::backdrop { background: #0a1020cc; }
+dialog button { border: 1px solid #536981; background: #253b51; color: var(--ink); border-radius: 8px; padding: 8px 12px; }
+dialog button:disabled { opacity: .55; }
+dialog p { overflow-wrap: anywhere; }
+#board-detail-data p { margin: 12px 0; }
+#github-refresh { background: #34576e; }
+@media (max-width: 1280px) { .board-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 1020px) { .metric-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 700px) { .metric-grid, .attention .card-stack { grid-template-columns: repeat(2, minmax(0, 1fr)); } .board-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

@@ -144,3 +144,34 @@ The UI keeps bounded last-success memory per selected project, verified
 binding and source and uses the original observation times after failure.
 Reading local sources or switching projects does not refresh GitHub. Neither
 the live provider nor any actual credential is used in author verification.
+
+
+## Workflow board and details
+
+The application assembles six qualified workflow categories and a separate
+Unclassified area from selected local/remote observations. Columns describe
+last observed or recorded evidence only. A row can show a provider-confirmed
+PR merge without claiming completion of a related issue that was not observed.
+Unlinked PRs and ambiguous associations retain their actual identities.
+Blocked labels count observed open issues bearing the configured label and
+are separate from holds on the current existing ledger record.
+
+Enter or Space opens a focused card, and Escape or Close returns focus to
+that card when still present. This does not read GitHub. Use the explicit
+Inspect on GitHub button to read an already-observed resource. An uninspected
+or changed-head PR has unknown review evidence, not a verified empty review
+set. Exact-head successful inspection can enrich a card; older or conflicting
+evidence remains qualified. There is no per-card sweep.
+
+The server retains already observed display data in memory for the explicit
+project and verified binding, with at most 16 detail observations per project.
+A new binding discards earlier data; a failed refresh retains its original
+timestamps as stale, and a missing resource does not retain an attached
+inspection. The browser ages display labels locally without reading a source.
+This is not a registry, runtime, or workflow mutation. After reviewed delivery,
+an operator-selected real-data check remains separate before feature acceptance.
+
+A newer matching Issue inspection can update its card title, state and label
+without changing the earlier inventory totals. Observed closure is not proof
+of completion. Failed reinspection qualifies only the affected card and its
+retained historical detail as stale and reports the error inside the dialog.
