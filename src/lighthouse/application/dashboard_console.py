@@ -169,6 +169,7 @@ def assemble(
         if resource.issue is not None and resource.issue in issues:
             by_issue.setdefault(resource.issue, []).append((resource, source))
     by_pull_detail = {detail.resource.number: detail for detail in inspections if detail.resource.head is not None}
+    by_issue_detail = {detail.resource.number: detail for detail in inspections if detail.resource.head is None}
     claimed: set[int] = set()
     cards: list[Card] = []
 
@@ -185,13 +186,22 @@ def assemble(
 
     issue_ids = issues.keys() | ({work.issue} if work else set())
     for number in sorted(issue_ids):
-        issue, saved = issues.get(number), work if work and work.issue == number else None
+        listed, saved = issues.get(number), work if work and work.issue == number else None
+        issue = listed
+        inspected_issue = by_issue_detail.get(number)
+        if (listed and inspected_issue and inventory.issues and inspected_issue.resource.url == listed.url
+                and inspected_issue.observed >= inventory.issues.observed):
+            issue = inspected_issue.resource
+        else:
+            inspected_issue = None
         candidates = by_issue.get(number, [])
         pull, pull_source = candidates[0] if len(candidates) == 1 else (None, None)
-        observed = inventory.issues.observed if issue and inventory.issues else local.ledger_source.success
+        observed = (inspected_issue.observed if inspected_issue else
+                    inventory.issues.observed if issue and inventory.issues else local.ledger_source.success)
         if observed and pull_source:
             observed = min(observed, pull_source.observed)
-        issue_stale = bool(issue and source_state(inventory.issues) is Currency.STALE)
+        issue_stale = (_state(inspected_issue.observed, now, inspected_issue.stale) is Currency.STALE
+                       if inspected_issue else bool(issue and source_state(inventory.issues) is Currency.STALE))
         provider_stale = issue_stale or bool(pull and source_state(pull_source) is Currency.STALE)
         detail, review_current, review_state, disagreement = review_for(pull, provider_stale)
         conflict = len(candidates) > 1 or disagreement or bool(pull and pull.number in conflicts)
@@ -201,6 +211,9 @@ def assemble(
         ))
         category, reason = _qualify_issue(issue, pull, saved, detail, lead=roles["lead"], complete=complete,
                                           stale=provider_stale, review_current=review_current, conflict=conflict)
+        if (inspected_issue and listed and listed.open and issue and not issue.open and not provider_stale
+                and category is Category.UNCLASSIFIED and reason == "insufficient-evidence"):
+            reason = "issue-closed-since-inventory"
         if pull:
             claimed.add(pull.number)
         managed = (saved and saved.binding_matches and pull and saved.pull == pull.number
@@ -213,7 +226,7 @@ def assemble(
             f"issue-{number}", category, reason, issue.title if issue else f"Issue #{number}",
             "issue", number, issue.url if issue else identity.issue_url(number), issue, pull, association,
             pull.head if pull else None, review_state, _public_reviews(detail, review_current), observed,
-            provider_stale or bool(saved and local.ledger_source.state is Currency.STALE),
+            provider_stale or bool(detail and not review_current) or bool(saved and local.ledger_source.state is Currency.STALE),
             saved.outcome if saved else None, bool(saved and saved.owner_hold),
             ledger.cleanup if saved and ledger else None, ledger.remote if saved and ledger else None, inspection,
             detail.observed if detail else None,

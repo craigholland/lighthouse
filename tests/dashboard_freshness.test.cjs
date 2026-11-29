@@ -71,6 +71,11 @@ function browser(initial) {
     clickBoardInspect(value) { queue.push(value); get("board-inspect").click(); return new Promise(setImmediate); },
     changeBinding(key, value) { get("project").value = key; queue.push(value); return get("project").change(); },
     dialogOpen() { return get("board-detail").open; },
+    modalContents() {
+      const text = (el) => el.textContent + el.children.map(text).join(" ");
+      return text(get("board-detail-data"));
+    },
+    unclassifiedText(index) { return get("board-unclassified").children[1].children[index].children[2].textContent; },
     closeBoard() { get("board-close").click(); },
     focusedCard() { return events.focused?.dataset.card; },
     metric(index) { return get("github-metrics").children[index].children[1].textContent; },
@@ -195,4 +200,35 @@ test("typed board opens and closes a card, preserves changed-head warnings, and 
   assert.match(page.text("board-detail-note"), /Head changed/);
   await page.changeBinding("alpha", response("alpha", "second", { console: { metrics: [], cards: [card] } }));
   assert.match(page.text("board-detail-note"), /no longer observed/);
+});
+
+
+test("rejected modal reinspection immediately ages only its saved evidence and explains the failure", async () => {
+  const first = {
+    key: "pull-8", category: "unclassified", kind: "pull", number: 8, title: "Observed fixture",
+    reason: "approval-without-verified-merge-readiness", association: "unlinked",
+    review_state: "approved-without-verified-merge-readiness", head: "a".repeat(40),
+    inspection: "pulls/8", observed: good.observed, review_observed: good.observed,
+    reviews: [{ number: 8, actor: 102, verdict: "APPROVED", current: true, url: "https://github.com/example/alpha/pull/8" }],
+  };
+  const other = { ...first, number: 9, key: "pull-9", inspection: "pulls/9", title: "Unrelated fresh fixture" };
+  const model = response("alpha", "first", { console: { metrics: [], cards: [first, other] } });
+  const page = browser(model);
+  await page.ready();
+  page.clickCard();
+  assert.match(page.modalContents(), /Effective at observation/);
+  await page.clickBoardInspect(new Error("synthetic transport failure"));
+  assert.equal(page.dialogOpen(), true);
+  assert.match(page.text("board-detail-note"), /Inspection failed.*Stale/);
+  assert.match(page.modalContents(), /Historical \/ not effective/);
+  assert.doesNotMatch(page.modalContents(), /Effective at observation/);
+  assert.doesNotMatch(page.unclassifiedText(1), /Stale/);
+  await page.refresh(model);
+  assert.match(page.text("board-detail-note"), /Inspection failed.*Stale/);
+  await page.clickBoardInspect({ ...model, inspection: {
+    resource: { number: 8, title: "Observed fixture", url: "https://github.com/example/alpha/pull/8" },
+    observed: good.observed, association: "unlinked", review_state: "unknown", reviews: [],
+  } });
+  assert.doesNotMatch(page.text("board-detail-note"), /Inspection failed|Stale/);
+  assert.match(page.modalContents(), /Effective at observation/);
 });

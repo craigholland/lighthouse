@@ -158,3 +158,59 @@ def test_http_caches_only_same_binding_observations_without_auto_inspection(tmp_
         assert cached["console"]["metrics"][0]["observed"] == fresh["console"]["metrics"][0]["observed"]
         assert len(wire.calls) == 14
     assert not (tmp_path / "alpha.sqlite").exists() and not (tmp_path / "beta.sqlite").exists()
+
+
+def test_http_issue_inspection_overlays_matching_card_but_not_inventory_totals(tmp_path: Path) -> None:
+    from test_dashboard_github import BASE, resource
+
+    from lighthouse.adapters.github.transport import Response
+
+    class Changes(Wire):
+        def get(self, url, **settings):
+            if url == f"{BASE}/issues/9":
+                self.calls.append((url, settings["timeout"], settings["max_bytes"]))
+                item = resource("issues", 9, "closed", title="Retitled and closed",
+                                labels=[{"name": "lighthouse:blocked"}])
+                return Response(200, {}, json.dumps(item).encode())
+            return super().get(url, **settings)
+
+    alpha, beta = load_selection(selection(tmp_path))
+    source = Changes()
+    provider = DashboardGitHub(lambda _: TOKEN, lambda *args: source)
+    with running((replace(alpha, github_read_ref=REF), beta), github=provider) as server:
+        href = "/api/projects/alpha/github"
+        before = json.loads(request(server, href, headers=HEADER)[2])
+        after = json.loads(request(server, href + "/issues/9", headers=HEADER)[2])
+        assert after["inspection"]["resource"]["open"] is False
+        old = next(c for c in before["console"]["cards"] if c["key"] == "issue-9")
+        new = next(c for c in after["console"]["cards"] if c["key"] == "issue-9")
+        assert old["category"] == "backlog" and old["issue"]["open"]
+        assert new["category"] == "unclassified" and new["reason"] == "issue-closed-since-inventory"
+        assert new["issue"]["open"] is False and new["issue"]["blocked"] is True
+        assert new["title"] == "Retitled and closed"
+        assert before["console"]["metrics"] == after["console"]["metrics"]
+        viewed = json.loads(request(server, href.removesuffix("/github"), headers=HEADER)[2])
+        assert viewed["console"] == after["console"] and len(source.calls) == 6
+
+
+def test_failed_pr_reinspection_returns_only_affected_card_as_historical(tmp_path: Path) -> None:
+    alpha, beta = load_selection(selection(tmp_path))
+    source = Wire()
+    provider = DashboardGitHub(lambda _: TOKEN, lambda *args: source)
+    with running((replace(alpha, github_read_ref=REF), beta), github=provider) as server:
+        href = "/api/projects/alpha/github"
+        request(server, href, headers=HEADER)
+        target = href + "/pulls/8"
+        before = json.loads(request(server, target, headers=HEADER)[2])
+        source.mode = "rate-limit"
+        failed = json.loads(request(server, target, headers=HEADER)[2])
+        assert failed["inspection"] is None and failed["inspection_error"] == "resource-unavailable"
+        old = next(c for c in before["console"]["cards"] if c["key"] == "issue-7")
+        new = next(c for c in failed["console"]["cards"] if c["key"] == "issue-7")
+        assert old["reviews"][0]["current"] and not old["stale"]
+        assert new["stale"] and new["review_state"] == "historical-review-evidence"
+        assert not any(r["current"] for r in new["reviews"])
+        assert old["review_observed"] == new["review_observed"]
+        def others(result):
+            return [c for c in result["console"]["cards"] if c["key"] != "issue-7"]
+        assert others(before) == others(failed)

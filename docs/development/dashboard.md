@@ -170,3 +170,8 @@ timestamps as stale, and a missing resource does not retain an attached
 inspection. The browser ages display labels locally without reading a source.
 This is not a registry, runtime, or workflow mutation. After reviewed delivery,
 an operator-selected real-data check remains separate before feature acceptance.
+
+A newer matching Issue inspection can update its card title, state and label
+without changing the earlier inventory totals. Observed closure is not proof
+of completion. Failed reinspection qualifies only the affected card and its
+retained historical detail as stale and reports the error inside the dialog.

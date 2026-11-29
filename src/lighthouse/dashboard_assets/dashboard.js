@@ -27,7 +27,7 @@ function freshness(source, now) {
   return now - success >= 300_000 ? "stale" : state;
 }
 
-function qualify(view, previous, remote = false) {
+function qualify(view, previous, remote = false, successfulInspection = null) {
   if (!previous?.display_binding || (view?.display_binding && view.display_binding !== previous.display_binding)) return view;
   if (!view?.display_binding) {
     // No proof of the current binding: show only old evidence, never combine it with new data.
@@ -67,6 +67,14 @@ function qualify(view, previous, remote = false) {
   }
   if (previous.inspection) output.inspection = remote || output.binding_unverified
     ? { ...previous.inspection, stale: true } : previous.inspection;
+  if (output.console && previous.console) {
+    const priorFailures = new Map(previous.console.cards.filter((card) => card.inspection_failed).map((card) => [card.key, card]));
+    output.console = { ...output.console, cards: output.console.cards.map((card) => {
+      const prior = priorFailures.get(card.key);
+      return prior && prior.head === card.head && prior.inspection === card.inspection
+        && card.inspection !== successfulInspection ? staleInspection(card) : card;
+    }) };
+  }
   return output;
 }
 
@@ -254,6 +262,7 @@ const explanations = {
   "unobserved-related-issue": "Related issue was not observed.",
   "unlinked-pull-request": "No verified issue link.",
   "stale-provider-evidence": "Provider evidence is stale.",
+  "issue-closed-since-inventory": "Issue closed since inventory; completion is not verified.",
 };
 
 function make(tag, text, type) {
@@ -286,6 +295,10 @@ function currentCard() {
   return visible?.console?.cards.find((card) => card.key === selectedCard);
 }
 
+function inspectionNote(card, now = Date.now()) {
+  return (card.inspection_failed ? "Inspection failed. Showing last recorded evidence. " : "") + describe(card, now);
+}
+
 function renderBoardDetail(card) {
   const content = byId("board-detail-data");
   content.replaceChildren();
@@ -297,8 +310,9 @@ function renderBoardDetail(card) {
     return;
   }
   show("board-detail-title", (card.kind === "pull" ? "PR #" : "Issue #") + card.number + " · " + card.title);
-  show("board-detail-note", selectedHead !== card.head ? "Head changed. Prior review evidence is no longer attached."
-    : describe(card));
+  show("board-detail-note", selectedHead !== card.head ? (card.inspection_failed ? "Inspection failed. " : "")
+    + "Head changed. Prior review evidence is no longer attached."
+    : inspectionNote(card));
   if (card.url) content.append(linkFor(card.url, "Open canonical GitHub resource"));
   if (card.pull && card.kind !== "pull") {
     const related = make("p");
@@ -391,7 +405,7 @@ function renderBoardFreshness(model) {
   const card = currentCard();
   if (dialog.open && card && selectedHead === card.head) {
     const reviewOld = card.review_observed && freshness({ state: "current", success: card.review_observed }, now) === "stale";
-    show("board-detail-note", describe(card, now) + (reviewOld ? " · Review observation is stale." : ""));
+    show("board-detail-note", inspectionNote(card, now) + (reviewOld ? " · Review observation is stale." : ""));
   }
 }
 
@@ -468,6 +482,20 @@ async function start() {
   }
 }
 
+function staleInspection(card) {
+  return {
+    ...card, stale: true, inspection_failed: true,
+    review_state: card.reviews.length ? "historical-review-evidence" : card.review_state,
+    reviews: card.reviews.map((review) => ({ ...review, current: false })),
+  };
+}
+
+function markFailedInspection(view, target) {
+  if (!view?.console) return view;
+  const cards = view.console.cards.map((card) => card.inspection === target ? staleInspection(card) : card);
+  return { ...view, console: { ...view.console, cards } };
+}
+
 async function inspect(target = remoteResource.value) {
   if (busy) return;
   const selected = selector.value;
@@ -488,13 +516,13 @@ async function inspect(target = remoteResource.value) {
       return;
     }
     if (!result.inspection) {
-      const display = qualify(result, previous);
+      const display = markFailedInspection(qualify(result, previous), target);
       views.set(selected, display);
       render(display);
       show("github-message", "Selected resource unavailable.");
       return;
     }
-    const display = { ...qualify(result, previous), inspection: result.inspection };
+    const display = { ...qualify(result, previous, false, target), inspection: result.inspection };
     views.set(selected, display);
     render(display);
     show("github-message", "Selected resource observed.");
@@ -502,7 +530,9 @@ async function inspect(target = remoteResource.value) {
     if (request !== generation) return;
     const same = previous.inspection && previous.inspection.resource.number === Number(target.split("/")[1])
       && previous.inspection.resource.url.includes(target.startsWith("issues") ? "/issues/" : "/pull/");
-    const display = { ...previous, inspection: same ? { ...previous.inspection, stale: true } : null };
+    const display = markFailedInspection({
+      ...previous, inspection: same ? { ...previous.inspection, stale: true } : null,
+    }, target);
     views.set(selected, display);
     render(display);
     show("github-message", "Selected resource unavailable.");
