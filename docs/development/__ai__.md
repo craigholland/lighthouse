@@ -33,8 +33,9 @@ documentation depends on no application runtime or toolchain.
 
 ## Public API / Key Exports
 
-**Not yet defined.** There is no application API, messaging protocol, schema,
-runtime verification suite, or implementation plan in this footprint.
+Application APIs, messaging protocols, schemas, and integrated application
+verification are **not yet defined**. The backend contract owns the current
+domain data types, permission definitions, and focused checks.
 
 ## File Index
 
@@ -44,7 +45,7 @@ runtime verification suite, or implementation plan in this footprint.
 
 ## Known Gaps / Future-State Notes
 
-New application requirements and implementation decisions are **not yet defined**.
+Requirements beyond the initial domain foundation are **not yet defined**.
 The API boundary, database/SQLite ownership split, integrations, runtime,
 configuration formats, and application verification await later approved work.
 
@@ -69,6 +70,16 @@ For a committed task PR, also run:
 ```powershell
 git diff --check origin/development...HEAD
 ```
+
+For the initial domain data types and permission definitions, use the existing
+Python interpreter and standard-library test runner from the repository root:
+
+```powershell
+python -m unittest discover -s tests -p "test_domain.py" -v
+```
+
+This checks pure domain construction and invariants, not application integration
+or live infrastructure. No test framework installation is required.
 
 Check internal links in active Markdown documents, requested tracked directory
 paths, standards against their pinned sources and documented adaptations, and
