@@ -10,5 +10,11 @@
 - New implementation work requires newly approved requirements.
 - Craig remains Project Owner and retains merge authority. Codex remains Lead
   Engineer and Dot remains Implementation Engineer until formally revised.
-- Follow Craig Architecture for new code. Archived Lighthouse-specific
-  architectural decisions do not apply automatically.
+- Read the [Craig Architecture standards](docs/architecture/standards/README.md)
+  and the nearest applicable `__ai__.md` before future work. The
+  [backend](src/backend/__ai__.md), [frontend](src/frontend/__ai__.md), and
+  [development documentation](docs/development/__ai__.md) contracts describe
+  the current provisional boundaries and their unresolved decisions.
+- The new implementation has not begun. Directory scaffolding is not approval
+  of functionality, contracts, frameworks, or integrations. Archived
+  Lighthouse-specific architectural decisions do not apply automatically.
