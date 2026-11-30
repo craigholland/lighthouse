@@ -3,11 +3,15 @@
 Lighthouse is an in-development workspace for communication and coordination
 between independent AI development agents. Its first desktop UI provides a
 persistent Workspace sidebar, Projects from an existing SQLite database and a
-Project details view. Add Project, Agents and Settings are placeholders.
+Project details view. Projects, Agents and Settings form a collapsible Workspace
+accordion. Add Project and Agents remain placeholders; Settings includes a Repo
+Account overview and a GitHub-only form shell with authorization/saving disabled.
 
 The UI and HTTP API are **read-only**. Existing ProjectService CRUD and its domain
 and repository contracts remain intact. No GitHub connection, Agent Registry,
-messaging, creation form or automatic orchestration is implemented yet.
+messaging, Project creation form or automatic orchestration is implemented yet.
+The optional Repo Account label is an unsaved local draft. Cancel discards it;
+no account is discovered, authenticated or registered by this interface.
 
 ## Run locally
 

@@ -1,6 +1,7 @@
-type Name = 'beacon' | 'projects' | 'agents' | 'settings' | 'plus' | 'external';
+type Name = 'beacon' | 'projects' | 'agents' | 'settings' | 'plus' | 'external' | 'chevron';
 
 const paths: Record<Name, string> = {
+  chevron: 'M9 5l7 7-7 7',
   beacon: 'M9 21h6M10 21l1-10h2l1 10M9 11h6M10 8V5h4v3M12 2v1M4 5l3 2M20 5l-3 2M3 10h4M21 10h-4',
   projects: 'M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v10H3Z',
   agents: 'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M16 3a4 4 0 0 1 0 8M22 21v-2a4 4 0 0 0-3-3.87M13 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0',

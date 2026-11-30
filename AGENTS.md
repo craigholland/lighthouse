@@ -21,7 +21,10 @@
   Do not substitute Python 3.14 or earlier verification.
 - The approved UI stack is React/TypeScript, Tailwind CSS 4, Vite and Tauri 2,
   with a separate loopback FastAPI process. Keep the UI and two Project GET
-  endpoints read-only. Add Project, Agents and Settings remain placeholders.
+  endpoints read-only. Add Project and Agents remain placeholders. Settings
+  includes Repo Account navigation and a local-only form shell: no registered
+  accounts, GitHub authorization, saving or persistence. Do not enable its
+  Connect GitHub or Save Account controls without a separately approved increment.
 - Preserve the domain, Project models, ProjectService and repository Protocol.
   UI queries select an explicit existing database, read-only SQLite, and no
   schema initialization. Open, use and close each connection on one request

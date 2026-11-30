@@ -43,13 +43,17 @@ describe('Workspace', () => {
     const user = userEvent.setup();
     render(<App />);
     await screen.findByRole('heading', { name: alpha.name });
-    for (const [button, title] of [['Agents', 'Agent Registry'], ['Settings', 'Settings'], ['Add Project', 'Add Project']]) {
+    for (const [button, title] of [['Agents', 'Agent Registry'], ['Settings', 'Settings']]) {
       await user.click(screen.getByRole('button', { name: button }));
       expect(screen.getByRole('heading', { level: 1, name: title })).toBeInTheDocument();
       expect(screen.getByRole('complementary', { name: 'Workspace' })).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: alpha.name })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: alpha.name, hidden: true })).not.toBeVisible();
       expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
     }
+    await user.click(screen.getByRole('button', { name: 'Projects' }));
+    await user.click(screen.getByRole('button', { name: 'Add Project' }));
+    expect(screen.getByRole('heading', { level: 1, name: 'Add Project' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: alpha.name })).toBeVisible();
   });
 
   it('shows the true empty state and leaves Add Project available', async () => {
@@ -69,7 +73,7 @@ describe('Workspace', () => {
     await user.click(screen.getByRole('button', { name: 'Agents' }));
     await act(async () => finish([alpha]));
     expect(screen.getByRole('heading', { level: 1, name: 'Agent Registry' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: alpha.name })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: alpha.name, hidden: true })).not.toBeVisible();
   });
 
   it('distinguishes backend failure from an empty list and can retry', async () => {

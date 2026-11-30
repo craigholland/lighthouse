@@ -33,8 +33,9 @@ Python, frontend and native dependencies.
 
 The backend owns domain definitions, Project CRUD/SQLite and two read-only
 FastAPI routes. The frontend owns Workspace presentation and the minimal Tauri
-shell. Their contracts describe HTTP/error behavior and lifecycle. Messaging,
-write UI/APIs, registry and production deployment are not implemented.
+shell, accordion navigation and a local Repo Account form shell. Their contracts
+describe HTTP/error behavior and lifecycle. The form has no authorization or
+persistence. Messaging, write APIs, registry and production deployment are not implemented.
 
 ## File Index
 
@@ -47,9 +48,11 @@ write UI/APIs, registry and production deployment are not implemented.
 
 ## Known Gaps / Future-State Notes
 
-Project creation/discovery, Agents and Settings functionality, GitHub connections,
-messaging, automatic coordination, sidecars, installers, auto-updates and
-production deployment await separate authorization. Native observations are
+Settings has Repo Account navigation and a GitHub-only form shell; its optional
+display label is local draft state only. Project creation/discovery, Agent
+Registry functionality, account authorization/registration/persistence, GitHub
+connections, messaging, automatic coordination, sidecars, installers, auto-updates
+and production deployment await separate authorization. Native observations are
 Windows-specific; local startup is two explicit processes, not orchestration.
 
 ## Cross-Folder Contracts
@@ -96,13 +99,19 @@ npm ls --depth=0
 
 Build includes `tsc --noEmit`; Vite emits production assets. Vitest/Testing Library
 checks navigation, selection, states, placeholders, keyboard interaction, plain
-untrusted text and safe client/link behavior. These checks do not prove native
+untrusted text and safe client/link behavior. Accordion tests additionally cover
+one-or-zero expanded sections, nested visibility and tab order, main-view
+transitions, no unnecessary Project reloads, form entry/Cancel focus, draft
+discard, fixed GitHub provider and disabled Connect/Save without network calls.
+These checks do not prove native
 startup or end-to-end connectivity.
 
 From `src/frontend/src-tauri/`, run `cargo check --locked`. With the separate API
 running against a test-owned database, run `npm run tauri -- dev` from the frontend
 and inspect ordinary desktop sizes, long-list scrolling, focus and supported
-views. Record screenshots and actual native observations, or explicitly report
+views. For the accordion increment capture initial Projects, Settings with Repo
+Account closed, Repo Account expanded/empty, Add Repo Account form, and Agents
+after leaving Settings. Record screenshots and actual native observations, or explicitly report
 missing MSVC/Rust/WebView2 prerequisites. Do not claim installers were verified.
 
 Use `git diff --check`, `git diff --cached --check`, and committed PR check
