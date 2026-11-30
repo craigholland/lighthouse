@@ -17,6 +17,7 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from src.backend.domain.github.authorization import DeviceGrant, GithubTokens
 from src.backend.domain.github.identity import GithubApp, GithubOwner, GithubUser
+from src.backend.domain.github.repository import GithubRepository
 from src.backend.domain.errors.github import ProviderError
 
 
@@ -63,7 +64,7 @@ class GithubAuthorization:
         self._rate_lock = threading.Lock()
         self._blocked_until = 0.0
 
-    def _request(self, url: str, *, form: dict | None = None, token: str | None = None, timeout: float = 10) -> tuple[dict, str]:
+    def _request(self, url: str, *, form: dict | None = None, token: str | None = None, timeout: float = 10, not_found_is_denied: bool = False) -> tuple[dict, str]:
         """Perform one fixed-host JSON request and classify transport/provider failures.
 
         Args:
@@ -71,6 +72,8 @@ class GithubAuthorization:
             form: Optional form body; absence selects a GET request.
             token: Optional backend credential placed only in the Authorization header.
             timeout: Socket timeout passed to the opener, not a total elapsed deadline.
+            not_found_is_denied: Treat a missing installation repository endpoint as
+                changed access, preserving existing behavior for other operations.
 
         Returns:
             Parsed object payload and pagination Link header.
@@ -108,6 +111,8 @@ class GithubAuthorization:
             try:
                 if error.code == 401:
                     raise ProviderError("revoked") from None
+                if error.code == 404 and not_found_is_denied:
+                    raise ProviderError("denied") from None
                 if error.code in (403, 429):
                     retry = error.headers.get("Retry-After", "")
                     if error.code == 429 or retry or error.headers.get("X-RateLimit-Remaining") == "0":
@@ -275,6 +280,71 @@ class GithubAuthorization:
             page += 1
         raise ProviderError("unavailable")  # Never return a silently truncated list.
 
+    def repositories(self, access_token: str, owner: GithubOwner) -> tuple[GithubRepository, ...]:
+        """Read complete App-user/installation repository access without broader permissions.
+
+        Args:
+            access_token: Current backend-held GitHub App user access token.
+            owner: Installation/owner evidence verified by the application verifier.
+
+        Returns:
+            Complete native observations in provider order, including archived rows.
+
+        Raises:
+            ProviderError: Invalid owner/metadata/pagination, incomplete evidence,
+                rate limit, transport failure or elapsed/page budget exhaustion.
+
+        The endpoint requires Metadata read. Fixed URLs, no redirects, one-MiB
+        response caps and shared rate backoff apply. At most 100 pages of 100 rows
+        are accepted, with stable totals and no duplicate identities. A nominal
+        45-second elapsed check runs before/after every response and final parsing.
+        Blocking open/read cannot be forcibly interrupted; late success is rejected.
+        """
+        if owner.account_type not in ("user", "organization") or any(type(value) is not int or not 0 < value <= 2**63 - 1 for value in (owner.installation_id, owner.github_id)):
+            raise ProviderError("invalid_response")
+        path = f"/user/installations/{owner.installation_id}/repositories"
+        deadline = self._monotonic() + 45
+        repositories = {}
+        total = None
+        for page in range(1, 101):
+            remaining = deadline - self._monotonic()
+            if remaining <= 0:
+                raise ProviderError("unavailable")
+            body, links = self._request(f"https://api.github.com{path}?per_page=100&page={page}", token=access_token, timeout=min(10, remaining), not_found_is_denied=True)
+            if self._monotonic() >= deadline:
+                raise ProviderError("unavailable")
+            rows, count = body.get("repositories"), body.get("total_count")
+            if not isinstance(rows, list) or len(rows) > 100 or type(count) is not int or count < 0 or total is not None and count != total:
+                raise ProviderError("invalid_response")
+            total = count
+            for row in rows:
+                repository = _repository(row, owner)
+                if repository.github_repository_id in repositories:
+                    raise ProviderError("invalid_response")
+                repositories[repository.github_repository_id] = repository
+            if len(repositories) > total or not isinstance(links, str):
+                raise ProviderError("invalid_response")
+            relations = {}
+            for item in links.split(",") if links else ():
+                match = re.fullmatch(r'\s*<([^>]+)>;\s*rel="(next|prev|first|last)"\s*', item)
+                if match is None or match[2] in relations:
+                    raise ProviderError("invalid_response")
+                url = urlsplit(match[1])
+                query = parse_qs(url.query, keep_blank_values=True)
+                target_page = query.get("page", [])
+                if url.scheme != "https" or url.netloc != "api.github.com" or url.path != path or url.fragment or set(query) != {"page", "per_page"} or query["per_page"] != ["100"] or len(target_page) != 1 or not re.fullmatch(r"[1-9][0-9]{0,8}", target_page[0]):
+                    raise ProviderError("invalid_response")
+                relations[match[2]] = int(target_page[0])
+            if self._monotonic() >= deadline:
+                raise ProviderError("unavailable")
+            if "next" not in relations:
+                if len(repositories) != total:
+                    raise ProviderError("invalid_response")
+                return tuple(repositories.values())
+            if relations["next"] != page + 1 or not rows or len(repositories) >= total:
+                raise ProviderError("invalid_response")
+        raise ProviderError("unavailable")
+
 
 def _integer(body: dict, key: str) -> int:
     """Require a positive, non-boolean integer within the signed 64-bit range.
@@ -286,6 +356,26 @@ def _integer(body: dict, key: str) -> int:
     if type(value) is not int or not 0 < value <= 2**63 - 1:
         raise ProviderError("invalid_response")
     return value
+
+
+def _repository(row: dict, owner: GithubOwner) -> GithubRepository:
+    """Translate one complete repository observation and normalize absent description.
+
+    Raises:
+        ProviderError: Types, numeric identities, selected owner or full-name evidence
+            are malformed/inconsistent. Filtering is application policy, not parsing.
+    """
+    if not isinstance(row, dict) or not isinstance(row.get("owner"), dict):
+        raise ProviderError("invalid_response")
+    account = row["owner"]
+    expected_type = "User" if owner.account_type == "user" else "Organization"
+    if _integer(account, "id") != owner.github_id or account.get("type") != expected_type:
+        raise ProviderError("invalid_response")
+    name, full_name, login = _text(row, "name"), _text(row, "full_name"), _text(account, "login")
+    description = row.get("description")
+    if full_name.split("/") != [login, name] or any(char.isspace() for char in full_name) or type(row.get("private")) is not bool or type(row.get("archived")) is not bool or description is not None and not isinstance(description, str):
+        raise ProviderError("invalid_response")
+    return GithubRepository(_integer(row, "id"), owner.github_id, name, full_name, "" if description is None else description, row["private"], row["archived"])
 
 
 def _text(body: dict, key: str) -> str:

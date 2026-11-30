@@ -6,6 +6,7 @@ from uuid import UUID
 from src.backend.domain.errors.github import CredentialError
 from src.backend.domain.github.authorization import DeviceGrant, GithubTokens
 from src.backend.domain.github.identity import GithubApp, GithubOwner, GithubUser
+from src.backend.domain.github.repository import GithubRepository
 
 
 class Clock:
@@ -35,6 +36,10 @@ class Provider:
         self.refresh_error = None
         self.on_user = None
         self.on_refresh = None
+        self.repository_rows = (GithubRepository(101, 100, "sample", "synthetic-user/sample", "", False, False),)
+        self.repository_calls = []
+        self.repository_error = None
+        self.on_repositories = None
     def application(self): return self.app
     def begin(self): return DeviceGrant("fixture-private-device", "ABCD-EFGH", "https://github.com/login/device", 900, 5)
     def exchange(self, device_code):
@@ -47,6 +52,11 @@ class Provider:
         if self.user_error: raise self.user_error
         return self.identity
     def owners(self, access_token, app_id): return self.installations
+    def repositories(self, access_token, owner):
+        self.repository_calls.append((access_token, owner))
+        if self.on_repositories: self.on_repositories()
+        if self.repository_error: raise self.repository_error
+        return self.repository_rows
     def refresh(self, refresh_token):
         self.refreshes += 1
         if self.on_refresh: self.on_refresh()

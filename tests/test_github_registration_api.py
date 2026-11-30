@@ -18,6 +18,7 @@ from src.backend.infrastructure.database.repo_account_db import RepoAccountDB
 from src.backend.services.api.github_api import GithubRequestBoundary
 from src.backend.services.api.project_api import create_app
 from src.backend.services.github_authorization import GithubAuthorizationService
+from src.backend.services.account_authorization import AccountAuthorizationService
 from src.backend.services.repo_account_registration import RepoAccountRegistrationService
 from src.backend.services.project_service import ProjectService
 from tests.project_fixtures import ACCOUNT_ID, provision_owner
@@ -38,8 +39,9 @@ class GithubApiTests(unittest.TestCase):
         self.clock, self.store = Clock(), Store()
         self.provider = Provider(self.clock)
         self.auth = GithubAuthorizationService(self.provider, self.store, now=self.clock, timer_factory=Timer)
-        self.registration = RepoAccountRegistrationService(self.auth, now=self.clock)
-        self.client = TestClient(create_app(self.path, registration=self.registration), base_url="http://127.0.0.1", headers={"Origin": "http://tauri.localhost"})
+        self.registration = RepoAccountRegistrationService(self.auth, self.store, now=self.clock)
+        self.access = AccountAuthorizationService(self.provider, self.store, now=self.clock)
+        self.client = TestClient(create_app(self.path, authorization=self.auth, registration=self.registration, account_authorization=self.access), base_url="http://127.0.0.1", headers={"Origin": "http://tauri.localhost"})
         self.addCleanup(self.client.close)
         config = self.client.get("/api/github/configuration")
         self.assertEqual(config.status_code, 200)

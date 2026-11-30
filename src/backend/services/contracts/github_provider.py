@@ -4,6 +4,7 @@ from typing import Protocol
 
 from src.backend.domain.github.authorization import DeviceGrant, GithubTokens
 from src.backend.domain.github.identity import GithubApp, GithubOwner, GithubUser
+from src.backend.domain.github.repository import GithubRepository
 
 
 class GithubProvider(Protocol):
@@ -78,5 +79,25 @@ class GithubProvider(Protocol):
 
         Implementations paginate or fail visibly instead of silently truncating.
         Public searches and organization membership alone are not eligibility evidence.
+        """
+        ...
+
+    def repositories(self, access_token: str, owner: GithubOwner) -> tuple[GithubRepository, ...]:
+        """Read every repository accessible to this user through the verified installation.
+
+        Args:
+            access_token: Current backend-held App user credential.
+            owner: App/user/installation owner context verified by authorization.
+
+        Returns:
+            Complete native metadata, including archived observations for application
+            eligibility policy. An empty tuple means successful complete empty access.
+
+        Raises:
+            ProviderError: Invalid/incomplete/scoping evidence, rate limit or outage.
+
+        Validate numeric identities, owner scope and pagination; never substitute a
+        public search, raw payloads or silently truncated results. Check the focused
+        elapsed budget after the final response too. Socket I/O is not hard-cancellable.
         """
         ...

@@ -83,6 +83,25 @@ class AuthorizationBinding:
 
 
 @dataclass(frozen=True, slots=True)
+class VerifiedAccountAccess:
+    """Temporary backend-only evidence for one currently authorized owner operation.
+
+    Attributes:
+        binding: Exact persistent identity/metadata/generation observed during checks.
+        owner: Installation owner verified for the binding's App and authorizing user.
+        tokens: Protected generation used by the operation; excluded from repr.
+
+    This observation has no independent record uid and grants no permanent access.
+    Consumers recheck binding/generation/expiry after provider work. It must never
+    be serialized as public service output or retained in frontend state.
+    """
+
+    binding: AuthorizationBinding
+    owner: GithubOwner
+    tokens: GithubTokens = field(repr=False)
+
+
+@dataclass(frozen=True, slots=True)
 class VerifiedSelection:
     """Evidence admitted after fresh user/owner checks for one Save.
 

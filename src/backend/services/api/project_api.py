@@ -5,6 +5,7 @@ services do not depend on its HTTP or SQLite composition details.
 """
 
 import sqlite3
+import os
 from collections.abc import Callable
 from contextlib import closing
 from pathlib import Path
@@ -23,18 +24,24 @@ from src.backend.services.models.repo_account import RepoAccountModel
 from src.backend.services.project_service import ProjectService
 from src.backend.services.repo_account_service import RepoAccountService
 from src.backend.services.repo_account_registration import RepoAccountRegistrationService
+from src.backend.services.account_authorization import AccountAuthorizationService
+from src.backend.services.github_authorization import GithubAuthorizationService
+from src.backend.infrastructure.adapters.github.github_authorization import GithubAuthorization
+from src.backend.infrastructure.adapters.github.windows_credentials import WindowsCredentialStore
 from src.backend.services.api.github_api import configure_github
 
 Result = TypeVar("Result")
 
 
-def create_app(database_path: str | Path, *, registration: RepoAccountRegistrationService | None = None) -> FastAPI:
+def create_app(database_path: str | Path, *, authorization: GithubAuthorizationService | None = None, registration: RepoAccountRegistrationService | None = None, account_authorization: AccountAuthorizationService | None = None) -> FastAPI:
     """Compose a loopback FastAPI app for one explicit database without opening it.
 
     Args:
         database_path: Selected existing SQLite file, resolved for later requests.
-        registration: Optional application composition for tests; production builds
-            configured provider/native-store capabilities at the outer boundary.
+        authorization: Explicit device-attempt workflow for an injected test graph.
+        registration: Explicit persistent Save workflow for that same graph.
+        account_authorization: Explicit current-verification workflow for that graph.
+            Supply all three or none; defaults construct approved production capabilities.
 
     Returns:
         App with four read-only metadata routes, protected registration routes,
@@ -45,6 +52,20 @@ def create_app(database_path: str | Path, *, registration: RepoAccountRegistrati
     seed or substitute another database. App construction does no provider calls.
     """
     database = Path(database_path).resolve()
+    if authorization is None and registration is None and account_authorization is None:
+        provider = None
+        client_id, slug = os.getenv("LIGHTHOUSE_GITHUB_APP_CLIENT_ID", ""), os.getenv("LIGHTHOUSE_GITHUB_APP_SLUG", "")
+        if client_id and slug:
+            try:
+                provider = GithubAuthorization(client_id, slug)
+            except ValueError:
+                pass
+        credentials = WindowsCredentialStore(str(database))
+        authorization = GithubAuthorizationService(provider, credentials)
+        registration = RepoAccountRegistrationService(authorization, credentials)
+        account_authorization = AccountAuthorizationService(provider, credentials)
+    elif authorization is None or registration is None or account_authorization is None:
+        raise ValueError("Supply the complete explicit authorization workflow graph")
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
     app.add_middleware(
@@ -123,5 +144,5 @@ def create_app(database_path: str | Path, *, registration: RepoAccountRegistrati
             raise HTTPException(404, "Repo Account not found.")
         return account
 
-    configure_github(app, database, registration)
+    configure_github(app, database, authorization=authorization, registration=registration, account_authorization=account_authorization)
     return app

@@ -251,11 +251,20 @@ the OS generic credential API; no new third-party dependency or file fallback.
   separate Owner direction; Pass 2 changes no output fields or behavior.
 - `RepoAccountRegistrationService`: fresh evidence, protected write/readback,
   existing RepoAccountService creation/reuse, binding/reconnect and truthful
-  compensation/recovery. Explicit check validates provider access and securely
-  rotates expired tokens; successful results are point-in-time checks.
+  compensation/recovery. Its device-attempt service and protected store are
+  injected explicitly; it does not obtain capabilities from another service.
+- `AccountAuthorizationService`: reusable current App/user/installation verification,
+  retained-generation checks and the existing durable refresh claim/readback policy.
+  Explicit authorization checks and repository observation share this owner.
+- `RepositoryDiscoveryService`: fresh authorization, complete owner-scoped repository
+  observation, archive exclusion, deterministic name ordering and existing-Project
+  classification by numeric repository identity. Selection JSON uses decimal-string
+  external IDs; native values remain integers. Discovery is not Save authority.
 - `GithubAuthorization`: verified public App/client/slug, official device flow,
   secret-free device-token refresh, real user and fully paginated accessible
-  installation owners. Foreign/suspended installations are not candidates.
+  installation owners and installation-scoped user-accessible repositories.
+  Foreign/suspended installations are not candidates. Repository responses validate
+  owner/identity fields and complete pagination, with a final elapsed-budget gate.
 - `WindowsCredentialStore`: only database-namespaced UUID targets in Windows
   Credential Manager; unavailable/failed storage never falls back to files.
 - `GithubAuthorizationDB`: explicit optional binding-table provisioning; independent
@@ -280,7 +289,8 @@ Registries, permission enforcement and further domain behavior remain undefined.
 | `domain/agent.py` | Immutable global agent data. |
 | `domain/repo_account.py` | Immutable GitHub repository-owner metadata and local UUID. |
 | `domain/github/identity.py` | Native GithubApp, GithubUser and GithubOwner identities. |
-| `domain/github/authorization.py` | Native DeviceGrant, GithubTokens, AuthorizationBinding and VerifiedSelection; secret repr redaction retained. |
+| `domain/github/authorization.py` | Native grants, tokens, bindings and verified selection/account-access evidence; secret repr redaction retained. |
+| `domain/github/repository.py` | Non-persisted native GitHub repository observation; external numeric identities, no local uid. |
 | `domain/errors/project.py` | Missing Project/owner, duplicate repository and association-change failures. |
 | `domain/errors/github.py` | ProviderError, CredentialError and FlowError, unchanged failure vocabulary. |
 | `domain/permissions/_base.py` | Shared string-enum metadata construction. |
@@ -297,7 +307,10 @@ Registries, permission enforcement and further domain behavior remain undefined.
 | `services/contracts/authorization_binding_repository.py` | Application-owned non-secret binding storage/refresh capability. |
 | `services/models/registration.py` | RegistrationResult service-output representation containing RepoAccountModel. |
 | `services/github_authorization.py` | Expiring device attempts, verified candidate state and cancellation. |
-| `services/repo_account_registration.py` | Protected registration/reconnect/check and partial-failure policy. |
+| `services/repo_account_registration.py` | Protected account registration/reconnect and partial-failure policy. |
+| `services/account_authorization.py` | Reusable current authorization, guarded refresh and protected-generation verification. |
+| `services/repository_discovery.py` | Scoped repository observation and eligible selection classification. |
+| `services/models/repository.py` | Frozen repository selections with lossless external-ID JSON transport. |
 | `services/api/project_api.py` | Read-only routes and per-request composition. |
 | `services/api/github_api.py` | Guarded workflow HTTP/composition and streamed request boundary. |
 | `services/api/__main__.py` | Explicit separate loopback API startup. |

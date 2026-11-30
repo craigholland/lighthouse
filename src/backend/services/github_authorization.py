@@ -67,8 +67,8 @@ class GithubAuthorizationService:
             now: Consistent monotonic-seconds source for workflow timing.
             timer_factory: One-shot timer factory; tests can supply deterministic timers.
         """
-        self.provider = provider
-        self.credentials = credentials
+        self._provider = provider
+        self._credentials = credentials
         self._now = now
         self._attempts: dict[str, _Attempt] = {}
         self._lock = threading.RLock()
@@ -77,7 +77,12 @@ class GithubAuthorizationService:
     @property
     def configured(self) -> bool:
         """Whether a provider capability was supplied, without testing its live configuration."""
-        return self.provider is not None
+        return self._provider is not None
+
+    @property
+    def protected_storage_available(self) -> bool:
+        """Whether the injected store is available, without accessing an entry."""
+        return self._credentials.available
 
     def start(self) -> dict:
         """Verify App configuration, request a grant and retain one finite attempt.
@@ -97,14 +102,14 @@ class GithubAuthorizationService:
         """
         if not self.configured:
             raise FlowError("unconfigured")
-        if not self.credentials.available:
+        if not self._credentials.available:
             raise FlowError("credential_store")
         with self._lock:
             self._prune()
             if len(self._attempts) >= 16:
                 raise FlowError("busy")
-        app = self.provider.application()
-        grant = self.provider.begin()
+        app = self._provider.application()
+        grant = self._provider.begin()
         now = self._now()
         attempt = _Attempt(secrets.token_urlsafe(32), app, grant, grant.user_code, now + min(900, grant.expires_in), grant.interval, now + grant.interval)
         with self._lock:
@@ -193,7 +198,7 @@ class GithubAuthorizationService:
             "verification_uri": "https://github.com/login/device" if attempt.status == "pending" else None,
             "expires_in": max(0, int(attempt.deadline - self._now())),
             "next_poll_in": max(1, int(attempt.next_poll - self._now() + 0.999)),
-            "can_save": attempt.status == "authorized" and not attempt.busy and self.credentials.available,
+            "can_save": attempt.status == "authorized" and not attempt.busy and self._credentials.available,
             "authorized_user": None if attempt.user is None else {"id": str(attempt.user.id), "login": attempt.user.login},
             "installation_url": f"https://github.com/apps/{attempt.app.slug}/installations/new",
         }
@@ -254,7 +259,7 @@ class GithubAuthorizationService:
                 grant = attempt.grant
                 if grant is None:
                     raise FlowError("inactive_attempt")
-                tokens = self.provider.exchange(grant.device_code)
+                tokens = self._provider.exchange(grant.device_code)
                 with self._lock:
                     self._active(attempt)
                     attempt.tokens = tokens
@@ -262,10 +267,10 @@ class GithubAuthorizationService:
             with self._lock:
                 self._active(attempt)
                 tokens = attempt.tokens
-            user = self.provider.user(tokens.access_token)
+            user = self._provider.user(tokens.access_token)
             with self._lock:
                 self._active(attempt)
-            owners = self.provider.owners(tokens.access_token, attempt.app.id)
+            owners = self._provider.owners(tokens.access_token, attempt.app.id)
             with self._lock:
                 self._active(attempt)
                 attempt.user = user
@@ -315,10 +320,10 @@ class GithubAuthorizationService:
             attempt.candidates.clear()
             tokens = attempt.tokens
         try:
-            user = self.provider.user(tokens.access_token)
+            user = self._provider.user(tokens.access_token)
             with self._lock:
                 self._active(attempt)
-            owners = self.provider.owners(tokens.access_token, attempt.app.id)
+            owners = self._provider.owners(tokens.access_token, attempt.app.id)
             with self._lock:
                 self._active(attempt)
                 if user.id != attempt.user.id:
@@ -378,10 +383,10 @@ class GithubAuthorizationService:
             attempt.busy = True
             tokens = attempt.tokens
         try:
-            user = self.provider.user(tokens.access_token)
+            user = self._provider.user(tokens.access_token)
             with self._lock:
                 self._active(attempt)
-            owners = self.provider.owners(tokens.access_token, attempt.app.id)
+            owners = self._provider.owners(tokens.access_token, attempt.app.id)
             current = next((row for row in owners if row.installation_id == owner.installation_id and row.github_id == owner.github_id and row.account_type == owner.account_type), None)
             with self._lock:
                 self._active(attempt)
