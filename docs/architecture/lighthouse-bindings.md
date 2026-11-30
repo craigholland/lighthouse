@@ -36,7 +36,8 @@ short preflight verifies PostgreSQL major 17 and the exact current revision.
 It ends before capabilities are yielded. Metadata GET service scopes issue
 `SET TRANSACTION READ ONLY`. Every outer scope commits/rolls back and closes the
 Session, releasing its connection; a later phase obtains fresh database state.
-Writes cannot nest in a read-only scope. There are no savepoints or automatic retries.
+Writes cannot nest in a read-only scope. There are no savepoints or generic/implicit
+transaction retries; registration has one explicit bounded database-only admission retry.
 
 Repo Account registration retains protected tokens outside a transaction, then
 atomically saves a new account and binding. Failures reconcile after rollback in
@@ -73,7 +74,7 @@ API/CLI wiring. No SQLite data migration or protected-reference migration is pro
 Follow the [verification contract](../development/__ai__.md#verification-contract).
 Actual PostgreSQL tests verify migrations, native identities/constraints,
 multi-repository commit/rollback, nested failure, session cleanup, external-I/O
-separation, refresh/reconnect and competing processes/requests. Test-owned fakes
+separation, refresh/reconnect and competing connections/requests. Test-owned fakes
 cover application sequencing without claiming database concurrency proof.
 Actual Windows and Linux dependency/test evidence, frontend/build/native checks,
 the checked commit and independent review disposition belong in the PR.

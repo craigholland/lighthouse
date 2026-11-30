@@ -65,7 +65,7 @@ Linux verification injects test-only stores. No OpenBao implementation yet.
 - Repository Protocols consume/return native values. Known identity/missing/association
   failures retain their specific errors; operational failures use sanitized
   `PersistenceError`. See [detailed guarantees](../../docs/development/postgresql.md#failure-and-concurrency-semantics).
-- DeviceAuthorizationService owns finite device attempts/candidates; registration
+- GithubAuthorizationService owns finite device attempts/candidates; registration
   owns explicit owner Save/protected retention/recovery. AccountAuthorizationService
   owns retained-access verification/refresh and database-only final checks.
 - RepositoryDiscoveryService owns current owner-scoped repository observations;

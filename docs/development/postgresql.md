@@ -2,7 +2,7 @@
 
 ## Configuration and scope
 
-PostgreSQL **17** is the sole runtime database, normally `lighthousedb` with the
+PostgreSQL **17** is the sole runtime database, `lighthousedb` with the
 `public` schema. Configure `LIGHTHOUSE_DATABASE_URL` externally using the
 `postgresql+psycopg` scheme. Do not commit/print a real URL or put credentials in
 command arguments, test fixtures or image layers. No SQLite fallback, default
@@ -82,6 +82,7 @@ manager and repositories sharing its Session into each request/workflow. No
 global/current-session lookup, contextvars, generic Unit of Work or implicit
 repository-owned commits. Infrastructure owns SQLAlchemy mechanics.
 
+Disposable tests use independently generated databases, separate from lighthousedb.
 Sessions are worker-owned, with `autobegin=False`, `expire_on_commit=False`.
 Access outside an active transaction is rejected. A short readonly preflight
 checks PostgreSQL major and exact Alembic head before yielding the workflow, then
@@ -92,7 +93,8 @@ Nested scopes join the outer transaction; they never commit independently. A
 caught inner failure marks the whole scope rollback-only and outer exit raises.
 Nested reads can join writes; writes cannot join readonly scopes. Outermost reads
 execute `SET TRANSACTION READ ONLY`. Cross-thread use and unmanaged pre-existing
-transactions are rejected. There are no savepoints or automatic operation retries.
+transactions are rejected. There are no savepoints or generic/implicit transaction
+retries. The explicit bounded registration admission retry is described below.
 
 Authorization/discovery/registration follows short read → external I/O → fresh
 final transaction/revalidation. Provider/vault calls run with no database
