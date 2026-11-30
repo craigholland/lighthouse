@@ -12,10 +12,11 @@ export function sectionFor(view: View): Section {
   return 'projects';
 }
 
-export function Workspace({ projects, loading, failed, view, select, expanded, repoExpanded, toggleSection, toggleRepoAccount, repoAccountRef, accounts, retryAccounts }: {
+export function Workspace({ projects, loading, failed, view, select, expanded, repoExpanded, toggleSection, toggleRepoAccount, repoAccountRef, projectsRef, disabled = false, accounts, retryAccounts }: {
   projects: Project[]; loading: boolean; failed: boolean; view: View; select: (view: View) => void;
   expanded: Section | null; repoExpanded: boolean; toggleSection: (section: Section) => void;
   toggleRepoAccount: () => void; repoAccountRef: Ref<HTMLButtonElement>;
+  projectsRef?: Ref<HTMLButtonElement>; disabled?: boolean;
   accounts: RepoAccountListState; retryAccounts: () => void;
 }) {
   const active = sectionFor(view);
@@ -23,8 +24,9 @@ export function Workspace({ projects, loading, failed, view, select, expanded, r
     <div className="brand"><span className="brand-mark"><Icon name="beacon" /></span><div><span className="brand-name">LIGHTHOUSE</span><span className="brand-subtitle">A place for your projects</span></div></div>
     <div className="px-6 pb-5 pt-8 text-[10px] font-semibold tracking-[.18em] text-slate-500">WORKSPACE</div>
     <nav className="flex min-h-0 flex-1 flex-col" aria-label="Workspace navigation">
+      <fieldset disabled={disabled} className="contents">
       <h2 className="accordion-heading">
-        <button id="projects-heading" className="nav-button w-full" data-active={active === 'projects'} aria-current={view.kind === 'projects' ? 'page' : undefined} aria-expanded={expanded === 'projects'} aria-controls="workspace-projects" onClick={() => toggleSection('projects')}>
+        <button ref={projectsRef} id="projects-heading" className="nav-button w-full" data-active={active === 'projects'} aria-current={view.kind === 'projects' ? 'page' : undefined} aria-expanded={expanded === 'projects'} aria-controls="workspace-projects" onClick={() => toggleSection('projects')}>
           <Icon name="projects" /><span className="flex-1 text-left">Projects</span>
           <span className="nav-count" aria-hidden="true">{loading ? '…' : failed ? '!' : projects.length}</span>
           <Icon name="chevron" className={`accordion-chevron ${expanded === 'projects' ? 'rotate-90' : ''}`} />
@@ -70,6 +72,7 @@ export function Workspace({ projects, loading, failed, view, select, expanded, r
           </button>
         </div>
       </div>
+      </fieldset>
     </nav>
     <div className="workspace-footer"><span className="size-1.5 rounded-full bg-teal-400" />Local workspace<span className="ml-auto text-slate-600">0.1</span></div>
   </aside>;

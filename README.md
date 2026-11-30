@@ -4,7 +4,8 @@ Lighthouse is an in-development workspace for communication and coordination
 between independent AI development agents. Its first desktop UI provides a
 persistent Workspace sidebar, Projects from an existing SQLite database and a
 Project details view. Projects, Agents and Settings form a collapsible Workspace
-accordion. Add Project and Agents remain placeholders; Settings includes a Repo
+accordion. Add Project selects an authorized GitHub repository and registers it
+locally; Agents remains a placeholder. Settings includes a Repo
 Account overview, persisted repository-owner details and a GitHub device-authorization
 form for explicitly registering one verified installation owner.
 
@@ -12,14 +13,17 @@ Project exploration and metadata GET routes remain read-only. GitHub registratio
 uses separately protected local operations, the existing RepoAccountService and
 SQLite, with tokens retained in Windows Credential Manager. Stored metadata does
 not establish authorization; connection checks are explicit and timestamped.
-Agent Registry, messaging, user-facing Project registration and automatic
+Agent Registry, messaging and automatic
 orchestration remain unimplemented. The [Project foundation](docs/development/projects.md)
 establishes permanent repository identity, descriptive-only updates and explicit
 database upgrade. Persistent records use independent UUID keys named uid;
 GitHub identities retain their external types. The
 [Pass 2 backend](docs/development/repository-registration.md) adds authorized
-repository discovery and fresh protected Project registration. The Add Project
-UI and live Project acceptance remain deferred to Pass 3.
+repository discovery and fresh protected Project registration. The
+[Add Project workflow](docs/development/add-project.md) adds account selection,
+searchable repositories, editable descriptive text, guarded Save and recovery.
+Live acceptance uses explicit Owner repository selection and approval per Save;
+synthetic checks alone do not establish live acceptance.
 
 ## Run locally
 
@@ -87,7 +91,8 @@ The architectural assessment distinguishes preserved foundations from current
 operational limits: provider I/O has no hard end-to-end cancellation guarantee,
 vault/SQLite recovery is not atomic, and live deployment evidence remains distinct
 from synthetic verification. The Owner confirmed live Repo Account registration;
-this Project foundation performs no live GitHub or credential operations.
+live operational checks remain separately authorized, with no manual credential
+access or unnecessary reconnection.
 Agent registration, assignments, permission enforcement and bidirectional handoffs
 are still future work; the current application does not yet remove the human liaison.
 Further implementation requires Owner direction.

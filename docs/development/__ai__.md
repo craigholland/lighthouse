@@ -31,10 +31,11 @@ the existing `src.backend` namespace are project bindings. Record identity stand
 consistent foreign keys/models/API consumers and an explicit consolidated database
 upgrade. Permanent repository association and descriptive-only updates remain. The [Project guide](projects.md) owns that contract and operator procedure.
 Backend discovery and fresh protected Project registration are implemented in
-[Pass 2](repository-registration.md); user-facing Add Project remains Pass 3.
-No live database upgrade, credential exercise, dependency change or Add Project UI
-implementation is authorized. Existing frontend identity consumers change together
-with the approved JSON contract.
+[the backend](repository-registration.md) and consumed by the functional
+[Add Project view](add-project.md). Live database upgrade/check/discovery require
+explicit Owner authority, and each live Save requires Owner repository selection
+and approval. Automated/native synthetic checks use isolated databases and stores.
+Dependency changes and successor functionality remain outside scope.
 
 ## Allowed Dependencies
 
@@ -49,7 +50,7 @@ shared SQLite persistence, four read-only metadata routes and protected local
 GitHub authorization/account registration, repository discovery and verified
 Project creation. The frontend owns
 Workspace presentation, accordion navigation, persisted account list/details,
-the GitHub Add form and the minimal Tauri shell. Their contracts describe
+the GitHub account form, Add Project workflow and minimal Tauri shell. Their contracts describe
 HTTP/error behavior and lifecycle. Stored metadata is not active authorization;
 verified explicit registration retains credentials in the OS store. General write
 APIs, messaging, registry and production deployment are not implemented.
@@ -68,6 +69,8 @@ APIs, messaging, registry and production deployment are not implemented.
   contracts, additive read output and explicit backup/replacement procedure.
 - [Repository registration](repository-registration.md): authorized observation,
   fresh Save verification, protected endpoint/error contracts and lossless wire IDs.
+- [Add Project](add-project.md): frontend ownership, selection/search/drafts,
+  Save/Cancel, uncertainty and Workspace refresh/recovery.
 - [Repo Account guidance](repo-accounts.md): identity, explicit schema provisioning,
   read-only account presentation, metadata/authorization distinction and limits.
 - [GitHub authorization](github-authorization.md): manual App setup, device flow,
@@ -86,9 +89,9 @@ assessment; coverage and passing tests alone do not establish full readiness.
 Settings shows persisted Repo Account metadata and a GitHub-only Add form; its
 optional display label is a draft until explicit verified Save. App configuration
 is required per deployment. The Owner confirmed live Repo Account registration
-before Project Pass 1; mocked/native fixtures remain separate evidence. The current
-pass uses isolated databases and no real credentials. User-facing Project
-selection/registration UI, agents, account editing/deletion,
+before Project Pass 1; mocked/native fixtures remain separate evidence. Functional
+Add Project uses the approved backend; live acceptance and each Save remain
+Owner-assisted and recorded in the PR. Agents, account editing/deletion,
 Issues/PRs, messaging, automatic coordination, sidecars, installers, auto-updates
 and production deployment await separate authorization. Native observations are
 Windows-specific; local startup is two explicit processes, not orchestration.
@@ -167,6 +170,10 @@ request cancellation/retry and preserved navigation/form restrictions.
 GitHub UI/client tests cover start/code/poll, pending/denied/expired/cancelled,
 explicit candidate selection, saving/duplicates, setup/error/empty distinctions,
 lost-response recovery, connection checks and no provider-secret rendering.
+Project workflow fixtures add account/owner choices, exact IDs above 2**53 through
+signed-64-bit maximum, local search, editable draft preservation and invalidation,
+out-of-order/cancelled reads, paused Save navigation, known/uncertain failure
+recovery, duplicate classification and successful creation with failed list refresh.
 These checks do not prove native
 startup or end-to-end connectivity.
 
@@ -197,11 +204,14 @@ Check active Markdown links/anchors and execute operator examples on isolated
 fixtures. Run the consolidated upgrade CLI tests against all three supported temporary
 schema graphs: backup, owner/Project identity and binding metadata preservation,
 one-time binding UUIDs, constraints, rollback and safe repeated current-state use. Actual SQLite checks prove strict IDs, uniqueness, foreign
-keys and permanent ordinary-save associations. Check frontend changes are confined to authorized identity compatibility; verify
+keys and permanent ordinary-save associations. Check frontend changes are confined
+to Add Project and necessary existing transport/navigation compatibility; verify
 dependency manifests and the archive tree remain unchanged without reading
 archived content. Run full backend/frontend suites, TypeScript/Vite build, locked
 Cargo and dependency checks. Record commands, versions, exact checked commit,
-independent whole-change review findings and disposition in the PR. No live
-GitHub or protected credential operations or live table replacement are authorized.
+independent whole-change review findings and disposition in the PR. Automated and
+synthetic checks use no real credentials. Live stopped-process upgrade, authorization
+checks and discovery require explicit Owner authority; each Project Save requires
+Owner selection/approval. Record actual live observations separately from fixtures.
 There is no CI, configured Python linter/type checker, remote hosting or production
 proof. Keep environment paths, credentials and local configuration outside Git.

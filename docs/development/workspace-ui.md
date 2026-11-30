@@ -2,7 +2,8 @@
 
 Project exploration and metadata reads are read-only. Workspace navigation uses local React state and
 Project and Repo Account data come from the selected existing SQLite file. Add
-Project and Agent Registry are placeholders. Settings displays persisted Repo
+Project uses the [registration workflow](add-project.md); Agent Registry remains
+a placeholder. Settings displays persisted Repo
 Account metadata and a GitHub-only device-authorization/registration form.
 Synthetic records belong only to tests and explicitly labeled local previews;
 account fixtures use temporary databases. See the [Repo Account guide](repo-accounts.md)
@@ -71,9 +72,10 @@ Metadata GET `/api/projects`, `/api/projects/{UUID}`, `/api/repo-accounts` and
 JSON. Missing records are 404, malformed UUIDs 422, and unavailable
 or invalid databases/records sanitized 503 errors without paths or traces. An
 initialized table with no rows returns an empty list, distinct from failed storage.
-Project output additionally includes repo_account_uid and exact numeric
-github_repository_id. The existing client uses only its original string fields;
-precision-safe numeric Project-ID consumption is deferred to Pass 3. Preliminary
+Project output includes repo_account_uid and github_repository_id. New external
+IDs use canonical decimal strings through signed-64-bit maximum in JSON; native
+Python and SQLite retain integers. The [Add Project client](add-project.md) keeps
+those strings exact through search, selection, Save and returned models. Preliminary
 Project schemas need explicit [replacement](database-upgrade.md#operator-procedure).
 These read safeguards are unchanged. New workflow routes use Origin/session-CSRF,
 bounded JSON and existing-only writable connections with no initialization; see

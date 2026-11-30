@@ -7,7 +7,7 @@ import { StatePanel } from '../components/StatePanel';
 
 type State = { status: 'loading' } | { status: 'ready'; project: Project } | { status: 'error'; error: Error };
 
-export function ProjectDetails({ uid }: { uid: string }) {
+export function ProjectDetails({ uid, viewAccount }: { uid: string; viewAccount?: (uid: string) => void }) {
   const [state, setState] = useState<State>({ status: 'loading' });
   const [attempt, retry] = useState(0);
   const [linkError, setLinkError] = useState(false);
@@ -48,6 +48,7 @@ export function ProjectDetails({ uid }: { uid: string }) {
         {linkError && <p role="alert" className="mt-3 text-xs text-amber-300">Could not open the external browser.</p>}
       </section>
       <section className="detail-card" aria-labelledby="id-heading"><h2 id="id-heading" className="field-label">PROJECT UUID</h2><p className="mt-4 break-all font-mono text-xs leading-6 text-slate-300">{project.uid}</p></section>
+      <section className="detail-card" aria-labelledby="project-account-heading"><h2 id="project-account-heading" className="field-label">REPO ACCOUNT</h2><p className="mt-4 break-all font-mono text-xs leading-6 text-slate-300">{project.repo_account_uid}</p>{viewAccount && <button className="repository-link" onClick={() => viewAccount(project.repo_account_uid)}>View account details</button>}</section>
     </div>
     <div className="mt-8 flex items-center gap-2 text-xs text-slate-500"><span className="size-1.5 rounded-full bg-teal-500/70" />You’re viewing this project in read-only mode.</div>
   </article>;

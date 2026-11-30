@@ -87,12 +87,13 @@ preserves existing owner/Project identities and assigns binding UUIDs once.
 Project DDL recognition and the explicit operator database upgrade stay with
 infrastructure/database, not startup, domain or application services. Shared
 foreign-key activation precedes the existing adapter transaction model; no journal
-or credential-storage policy changes. The live database remains untouched during
-implementation/review. Authorized backend repository discovery and fresh Project
+or credential-storage policy changes. Live upgrades are deliberate stopped-process,
+backup-first Owner-authorized actions. Authorized backend repository discovery and fresh Project
 registration reuse existing service/storage owners and explicit provider/store
 dependencies. The [registration guide](../development/repository-registration.md)
-owns protected endpoint/error/precision contracts. UI registration and live Project
-acceptance remain Pass 3.
+owns protected endpoint/error/precision contracts. The [Add Project frontend](../development/add-project.md)
+separates transport, App-lifetime workflow state and presentation. Live acceptance
+requires explicit Owner repository selection and approval of each Save.
 
 Current operational/verification limits remain explicit:
 

@@ -150,5 +150,5 @@ Actual versions, checked commit, counts and review findings belong in the PR.
 GitHub device flow/registration is implemented separately; the Owner has confirmed
 the live Repo Account workflow. Project owner relationships are now persisted.
 The [backend discovery/Project registration](repository-registration.md) is
-implemented; user-facing Project registration, account update/delete, new frameworks,
+consumed by the [Add Project form](add-project.md); account update/delete, new frameworks,
 packaging and process orchestration remain deferred.
