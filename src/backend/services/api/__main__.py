@@ -9,7 +9,7 @@ from .project_api import create_app
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Lighthouse read-only Project API")
+    parser = argparse.ArgumentParser(description="Lighthouse read-only API")
     parser.add_argument("--database", type=Path, required=True, help="Existing SQLite database file")
     parser.add_argument("--port", type=int, default=8000, help="Loopback port (default: 8000)")
     args = parser.parse_args()

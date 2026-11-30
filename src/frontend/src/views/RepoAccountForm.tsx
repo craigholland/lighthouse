@@ -26,7 +26,7 @@ export function RepoAccountForm({ cancel }: { cancel: () => void }) {
         <p id="authorization-unavailable" className="mt-2 text-xs leading-5 text-slate-400">GitHub authorization is unavailable in this milestone.</p>
       </section>
       <div className="pt-5">
-        <p id="save-account-unavailable" className="text-xs leading-5 text-slate-400">Saving requires backend account registration and verified GitHub authorization. Neither is available yet; nothing entered here is saved.</p>
+        <p id="save-account-unavailable" className="text-xs leading-5 text-slate-400">Saving from this form requires verified GitHub identity and an authorized registration flow. That flow is not available yet; nothing entered here is saved.</p>
         <div className="mt-5 flex justify-end gap-3">
           <button type="button" className="cancel-button" onClick={cancel}>Cancel</button>
           <button type="submit" className="disabled-button" disabled aria-describedby="save-account-unavailable">Save Account</button>

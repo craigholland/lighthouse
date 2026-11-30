@@ -4,9 +4,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from './App';
 import { getProject, listProjects, type Project } from './api/projects';
 import { alpha, beta } from './test/projects';
+import { listRepoAccounts } from './api/repoAccounts';
 
 vi.mock('./api/projects', async importOriginal => ({
   ...await importOriginal<typeof import('./api/projects')>(), listProjects: vi.fn(), getProject: vi.fn(),
+}));
+vi.mock('./api/repoAccounts', async importOriginal => ({
+  ...await importOriginal<typeof import('./api/repoAccounts')>(), listRepoAccounts: vi.fn(),
 }));
 
 const list = vi.mocked(listProjects);
@@ -16,6 +20,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   list.mockResolvedValue([alpha, beta]);
   get.mockImplementation(async id => id === alpha.id ? alpha : beta);
+  vi.mocked(listRepoAccounts).mockResolvedValue([]);
 });
 afterEach(() => vi.unstubAllGlobals());
 

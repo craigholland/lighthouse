@@ -13,8 +13,11 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from ...infrastructure.adapters.sqlite.sqlite_adapter import SQLiteAdapter
 from ...infrastructure.database.project_db import ProjectDB
+from ...infrastructure.database.repo_account_db import RepoAccountDB
 from ..models.project import ProjectModel
+from ..models.repo_account import RepoAccountModel
 from ..project_service import ProjectService
+from ..repo_account_service import RepoAccountService
 
 Result = TypeVar("Result")
 
@@ -56,5 +59,26 @@ def create_app(database_path: str | Path) -> FastAPI:
         if project is None:
             raise HTTPException(404, "Project not found.")
         return project
+
+    def query_accounts(operation: Callable[[RepoAccountService], Result]) -> Result:
+        try:
+            with closing(SQLiteAdapter(database, read_only=True)) as adapter:
+                repository = RepoAccountDB(adapter=adapter, initialize_schema=False)
+                return operation(RepoAccountService(repository=repository))
+        except (sqlite3.Error, ValueError, OSError):
+            raise HTTPException(503, "Repo Account database is unavailable or invalid.") from None
+
+    @app.get("/api/repo-accounts", response_model=tuple[RepoAccountModel, ...])
+    def list_repo_accounts(response: Response) -> tuple[RepoAccountModel, ...]:
+        response.headers["Cache-Control"] = "no-store"
+        return query_accounts(lambda service: service.list())
+
+    @app.get("/api/repo-accounts/{account_id}", response_model=RepoAccountModel)
+    def get_repo_account(account_id: UUID, response: Response) -> RepoAccountModel:
+        response.headers["Cache-Control"] = "no-store"
+        account = query_accounts(lambda service: service.get(account_id))
+        if account is None:
+            raise HTTPException(404, "Repo Account not found.")
+        return account
 
     return app

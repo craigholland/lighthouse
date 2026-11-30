@@ -1,10 +1,12 @@
 # Workspace and Project Explorer
 
 The current UI is read-only. Workspace navigation uses local React state and
-Project data comes from the selected existing SQLite file. Add Project and Agent
-Registry are placeholders. Settings contains Repo Account navigation and a
-GitHub-only form shell, with no authorization, registration or saving. Synthetic
-Projects belong only to tests and explicitly labeled local previews.
+Project and Repo Account data come from the selected existing SQLite file. Add
+Project and Agent Registry are placeholders. Settings displays persisted Repo
+Account metadata and a GitHub-only Add form, with no authorization or UI saving.
+Synthetic records belong only to tests and explicitly labeled local previews;
+account fixtures use temporary databases. See the [Repo Account guide](repo-accounts.md)
+for identity, explicit schema provisioning, API behavior and screenshots.
 
 ## Workspace and Repo Account navigation
 
@@ -15,29 +17,35 @@ the main view and does not reload Projects. The Project list scrolls independent
 
 Settings reveals Repo Account, whose expansion is independent and remembered.
 Collapsed parents hide every nested control from display and keyboard focus.
-Repo Account shows a truthful empty state and Add Repo Account; no account names
-are fabricated or derived from Project repository strings.
+Repo Account loads persisted records on first expansion, displaying a label or
+login fallback and Add Repo Account. Loading, valid empty data and failures are
+distinct; failures offer Retry. Account rows scroll independently and selecting
+one fetches its current details. No names derive from Project repository strings.
 
 A Repo Account means a GitHub individual/organization that owns repositories,
-which may differ from the authorizing person. Future identity will use verified
-stable numeric GitHub IDs rather than mutable logins or optional display labels.
-This terminology does not define an account model, storage or API in this increment.
+which may differ from the authorizing person. Stable numeric GitHub IDs identify
+external accounts; mutable logins and optional labels are presentation metadata.
+Stored metadata does not establish active GitHub authorization. Local UUID and
+numeric GitHub ID have separate roles; the account guide describes the implemented
+domain/service/storage/API boundaries.
 
 Add Repo Account occupies the main pane. GitHub is fixed; only an optional local
 display label is editable. Connect GitHub and Save Account are disabled with
-reasons. There is no submission/network/persistence or simulated authorization.
+reasons. The form never submits, persists, contacts GitHub or simulates authorization.
 Cancel returns to the overview, discards the draft and restores navigation focus.
 Navigating away also discards the draft; folding the sidebar alone keeps a visible
-form draft. Backend/account authorization work requires separate Owner approval.
+form draft. Account authorization and UI registration require separate Owner approval.
 
 ## Boundaries and lifecycle
 
-React → typed HTTP client → FastAPI → unchanged ProjectService → unchanged
-ProjectRepository Protocol → ProjectDB → SQLiteAdapter → SQLite.
+Projects: React → typed HTTP client → FastAPI → unchanged ProjectService → unchanged
+ProjectRepository Protocol → ProjectDB → SQLiteAdapter → SQLite. Repo Account
+reads follow the same path through RepoAccountService/Protocol/DB and the shared
+adapter; the service's create capability is internal and has no HTTP/UI write.
 
 The API requires `--database`; there is no discovery, default database or mock
-fallback. SQLite `mode=ro` prevents creation/writes and ProjectDB's
-`initialize_schema=False` prevents schema initialization. Each synchronous route
+fallback. SQLite `mode=ro` prevents creation/writes; both repositories use
+`initialize_schema=False` to prevent schema initialization. Each synchronous route
 opens, uses and closes one adapter within its own worker thread. Existing
 writable callers retain their defaults and CRUD behavior.
 
@@ -49,8 +57,9 @@ lock contention. No immutable main-file fallback discards committed WAL content,
 and the application never changes journal mode or checkpoints/converts a database.
 The supported ordinary rollback-journal databases keep normal concurrent reads.
 
-Only GET `/api/projects` and `/api/projects/{UUID}` exist. Responses use existing
-ProjectModel JSON. Missing Projects are 404, malformed UUIDs 422, and unavailable
+Only GET `/api/projects`, `/api/projects/{UUID}`, `/api/repo-accounts` and
+`/api/repo-accounts/{UUID}` exist. Responses use ProjectModel or RepoAccountModel
+JSON. Missing records are 404, malformed UUIDs 422, and unavailable
 or invalid databases/records sanitized 503 errors without paths or traces. An
 initialized table with no rows returns an empty list, distinct from failed storage.
 
@@ -121,7 +130,11 @@ writes remain deferred.
 
 ## Visual references
 
-The accordion/form captures use 33 synthetic Projects stored in a temporary
+The current [Repo Account captures](repo-accounts.md#verification-and-limits)
+show actual persisted synthetic owners, exact numeric IDs, label fallback and
+disabled registration. Native inspection is development-mode Windows evidence.
+
+The earlier accordion/form captures below use 33 synthetic Projects stored in a temporary
 database, and no registered Repo Accounts. Label text shown in the form is an
 unsaved draft; Connect/Save are disabled. The temporary fixture was removed
 after verification and the existing local three-project preview was restored

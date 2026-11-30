@@ -31,11 +31,13 @@ Python, frontend and native dependencies.
 
 ## Public API / Key Exports
 
-The backend owns domain definitions, Project CRUD/SQLite and two read-only
-FastAPI routes. The frontend owns Workspace presentation and the minimal Tauri
-shell, accordion navigation and a local Repo Account form shell. Their contracts
-describe HTTP/error behavior and lifecycle. The form has no authorization or
-persistence. Messaging, write APIs, registry and production deployment are not implemented.
+The backend owns domain definitions, Project CRUD, Repo Account create/get/list,
+shared SQLite persistence and four read-only FastAPI routes. The frontend owns
+Workspace presentation, accordion navigation, persisted account list/details,
+the local Add form and the minimal Tauri shell. Their contracts describe
+HTTP/error behavior and lifecycle. Stored metadata is not active authorization;
+the Add form cannot save. Messaging, write APIs, registry and production deployment
+are not implemented.
 
 ## File Index
 
@@ -43,14 +45,16 @@ persistence. Messaging, write APIs, registry and production deployment are not i
 - [Root instructions](../../AGENTS.md): authority and approved scope.
 - [Workspace workflow](workspace-ui.md): versions, components, local ports,
   database configuration, security and native verification limits.
+- [Repo Account guidance](repo-accounts.md): identity, explicit schema provisioning,
+  read-only account presentation, metadata/authorization distinction and limits.
 - [Python metadata](../../pyproject.toml) and [development lock](../../requirements-dev.lock):
   direct Python requirements and reproducible development/test resolution.
 
 ## Known Gaps / Future-State Notes
 
-Settings has Repo Account navigation and a GitHub-only form shell; its optional
-display label is local draft state only. Project creation/discovery, Agent
-Registry functionality, account authorization/registration/persistence, GitHub
+Settings shows persisted Repo Account metadata and a GitHub-only Add form; its
+optional display label is local draft state only. Project creation/discovery,
+Agent Registry functionality, account authorization/UI registration/update/delete, GitHub
 connections, messaging, automatic coordination, sidecars, installers, auto-updates
 and production deployment await separate authorization. Native observations are
 Windows-specific; local startup is two explicit processes, not orchestration.
@@ -78,7 +82,7 @@ py -3.15 -m venv .venv
 ```
 
 Pydantic 2.14.4 stays pinned; FastAPI/Uvicorn are the new HTTP runtime dependencies
-and HTTPX2 is test-only. Domain and existing service/Protocol/model definitions
+and HTTPX2 is test-only. Existing domain/Project service/Protocol/model definitions
 remain unchanged. The suite includes existing domain/mocked-service/SQLite tests
 and actual API/temporary-database integration: missing/invalid files and schema,
 empty data, IDs, readonly writes, no mutation, failure propagation and concurrent
@@ -87,6 +91,11 @@ WAL regressions compare database and sidecar bytes, including a committed
 uncheckpointed change: return the correct data or a sanitized error, never create
 sidecars or silently read a stale immutable main file. Invalid stored UUID types
 are also exercised through real SQLite and HTTP.
+Repo Account tests add strict input/domain translation, test-owned repository
+interchangeability, real in-memory/file persistence, duplicate GitHub identity
+rejection, exact numeric IDs, explicit repeatable provisioning preserving Projects,
+and read-only account GET/error/concurrency/WAL behavior. Never provision a database
+implicitly while viewing Settings or seed ordinary databases with fake accounts.
 
 From `src/frontend/`:
 
@@ -103,6 +112,9 @@ untrusted text and safe client/link behavior. Accordion tests additionally cover
 one-or-zero expanded sections, nested visibility and tab order, main-view
 transitions, no unnecessary Project reloads, form entry/Cancel focus, draft
 discard, fixed GitHub provider and disabled Connect/Save without network calls.
+Account tests cover real-shaped list/detail/loading/empty/error presentation,
+label fallback, exact IDs beyond JavaScript's safe range, metadata-only wording,
+request cancellation/retry and preserved navigation/form restrictions.
 These checks do not prove native
 startup or end-to-end connectivity.
 
@@ -113,6 +125,10 @@ views. For the accordion increment capture initial Projects, Settings with Repo
 Account closed, Repo Account expanded/empty, Add Repo Account form, and Agents
 after leaving Settings. Record screenshots and actual native observations, or explicitly report
 missing MSVC/Rust/WebView2 prerequisites. Do not claim installers were verified.
+For Repo Account inspection use a temporary database with explicitly labeled
+synthetic records, capture actual persisted list/details and disabled form, and
+verify database bytes remain unchanged. The ordinary preview database must not
+be seeded or provisioned as a side effect of those checks.
 
 Use `git diff --check`, `git diff --cached --check`, and committed PR check
 `git diff --check origin/development...HEAD`. Check active Markdown links,
