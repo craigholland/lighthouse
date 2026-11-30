@@ -24,7 +24,7 @@ native Tauri, private file-backed database credentials and named database storag
   deployment has no source bind mounts. Dev overrides may mount reviewed source.
 - PostgreSQL init creates only roles/privileges on a fresh volume. Alembic alone
   creates/evolves application tables. Runtime is nonsuperuser without schema DDL.
-- Passwords come from private readonly files, never arguments/layers/SQL literals
+- Passwords come from private readonly files, never arguments/layers/tracked SQL literals
   or logs. Actual Linux host ownership/mode must support file-backed secrets.
 - Health waits for bootstrap completion and final TCP PostgreSQL readiness;
   migration success gates backend startup. No repair/reset fallback.
