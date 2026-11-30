@@ -23,12 +23,27 @@ shared SQLiteAdapter.
 
 ## Architectural Rules
 
-- Stable domain objects, invariants, and business rules belong in `domain/`.
+- Reusable native application types, stable invariants and business rules belong
+  in `domain/`, organized cohesively by responsibility and subject matter.
   Domain rules must remain independent of services, infrastructure, databases,
   providers, API transports, and presentation technologies.
-- Application services coordinate use cases and use explicitly owned contracts
-  defined with their inner consumers. Concrete adapters implement those contracts
+- Apply the [Lighthouse bindings](../../docs/architecture/lighthouse-bindings.md):
+  centralize application-defined exceptions in `domain/errors/` and consolidate
+  application-defined Protocols in `services/contracts/`. Pydantic I/O models stay
+  in `services/models/`; implementation-specific infrastructure representations
+  and exclusively private execution state stay with their semantic owners.
+  Do not infer ownership from decorators or introduce speculative abstractions.
+- Application services coordinate use cases and depend on contracts owned by
+  their inner consumers. Concrete adapters implement those contracts
   and translate external representations at the infrastructure boundary.
+- Active Python production code and tests require absolute imports under the
+  existing `src.backend` namespace, with no leading dots or packaging/path changes.
+  Production modules, classes, constructors, methods, properties, dataclasses,
+  exceptions and standalone functions require meaningful Google-style docstrings
+  per the [Python contract](../../docs/architecture/standards/Craig-Architecture-Python.md#docstring-contract).
+  Protocols must explain behavioral expectations and failures, not just signatures.
+  These are approved requirements; the Known Gaps section records current
+  noncompliance. Pass 1 makes no source/import/docstring changes.
 - Keep framework wiring at outer boundaries. `services/api/` is the FastAPI
   delivery/composition boundary and composes each service with its database
   implementation and SQLiteAdapter. Inner services and domain objects retain their
@@ -137,7 +152,8 @@ the OS generic credential API; no new third-party dependency or file fallback.
   Field-based creation builds a ProjectCreate and delegates to the canonical
   model path, which generates a UUID once and adds one domain object. Get
   returns None when absent; list returns a tuple in repository order. Update
-  and delete raise the local `ProjectNotFoundError` when absent. Successful
+  and delete raise `ProjectNotFoundError` (currently defined in the service,
+  pending relocation to domain errors) when absent. Successful
   create, get, and update return ProjectModel; successful delete returns None.
 - `RepoAccountCreate`: frozen, extra-forbidding Pydantic input; required strict
   positive integer `github_id`, strict nonblank `login`, canonical user/organization
@@ -199,8 +215,10 @@ the OS generic credential API; no new third-party dependency or file fallback.
   local hosts/UI origins and `Cache-Control: no-store` on successful reads.
 - `GithubAuthorizationService`: finite in-memory device attempts, interval-checked
   poll/verification, candidate generations, expiry/cancel and one-use selection.
-  Device/user tokens never appear in public snapshots. Provider/store ports and
-  protected token DTOs live in `github_contracts.py`, outside the pure domain.
+  Device/user tokens never appear in public snapshots. `github_contracts.py`
+  currently mixes reusable native authorization types, application errors and
+  provider/store/binding Protocols. This is known placement noncompliance,
+  not the required long-term ownership; see Known Gaps and the project bindings.
 - `RepoAccountRegistrationService`: fresh evidence, protected write/readback,
   existing RepoAccountService creation/reuse, binding/reconnect and truthful
   compensation/recovery. Explicit check validates provider access and securely
@@ -233,12 +251,12 @@ Registries, permission enforcement and further domain behavior remain undefined.
 | `domain/permissions/message.py` | The three approved message permission definitions. |
 | `domain/permissions/__init__.py` | Public `Permission` and `Message` exports. |
 | `services/models/project.py` | Validated frozen Project input/output representations. |
-| `services/project_repository.py` | Storage Protocol owned by ProjectService. |
-| `services/project_service.py` | Project CRUD coordination and ProjectNotFoundError. |
+| `services/project_repository.py` | Current ProjectService-owned Protocol; required consolidation is deferred. |
+| `services/project_service.py` | Project CRUD; current ProjectNotFoundError location awaits domain/errors relocation. |
 | `services/models/repo_account.py` | Validated frozen account input/output, no verification claim. |
-| `services/repo_account_repository.py` | Three storage operations owned by RepoAccountService. |
+| `services/repo_account_repository.py` | Current RepoAccountService-owned Protocol; required consolidation is deferred. |
 | `services/repo_account_service.py` | Internal create/get/list with domain translation. |
-| `services/github_contracts.py` | Narrow provider/store/binding ports and non-domain authorization types. |
+| `services/github_contracts.py` | Current mixed native types/errors/Protocols; semantic relocation is required, not performed. |
 | `services/github_authorization.py` | Expiring device attempts, verified candidate state and cancellation. |
 | `services/repo_account_registration.py` | Protected registration/reconnect/check and partial-failure policy. |
 | `services/api/project_api.py` | Read-only routes and per-request composition. |
@@ -253,8 +271,22 @@ Registries, permission enforcement and further domain behavior remain undefined.
 
 ## Known Gaps / Future-State Notes
 
-Domain requirements beyond these data types and permission definitions are
-**not yet defined**. No RoleAssignment or Message entity, messaging behavior,
+The Owner-approved [remediation bindings](../../docs/architecture/lighthouse-bindings.md#current-implementation-and-known-noncompliance)
+identify current architectural gaps. Reusable native dataclasses in
+`services/github_contracts.py` require domain placement. `ProjectNotFoundError`,
+`CredentialError`, `ProviderError` and `FlowError` are not yet centralized in
+`domain/errors/`; the five existing application Protocols are not yet consolidated
+in `services/contracts/`. Relative backend imports remain, and comprehensive
+Google-style docstrings are missing across production elements, including Protocol
+behavioral contracts. The required destination directories do not yet exist.
+Pass 1 updates standards/contracts only; it neither fixes nor waives these gaps.
+Pass 2 structural work and Pass 3 documentation/final compliance require separate
+Owner authorization. The current File Index describes actual files, not completed
+relocations. Keep production behavior, privacy and dependency direction intact
+when later remediation is authorized.
+
+Additional product/domain functionality is not authorized by these standards.
+No RoleAssignment or Message entity, messaging behavior,
 registry, or enforcement system exists. Project and Repo Account persistence
 and GitHub device authorization/verified registration are implemented. A real
 Lighthouse App and live authorization proof remain unconfigured; fixtures are not

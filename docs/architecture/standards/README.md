@@ -17,14 +17,33 @@ to implement a domain model, service, interface, or integration.
 - [AI contributor guidance](AI_Guidance/Craig-Architecture-AI-Guidance.md):
   orientation, scope discipline, verification, and handoff.
 
+## Lighthouse bindings and remediation status
+
+The [Lighthouse architectural bindings](../lighthouse-bindings.md) specify this
+project's domain/errors/contracts/model paths, existing `src.backend` namespace
+and current noncompliance. The reusable standards require semantic native-type
+ownership, centralized application exceptions, consolidated consuming Protocols,
+absolute Python imports and meaningful Google-style production docstrings.
+They do not prescribe Lighthouse's exact tree for other projects.
+
+The Owner authorized **Pass 1 only**: formalize/reconcile documentation. Current
+source still requires structural remediation and comprehensive docstrings.
+Pass 2 and Pass 3 need separate authorization; this standards update neither
+performs nor proves their implementation. Use the
+[development contract](../../development/__ai__.md#verification-contract) for
+Lighthouse's existing verification environment, not new tooling.
+
 ## Source and adaptation
 
 The five standards come from
 [`craigholland/koios_cold` at `e186358f0bd3c151e21a25ac0b434a9fa0f1b0e7`](https://github.com/craigholland/koios_cold/tree/e186358f0bd3c151e21a25ac0b434a9fa0f1b0e7/docs/Authoritative/Canon/Architecture).
-Four are unchanged. The Python supplement's Koios verification-contract link
-and label now point to the [Lighthouse development contract](../../development/__ai__.md#verification-contract).
-No architectural principle or requirement was changed. No Koios project
-profile, runtime contract, application requirement, or code was adopted.
+The core, Python and AI contributor standards now incorporate the Owner-approved
+Pass 1 requirements. Broad exploratory co-location language is constrained by
+semantic ownership; project layout and verification choices remain project-bound.
+Planning/decomposition and the local-contract template are unchanged. The original
+Python guidance's project-specific verification link is replaced by a reusable
+rule; Lighthouse's commands and namespace are bound locally above. No Koios
+runtime profile, application requirement or code was adopted.
 
 `_archive/` remains historical and non-authoritative. Future work must follow
 the [root instructions](../../../AGENTS.md), its approved assignment, these

@@ -23,6 +23,14 @@ Keep dependencies inward and ownership explicit. Contracts describe current
 truth; verification/review history belongs in delivery records. Do not import
 archived decisions, create unauthorized backlogs or begin successor features.
 
+The [Lighthouse architectural bindings](../architecture/lighthouse-bindings.md)
+record approved native-type/error/Protocol ownership, absolute Python imports and
+Google-style production docstrings separately from observed noncompliance.
+Universal requirements live in the standards; exact Lighthouse directories and
+the existing `src.backend` namespace are project bindings. Pass 1 is documentation
+only; no structural, import, production-docstring, dependency or tooling change
+is authorized. Do not begin Pass 2 or Pass 3 without separate Owner direction.
+
 ## Allowed Dependencies
 
 Link to active standards, root guidance and local contracts. This documentation
@@ -44,6 +52,8 @@ APIs, messaging, registry and production deployment are not implemented.
 
 - [Root README](../../README.md): concise startup and source orientation.
 - [Root instructions](../../AGENTS.md): authority and approved scope.
+- [Architecture bindings](../architecture/lighthouse-bindings.md): Lighthouse
+  paths/namespace, approved standards, observed gaps and remediation pass limits.
 - [Workspace workflow](workspace-ui.md): versions, components, local ports,
   database configuration, security and native verification limits.
 - [Repo Account guidance](repo-accounts.md): identity, explicit schema provisioning,
@@ -54,6 +64,12 @@ APIs, messaging, registry and production deployment are not implemented.
   direct Python requirements and reproducible development/test resolution.
 
 ## Known Gaps / Future-State Notes
+
+Architectural requirements are now formalized, but code placement, Protocol
+consolidation, exception centralization, absolute-import conversion and
+comprehensive production docstrings remain outstanding. See the
+[observed gaps](../architecture/lighthouse-bindings.md#current-implementation-and-known-noncompliance).
+Documentation changes and passing tests do not establish completed remediation.
 
 Settings shows persisted Repo Account metadata and a GitHub-only Add form; its
 optional display label is a draft until explicit verified Save. App configuration
@@ -149,7 +165,15 @@ be seeded or provisioned as a side effect of those checks.
 
 Use `git diff --check`, `git diff --cached --check`, and committed PR check
 `git diff --check origin/development...HEAD`. Check active Markdown links,
-preserved domain/service/original-test/standards blobs and archive tree identity;
+preserved implementation/test/dependency/configuration blobs and archive tree identity;
 do not consult or run archived content. Confirm clean worktree after commit.
+Standards changes require explicit Owner authorization, as in the Pass 1 assignment.
+For Pass 1, verify that the complete diff contains only authorized Markdown,
+reconcile all active contracts, check local links/anchors and references, and
+independently review the exact committed change. Use the existing Python 3.15+
+environment for applicable regression checks; no new tooling is needed. Frontend
+build/native checks are not architectural compliance evidence and need not be
+repeated for this documentation-only change with all implementation/configuration
+blobs unchanged. Record precisely which checks ran and which were not repeated.
 There is no CI, configured Python linter/type checker, remote hosting or production
 proof. Keep environment paths, credentials and local configuration outside Git.
