@@ -9,6 +9,7 @@ import { RepoAccountForm } from './views/RepoAccountForm';
 import { listRepoAccounts } from './api/repoAccounts';
 import type { RepoAccountListState } from './components/RepoAccountNavigation';
 import { RepoAccountDetails } from './views/RepoAccountDetails';
+import type { RegistrationResult } from './api/github';
 
 type ListState = { status: 'loading' } | { status: 'ready'; projects: Project[] } | { status: 'error'; error: Error };
 
@@ -19,6 +20,8 @@ export default function App() {
   const [accountsRequested, requestAccounts] = useState(false);
   const [accounts, setAccounts] = useState<RepoAccountListState>({ status: 'idle' });
   const [accountAttempt, retryAccounts] = useState(0);
+  const [registration, setRegistration] = useState<RegistrationResult | null>(null);
+  const [workflowNotice, setWorkflowNotice] = useState('');
   const repoAccountButton = useRef<HTMLButtonElement>(null);
   const previousView = useRef(view.kind);
   const [list, setList] = useState<ListState>({ status: 'loading' });
@@ -57,33 +60,47 @@ export default function App() {
       return;
     }
     setExpanded(section);
-    if (sectionFor(view) !== section) select({ kind: section });
+    if (sectionFor(view) !== section) navigate({ kind: section });
   }
 
   function toggleRepoAccount() {
     requestAccounts(true);
     setRepoExpanded(current => !current);
-    select({ kind: 'repo-account' });
+    navigate({ kind: 'repo-account' });
   }
 
-  function cancelRepoAccount() {
+  function cancelRepoAccount(message = '') {
+    setWorkflowNotice(message);
+    if (message) retryAccounts(value => value + 1);
     setExpanded('settings');
     setRepoExpanded(true);
     select({ kind: 'repo-account' });
   }
 
+  function registered(result: RegistrationResult) {
+    setWorkflowNotice('');
+    setRegistration(result);
+    requestAccounts(true);
+    retryAccounts(value => value + 1);
+    setExpanded('settings'); setRepoExpanded(true);
+    select({ kind: 'account', id: result.account.id });
+  }
+  function navigate(next: View) { setRegistration(null); setWorkflowNotice(''); select(next); }
+  function reconnect() { setRegistration(null); setWorkflowNotice(''); setExpanded('settings'); setRepoExpanded(true); select({ kind: 'add-repo-account' }); }
+
   const label = view.kind === 'project' ? 'Project details' : view.kind === 'account' ? 'Repo Account details' : { projects: 'Projects', add: 'Add Project', agents: 'Agents', settings: 'Settings', 'repo-account': 'Repo Account', 'add-repo-account': 'Add Repo Account' }[view.kind];
   const reloadAccounts = () => retryAccounts(value => value + 1);
   return <div className="app-shell">
     <a className="skip-link" href="#main-content">Skip to content</a>
-    <Workspace projects={list.status === 'ready' ? list.projects : []} loading={list.status === 'loading'} failed={list.status === 'error'} view={view} select={select} expanded={expanded} repoExpanded={repoExpanded} toggleSection={toggleSection} toggleRepoAccount={toggleRepoAccount} repoAccountRef={repoAccountButton} accounts={accounts} retryAccounts={reloadAccounts} />
+    <Workspace projects={list.status === 'ready' ? list.projects : []} loading={list.status === 'loading'} failed={list.status === 'error'} view={view} select={navigate} expanded={expanded} repoExpanded={repoExpanded} toggleSection={toggleSection} toggleRepoAccount={toggleRepoAccount} repoAccountRef={repoAccountButton} accounts={accounts} retryAccounts={reloadAccounts} />
     <div className="flex min-w-0 flex-1 flex-col">
-      <header className="content-header"><span className="text-slate-500">Workspace</span><span className="text-slate-700">/</span><span className="text-slate-300">{label}</span><span className="read-only-badge">READ ONLY</span></header>
+      <header className="content-header"><span className="text-slate-500">Workspace</span><span className="text-slate-700">/</span><span className="text-slate-300">{label}</span><span className="read-only-badge">{view.kind === 'add-repo-account' ? 'ACCOUNT REGISTRATION' : view.kind === 'account' ? 'ACCOUNT AUTHORIZATION' : 'READ ONLY'}</span></header>
       <main id="main-content" tabIndex={-1} className="main-content" aria-label={label}>
+        {view.kind === 'repo-account' && workflowNotice && <p role="status" className="detail-card mb-5 text-sm leading-6 text-amber-300">{workflowNotice}</p>}
         {view.kind === 'project' ? <ProjectDetails key={view.id} id={view.id} /> :
-          view.kind === 'account' ? <RepoAccountDetails key={view.id} id={view.id} /> :
+          view.kind === 'account' ? <>{registration?.account.id === view.id && <p role="status" className="registration-feedback">{registration.already_registered ? 'Already registered. Authorization updated; existing metadata preserved.' : 'Repo Account registered successfully.'} {registration.warning}</p>}<RepoAccountDetails key={view.id} id={view.id} initialAuthorization={registration?.account.id === view.id ? registration.authorization : undefined} reconnect={reconnect} /></> :
           view.kind === 'repo-account' ? <RepoAccountOverview state={accounts} retry={reloadAccounts} /> :
-          view.kind === 'add-repo-account' ? <RepoAccountForm cancel={cancelRepoAccount} /> :
+          view.kind === 'add-repo-account' ? <RepoAccountForm cancel={cancelRepoAccount} saved={registered} viewAccount={id => navigate({ kind: 'account', id })} /> :
           view.kind !== 'projects' ? <Placeholder kind={view.kind} /> :
           list.status === 'loading' ? <StatePanel title="Loading workspace…">Retrieving your projects.</StatePanel> :
           list.status === 'error' ? <StatePanel title="Unable to load projects" action={() => retry(value => value + 1)}>{list.error.message}</StatePanel> :

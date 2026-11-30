@@ -18,8 +18,9 @@ required local UUID and supports domain attribute validation.
 RepoAccountService constructor-injects the three-operation RepoAccountRepository
 Protocol: `add`, `get`, `list`, all in domain types. Its internal `create()` generates
 a UUID, stores a domain object and returns a model. `get()` returns a model or
-None; `list()` returns a tuple. Creation awaits metadata from a future verified
-GitHub flow; this milestone supplies no manual registration command or HTTP write.
+None; `list()` returns a tuple. The [GitHub registration workflow](github-authorization.md)
+now supplies verified installation-owner metadata to this unchanged service.
+There is no manual identity-registration command or unrestricted HTTP write.
 
 RepoAccountDB implements the Protocol through the existing SQLiteAdapter. It
 owns parameterized SQL, canonical UUID text and domain mapping. It adds only:
@@ -83,7 +84,7 @@ construction perform no provisioning.
 
 ## Read-only HTTP and UI
 
-The existing loopback app additionally exposes only:
+The metadata query operations are:
 
 - GET `/api/repo-accounts`: persisted records, or `[]` for a valid empty table.
 - GET `/api/repo-accounts/{account_id}`: one record by local UUID, or 404.
@@ -91,13 +92,16 @@ The existing loopback app additionally exposes only:
 JSON uses RepoAccountModel, including a numeric `github_id`. Malformed UUIDs
 return 422. Missing files/tables, invalid schema/records and unavailable storage
 return sanitized 503 errors without internal paths or traces. Mutation methods
-remain unavailable (405). Each request opens, uses and closes its own existing
+remain unavailable (405) on these paths. Verified selection uses a separate
+protected registration endpoint, not a POST of arbitrary identity fields. Each
+query opens, uses and closes its own existing
 read-only database on the same worker thread with schema initialization disabled.
 The Project endpoints and strict WAL behavior remain unchanged; see the
 [workspace workflow](workspace-ui.md#boundaries-and-lifecycle).
 
 Settings → Repo Account loads the account list on its first expansion. It caches
 that list for the App lifetime; folding navigation does not refetch it or Projects.
+Successful registration explicitly refreshes it and selects the returned account.
 Failures remain visible with explicit Retry; they never become an empty account
 list. Account rows scroll independently, use a supplied label or fall back to
 login, and retain Add Repo Account below the list. Selecting a record fetches its
@@ -112,9 +116,11 @@ source context may display safe integers; unsafe IDs fail visibly instead of
 silently changing identity. No new parsing dependency is introduced.
 
 The Add form retains fixed GitHub, an optional editable local label and Cancel
-with draft discard/focus return. Connect GitHub and Save Account remain disabled.
-Internal persistence is not permission to enable UI saving without verified
-GitHub metadata and an authorized registration flow.
+with draft discard/focus return. Connect stays disabled until setup is ready;
+Save requires unexpired authorization and one explicitly selected verified owner.
+The [authorization guide](github-authorization.md) covers credentials, bindings,
+local write protection and recovery. Stored details default to not-checked and
+offer a current authorization check; metadata alone is never a healthy status.
 
 ## Verification and limits
 
@@ -128,7 +134,7 @@ WAL data. Frontend tests cover list/detail states, exact large IDs, label fallba
 navigation, cancellation/retry and disabled form actions. Existing Project tests
 remain part of the complete suites.
 
-Native captures use explicitly labeled synthetic accounts persisted in a
+The earlier Part 2 native captures below use explicitly labeled synthetic accounts persisted in a
 temporary database, never seeded into an ordinary development database:
 
 - [Stored list and individual details](images/repo-account-user.jpg).
@@ -137,6 +143,6 @@ temporary database, never seeded into an ordinary development database:
 - [Disabled form with stored accounts present](images/repo-account-form.jpg).
 
 Actual versions, checked commit, counts and review findings belong in the PR.
-No GitHub authorization, provider calls, discovery, credentials, installation or
-connection status, UI registration, account update/delete, Project relationships,
-new framework, packaging or process orchestration is implemented.
+GitHub device flow/registration is implemented separately with live proof pending.
+Repository discovery, account update/delete, Project relationships, new frameworks,
+packaging and process orchestration remain deferred.

@@ -32,12 +32,13 @@ Python, frontend and native dependencies.
 ## Public API / Key Exports
 
 The backend owns domain definitions, Project CRUD, Repo Account create/get/list,
-shared SQLite persistence and four read-only FastAPI routes. The frontend owns
+shared SQLite persistence, four read-only metadata routes and protected local
+GitHub authorization/registration. The frontend owns
 Workspace presentation, accordion navigation, persisted account list/details,
-the local Add form and the minimal Tauri shell. Their contracts describe
+the GitHub Add form and the minimal Tauri shell. Their contracts describe
 HTTP/error behavior and lifecycle. Stored metadata is not active authorization;
-the Add form cannot save. Messaging, write APIs, registry and production deployment
-are not implemented.
+verified explicit registration retains credentials in the OS store. General write
+APIs, messaging, registry and production deployment are not implemented.
 
 ## File Index
 
@@ -47,15 +48,18 @@ are not implemented.
   database configuration, security and native verification limits.
 - [Repo Account guidance](repo-accounts.md): identity, explicit schema provisioning,
   read-only account presentation, metadata/authorization distinction and limits.
+- [GitHub authorization](github-authorization.md): manual App setup, device flow,
+  OS credential retention, binding provisioning, protected endpoints and recovery.
 - [Python metadata](../../pyproject.toml) and [development lock](../../requirements-dev.lock):
   direct Python requirements and reproducible development/test resolution.
 
 ## Known Gaps / Future-State Notes
 
 Settings shows persisted Repo Account metadata and a GitHub-only Add form; its
-optional display label is local draft state only. Project creation/discovery,
-Agent Registry functionality, account authorization/UI registration/update/delete, GitHub
-connections, messaging, automatic coordination, sidecars, installers, auto-updates
+optional display label is a draft until explicit verified Save. App configuration
+and live authorization proof remain pending; mocked/native fixture evidence is
+not a live grant. Project creation/discovery, agents, account editing/deletion,
+Issues/PRs, messaging, automatic coordination, sidecars, installers, auto-updates
 and production deployment await separate authorization. Native observations are
 Windows-specific; local startup is two explicit processes, not orchestration.
 
@@ -64,7 +68,9 @@ Windows-specific; local startup is two explicit processes, not orchestration.
 The [backend](../../src/backend/__ai__.md) and
 [frontend](../../src/frontend/__ai__.md) own their source boundaries. The
 [standards index](../architecture/standards/README.md) identifies adopted guidance.
-The UI/API cannot modify the selected existing SQLite database.
+Metadata GETs cannot modify the selected existing SQLite file. Verified registration
+uses narrowly scoped writable existing-only connections and explicit transactions,
+never automatic schema creation. No provider tokens belong in SQLite or the UI.
 
 ## Verification Contract
 
@@ -96,6 +102,12 @@ interchangeability, real in-memory/file persistence, duplicate GitHub identity
 rejection, exact numeric IDs, explicit repeatable provisioning preserving Projects,
 and read-only account GET/error/concurrency/WAL behavior. Never provision a database
 implicitly while viewing Settings or seed ordinary databases with fake accounts.
+GitHub fixtures additionally cover device issuance/errors, interval/slow_down,
+expiry/cancellation/late results, identity/installations/pagination, forged
+candidates, duplicate/binding-only reconnect, protected storage failures and
+partial-commit/refresh-generation races. API tests verify streamed request bounds,
+Origin/session-CSRF, no secret/error echo and preserved metadata read-only routes.
+Use test-owned stores/providers, never live credentials in automated fixtures.
 
 From `src/frontend/`:
 
@@ -111,10 +123,13 @@ checks navigation, selection, states, placeholders, keyboard interaction, plain
 untrusted text and safe client/link behavior. Accordion tests additionally cover
 one-or-zero expanded sections, nested visibility and tab order, main-view
 transitions, no unnecessary Project reloads, form entry/Cancel focus, draft
-discard, fixed GitHub provider and disabled Connect/Save without network calls.
+discard, fixed GitHub provider and disabled Connect/Save when setup is unavailable.
 Account tests cover real-shaped list/detail/loading/empty/error presentation,
 label fallback, exact IDs beyond JavaScript's safe range, metadata-only wording,
 request cancellation/retry and preserved navigation/form restrictions.
+GitHub UI/client tests cover start/code/poll, pending/denied/expired/cancelled,
+explicit candidate selection, saving/duplicates, setup/error/empty distinctions,
+lost-response recovery, connection checks and no provider-secret rendering.
 These checks do not prove native
 startup or end-to-end connectivity.
 
@@ -126,8 +141,10 @@ Account closed, Repo Account expanded/empty, Add Repo Account form, and Agents
 after leaving Settings. Record screenshots and actual native observations, or explicitly report
 missing MSVC/Rust/WebView2 prerequisites. Do not claim installers were verified.
 For Repo Account inspection use a temporary database with explicitly labeled
-synthetic records, capture actual persisted list/details and disabled form, and
-verify database bytes remain unchanged. The ordinary preview database must not
+synthetic records, capture actual persisted list/details and unconfigured form,
+and verify metadata reads do not modify database bytes. Registration fixtures may
+write only their temporary database/unique test-owned vault entries; verify
+existing Project/account preservation, restart retention and cleanup. The ordinary preview database must not
 be seeded or provisioned as a side effect of those checks.
 
 Use `git diff --check`, `git diff --cached --check`, and committed PR check

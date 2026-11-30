@@ -28,7 +28,15 @@ async function request(path: string, signal?: AbortSignal): Promise<unknown> {
   if (response.status === 503) throw new RepoAccountApiError('database', 'The Repo Account database is unavailable or invalid. Check that its schema has been explicitly initialized, then retry.');
   if (!response.ok) throw new RepoAccountApiError('unavailable', 'The backend could not load Repo Account information. Please retry.');
   try {
-    return JSON.parse(await response.text(), (key: string, value: unknown, context?: { source?: string }) => {
+    return parseRepoAccountJson(await response.text());
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    throw invalid();
+  }
+}
+
+export function parseRepoAccountJson(text: string): unknown {
+  return JSON.parse(text, (key: string, value: unknown, context?: { source?: string }) => {
       if (key !== 'github_id') return value;
       if (typeof value !== 'number' || !Number.isInteger(value) || value <= 0) throw invalid();
       // Modern WebView2/Node expose the original numeric token. Older engines
@@ -36,14 +44,10 @@ async function request(path: string, signal?: AbortSignal): Promise<unknown> {
       const digits = context?.source ?? (Number.isSafeInteger(value) ? String(value) : '');
       if (!/^[1-9]\d*$/.test(digits)) throw invalid();
       return digits;
-    });
-  } catch (error) {
-    if (signal?.aborted) throw error;
-    throw invalid();
-  }
+  });
 }
 
-function account(value: unknown): RepoAccount {
+export function repoAccount(value: unknown): RepoAccount {
   if (typeof value !== 'object' || value === null) throw invalid();
   const row = value as Record<string, unknown>;
   if (!['id', 'login', 'label'].every(key => typeof row[key] === 'string') ||
@@ -55,9 +59,9 @@ function account(value: unknown): RepoAccount {
 export async function listRepoAccounts(signal?: AbortSignal): Promise<RepoAccount[]> {
   const result = await request('/repo-accounts', signal);
   if (!Array.isArray(result)) throw invalid();
-  return result.map(account);
+  return result.map(repoAccount);
 }
 
 export async function getRepoAccount(id: string, signal?: AbortSignal): Promise<RepoAccount> {
-  return account(await request(`/repo-accounts/${encodeURIComponent(id)}`, signal));
+  return repoAccount(await request(`/repo-accounts/${encodeURIComponent(id)}`, signal));
 }

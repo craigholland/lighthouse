@@ -6,9 +6,12 @@ import { getProject, listProjects } from './api/projects';
 import { getRepoAccount, listRepoAccounts, RepoAccountApiError, type RepoAccount } from './api/repoAccounts';
 import { alpha } from './test/projects';
 import { organization, personal } from './test/repoAccounts';
+import { githubConfiguration } from './api/github';
+import { unconfigured } from './test/github';
 
 vi.mock('./api/projects', async importOriginal => ({ ...await importOriginal<typeof import('./api/projects')>(), listProjects: vi.fn(), getProject: vi.fn() }));
 vi.mock('./api/repoAccounts', async importOriginal => ({ ...await importOriginal<typeof import('./api/repoAccounts')>(), listRepoAccounts: vi.fn(), getRepoAccount: vi.fn() }));
+vi.mock('./api/github', async importOriginal => ({ ...await importOriginal<typeof import('./api/github')>(), githubConfiguration: vi.fn() }));
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -16,6 +19,7 @@ beforeEach(() => {
   vi.mocked(getProject).mockResolvedValue(alpha);
   vi.mocked(listRepoAccounts).mockResolvedValue([personal, organization]);
   vi.mocked(getRepoAccount).mockImplementation(async id => id === personal.id ? personal : organization);
+  vi.mocked(githubConfiguration).mockResolvedValue(unconfigured);
 });
 afterEach(() => vi.unstubAllGlobals());
 
@@ -119,7 +123,7 @@ describe('stored Repo Accounts', () => {
     expect(listProjects).toHaveBeenCalledTimes(1);
   });
 
-  it('keeps authorization and UI saving disabled despite stored accounts', async () => {
+  it('keeps authorization and UI saving disabled when GitHub is unconfigured despite stored accounts', async () => {
     const user = userEvent.setup();
     await start();
     await openAccounts(user);

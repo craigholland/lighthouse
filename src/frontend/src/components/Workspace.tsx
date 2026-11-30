@@ -71,6 +71,6 @@ export function Workspace({ projects, loading, failed, view, select, expanded, r
         </div>
       </div>
     </nav>
-    <div className="workspace-footer"><span className="size-1.5 rounded-full bg-teal-400" />Read-only workspace<span className="ml-auto text-slate-600">0.1</span></div>
+    <div className="workspace-footer"><span className="size-1.5 rounded-full bg-teal-400" />Local workspace<span className="ml-auto text-slate-600">0.1</span></div>
   </aside>;
 }
