@@ -6,7 +6,7 @@
   body { margin: 0; background: #11171e; color: #cbd5e1; font-family: var(--font-sans); }
   button, a { -webkit-tap-highlight-color: transparent; }
   button { cursor: pointer; }
-  button:focus-visible, a:focus-visible, input:focus-visible { outline: 2px solid #2dd4bf; outline-offset: 3px; }
+  button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid #2dd4bf; outline-offset: 3px; }
   button:disabled { cursor: not-allowed; }
   ::selection { background: #115e59; color: #f0fdfa; }
 }
@@ -44,10 +44,15 @@
   .account-form-section { @apply border-b border-slate-700/50 py-4 first:pt-0; }
   .provider-value { @apply mt-3 flex items-center justify-between gap-4 rounded-lg border border-slate-700/70 bg-slate-950/20 px-4 py-3; }
   .account-label-input { @apply mt-3 w-full rounded-lg border border-slate-600/80 bg-slate-950/25 px-4 py-3 text-sm text-slate-100 placeholder:text-slate-500; }
+  #project-account { color-scheme: dark; }
   .authorization-state { @apply mt-5 rounded-lg border border-teal-700/40 bg-teal-500/5 p-4 text-sm leading-6 text-slate-200; }
   .account-choice { @apply mb-2 flex cursor-pointer items-center gap-3 rounded-lg border border-slate-700 p-3 hover:bg-slate-700/25; }
   .account-choice input { accent-color: #2dd4bf; }
   .registration-feedback { @apply mx-auto mb-5 max-w-[1040px] rounded-lg border border-teal-700/40 bg-teal-500/10 p-4 text-sm leading-6 text-teal-200; }
+  .repository-choices { @apply mt-4 max-h-72 overflow-y-auto rounded-lg border border-slate-700/70; scrollbar-width: thin; scrollbar-color: #334155 transparent; }
+  .repository-choice { @apply flex flex-wrap items-center justify-between gap-3 border-b border-slate-700/50 p-4 last:border-0; }
+  .repository-choice[data-selected="true"] { @apply bg-teal-400/10; }
+  .project-form-actions { @apply sticky bottom-0 z-10 mt-6 flex flex-wrap justify-end gap-3 rounded-lg border-t border-slate-700/60 bg-[#19222b] py-4; }
   .disabled-button { @apply rounded-lg border border-slate-700 bg-slate-800/70 px-4 py-2 text-sm text-slate-400; }
   .cancel-button { @apply rounded-lg border border-slate-600/70 px-4 py-2 text-sm text-slate-200 hover:bg-slate-700/35; }
   .workspace-footer { @apply mt-5 flex shrink-0 items-center gap-2 border-t border-slate-800/80 px-6 py-5 text-[10px] text-slate-500; }

@@ -38,7 +38,8 @@
   Do not substitute Python 3.14 or earlier verification.
 - The approved UI stack is React/TypeScript, Tailwind CSS 4, Vite and Tauri 2,
   with a separate loopback FastAPI process. Preserve read-only Project/Repo Account
-  GET routes. Add Project and Agents remain placeholders. Settings supports GitHub
+  GET routes. Add Project uses protected discovery and verified local registration;
+  Agents remains a placeholder. Settings supports GitHub
   App device authorization and explicit one-owner registration, with Connect
   unavailable until operator setup. Stored metadata alone never establishes access.
 - Projects have permanent local UUID, owner UUID and numeric repository identity.
@@ -69,9 +70,10 @@
   independent immutable uid UUID, with <entity>_uid foreign keys. Preserve external
   and transient identifiers; no identity aliases. The [consolidated upgrade](docs/development/database-upgrade.md)
   preserves owner UUIDs, protected references and binding identities; it never runs
-  automatically. Pass 2 permits standardized identities, authorized discovery and
-  protected backend Project registration. Do not upgrade the live DB or perform live
-  GitHub/credential exercises. Add Project UI remains reserved for Pass 3.
-- Directory scaffolding grants no further approval. Repository selection/creation,
+  automatically. Live upgrade/check/discovery require explicit Owner authority;
+  preserve the existing database path, account identities and protected references.
+  Live Project acceptance requires the Owner's repository selection and approval of
+  each Save. Follow the [Add Project workflow](docs/development/add-project.md).
+- Directory scaffolding grants no further approval. GitHub repository mutation,
   Issues/PR integration, agents, messaging, orchestration, sidecars, installers and
   successor work remain unapproved. Archived decisions do not apply automatically.

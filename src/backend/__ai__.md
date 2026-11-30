@@ -15,8 +15,8 @@ Frontend presentation and historical `_archive/` material are outside this scope
 
 Own the pure domain data types and permission definitions, Project input/output
 models, Project CRUD and Repo Account create/get/list with SQLite persistence,
-their read-only HTTP boundary, and GitHub device authorization/verified account
-registration under
+their read-only HTTP boundary, GitHub device authorization/verified account
+registration, authorized repository discovery and fresh Project registration under
 [Craig Architecture](../../docs/architecture/standards/README.md). The service
 owns each storage Protocol; ProjectDB and RepoAccountDB implement them using the
 shared SQLiteAdapter.
@@ -211,7 +211,8 @@ the OS generic credential API; no new third-party dependency or file fallback.
   pre-AddProject/Pass1 graphs to uid schemas. Preserve owner UUIDs, all binding
   metadata/references/state and legitimate Projects; assign binding UUIDs once.
   Current graphs keep all records/identities without DDL or UUID generation. Unknown
-  or partial graphs fail safely. No live upgrade is permitted during implementation.
+  or partial graphs fail safely. Live upgrade is a deliberate Owner-authorized
+  backup-first operator action, never implicit application behavior.
 - `RepoAccountDB(adapter, *, initialize_schema=True)`: the same shared adapter,
   with explicit optional initialization of `repo_accounts`. Canonical UUID text,
   lossless SQLite integer GitHub ID, login, checked user/organization type and
@@ -364,7 +365,9 @@ and GitHub device authorization/verified registration are implemented. A real
 Lighthouse App configuration and live proof are deployment operations; the Owner
 confirmed the live Repo Account workflow before this pass. Fixtures remain distinct
 from live evidence. Backend discovery/fresh Project registration are implemented;
-the Add Project UI and live Project acceptance remain Pass 3. Account editing/deletion,
+the [Add Project UI](../../docs/development/add-project.md) consumes them with
+guarded Save and recovery. Live acceptance requires Owner repository selection
+and approval per Save. Account editing/deletion,
 additional schemas, generalized migrations/write APIs, production deployment,
 further provider integrations and packaging await separate requirements.
 Transaction scopes are single-threaded and non-nested;

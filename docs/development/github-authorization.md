@@ -275,8 +275,8 @@ with a synthetic provider. They do not establish hosted GitHub compatibility or
 successful live authorization. The separately Owner-confirmed live result above
 is distinct from this earlier fixture evidence and does not authorize new exercises.
 
-The frontend does not add Project creation/repository selection; the backend
-supports those protected workflows for Pass 3. Issues/PRs,
+The [Add Project frontend](add-project.md) reuses protected repository discovery
+and verified local registration. Issues/PRs,
 repository mutation, agents/roles/messaging, another provider, general user login,
 App private-key/installation-token management, automatic installation, account
 editing/deletion, background synchronization and desktop packaging remain deferred.

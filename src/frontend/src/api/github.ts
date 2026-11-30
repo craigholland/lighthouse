@@ -1,4 +1,5 @@
 import { parseRepoAccountJson, repoAccount, type RepoAccount } from './repoAccounts';
+import { LocalRequestError, localRequest, sessionConfiguration } from './localSession';
 
 export interface GithubConfiguration { configured: boolean; can_start: boolean; message: string; csrf_token: string }
 export interface AuthorizationState {
@@ -14,22 +15,12 @@ export interface RegistrationResult { account: RepoAccount; already_registered: 
 export class GithubApiError extends Error {
   constructor(public readonly status: number, message: string) { super(message); }
 }
-const base = import.meta.env.DEV ? '/api' : 'http://127.0.0.1:8000/api';
-let csrf: string | null = null; // Backend session only; never browser storage.
-
 async function transport(path: string, signal?: AbortSignal, body?: object, bootstrap = false): Promise<unknown> {
-  if (!bootstrap && csrf === null) await githubConfiguration(signal);
-  let response: Response;
   try {
-    const boundedSignal = AbortSignal.any([AbortSignal.timeout(75_000), ...(signal ? [signal] : [])]);
-    response = await fetch(`${base}${path}`, { method: body === undefined ? 'GET' : 'POST', signal: boundedSignal, cache: 'no-store', headers: { ...(csrf && !bootstrap ? { 'X-Lighthouse-CSRF': csrf } : {}), ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}) }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+    return parseRepoAccountJson(await localRequest(path, signal, body, bootstrap));
   } catch (error) {
     if (signal?.aborted) throw error;
-    throw new GithubApiError(0, 'Cannot reach the Lighthouse backend. Retry when it is available.');
-  }
-  if (!response.ok) {
-    let code: unknown;
-    try { code = (await response.json()).code; } catch { /* Never display raw exception/HTML bodies. */ }
+    if (!(error instanceof LocalRequestError)) throw new GithubApiError(502, 'The backend returned an invalid authorization response.');
     const specific: Record<string, string> = {
       metadata_conflict: 'Stored account type conflicts with GitHub. An explicit metadata correction is needed before registration can complete.',
       registration_uncertain: 'Save could not be confirmed. This attempt is closed; check the stored account or reconnect before trying again.',
@@ -44,20 +35,16 @@ async function transport(path: string, signal?: AbortSignal, body?: object, boot
       422: 'The registration request is invalid. Select an eligible account again.',
       503: 'GitHub, protected credential storage, or the selected database is unavailable. Registration was not confirmed. Retry after checking setup.',
     };
-    throw new GithubApiError(response.status, typeof code === 'string' && specific[code] || messages[response.status] || 'The GitHub operation could not be completed.');
+    throw new GithubApiError(error.status, error.code && Object.hasOwn(specific, error.code) && specific[error.code] || messages[error.status] || (error.status === 0 ? 'Cannot reach the Lighthouse backend. Retry when it is available.' : 'The GitHub operation could not be completed.'));
   }
-  try { return parseRepoAccountJson(await response.text()); }
-  catch { throw new GithubApiError(502, 'The backend returned an invalid authorization response.'); }
 }
 function object(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new GithubApiError(502, 'The backend returned an invalid authorization response.');
   return value as Record<string, unknown>;
 }
 export async function githubConfiguration(signal?: AbortSignal): Promise<GithubConfiguration> {
-  const data = object(await transport('/github/configuration', signal, undefined, true));
-  if (typeof data.configured !== 'boolean' || typeof data.can_start !== 'boolean' || typeof data.message !== 'string' || typeof data.csrf_token !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(data.csrf_token)) throw new GithubApiError(502, 'The backend configuration is invalid.');
-  csrf = data.csrf_token;
-  return data as unknown as GithubConfiguration;
+  try { return await sessionConfiguration(signal); }
+  catch (error) { if (signal?.aborted) throw error; throw new GithubApiError(error instanceof LocalRequestError ? error.status : 502, 'The backend configuration is unavailable or invalid.'); }
 }
 function state(value: unknown): AuthorizationState {
   const data = object(value);

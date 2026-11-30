@@ -1,10 +1,10 @@
 # Projects: repository identity and persistence
 
 The Project foundation uses standardized uid records, internal CRUD and SQLite constraints.
-**Add Project is still a frontend placeholder.** Authorized repository discovery,
-fresh eligibility checks and protected registration endpoints are implemented in
-the [Pass 2 backend](repository-registration.md). UI selection and live Project
-acceptance belong to Pass 3.
+The [Add Project frontend](add-project.md) consumes authorized repository discovery,
+fresh eligibility checks and protected registration endpoints from the
+[backend](repository-registration.md). Controlled live acceptance requires Owner
+selection and approval for each repository Save.
 
 ## Identity and field ownership
 

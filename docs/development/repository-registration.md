@@ -114,10 +114,11 @@ the fresh Project-registration service is assembled from those inward owners.
 
 ## Delivery boundary
 
-Pass 2 implements this backend and existing frontend identity compatibility only.
-The Add Project form, selection controls, Save/Cancel workflow and live acceptance
-remain Pass 3. Do not infer durable authorization from a selection, use live
-credentials in tests, upgrade the live database or perform live registration.
+The [Add Project frontend](add-project.md) consumes these contracts with account/
+repository selection, editable metadata and guarded Save/Cancel/recovery. A selection
+is not durable authorization. Automated/native synthetic tests use isolated stores
+and databases. Live database upgrade, authorization checks and acceptance require
+explicit Owner authority; each live Save requires Owner selection and approval.
 
 Run the [verification contract](__ai__.md#verification-contract). Deterministic
 provider/store fixtures exercise successful empty results, public/private/archive

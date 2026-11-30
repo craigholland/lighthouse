@@ -19,7 +19,7 @@ const invalid = () => new RepoAccountApiError('invalid', 'The backend returned a
 async function request(path: string, signal?: AbortSignal): Promise<unknown> {
   let response: Response;
   try {
-    response = await fetch(`${base}${path}`, { signal, cache: 'no-store' });
+    response = await fetch(`${base}${path}`, { signal: AbortSignal.any([AbortSignal.timeout(75_000), ...(signal ? [signal] : [])]), cache: 'no-store' });
   } catch (error) {
     if (signal?.aborted) throw error;
     throw new RepoAccountApiError('unavailable', 'Cannot reach the Lighthouse backend. Check that it is running, then retry.');

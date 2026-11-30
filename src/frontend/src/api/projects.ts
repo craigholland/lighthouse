@@ -1,3 +1,5 @@
+import { isExternalIdentity } from './externalIdentity';
+
 export interface Project {
   uid: string;
   repo_account_uid: string;
@@ -21,7 +23,7 @@ const base = import.meta.env.DEV ? '/api' : 'http://127.0.0.1:8000/api';
 async function request(path: string, signal?: AbortSignal): Promise<unknown> {
   let response: Response;
   try {
-    response = await fetch(`${base}${path}`, { signal, cache: 'no-store' });
+    response = await fetch(`${base}${path}`, { signal: AbortSignal.any([AbortSignal.timeout(75_000), ...(signal ? [signal] : [])]), cache: 'no-store' });
   } catch (error) {
     if (signal?.aborted) throw error;
     throw new ProjectApiError('unavailable', 'Cannot reach the Lighthouse backend. Check that it is running, then retry.');
@@ -36,14 +38,13 @@ async function request(path: string, signal?: AbortSignal): Promise<unknown> {
   }
 }
 
-function project(value: unknown): Project {
+export function project(value: unknown): Project {
   if (typeof value !== 'object' || value === null ||
       !['uid', 'repo_account_uid', 'github_repository_id', 'name', 'description', 'github_repository'].every(key => typeof (value as Record<string, unknown>)[key] === 'string')) {
     throw new ProjectApiError('invalid', 'The backend returned an invalid project response.');
   }
   const digits = (value as Record<string, string>).github_repository_id;
-  if (!/^[1-9][0-9]{0,18}$/.test(digits) || digits.trim() !== digits ||
-      (digits.length === 19 && digits > '9223372036854775807')) {
+  if (!isExternalIdentity(digits)) {
     throw new ProjectApiError('invalid', 'The backend returned an invalid project response.');
   }
   return value as Project;

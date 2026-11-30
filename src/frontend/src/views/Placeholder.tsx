@@ -1,7 +1,6 @@
 import { Icon } from '../components/Icon';
 
 const content = {
-  add: { icon: 'plus', eyebrow: 'PROJECTS', title: 'Add Project', description: 'Project creation will be available in the next milestone.' },
   agents: { icon: 'agents', eyebrow: 'WORKSPACE', title: 'Agent Registry', description: 'Agent registration and management will be available here in a future milestone.' },
   settings: { icon: 'settings', eyebrow: 'WORKSPACE', title: 'Settings', description: 'Open Repo Account in the Workspace sidebar to view stored GitHub repository owners, or choose Add Repo Account to authorize and register one owner.' },
 } as const;
