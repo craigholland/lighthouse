@@ -20,7 +20,8 @@
   [development verification contract](docs/development/__ai__.md#verification-contract).
   Do not substitute Python 3.14 or earlier verification.
 - Implementation is currently limited to the approved domain data types,
-  permission definitions, and Project models, CRUD service, and repository
-  Protocol. Directory scaffolding grants no further approval of functionality,
+  permission definitions, Project models, CRUD service, repository Protocol,
+  and Project-only SQLite persistence through ProjectDB and the shared
+  SQLiteAdapter. Directory scaffolding grants no further approval of functionality,
   contracts, frameworks, or integrations. Archived
   Lighthouse-specific architectural decisions do not apply automatically.
