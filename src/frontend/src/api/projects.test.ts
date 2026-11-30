@@ -33,7 +33,7 @@ describe('typed read-only Project API client', () => {
     await expect(listProjects()).rejects.toMatchObject({ kind: 'unavailable' });
   });
 
-  it.each(['not json', '{}', '[{"id":7}]'])('rejects an invalid response: %s', async response => {
+  it.each(['not json', '{}', '[{"uid":7}]'])('rejects an invalid response: %s', async response => {
     vi.stubGlobal('fetch', vi.fn().mockImplementation(async () => new Response(response)));
     await expect(listProjects()).rejects.toBeInstanceOf(ProjectApiError);
     await expect(listProjects()).rejects.toMatchObject({ kind: 'invalid' });

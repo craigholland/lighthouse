@@ -36,11 +36,11 @@ class ProjectRepository(Protocol):
         """
         ...
 
-    def get(self, project_id: UUID) -> Project | None:
+    def get(self, project_uid: UUID) -> Project | None:
         """Read one local identity without modifying storage.
 
         Args:
-            project_id: UUID selected by the caller.
+            project_uid: UUID selected by the caller.
 
         Returns:
             The stored native Project, or None when absent; failures are not absence.
@@ -73,7 +73,7 @@ class ProjectRepository(Protocol):
         """
         ...
 
-    def delete(self, project_id: UUID) -> bool:
+    def delete(self, project_uid: UUID) -> bool:
         """Remove the selected identity and report whether a row existed.
 
         Returns:

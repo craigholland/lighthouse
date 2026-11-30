@@ -93,13 +93,13 @@ class RepoAccountRegistrationService:
                         already_registered = True
                 if existing.account_type != evidence.owner.account_type:
                     raise FlowError("metadata_conflict")
-                previous = bindings.get(existing.id)
-                binding = AuthorizationBinding(existing.id, evidence.user.id, evidence.app.id, evidence.owner.installation_id, evidence.app.client_id, key, self._now())
+                previous = bindings.get(existing.uid)
+                binding = AuthorizationBinding(previous.uid if previous is not None else uuid4(), existing.uid, evidence.user.id, evidence.app.id, evidence.owner.installation_id, evidence.app.client_id, key, self._now())
                 try:
                     bindings.save(binding)
                 except Exception:
                     try:
-                        actual = bindings.get(existing.id)
+                        actual = bindings.get(existing.uid)
                     except Exception:
                         keep_credential = True  # Commit outcome unknown: do not delete a potentially active secret.
                         self.authorization.uncertain(attempt_id)
@@ -124,7 +124,7 @@ class RepoAccountRegistrationService:
                         raise FlowError("credential_cleanup") from None
                 raise
 
-    def check(self, account_id: UUID, accounts: RepoAccountService, bindings: AuthorizationBindingRepository) -> dict:
+    def check(self, repo_account_uid: UUID, accounts: RepoAccountService, bindings: AuthorizationBindingRepository) -> dict:
         """Check current access, allowing only one in-process check per account at a time.
 
         Returns:
@@ -135,16 +135,16 @@ class RepoAccountRegistrationService:
         or a persisted health cache; the binding repository coordinates refresh claims.
         """
         with self._checks_lock:
-            if account_id in self._checks:
+            if repo_account_uid in self._checks:
                 return {"state": "not_checked", "message": "An authorization check is already running.", "checked_at": None}
-            self._checks.add(account_id)
+            self._checks.add(repo_account_uid)
         try:
-            return self._check(account_id, accounts, bindings)
+            return self._check(repo_account_uid, accounts, bindings)
         finally:
             with self._checks_lock:
-                self._checks.remove(account_id)
+                self._checks.remove(repo_account_uid)
 
-    def _check(self, account_id, accounts, bindings) -> dict:
+    def _check(self, repo_account_uid, accounts, bindings) -> dict:
         """Validate retained App/user/installation/owner access and refresh when required.
 
         Returns:
@@ -162,10 +162,10 @@ class RepoAccountRegistrationService:
         reconnection. Account/binding storage failures propagate to delivery; no live
         access is inferred merely from a row or native store availability.
         """
-        account = accounts.get(account_id)
+        account = accounts.get(repo_account_uid)
         if account is None:
             raise FlowError("account_not_found")
-        binding = bindings.get(account_id)
+        binding = bindings.get(repo_account_uid)
         if binding is None:
             return {"state": "not_checked", "message": "Only account metadata is stored. Connect GitHub to authorize this account.", "checked_at": None}
         store = self.authorization.credentials
@@ -179,7 +179,7 @@ class RepoAccountRegistrationService:
             if tokens is None or tokens.refresh_expires_at <= self._now():
                 raise FlowError("reconnect")
             if tokens.expires_at <= self._now() + 30:
-                if not bindings.claim_refresh(account_id, binding.credential_key):
+                if not bindings.claim_refresh(repo_account_uid, binding.credential_key):
                     raise FlowError("reconnect")
                 try:
                     # Another process may have rotated this same ref between our
@@ -194,16 +194,16 @@ class RepoAccountRegistrationService:
                             raise CredentialError("Rotated credential retention failed")
                     else:
                         rotated = current_tokens
-                    if not bindings.finish_refresh(account_id, binding.credential_key, succeeded=True):
+                    if not bindings.finish_refresh(repo_account_uid, binding.credential_key, succeeded=True):
                         store.delete(binding.credential_key)  # A newer reconnection owns a different ref.
                         raise FlowError("reconnect")
                     tokens = rotated
                 except Exception:
-                    bindings.finish_refresh(account_id, binding.credential_key, succeeded=False)
+                    bindings.finish_refresh(repo_account_uid, binding.credential_key, succeeded=False)
                     raise
             user = self.authorization.provider.user(tokens.access_token)
             owners = self.authorization.provider.owners(tokens.access_token, app.id)
-            current = bindings.get(account_id)
+            current = bindings.get(repo_account_uid)
             if current is None or current.credential_key != binding.credential_key or current.refresh_state != "ready" or user.id != binding.github_user_id or not any(owner.installation_id == binding.installation_id and owner.github_id == account.github_id and owner.account_type == account.account_type for owner in owners):
                 raise FlowError("reconnect")
             return {"state": "completed", "message": "Authorization completed: GitHub access was checked successfully.", "checked_at": self._now()}

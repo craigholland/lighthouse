@@ -50,4 +50,4 @@ class RepoAccountModel(RepoAccountCreate):
 
     model_config = ConfigDict(from_attributes=True)
 
-    id: UUID
+    uid: UUID

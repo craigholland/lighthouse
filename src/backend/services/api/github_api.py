@@ -307,7 +307,7 @@ def configure_github(app: FastAPI, database: Path, registration: RepoAccountRegi
         """
         rows = authorization.candidates(attempt_id, refresh=refresh)
         existing = with_database(lambda accounts, bindings: accounts.list())
-        return {"candidates": [{"candidate_id": key, "login": owner.login, "account_type": owner.account_type, "account_id": next((str(row.id) for row in existing if row.github_id == owner.github_id), None)} for key, owner in rows]}
+        return {"candidates": [{"candidate_id": key, "login": owner.login, "account_type": owner.account_type, "repo_account_uid": next((str(row.uid) for row in existing if row.github_id == owner.github_id), None)} for key, owner in rows]}
 
     @app.get("/api/github/authorizations/{attempt_id}/candidates")
     def eligible_accounts(attempt_id: str):
@@ -337,11 +337,11 @@ def configure_github(app: FastAPI, database: Path, registration: RepoAccountRegi
             return {"account": result.account.model_dump(mode="json"), "already_registered": result.already_registered, "authorization": {"state": "completed", "message": "Authorization completed: selected account saved with protected credentials.", "checked_at": result.checked_at}, "warning": result.warning}
         return call(lambda: with_database(save, writable=True))
 
-    @app.post("/api/repo-accounts/{account_id}/authorization/check")
-    def check_authorization(account_id: UUID, body: EmptyRequest):
+    @app.post("/api/repo-accounts/{repo_account_uid}/authorization/check")
+    def check_authorization(repo_account_uid: UUID, body: EmptyRequest):
         """Explicitly verify retained access, allowing guarded refresh through existing-only writes.
 
         The result distinguishes unchecked/attention/unavailable from a successful
         current observation. A stored account or binding alone never supplies health.
         """
-        return call(lambda: with_database(lambda accounts, bindings: registration.check(account_id, accounts, bindings), writable=True))
+        return call(lambda: with_database(lambda accounts, bindings: registration.check(repo_account_uid, accounts, bindings), writable=True))

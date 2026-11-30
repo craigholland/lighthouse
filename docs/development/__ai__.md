@@ -27,13 +27,13 @@ The [Lighthouse architectural bindings](../architecture/lighthouse-bindings.md)
 record native-type/error/Protocol ownership, absolute Python imports and
 Google-style production docstring requirements separately from current gaps.
 Universal requirements live in the standards; exact Lighthouse directories and
-the existing `src.backend` namespace are project bindings. Add Project Pass 1 now
-implements permanent repository identity, descriptive-only updates, strict numeric
-IDs, relational/unique SQLite constraints and an explicit backup-first replacement
-command. The [Project guide](projects.md) owns that contract and operator procedure.
+the existing `src.backend` namespace are project bindings. Record identity standardization uses independent uid UUIDs in persistent records,
+consistent foreign keys/models/API consumers and an explicit consolidated database
+upgrade. Permanent repository association and descriptive-only updates remain. The [Project guide](projects.md) owns that contract and operator procedure.
 Discovery, user-facing Project registration and Add Project UI remain deferred.
-No live database replacement, credential operation or dependency/frontend
-implementation change is authorized in this pass.
+No live database upgrade, credential exercise, dependency change or Add Project UI
+implementation is authorized. Existing frontend identity consumers change together
+with the approved JSON contract.
 
 ## Allowed Dependencies
 
@@ -60,6 +60,8 @@ APIs, messaging, registry and production deployment are not implemented.
   paths/namespace, approved standards, observed gaps and remediation pass limits.
 - [Workspace workflow](workspace-ui.md): versions, components, local ports,
   database configuration, security and native verification limits.
+- [Database upgrade](database-upgrade.md): identity inventory, supported source graphs,
+  backup/rollback, credential-reference preservation and deliberate operator action.
 - [Project guide](projects.md): stable identity, permanent association, service/storage
   contracts, additive read output and explicit backup/replacement procedure.
 - [Repo Account guidance](repo-accounts.md): identity, explicit schema provisioning,
@@ -181,11 +183,10 @@ conditional, package and fixture imports. Verify centralized error/Protocol owne
 no relative imports, cycles or import-time resources, and meaningful Google-style
 production docstrings. Manually assess semantics rather than just coverage.
 Check active Markdown links/anchors and execute operator examples on isolated
-fixtures. For Project Pass 1, run the replacement CLI tests against temporary
-files: old/current recognition, consistent backup, correct constraints, unchanged
-account/binding records, rollback, dependent-schema rejection and repeat safety
-with new Projects. Actual SQLite checks prove strict IDs, uniqueness, foreign
-keys and permanent ordinary-save associations. Check frontend implementation,
+fixtures. Run the consolidated upgrade CLI tests against all three supported temporary
+schema graphs: backup, owner/Project identity and binding metadata preservation,
+one-time binding UUIDs, constraints, rollback and safe repeated current-state use. Actual SQLite checks prove strict IDs, uniqueness, foreign
+keys and permanent ordinary-save associations. Check frontend changes are confined to authorized identity compatibility; verify
 dependency manifests and the archive tree remain unchanged without reading
 archived content. Run full backend/frontend suites, TypeScript/Vite build, locked
 Cargo and dependency checks. Record commands, versions, exact checked commit,

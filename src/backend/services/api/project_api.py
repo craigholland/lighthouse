@@ -78,15 +78,15 @@ def create_app(database_path: str | Path, *, registration: RepoAccountRegistrati
         response.headers["Cache-Control"] = "no-store"
         return query(lambda service: service.list())
 
-    @app.get("/api/projects/{project_id}", response_model=ProjectModel)
-    def get_project(project_id: UUID, response: Response) -> ProjectModel:
+    @app.get("/api/projects/{project_uid}", response_model=ProjectModel)
+    def get_project(project_uid: UUID, response: Response) -> ProjectModel:
         """Return one persisted ProjectModel or a 404 for a genuinely missing UUID.
 
         UUID syntax validation belongs to FastAPI; failed storage is handled separately
         as 503 rather than being presented as absence.
         """
         response.headers["Cache-Control"] = "no-store"
-        project = query(lambda service: service.get(project_id))
+        project = query(lambda service: service.get(project_uid))
         if project is None:
             raise HTTPException(404, "Project not found.")
         return project
@@ -110,15 +110,15 @@ def create_app(database_path: str | Path, *, registration: RepoAccountRegistrati
         response.headers["Cache-Control"] = "no-store"
         return query_accounts(lambda service: service.list())
 
-    @app.get("/api/repo-accounts/{account_id}", response_model=RepoAccountModel)
-    def get_repo_account(account_id: UUID, response: Response) -> RepoAccountModel:
+    @app.get("/api/repo-accounts/{repo_account_uid}", response_model=RepoAccountModel)
+    def get_repo_account(repo_account_uid: UUID, response: Response) -> RepoAccountModel:
         """Return one stored account model, or 404 for absence, without checking access.
 
         The response is metadata only. UUID validation and unavailable/invalid storage
         remain distinct HTTP outcomes.
         """
         response.headers["Cache-Control"] = "no-store"
-        account = query_accounts(lambda service: service.get(account_id))
+        account = query_accounts(lambda service: service.get(repo_account_uid))
         if account is None:
             raise HTTPException(404, "Repo Account not found.")
         return account

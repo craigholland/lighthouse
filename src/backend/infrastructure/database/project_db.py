@@ -34,7 +34,7 @@ class ProjectDB:
         self._adapter = adapter
         if initialize_schema:
             with adapter.transaction() as connection:
-                connection.execute("SELECT id FROM repo_accounts LIMIT 0")
+                connection.execute("SELECT uid FROM repo_accounts LIMIT 0")
                 connection.execute(PROJECT_SCHEMA.replace("CREATE TABLE", "CREATE TABLE IF NOT EXISTS", 1))
                 require_current_schema(connection)
 
@@ -55,21 +55,21 @@ class ProjectDB:
             try:
                 result = connection.execute(
                     """INSERT INTO projects
-                    (id, repo_account_id, github_repository_id, github_repository, name, description)
+                    (uid, repo_account_uid, github_repository_id, github_repository, name, description)
                     VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(github_repository_id) DO NOTHING""",
-                    (str(project.id), str(project.repo_account_id), project.github_repository_id,
+                    (str(project.uid), str(project.repo_account_uid), project.github_repository_id,
                      project.github_repository, project.name, project.description),
                 )
             except sqlite3.IntegrityError as error:
                 if error.sqlite_errorcode == sqlite3.SQLITE_CONSTRAINT_FOREIGNKEY:
-                    raise ProjectRepoAccountNotFoundError(project.repo_account_id) from None
+                    raise ProjectRepoAccountNotFoundError(project.repo_account_uid) from None
                 if error.sqlite_errorcode == sqlite3.SQLITE_CONSTRAINT_PRIMARYKEY:
                     raise ValueError("Project local identity already exists") from None
                 raise
             if result.rowcount == 0:
                 raise DuplicateRepositoryError(project.github_repository_id)
 
-    def get(self, project_id: UUID) -> Project | None:
+    def get(self, project_uid: UUID) -> Project | None:
         """Read one UUID and reconstruct a native Project, or return None for absence.
 
         Malformed stored UUIDs raise sqlite3.DataError. Other invalid descriptive data
@@ -78,8 +78,8 @@ class ProjectDB:
         with self._adapter.transaction() as connection:
             require_current_schema(connection)
             row = connection.execute(
-                "SELECT id, repo_account_id, github_repository_id, github_repository, name, description FROM projects WHERE id = ?",
-                (str(project_id),),
+                "SELECT uid, repo_account_uid, github_repository_id, github_repository, name, description FROM projects WHERE uid = ?",
+                (str(project_uid),),
             ).fetchone()
         return None if row is None else _to_project(row)
 
@@ -92,7 +92,7 @@ class ProjectDB:
         with self._adapter.transaction() as connection:
             require_current_schema(connection)
             rows = connection.execute(
-                "SELECT id, repo_account_id, github_repository_id, github_repository, name, description FROM projects"
+                "SELECT uid, repo_account_uid, github_repository_id, github_repository, name, description FROM projects"
             ).fetchall()
         return tuple(_to_project(row) for row in rows)
 
@@ -112,16 +112,16 @@ class ProjectDB:
             require_current_schema(connection)
             result = connection.execute(
                 """UPDATE projects SET name = ?, description = ?
-                WHERE id = ? AND repo_account_id = ? AND github_repository_id = ? AND github_repository = ?""",
-                (project.name, project.description, str(project.id), str(project.repo_account_id),
+                WHERE uid = ? AND repo_account_uid = ? AND github_repository_id = ? AND github_repository = ?""",
+                (project.name, project.description, str(project.uid), str(project.repo_account_uid),
                  project.github_repository_id, project.github_repository),
             )
             if result.rowcount == 0:
-                if connection.execute("SELECT 1 FROM projects WHERE id = ?", (str(project.id),)).fetchone() is None:
-                    raise ProjectNotFoundError(project.id)
-                raise ProjectAssociationError(project.id)
+                if connection.execute("SELECT 1 FROM projects WHERE uid = ?", (str(project.uid),)).fetchone() is None:
+                    raise ProjectNotFoundError(project.uid)
+                raise ProjectAssociationError(project.uid)
 
-    def delete(self, project_id: UUID) -> bool:
+    def delete(self, project_uid: UUID) -> bool:
         """Delete by UUID in one transaction and report whether a row was removed.
 
         Returns:
@@ -129,7 +129,7 @@ class ProjectDB:
         """
         with self._adapter.transaction() as connection:
             require_current_schema(connection)
-            result = connection.execute("DELETE FROM projects WHERE id = ?", (str(project_id),))
+            result = connection.execute("DELETE FROM projects WHERE uid = ?", (str(project_uid),))
             return result.rowcount > 0
 
 
@@ -153,11 +153,13 @@ def _to_project(row: tuple) -> Project:
     representations perform their own subsequent validation.
     """
     try:
-        project_id = UUID(row[0])
-        repo_account_id = UUID(row[1])
+        project_uid = UUID(row[0])
+        repo_account_uid = UUID(row[1])
+        if str(project_uid) != row[0] or str(repo_account_uid) != row[1]:
+            raise ValueError("Stored UUID text is not canonical")
     except (ValueError, TypeError, AttributeError) as error:
         raise sqlite3.DataError("Stored Project UUID is invalid") from error
     return Project(
-        id=project_id, repo_account_id=repo_account_id, github_repository_id=row[2],
+        uid=project_uid, repo_account_uid=repo_account_uid, github_repository_id=row[2],
         github_repository=row[3], name=row[4], description=row[5],
     )

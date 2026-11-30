@@ -36,7 +36,7 @@ export default function App() {
     listProjects(controller.signal).then(projects => {
       if (controller.signal.aborted) return;
       setList({ status: 'ready', projects });
-      select(current => current.kind === 'projects' && projects.length ? { kind: 'project', id: projects[0].id } : current);
+      select(current => current.kind === 'projects' && projects.length ? { kind: 'project', uid: projects[0].uid } : current);
     }).catch(error => {
       if (!controller.signal.aborted) setList({ status: 'error', error });
     });
@@ -83,7 +83,7 @@ export default function App() {
     requestAccounts(true);
     retryAccounts(value => value + 1);
     setExpanded('settings'); setRepoExpanded(true);
-    select({ kind: 'account', id: result.account.id });
+    select({ kind: 'account', uid: result.account.uid });
   }
   function navigate(next: View) { setRegistration(null); setWorkflowNotice(''); select(next); }
   function reconnect() { setRegistration(null); setWorkflowNotice(''); setExpanded('settings'); setRepoExpanded(true); select({ kind: 'add-repo-account' }); }
@@ -97,10 +97,10 @@ export default function App() {
       <header className="content-header"><span className="text-slate-500">Workspace</span><span className="text-slate-700">/</span><span className="text-slate-300">{label}</span><span className="read-only-badge">{view.kind === 'add-repo-account' ? 'ACCOUNT REGISTRATION' : view.kind === 'account' ? 'ACCOUNT AUTHORIZATION' : 'READ ONLY'}</span></header>
       <main id="main-content" tabIndex={-1} className="main-content" aria-label={label}>
         {view.kind === 'repo-account' && workflowNotice && <p role="status" className="detail-card mb-5 text-sm leading-6 text-amber-300">{workflowNotice}</p>}
-        {view.kind === 'project' ? <ProjectDetails key={view.id} id={view.id} /> :
-          view.kind === 'account' ? <>{registration?.account.id === view.id && <p role="status" className="registration-feedback">{registration.already_registered ? 'Already registered. Authorization updated; existing metadata preserved.' : 'Repo Account registered successfully.'} {registration.warning}</p>}<RepoAccountDetails key={view.id} id={view.id} initialAuthorization={registration?.account.id === view.id ? registration.authorization : undefined} reconnect={reconnect} /></> :
+        {view.kind === 'project' ? <ProjectDetails key={view.uid} uid={view.uid} /> :
+          view.kind === 'account' ? <>{registration?.account.uid === view.uid && <p role="status" className="registration-feedback">{registration.already_registered ? 'Already registered. Authorization updated; existing metadata preserved.' : 'Repo Account registered successfully.'} {registration.warning}</p>}<RepoAccountDetails key={view.uid} uid={view.uid} initialAuthorization={registration?.account.uid === view.uid ? registration.authorization : undefined} reconnect={reconnect} /></> :
           view.kind === 'repo-account' ? <RepoAccountOverview state={accounts} retry={reloadAccounts} /> :
-          view.kind === 'add-repo-account' ? <RepoAccountForm cancel={cancelRepoAccount} saved={registered} viewAccount={id => navigate({ kind: 'account', id })} /> :
+          view.kind === 'add-repo-account' ? <RepoAccountForm cancel={cancelRepoAccount} saved={registered} viewAccount={uid => navigate({ kind: 'account', uid })} /> :
           view.kind !== 'projects' ? <Placeholder kind={view.kind} /> :
           list.status === 'loading' ? <StatePanel title="Loading workspace…">Retrieving your projects.</StatePanel> :
           list.status === 'error' ? <StatePanel title="Unable to load projects" action={() => retry(value => value + 1)}>{list.error.message}</StatePanel> :

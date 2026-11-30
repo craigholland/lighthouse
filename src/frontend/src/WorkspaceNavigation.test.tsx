@@ -22,7 +22,7 @@ const get = vi.mocked(getProject);
 beforeEach(() => {
   vi.resetAllMocks();
   list.mockResolvedValue([alpha, beta]);
-  get.mockImplementation(async id => id === alpha.id ? alpha : beta);
+  get.mockImplementation(async id => id === alpha.uid ? alpha : beta);
   vi.mocked(listRepoAccounts).mockResolvedValue([]);
   vi.mocked(githubConfiguration).mockResolvedValue(unconfigured);
 });
@@ -136,7 +136,7 @@ describe('Workspace accordion', () => {
     expect(get).toHaveBeenCalledTimes(1);
     await user.click(screen.getByRole('button', { name: beta.name }));
     expect(await screen.findByRole('heading', { name: beta.name })).toBeVisible();
-    expect(get).toHaveBeenLastCalledWith(beta.id, expect.any(AbortSignal));
+    expect(get).toHaveBeenLastCalledWith(beta.uid, expect.any(AbortSignal));
     expect(list).toHaveBeenCalledTimes(1);
   });
 

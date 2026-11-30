@@ -29,23 +29,23 @@ class ProjectRepoAccountNotFoundError(LookupError):
     """Creation selected a Repo Account UUID that does not exist in storage.
 
     Attributes:
-        repo_account_id: Missing local repository-owner identity.
+        repo_account_uid: Missing local repository-owner identity.
     """
 
-    def __init__(self, repo_account_id: UUID) -> None:
+    def __init__(self, repo_account_uid: UUID) -> None:
         """Retain the missing local owner identity; operational failures remain distinct."""
-        self.repo_account_id = repo_account_id
-        super().__init__(repo_account_id)
+        self.repo_account_uid = repo_account_uid
+        super().__init__(repo_account_uid)
 
 
 class ProjectAssociationError(ValueError):
     """An ordinary save attempted to change an existing Project's association.
 
     Attributes:
-        project_id: Local Project UUID whose owner, repository ID or full name differed.
+        project_uid: Local Project UUID whose owner, repository ID or full name differed.
     """
 
-    def __init__(self, project_id: UUID) -> None:
+    def __init__(self, project_uid: UUID) -> None:
         """Identify the rejected save without changing any stored metadata."""
-        self.project_id = project_id
-        super().__init__(project_id)
+        self.project_uid = project_uid
+        super().__init__(project_uid)

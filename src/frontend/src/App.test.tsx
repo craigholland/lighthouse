@@ -14,7 +14,7 @@ const get = vi.mocked(getProject);
 beforeEach(() => {
   vi.resetAllMocks();
   list.mockResolvedValue([alpha, beta]);
-  get.mockImplementation(async id => id === alpha.id ? alpha : beta);
+  get.mockImplementation(async id => id === alpha.uid ? alpha : beta);
 });
 
 describe('Workspace', () => {
@@ -24,7 +24,7 @@ describe('Workspace', () => {
     expect(screen.getByRole('complementary', { name: 'Workspace' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: alpha.name })).toHaveAttribute('aria-current', 'page');
     expect(screen.getByText(alpha.description)).toBeInTheDocument();
-    expect(screen.getByText(alpha.id)).toBeInTheDocument();
+    expect(screen.getByText(alpha.uid)).toBeInTheDocument();
   });
 
   it('selects another project and updates selection, details, and external link', async () => {
@@ -33,7 +33,7 @@ describe('Workspace', () => {
     await screen.findByRole('heading', { name: alpha.name });
     await user.click(screen.getByRole('button', { name: beta.name }));
     expect(await screen.findByRole('heading', { name: beta.name })).toBeInTheDocument();
-    expect(get).toHaveBeenCalledWith(beta.id, expect.any(AbortSignal));
+    expect(get).toHaveBeenCalledWith(beta.uid, expect.any(AbortSignal));
     expect(screen.getByRole('button', { name: beta.name })).toHaveAttribute('aria-current', 'page');
     expect(screen.getByRole('button', { name: alpha.name })).not.toHaveAttribute('aria-current');
     expect(screen.getByRole('link', { name: /example\/beacon/ })).toHaveAttribute('href', 'https://github.com/example/beacon');
@@ -102,7 +102,7 @@ describe('Workspace', () => {
   });
 
   it('does not retain old details while another project is loading', async () => {
-    get.mockImplementation(id => id === alpha.id ? Promise.resolve(alpha) : new Promise(() => {}));
+    get.mockImplementation(id => id === alpha.uid ? Promise.resolve(alpha) : new Promise(() => {}));
     const user = userEvent.setup();
     render(<App />);
     await screen.findByRole('heading', { name: alpha.name });

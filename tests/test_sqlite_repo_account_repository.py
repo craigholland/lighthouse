@@ -28,12 +28,12 @@ class SQLiteRepoAccountTests(unittest.TestCase):
         organization = RepoAccount(uuid4(), 2**63 - 1, "example-org", "organization")
         self.repository.add(self.account)
         self.repository.add(organization)
-        self.assertEqual(self.repository.get(self.account.id), self.account)
-        self.assertEqual(self.repository.get(organization.id), organization)
+        self.assertEqual(self.repository.get(self.account.uid), self.account)
+        self.assertEqual(self.repository.get(organization.uid), organization)
         self.assertEqual(self.repository.list(), (self.account, organization))
         with self.adapter.transaction() as connection:
-            rows = connection.execute("SELECT id, github_id, typeof(github_id) FROM repo_accounts").fetchall()
-        self.assertEqual(rows, [(str(self.account.id), self.account.github_id, "integer"), (str(organization.id), organization.github_id, "integer")])
+            rows = connection.execute("SELECT uid, github_id, typeof(github_id) FROM repo_accounts").fetchall()
+        self.assertEqual(rows, [(str(self.account.uid), self.account.github_id, "integer"), (str(organization.uid), organization.github_id, "integer")])
 
     def test_empty_and_missing(self):
         self.assertEqual(self.repository.list(), ())
@@ -41,7 +41,7 @@ class SQLiteRepoAccountTests(unittest.TestCase):
 
     def test_duplicate_github_identity_and_uuid_fail_without_replacement(self):
         self.repository.add(self.account)
-        for duplicate in (replace(self.account, id=uuid4(), login="renamed"), replace(self.account, github_id=456)):
+        for duplicate in (replace(self.account, uid=uuid4(), login="renamed"), replace(self.account, github_id=456)):
             with self.subTest(account=duplicate), self.assertRaises(sqlite3.IntegrityError):
                 self.repository.add(duplicate)
         self.assertEqual(self.repository.list(), (self.account,))
@@ -50,25 +50,25 @@ class SQLiteRepoAccountTests(unittest.TestCase):
         with self.assertRaises(sqlite3.IntegrityError):
             self.repository.add(replace(self.account, account_type="team"))
         with self.adapter.transaction() as connection:
-            connection.execute("INSERT INTO repo_accounts (id, github_id, login, account_type) VALUES (?, ?, ?, ?)", (str(self.account.id), 123, "org", "organization"))
-        self.assertEqual(self.repository.get(self.account.id).label, "")
+            connection.execute("INSERT INTO repo_accounts (uid, github_id, login, account_type) VALUES (?, ?, ?, ?)", (str(self.account.uid), 123, "org", "organization"))
+        self.assertEqual(self.repository.get(self.account.uid).label, "")
 
     def test_parameterized_text_is_data_not_sql(self):
         account = replace(self.account, login="owner'; DROP TABLE projects;--", label="quoted ' label")
         self.repository.add(account)
-        self.assertEqual(self.repository.get(account.id), account)
+        self.assertEqual(self.repository.get(account.uid), account)
 
     def test_explicit_initialization_is_repeatable_and_preserves_existing_projects(self):
         with closing(SQLiteAdapter(":memory:")) as adapter:
             accounts = RepoAccountDB(adapter)
             accounts.add(self.account)
             project_db = ProjectDB(adapter)
-            project = ProjectService(project_db).create(repo_account_id=self.account.id, github_repository_id=101, name="Existing", description="Kept", github_repository="owner/repo")
+            project = ProjectService(project_db).create(repo_account_uid=self.account.uid, github_repository_id=101, name="Existing", description="Kept", github_repository="owner/repo")
             with adapter.transaction() as connection:
                 before = connection.execute("SELECT sql FROM sqlite_master WHERE name = 'projects'").fetchone()
             RepoAccountDB(adapter)
             self.assertEqual(accounts.list(), (self.account,))
-            self.assertEqual(ProjectService(project_db).get(project.id), project)
+            self.assertEqual(ProjectService(project_db).get(project.uid), project)
             with adapter.transaction() as connection:
                 self.assertEqual(connection.execute("SELECT sql FROM sqlite_master WHERE name = 'projects'").fetchone(), before)
 
@@ -80,7 +80,7 @@ class SQLiteRepoAccountTests(unittest.TestCase):
                 created = service.create(RepoAccountCreate(github_id=123, login="owner", account_type="user"))
             with closing(SQLiteAdapter(path)) as adapter:
                 service = RepoAccountService(RepoAccountDB(adapter, initialize_schema=False))
-                self.assertEqual(service.get(created.id), created)
+                self.assertEqual(service.get(created.uid), created)
                 self.assertEqual(service.list(), (created,))
 
     def test_no_initialization_skips_schema_and_missing_schema_failure_propagates(self):
@@ -88,14 +88,14 @@ class SQLiteRepoAccountTests(unittest.TestCase):
             repository = RepoAccountDB(adapter, initialize_schema=False)
             with adapter.transaction() as connection:
                 self.assertEqual(connection.execute("SELECT name FROM sqlite_master").fetchall(), [])
-            for action in (lambda: repository.add(self.account), repository.list, lambda: repository.get(self.account.id)):
+            for action in (lambda: repository.add(self.account), repository.list, lambda: repository.get(self.account.uid)):
                 with self.assertRaises(sqlite3.OperationalError):
                     action()
 
     def test_closed_connection_failure_propagates(self):
         with closing(SQLiteAdapter(":memory:")) as adapter:
             repository = RepoAccountDB(adapter)
-        for action in (lambda: repository.add(self.account), repository.list, lambda: repository.get(self.account.id)):
+        for action in (lambda: repository.add(self.account), repository.list, lambda: repository.get(self.account.uid)):
             with self.assertRaises(sqlite3.ProgrammingError):
                 action()
 
@@ -109,8 +109,8 @@ class SQLiteRepoAccountTests(unittest.TestCase):
                 repository = RepoAccountDB(adapter, initialize_schema=False)
                 self.assertEqual(repository.list(), (self.account,))
                 with self.assertRaises(sqlite3.OperationalError):
-                    repository.add(replace(self.account, id=uuid4(), github_id=456))
-                for sql in ("UPDATE repo_accounts SET login = 'changed'", "DELETE FROM repo_accounts", "CREATE TABLE unrelated (id TEXT)"):
+                    repository.add(replace(self.account, uid=uuid4(), github_id=456))
+                for sql in ("UPDATE repo_accounts SET login = 'changed'", "DELETE FROM repo_accounts", "CREATE TABLE unrelated (uid TEXT)"):
                     with self.subTest(sql=sql), self.assertRaises(sqlite3.OperationalError):
                         with adapter.transaction() as connection:
                             connection.execute(sql)
@@ -119,12 +119,20 @@ class SQLiteRepoAccountTests(unittest.TestCase):
 
     def test_malformed_stored_uuid_types_raise_database_error(self):
         self.repository.add(self.account)
-        for value in (None, b"broken", "broken", 42, 1.5):
+        for value in (b"broken", "broken", 42, 1.5):
             with self.subTest(value=value):
                 with self.adapter.transaction() as connection:
-                    connection.execute("UPDATE repo_accounts SET id = ?", (value,))
+                    connection.execute("UPDATE repo_accounts SET uid = ?", (value,))
                 with self.assertRaises(sqlite3.DataError):
                     self.repository.list()
+
+    def test_uid_is_explicitly_non_null_and_not_an_external_identity_alias(self):
+        self.repository.add(self.account)
+        with self.assertRaises(sqlite3.IntegrityError):
+            with self.adapter.transaction() as connection:
+                connection.execute("UPDATE repo_accounts SET uid = NULL")
+        self.assertEqual(self.repository.get(self.account.uid), self.account)
+        self.assertFalse(hasattr(self.account, "id"))
 
 
 if __name__ == "__main__":

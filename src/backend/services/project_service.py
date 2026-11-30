@@ -34,7 +34,7 @@ class ProjectService:
 
     @overload
     def create(
-        self, *, repo_account_id: UUID, github_repository_id: int,
+        self, *, repo_account_uid: UUID, github_repository_id: int,
         github_repository: str, name: str, description: str
     ) -> ProjectModel:
         """Build the canonical input from complete keyword fields, then delegate creation."""
@@ -67,8 +67,8 @@ class ProjectService:
             raise TypeError("project must be a ProjectCreate")
 
         domain_project = Project(
-            id=uuid4(),
-            repo_account_id=project.repo_account_id,
+            uid=uuid4(),
+            repo_account_uid=project.repo_account_uid,
             github_repository_id=project.github_repository_id,
             name=project.name,
             description=project.description,
@@ -77,13 +77,13 @@ class ProjectService:
         self._repository.add(domain_project)
         return ProjectModel.model_validate(domain_project)
 
-    def get(self, project_id: UUID) -> ProjectModel | None:
+    def get(self, project_uid: UUID) -> ProjectModel | None:
         """Translate a stored domain Project to output, or return None when absent.
 
         Failed repository reads or invalid stored fields propagate as errors, never
         as a missing Project.
         """
-        project = self._repository.get(project_id)
+        project = self._repository.get(project_uid)
         return None if project is None else ProjectModel.model_validate(project)
 
     def list(self) -> tuple[ProjectModel, ...]:
@@ -94,11 +94,11 @@ class ProjectService:
         """
         return tuple(ProjectModel.model_validate(project) for project in self._repository.list())
 
-    def update(self, project_id: UUID, project: ProjectUpdate) -> ProjectModel:
+    def update(self, project_uid: UUID, project: ProjectUpdate) -> ProjectModel:
         """Replace name/description while preserving identity and repository association.
 
         Args:
-            project_id: Existing Project identity.
+            project_uid: Existing Project identity.
             project: Complete descriptive replacement, not creation or a partial patch.
 
         Returns:
@@ -112,9 +112,9 @@ class ProjectService:
         """
         if type(project) is not ProjectUpdate:
             raise TypeError("project must be a ProjectUpdate")
-        existing = self._repository.get(project_id)
+        existing = self._repository.get(project_uid)
         if existing is None:
-            raise ProjectNotFoundError(project_id)
+            raise ProjectNotFoundError(project_uid)
         updated = replace(
             existing,
             name=project.name,
@@ -123,7 +123,7 @@ class ProjectService:
         self._repository.save(updated)
         return ProjectModel.model_validate(updated)
 
-    def delete(self, project_id: UUID) -> None:
+    def delete(self, project_uid: UUID) -> None:
         """Delete a Project and return None on success, without relationship cleanup.
 
         Raises:
@@ -131,5 +131,5 @@ class ProjectService:
 
         Other storage failures propagate rather than becoming missing-record errors.
         """
-        if not self._repository.delete(project_id):
-            raise ProjectNotFoundError(project_id)
+        if not self._repository.delete(project_uid):
+            raise ProjectNotFoundError(project_uid)

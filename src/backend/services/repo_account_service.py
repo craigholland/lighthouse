@@ -34,7 +34,7 @@ class RepoAccountService:
         existing repository owner or substitutes mock persistence.
         """
         domain_account = RepoAccount(
-            id=uuid4(),
+            uid=uuid4(),
             github_id=account.github_id,
             login=account.login,
             account_type=account.account_type,
@@ -43,12 +43,12 @@ class RepoAccountService:
         self._repository.add(domain_account)
         return RepoAccountModel.model_validate(domain_account)
 
-    def get(self, account_id: UUID) -> RepoAccountModel | None:
+    def get(self, repo_account_uid: UUID) -> RepoAccountModel | None:
         """Return validated stored metadata for a local UUID, or None for absence.
 
         Storage and output-validation failures propagate; metadata is not access health.
         """
-        account = self._repository.get(account_id)
+        account = self._repository.get(repo_account_uid)
         return None if account is None else RepoAccountModel.model_validate(account)
 
     def list(self) -> tuple[RepoAccountModel, ...]:

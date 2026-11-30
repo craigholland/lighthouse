@@ -133,10 +133,10 @@ Native verification is Windows-specific; production deployment is deferred.
 
 The [backend](../backend/__ai__.md) owns Project/account use cases and storage. GET
 `/api/projects` and `/api/projects/{UUID}` return the six-field ProjectModel JSON.
-Pass 1 adds repo_account_id and numeric github_repository_id; the unchanged client
-reads only id/name/description/github_repository strings and does not use the new
+Pass 1 adds repo_account_uid and numeric github_repository_id; the unchanged client
+reads only uid/name/description/github_repository strings and does not use the new
 numeric identifier. Precision-safe identifier consumption belongs to Pass 3.
-Preliminary databases require explicit [replacement](../../docs/development/projects.md#explicit-table-replacement)
+Preliminary databases require explicit [replacement](../../docs/development/database-upgrade.md#operator-procedure)
 after review/merge; startup never replaces data. GET
 `/api/repo-accounts` and `/api/repo-accounts/{UUID}` return RepoAccountModel JSON.
 Malformed UUIDs are 422, absent records 404, and invalid/unavailable storage

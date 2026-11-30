@@ -48,7 +48,7 @@ class ProjectCreate(ProjectUpdate):
     fractional and string-coerced numeric IDs are rejected without precision loss.
     """
 
-    repo_account_id: UUID
+    repo_account_uid: UUID
     github_repository_id: int = Field(strict=True, gt=0, le=2**63 - 1)
     github_repository: str = Field(strict=True)
 
@@ -81,4 +81,4 @@ class ProjectModel(ProjectCreate):
 
     model_config = ConfigDict(from_attributes=True)
 
-    id: UUID
+    uid: UUID

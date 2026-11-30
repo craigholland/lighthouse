@@ -15,7 +15,9 @@ not establish authorization; connection checks are explicit and timestamped.
 Agent Registry, messaging, user-facing Project registration and automatic
 orchestration remain unimplemented. [Add Project Pass 1](docs/development/projects.md)
 establishes permanent repository identity, descriptive-only updates and explicit
-Project table replacement. Discovery and the Add Project UI remain deferred.
+database upgrade. Persistent records use independent UUID keys named uid;
+GitHub identities retain their external types. Discovery and registration backend
+work is in progress in Pass 2; the Add Project UI remains deferred.
 
 ## Run locally
 
@@ -33,10 +35,10 @@ py -3.15 -m venv .venv
 ```
 
 Replace the placeholder with an existing file containing the current Project and
-Repo Account schemas. Preliminary four-field Projects require the deliberate
-[backup/replacement procedure](docs/development/projects.md#explicit-table-replacement)
-after reviewed code is merged; startup never replaces them. If account tables are
-absent, first follow the deliberate, repeatable [schema provisioning procedure](docs/development/repo-accounts.md#explicit-schema-provisioning)
+Repo Account schemas. Older complete schema graphs require the deliberate
+[backup/upgrade procedure](docs/development/database-upgrade.md#operator-procedure)
+after reviewed code is merged; startup never migrates data. Partial/unknown schemas
+need explicit operator investigation. For current-schema provisioning, follow the [schema provisioning procedure](docs/development/repo-accounts.md#explicit-schema-provisioning)
 before reading accounts. This adds only the new table, with no seeded records.
 To enable registration, also follow [GitHub App setup and authorization-table
 provisioning](docs/development/github-authorization.md). Without that setup, Projects

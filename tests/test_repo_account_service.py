@@ -17,12 +17,12 @@ class MemoryAccounts:
         self.accounts: dict[UUID, RepoAccount] = {}
 
     def add(self, account: RepoAccount) -> None:
-        if account.id in self.accounts or any(row.github_id == account.github_id for row in self.accounts.values()):
+        if account.uid in self.accounts or any(row.github_id == account.github_id for row in self.accounts.values()):
             raise ValueError("Duplicate account identity")
-        self.accounts[account.id] = account
+        self.accounts[account.uid] = account
 
-    def get(self, account_id: UUID) -> RepoAccount | None:
-        return self.accounts.get(account_id)
+    def get(self, repo_account_uid: UUID) -> RepoAccount | None:
+        return self.accounts.get(repo_account_uid)
 
     def list(self) -> tuple[RepoAccount, ...]:
         return tuple(self.accounts.values())
@@ -36,10 +36,10 @@ class RepoAccountServiceTests(unittest.TestCase):
         self.values = dict(github_id=123, login="example-owner", account_type="user")
 
     def test_domain_is_frozen_slotted_with_only_approved_fields_and_default(self):
-        account = RepoAccount(id=uuid4(), **self.values)
+        account = RepoAccount(uid=uuid4(), **self.values)
         self.assertEqual(account.label, "")
         self.assertFalse(hasattr(account, "__dict__"))
-        self.assertEqual([field.name for field in fields(account)], ["id", "github_id", "login", "account_type", "label"])
+        self.assertEqual([field.name for field in fields(account)], ["uid", "github_id", "login", "account_type", "label"])
         with self.assertRaises(FrozenInstanceError):
             account.login = "changed"
         with self.assertRaises((TypeError, AttributeError)):
@@ -74,11 +74,11 @@ class RepoAccountServiceTests(unittest.TestCase):
             RepoAccountCreate(**self.values, connected=True)
 
     def test_output_requires_uuid_and_converts_domain_attributes(self):
-        domain = RepoAccount(id=uuid4(), **self.values)
+        domain = RepoAccount(uid=uuid4(), **self.values)
         model = RepoAccountModel.model_validate(domain)
-        self.assertEqual(model.id, domain.id)
-        self.assertEqual(model.model_dump(), self.values | {"id": domain.id, "label": ""})
-        for values in (self.values, self.values | {"id": None}, self.values | {"id": "broken"}, self.values | {"id": domain.id, "extra": True}):
+        self.assertEqual(model.uid, domain.uid)
+        self.assertEqual(model.model_dump(), self.values | {"uid": domain.uid, "label": ""})
+        for values in (self.values, self.values | {"uid": None}, self.values | {"uid": "broken"}, self.values | {"uid": domain.uid, "extra": True}):
             with self.subTest(values=values), self.assertRaises(ValidationError):
                 RepoAccountModel(**values)
         with self.assertRaises(ValidationError):
@@ -88,14 +88,14 @@ class RepoAccountServiceTests(unittest.TestCase):
         self.assertEqual(self.service.list(), ())
         created = self.service.create(RepoAccountCreate(**self.values, label=" Work "))
         self.assertIsInstance(created, RepoAccountModel)
-        self.assertEqual(created.id.version, 4)
-        stored = self.repository.get(created.id)
+        self.assertEqual(created.uid.version, 4)
+        stored = self.repository.get(created.uid)
         self.assertIsInstance(stored, RepoAccount)
         self.assertEqual(stored.github_id, 123)
         self.assertEqual(stored.label, "Work")
-        self.assertEqual(self.service.get(created.id), created)
+        self.assertEqual(self.service.get(created.uid), created)
         second = self.service.create(RepoAccountCreate(github_id=456, login="org", account_type="organization"))
-        self.assertNotEqual(created.id, second.id)
+        self.assertNotEqual(created.uid, second.uid)
         self.assertEqual(self.service.list(), (created, second))
         self.assertIsNone(self.service.get(uuid4()))
 

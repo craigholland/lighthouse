@@ -13,6 +13,6 @@ def provision_owner(adapter):
     """Provision one synthetic owner before creating dependent Project records."""
     repository = RepoAccountDB(adapter)
     account = RepoAccount(ACCOUNT_ID, 10, "owner", "user")
-    if repository.get(account.id) is None:
+    if repository.get(account.uid) is None:
         repository.add(account)
     return account

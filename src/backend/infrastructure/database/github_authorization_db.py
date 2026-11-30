@@ -32,9 +32,10 @@ class GithubAuthorizationDB:
         self._adapter = adapter
         if initialize_schema:
             with adapter.transaction() as connection:
-                connection.execute("SELECT id FROM repo_accounts LIMIT 0")
+                connection.execute("SELECT uid FROM repo_accounts LIMIT 0")
                 connection.execute("""CREATE TABLE IF NOT EXISTS repo_account_authorizations (
-                    account_id TEXT PRIMARY KEY REFERENCES repo_accounts(id),
+                    uid TEXT PRIMARY KEY NOT NULL,
+                    repo_account_uid TEXT NOT NULL UNIQUE REFERENCES repo_accounts(uid),
                     github_user_id INTEGER NOT NULL,
                     github_app_id INTEGER NOT NULL,
                     installation_id INTEGER NOT NULL,
@@ -45,7 +46,7 @@ class GithubAuthorizationDB:
                         CHECK (refresh_state IN ('ready', 'refreshing', 'attention'))
                 )""")
 
-    def get(self, account_id: UUID) -> AuthorizationBinding | None:
+    def get(self, repo_account_uid: UUID) -> AuthorizationBinding | None:
         """Read and reconstruct one association, or return None for an unbound account.
 
         Raises:
@@ -55,16 +56,16 @@ class GithubAuthorizationDB:
         existence/health of its separately protected credential entry.
         """
         with self._adapter.transaction() as connection:
-            row = connection.execute("SELECT account_id, github_user_id, github_app_id, installation_id, client_id, credential_key, authorized_at, refresh_state FROM repo_account_authorizations WHERE account_id = ?", (str(account_id),)).fetchone()
+            row = connection.execute("SELECT uid, repo_account_uid, github_user_id, github_app_id, installation_id, client_id, credential_key, authorized_at, refresh_state FROM repo_account_authorizations WHERE repo_account_uid = ?", (str(repo_account_uid),)).fetchone()
         if row is None:
             return None
         try:
-            if any(type(row[index]) is not int or row[index] <= 0 for index in (1, 2, 3)) or not isinstance(row[4], str) or not row[4] or row[7] not in ("ready", "refreshing", "attention") or type(row[6]) not in (int, float) or row[6] <= 0:
+            if any(type(row[index]) is not int or row[index] <= 0 for index in (2, 3, 4)) or not isinstance(row[5], str) or not row[5] or row[8] not in ("ready", "refreshing", "attention") or type(row[7]) not in (int, float) or row[7] <= 0:
                 raise ValueError
-            account_id, key = UUID(row[0]), str(UUID(row[5]))
-            if key != row[5]:
+            uid, repo_account_uid, key = UUID(row[0]), UUID(row[1]), str(UUID(row[6]))
+            if str(uid) != row[0] or str(repo_account_uid) != row[1] or key != row[6]:
                 raise ValueError
-            return AuthorizationBinding(account_id, *row[1:5], key, row[6], row[7])
+            return AuthorizationBinding(uid, repo_account_uid, *row[2:6], key, row[7], row[8])
         except (ValueError, TypeError, AttributeError):
             raise sqlite3.DataError("Stored authorization association is invalid") from None
 
@@ -73,25 +74,30 @@ class GithubAuthorizationDB:
 
         The supplied refresh_state is deliberately reset to ready for registration/
         reconnection; this is not a generic state-preserving save. Account metadata
-        remains untouched. One transaction protects the binding update alone.
+        remains untouched. The supplied independent uid must match an existing
+        binding; an upsert never replaces it. One transaction protects this write.
 
         Raises:
             LookupError: No owning account exists.
+            ValueError: An existing account binding has a different immutable uid.
             sqlite3.Error: The transaction or uniqueness constraints fail.
         """
         with self._adapter.transaction() as connection:
             result = connection.execute("""INSERT INTO repo_account_authorizations
-                (account_id, github_user_id, github_app_id, installation_id, client_id, credential_key, authorized_at, refresh_state)
-                SELECT ?, ?, ?, ?, ?, ?, ?, 'ready' WHERE EXISTS (SELECT 1 FROM repo_accounts WHERE id = ?)
-                ON CONFLICT(account_id) DO UPDATE SET github_user_id=excluded.github_user_id,
+                (uid, repo_account_uid, github_user_id, github_app_id, installation_id, client_id, credential_key, authorized_at, refresh_state)
+                SELECT ?, ?, ?, ?, ?, ?, ?, ?, 'ready' WHERE EXISTS (SELECT 1 FROM repo_accounts WHERE uid = ?)
+                ON CONFLICT(repo_account_uid) DO UPDATE SET github_user_id=excluded.github_user_id,
                     github_app_id=excluded.github_app_id, installation_id=excluded.installation_id,
                     client_id=excluded.client_id, credential_key=excluded.credential_key,
-                    authorized_at=excluded.authorized_at, refresh_state='ready'""",
-                (str(binding.account_id), binding.github_user_id, binding.github_app_id, binding.installation_id, binding.client_id, binding.credential_key, binding.authorized_at, str(binding.account_id)))
+                    authorized_at=excluded.authorized_at, refresh_state='ready'
+                    WHERE repo_account_authorizations.uid=excluded.uid""",
+                (str(binding.uid), str(binding.repo_account_uid), binding.github_user_id, binding.github_app_id, binding.installation_id, binding.client_id, binding.credential_key, binding.authorized_at, str(binding.repo_account_uid)))
             if result.rowcount != 1:
+                if connection.execute("SELECT 1 FROM repo_accounts WHERE uid = ?", (str(binding.repo_account_uid),)).fetchone():
+                    raise ValueError("Authorization binding identity cannot change")
                 raise LookupError("Repo Account does not exist")
 
-    def claim_refresh(self, account_id: UUID, credential_key: str) -> bool:
+    def claim_refresh(self, repo_account_uid: UUID, credential_key: str) -> bool:
         """Change ready to refreshing only for the expected account/reference pair.
 
         Returns:
@@ -102,14 +108,14 @@ class GithubAuthorizationDB:
         remain refreshing after a crash and is not automatically reclaimed.
         """
         with self._adapter.transaction() as connection:
-            result = connection.execute("UPDATE repo_account_authorizations SET refresh_state='refreshing' WHERE account_id=? AND credential_key=? AND refresh_state='ready'", (str(account_id), credential_key))
+            result = connection.execute("UPDATE repo_account_authorizations SET refresh_state='refreshing' WHERE repo_account_uid=? AND credential_key=? AND refresh_state='ready'", (str(repo_account_uid), credential_key))
             return result.rowcount == 1
 
-    def finish_refresh(self, account_id: UUID, credential_key: str, *, succeeded: bool) -> bool:
+    def finish_refresh(self, repo_account_uid: UUID, credential_key: str, *, succeeded: bool) -> bool:
         """Complete the exact refreshing association without replacing a newer reference.
 
         Args:
-            account_id: Local account identity for the claimed operation.
+            repo_account_uid: Local account identity for the claimed operation.
             credential_key: Reference that must still own the claim.
             succeeded: True sets ready; False records attention-required state.
 
@@ -118,5 +124,5 @@ class GithubAuthorizationDB:
             retry of a possibly consumed refresh credential.
         """
         with self._adapter.transaction() as connection:
-            result = connection.execute("UPDATE repo_account_authorizations SET refresh_state=? WHERE account_id=? AND credential_key=? AND refresh_state='refreshing'", ("ready" if succeeded else "attention", str(account_id), credential_key))
+            result = connection.execute("UPDATE repo_account_authorizations SET refresh_state=? WHERE repo_account_uid=? AND credential_key=? AND refresh_state='refreshing'", ("ready" if succeeded else "attention", str(repo_account_uid), credential_key))
             return result.rowcount == 1

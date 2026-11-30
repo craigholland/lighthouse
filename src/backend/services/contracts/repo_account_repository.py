@@ -27,7 +27,7 @@ class RepoAccountRepository(Protocol):
         """
         ...
 
-    def get(self, account_id: UUID) -> RepoAccount | None:
+    def get(self, repo_account_uid: UUID) -> RepoAccount | None:
         """Return the native account for a local UUID, or None when absent.
 
         Failed storage must raise rather than be represented as a missing account.

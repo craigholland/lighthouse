@@ -84,7 +84,9 @@ Remove-Item Env:LIGHTHOUSE_DATABASE
 if ($provisionExitCode -ne 0) { throw "Authorization schema initialization failed" }
 ```
 
-The repeatable CREATE TABLE does not rebuild Projects, rewrite account metadata,
+For an older complete schema graph, use the [consolidated upgrade](database-upgrade.md)
+instead; current-table provisioning is not a migration. The repeatable CREATE TABLE
+does not rebuild Projects, rewrite account metadata,
 change journal mode or seed data. It requires the existing account table and
 does not repair an incompatible schema. API startup, reads and registration do
 not initialize tables. Registration uses the shared SQLiteAdapter's opt-in
@@ -96,7 +98,8 @@ initialization and same-thread open/use/close.
 
 | Field | Meaning |
 | --- | --- |
-| `account_id` | Local Repo Account UUID, one binding per account. |
+| `uid` | Independent immutable binding-record UUID, retained across reconnect and refresh. |
+| `repo_account_uid` | Unique local Repo Account relationship, one binding per account. |
 | `github_user_id` | Verified authorizing user's stable numeric ID. |
 | `github_app_id`, `client_id` | Verified App identity; client ID is public. |
 | `installation_id` | Verified installation permitting owner access. |

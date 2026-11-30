@@ -9,7 +9,7 @@ class Agent:
     """An immutable identity for an agent registered at application scope.
 
     Attributes:
-        id: Local identity, independent of any provider account or project role.
+        uid: Local identity, independent of any provider account or project role.
         name: Display name supplied by the caller.
         description: Optional descriptive text, empty by default.
 
@@ -17,6 +17,6 @@ class Agent:
     or assignment behavior.
     """
 
-    id: UUID
+    uid: UUID
     name: str
     description: str = ""

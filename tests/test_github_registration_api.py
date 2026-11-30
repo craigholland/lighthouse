@@ -32,7 +32,7 @@ class GithubApiTests(unittest.TestCase):
         self.path = Path(self.folder.name) / "lighthouse.sqlite3"
         with closing(SQLiteAdapter(self.path)) as adapter:
             self.preserved_account = RepoAccountModel.model_validate(provision_owner(adapter))
-            self.project = ProjectService(ProjectDB(adapter)).create(repo_account_id=ACCOUNT_ID, github_repository_id=101, name="Preserved", description="Original", github_repository="example/repo")
+            self.project = ProjectService(ProjectDB(adapter)).create(repo_account_uid=ACCOUNT_ID, github_repository_id=101, name="Preserved", description="Original", github_repository="example/repo")
             RepoAccountDB(adapter)
             GithubAuthorizationDB(adapter)
         self.clock, self.store = Clock(), Store()
@@ -65,7 +65,7 @@ class GithubApiTests(unittest.TestCase):
         self.assertEqual(self.client.get("/api/repo-accounts").json(), [self.preserved_account.model_dump(mode="json"), record])
         self.assertEqual(self.client.get("/api/projects").json(), [self.project.model_dump(mode="json")])
         with closing(SQLiteAdapter(self.path, read_only=True)) as adapter:
-            binding = GithubAuthorizationDB(adapter, initialize_schema=False).get(UUID(record["id"]))
+            binding = GithubAuthorizationDB(adapter, initialize_schema=False).get(UUID(record["uid"]))
         self.assertEqual((binding.github_user_id, binding.installation_id), (10, 22))
         self.assertEqual(self.store.get(binding.credential_key), self.provider.tokens)
         self.assertNotIn(b"fixture-access-secret", self.path.read_bytes())
@@ -157,11 +157,11 @@ class GithubApiTests(unittest.TestCase):
     def test_connection_status_requires_actual_provider_check_and_survives_metadata_reopen(self):
         attempt, candidates = self.authorized()
         record = self.client.post(f"/api/github/authorizations/{attempt}/registration", json={"candidate_id": candidates[0]["candidate_id"]}).json()["account"]
-        route = f"/api/repo-accounts/{record['id']}/authorization/check"
+        route = f"/api/repo-accounts/{record['uid']}/authorization/check"
         self.assertEqual(self.client.post(route, json={}).json()["state"], "completed")
         self.store.records.clear()
         self.assertEqual(self.client.post(route, json={}).json()["state"], "attention")
-        self.assertEqual(self.client.get(f"/api/repo-accounts/{record['id']}").json(), record)
+        self.assertEqual(self.client.get(f"/api/repo-accounts/{record['uid']}").json(), record)
 
 
 if __name__ == "__main__": unittest.main()

@@ -3,7 +3,7 @@ import { isTauri } from '@tauri-apps/api/core';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import { authorizationStatus, cancelAuthorization, eligibleAccounts, githubConfiguration, GithubApiError, pollAuthorization, saveAccount, startAuthorization, type AuthorizationState, type Candidate, type GithubConfiguration, type RegistrationResult } from '../api/github';
 
-export function RepoAccountForm({ cancel, saved, viewAccount }: { cancel: (message?: string) => void; saved: (result: RegistrationResult) => void; viewAccount: (id: string) => void }) {
+export function RepoAccountForm({ cancel, saved, viewAccount }: { cancel: (message?: string) => void; saved: (result: RegistrationResult) => void; viewAccount: (uid: string) => void }) {
   const [label, setLabel] = useState('');
   const labelInput = useRef<HTMLInputElement>(null);
   const [configuration, setConfiguration] = useState<GithubConfiguration | null>(null);
@@ -182,11 +182,11 @@ export function RepoAccountForm({ cancel, saved, viewAccount }: { cancel: (messa
         {flow?.status === 'authorized' && remaining > 0 && <div className="mt-5">
           {candidateState === 'ready' && candidates.length ? <fieldset disabled={!!busy}><legend className="mb-3 text-sm font-medium text-slate-200">Select one repository owner</legend>{candidates.map(candidate => <label key={candidate.candidate_id} className="account-choice">
             <input type="radio" name="repo-owner" value={candidate.candidate_id} checked={selection === candidate.candidate_id} onChange={() => select(candidate.candidate_id)} />
-            <span className="min-w-0"><span className="block break-words text-sm text-slate-200">{candidate.login}</span><span className="block text-xs text-slate-400">{candidate.account_type === 'user' ? 'Personal account' : 'Organization'}{candidate.account_id ? ' · Already registered' : ''}</span></span>
+            <span className="min-w-0"><span className="block break-words text-sm text-slate-200">{candidate.login}</span><span className="block text-xs text-slate-400">{candidate.account_type === 'user' ? 'Personal account' : 'Organization'}{candidate.repo_account_uid ? ' · Already registered' : ''}</span></span>
           </label>)}</fieldset> : <p className="text-sm leading-6 text-slate-300">{candidateState === 'error' ? 'Eligible accounts could not be loaded. Retry the account refresh; no empty result was confirmed.' : candidateState !== 'ready' ? 'Loading eligible accounts…' : 'No accessible Lighthouse GitHub App installations were found. User authorization alone does not grant repository access.'}</p>}
           {!candidates.length && candidateState === 'ready' && <a className="repository-link" href={flow.installation_url} target="_blank" rel="noopener noreferrer" onClick={event => external(event, flow.installation_url)}>Open GitHub App installation page</a>}
           <button type="button" className="cancel-button mt-4 block" disabled={!!busy} onClick={() => void refreshCandidates(true)}>Refresh eligible accounts</button>
-          {chosen?.account_id && <div className="mt-4 text-xs leading-5 text-slate-400"><p>Already registered. Save Account will replace its authorization binding; stored login, type and label stay unchanged.</p><button type="button" className="mt-2 rounded text-teal-300 underline" disabled={!!busy} onClick={() => viewAccount(chosen.account_id!)}>View existing account</button></div>}
+          {chosen?.repo_account_uid && <div className="mt-4 text-xs leading-5 text-slate-400"><p>Already registered. Save Account will replace its authorization binding; stored login, type and label stay unchanged.</p><button type="button" className="mt-2 rounded text-teal-300 underline" disabled={!!busy} onClick={() => viewAccount(chosen.repo_account_uid!)}>View existing account</button></div>}
         </div>}
       </section>
       {error && <div role="alert" className="mt-4 text-sm leading-6 text-amber-300">{error}{flow?.status === 'pending' && remaining > 0 && <button type="button" className="cancel-button ml-3" onClick={() => void poll()}>Check again</button>}</div>}

@@ -73,33 +73,41 @@ class Store:
 class Accounts:
     def __init__(self): self.rows = {}
     def add(self, account):
-        if any(row.github_id == account.github_id for row in self.rows.values()):
+        if account.uid in self.rows or any(row.github_id == account.github_id for row in self.rows.values()):
             raise ValueError("duplicate")
-        self.rows[account.id] = account
-    def get(self, account_id): return self.rows.get(account_id)
+        self.rows[account.uid] = account
+    def get(self, repo_account_uid): return self.rows.get(repo_account_uid)
     def list(self): return tuple(self.rows.values())
 
 
 class Bindings:
-    def __init__(self):
+    def __init__(self, accounts):
+        self.accounts = accounts
         self.rows = {}
         self.fail_save = self.lost_ack = self.fail_get = False
-    def get(self, account_id):
+    def get(self, repo_account_uid):
         if self.fail_get: raise OSError("fixture binding unavailable")
-        return self.rows.get(account_id)
+        return self.rows.get(repo_account_uid)
     def save(self, binding):
         if self.fail_save: raise OSError("fixture binding save failed")
-        self.rows[binding.account_id] = binding
+        if self.accounts.get(binding.repo_account_uid) is None:
+            raise LookupError("missing owner")
+        existing = self.rows.get(binding.repo_account_uid)
+        if existing is not None and existing.uid != binding.uid:
+            raise ValueError("binding identity cannot change")
+        if any(row.uid == binding.uid and row.repo_account_uid != binding.repo_account_uid for row in self.rows.values()):
+            raise ValueError("duplicate binding identity")
+        self.rows[binding.repo_account_uid] = replace(binding, refresh_state="ready")
         if self.lost_ack: raise OSError("fixture binding acknowledgement lost")
-    def claim_refresh(self, account_id, key):
-        binding = self.rows.get(account_id)
+    def claim_refresh(self, repo_account_uid, key):
+        binding = self.rows.get(repo_account_uid)
         if binding and binding.credential_key == key and binding.refresh_state == "ready":
-            self.rows[account_id] = replace(binding, refresh_state="refreshing")
+            self.rows[repo_account_uid] = replace(binding, refresh_state="refreshing")
             return True
         return False
-    def finish_refresh(self, account_id, key, *, succeeded):
-        binding = self.rows.get(account_id)
+    def finish_refresh(self, repo_account_uid, key, *, succeeded):
+        binding = self.rows.get(repo_account_uid)
         if binding and binding.credential_key == key and binding.refresh_state == "refreshing":
-            self.rows[account_id] = replace(binding, refresh_state="ready" if succeeded else "attention")
+            self.rows[repo_account_uid] = replace(binding, refresh_state="ready" if succeeded else "attention")
             return True
         return False

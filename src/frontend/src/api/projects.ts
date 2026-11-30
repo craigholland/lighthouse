@@ -1,5 +1,5 @@
 export interface Project {
-  id: string;
+  uid: string;
   name: string;
   description: string;
   github_repository: string;
@@ -35,7 +35,7 @@ async function request(path: string, signal?: AbortSignal): Promise<unknown> {
 
 function project(value: unknown): Project {
   if (typeof value !== 'object' || value === null ||
-      !['id', 'name', 'description', 'github_repository'].every(key => typeof (value as Record<string, unknown>)[key] === 'string')) {
+      !['uid', 'name', 'description', 'github_repository'].every(key => typeof (value as Record<string, unknown>)[key] === 'string')) {
     throw new ProjectApiError('invalid', 'The backend returned an invalid project response.');
   }
   return value as Project;
@@ -47,8 +47,8 @@ export async function listProjects(signal?: AbortSignal): Promise<Project[]> {
   return result.map(project);
 }
 
-export async function getProject(id: string, signal?: AbortSignal): Promise<Project> {
-  return project(await request(`/projects/${encodeURIComponent(id)}`, signal));
+export async function getProject(uid: string, signal?: AbortSignal): Promise<Project> {
+  return project(await request(`/projects/${encodeURIComponent(uid)}`, signal));
 }
 
 export function githubUrl(repository: string): string | null {

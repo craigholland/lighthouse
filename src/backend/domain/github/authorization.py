@@ -57,7 +57,8 @@ class AuthorizationBinding:
     """Non-secret metadata associating an account with one authorization.
 
     Attributes:
-        account_id: Local RepoAccount UUID.
+        uid: Independent immutable local identity of this persistent binding record.
+        repo_account_uid: Local RepoAccount UUID.
         github_user_id: Stable identity of the authorizing person.
         github_app_id: Verified GitHub App identity.
         installation_id: Installation permitting access to the owner.
@@ -70,7 +71,8 @@ class AuthorizationBinding:
     state records retention workflow state, not automatic provider verification.
     """
 
-    account_id: UUID
+    uid: UUID
+    repo_account_uid: UUID
     github_user_id: int
     github_app_id: int
     installation_id: int

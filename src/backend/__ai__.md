@@ -129,16 +129,16 @@ the OS generic credential API; no new third-party dependency or file fallback.
 
 ## Public API / Key Exports
 
-- `Project`: frozen, slotted dataclass with required `id: UUID`,
-  `repo_account_id: UUID`, `github_repository_id: int`, `github_repository: str`,
+- `Project`: frozen, slotted dataclass with required `uid: UUID`,
+  `repo_account_uid: UUID`, `github_repository_id: int`, `github_repository: str`,
   `name: str` and `description: str`. The first three are permanent identities;
   full name is last-known GitHub metadata, while name/description are user-owned.
-- `ProjectRole`: frozen, slotted dataclass with UUID `id` and `project_id`,
+- `ProjectRole`: frozen, slotted dataclass with UUID `uid` and `project_uid`,
   `name`, `description`, `responsibilities: tuple[str, ...] = ()`, and
   `permissions: frozenset[Permission] = frozenset()`.
-- `Agent`: frozen, slotted dataclass with UUID `id`, `name`, and
+- `Agent`: frozen, slotted dataclass with UUID `uid`, `name`, and
   `description: str = ""`; independent of projects and roles.
-- `RepoAccount`: frozen, slotted dataclass with local UUID `id`, integer
+- `RepoAccount`: frozen, slotted dataclass with local UUID `uid`, integer
   `github_id`, `login`, `account_type: Literal["user", "organization"]`, and
   `label: str = ""`. It contains no credentials or authorization state.
 - `permissions.Permission`: memberless `StrEnum` base whose custom `__new__`
@@ -170,7 +170,7 @@ the OS generic credential API; no new third-party dependency or file fallback.
   positive integer `github_id`, strict nonblank `login`, canonical user/organization
   literal, optional strict string `label` defaulting empty. Trim login/label;
   reject nulls, booleans as numeric IDs and type coercion. No GitHub lookup occurs.
-- `RepoAccountModel`: input plus required UUID `id`, with attribute-based domain
+- `RepoAccountModel`: input plus required UUID `uid`, with attribute-based domain
   conversion. It represents stored metadata, not verified authorization.
 - `RepoAccountRepository`: `add(RepoAccount)`, `get(UUID) -> RepoAccount | None`,
   `list() -> tuple[RepoAccount, ...]`. No inheritance or speculative queries.
@@ -205,11 +205,11 @@ the OS generic credential API; no new third-party dependency or file fallback.
   integers round-trip. Each operation owns one transaction; malformed UUIDs become
   sqlite3.DataError. See [Projects](../../docs/development/projects.md) for the full
   schema, error semantics and explicit replacement command.
-- `replace_project_table`: operator-only, existing-file backup and controlled
-  replacement of the recognized preliminary table, preserving account/binding rows
-  and all unrelated schema. Current tables retain Projects on repeated execution.
-  Unknown/dependent schemas fail safely. Run only after review/merge and deliberate
-  Owner operation; this implementation/verification pass must not touch the live DB.
+- `upgrade_database`: explicit existing-file backup and upgrade of recognized complete
+  pre-AddProject/Pass1 graphs to uid schemas. Preserve owner UUIDs, all binding
+  metadata/references/state and legitimate Projects; assign binding UUIDs once.
+  Current graphs keep all records/identities without DDL or UUID generation. Unknown
+  or partial graphs fail safely. No live upgrade is permitted during implementation.
 - `RepoAccountDB(adapter, *, initialize_schema=True)`: the same shared adapter,
   with explicit optional initialization of `repo_accounts`. Canonical UUID text,
   lossless SQLite integer GitHub ID, login, checked user/organization type and
@@ -258,8 +258,10 @@ the OS generic credential API; no new third-party dependency or file fallback.
   installation owners. Foreign/suspended installations are not candidates.
 - `WindowsCredentialStore`: only database-namespaced UUID targets in Windows
   Credential Manager; unavailable/failed storage never falls back to files.
-- `GithubAuthorizationDB`: explicit optional binding-table provisioning, read/
-  atomic save and refresh claim/completion. No tokens, implicit migrations or
+- `GithubAuthorizationDB`: explicit optional binding-table provisioning; independent
+  uid and unique repo_account_uid relationship. Application creation generates the
+  uid once; save requires that same uid on reconnect. Read/atomic save and refresh
+  claim/completion preserve it. No tokens, implicit migrations or
   domain schema changes. See the
   [provisioning/security guide](../../docs/development/github-authorization.md).
 - `api.github_api`: readiness/CSRF bootstrap, protected start/status/poll/cancel,
@@ -301,7 +303,7 @@ Registries, permission enforcement and further domain behavior remain undefined.
 | `services/api/__main__.py` | Explicit separate loopback API startup. |
 | `infrastructure/database/project_db.py` | Parameterized CRUD, unique repository/owner enforcement and permanent association. |
 | `infrastructure/database/project_schema.py` | Exact recognized Project DDL and non-modifying compatibility checks. |
-| `infrastructure/database/replace_project_table.py` | Deliberate backup-first replacement of known preliminary Projects; never automatic. |
+| `infrastructure/database/upgrade_database.py` | Consolidated explicit uid graph upgrade; backup, preservation and repeat-safe verification. |
 | `infrastructure/database/repo_account_db.py` | Repo Account schema, unique GitHub identity, insertion/read/domain mapping. |
 | `infrastructure/database/github_authorization_db.py` | Non-secret association and atomic refresh claims. |
 | `infrastructure/adapters/codex/` | Future Codex integration. |
@@ -355,7 +357,7 @@ test-only repository. [`tests/test_sqlite_project_repository.py`](../../tests/te
 supplies ProjectDB and SQLiteAdapter explicitly to the service and
 tests actual in-memory and temporary file-backed SQLite, failure propagation,
 rollback, and cleanup. The Project mock remains test-owned with targeted contract
-conformance. [`tests/test_project_table_replacement.py`](../../tests/test_project_table_replacement.py)
+conformance. [`tests/test_database_upgrade.py`](../../tests/test_database_upgrade.py)
 executes the explicit command on isolated files, including safe re-execution and
 rollback. No live database replacement or protected credential access is allowed.
 [`tests/test_project_api.py`](../../tests/test_project_api.py) exercises the real

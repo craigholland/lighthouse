@@ -79,9 +79,11 @@ not decorators. Application concepts cannot be designated private to evade owner
 ## Pass boundaries and verification
 
 The standards and three-pass structural/documentation remediation are merged.
-[Add Project Pass 1](../development/projects.md) extends the existing Project owners
-with permanent repository/owner identity, focused updates and SQLite constraints.
-Project DDL recognition and the explicit operator replacement command stay with
+[Project persistence](../development/projects.md) retains permanent repository/owner
+identity, focused updates and SQLite constraints. All persistent records now use
+independent uid UUIDs and corresponding foreign-key names; the [consolidated upgrade](../development/database-upgrade.md)
+preserves existing owner/Project identities and assigns binding UUIDs once.
+Project DDL recognition and the explicit operator database upgrade stay with
 infrastructure/database, not startup, domain or application services. Shared
 foreign-key activation precedes the existing adapter transaction model; no journal
 or credential-storage policy changes. The live database remains untouched during
