@@ -68,6 +68,13 @@ Read [AGENTS.md](AGENTS.md), the
 nearest local contract before changes. PRs target `development`; Craig retains
 merge authority. Directory scaffolding grants no further functionality approval.
 
+The [Lighthouse architectural bindings](docs/architecture/lighthouse-bindings.md)
+separate reusable Craig Architecture requirements from this project's paths and
+namespace. Pass 1 formalizes native-type ownership, centralized application errors,
+consolidated Protocols, absolute Python imports and Google-style production
+docstrings. Existing code still has documented placement/import/docstring gaps;
+structural remediation and final compliance require separately authorized passes.
+
 | Path | Responsibility |
 | --- | --- |
 | [src/frontend/](src/frontend/) | React UI/Tauri shell; [contract](src/frontend/__ai__.md). |

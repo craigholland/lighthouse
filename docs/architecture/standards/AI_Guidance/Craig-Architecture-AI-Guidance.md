@@ -1,7 +1,7 @@
 ---
 title: "Craig Architecture AI Contributor Guidance"
 created_date: 2026-11-21
-update_date: 2026-11-21
+update_date: 2026-11-30
 status: APPROVED
 tags: [ai-contributors, architectural-review, local-contracts, task-intake, evidence, scope-discipline]
 ---
@@ -19,7 +19,8 @@ Use chat context to assist orientation. Preserve durable scope, decisions, accep
 ## Before Implementation
 
 - Identify the layers and concepts affected.
-- Distinguish exploratory structures from stable rules.
+- Distinguish exploratory decomposition from mandatory ownership rules. Identify reusable native application types, service models, infrastructure representations and exclusively private execution state by meaning and consumers, not decorators.
+- Locate the domain-owned errors area and the consuming application's consolidated contracts area in the project binding. Application exceptions and Protocols require cohesive organization and documented failure/behavioral contracts; do not invent additional abstractions to populate these areas.
 - Search existing owners, callers, tests, configuration, and composition before adding a new abstraction.
 - Choose the smallest semantically meaningful change that satisfies the task.
 - Inspect target modules for size, cohesion, helper depth, and dependency problems.
@@ -29,7 +30,13 @@ Use chat context to assist orientation. Preserve durable scope, decisions, accep
 
 Preserve inward dependency direction and translate external representations at boundaries. Keep stable rules and authoritative state with their owners. Supply required dependencies explicitly.
 
+Reusable native application types belong in the domain. Centralize application-defined exceptions there and consolidate application-defined Protocols with the consuming application layer. Keep Pydantic service models and implementation-specific infrastructure representations distinct; private execution state may stay local without creating competing application concepts.
+
+For Python, use absolute imports in production and tests under the existing project namespace. Never use leading-dot imports or introduce packaging/path changes to satisfy this rule. Apply the [Google-style docstring contract](../Craig-Architecture-Python.md#docstring-contract) throughout production code, especially at service, repository, Protocol and adapter boundaries. Document intent, ownership, inputs/results, failure semantics and meaningful guarantees proportionately, including private assumptions and property/field semantics.
+
 Maintain task scope. Unrelated cleanup, new features, or changes to design decisions need their own scope rather than being bundled into a convenient edit. Existing user authorization remains valid for necessary in-scope work.
+
+Newly approved standards do not prove that existing code already conforms or authorize an unassigned migration. When remediation is phased, distinguish approved requirements, observed implementation and specific outstanding gaps. Change only the authorized pass; do not silently waive a rule or start the next pass while documenting it.
 
 ## Reconcile Local Contracts
 

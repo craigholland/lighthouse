@@ -1,7 +1,7 @@
 ---
 title: "Craig Architecture"
 created_date: 2026-11-21
-update_date: 2026-11-22
+update_date: 2026-11-30
 status: APPROVED
 tags: [craig-architecture, clean-architecture, solid, domain-modeling, dependency-injection, deterministic-state]
 ---
@@ -12,7 +12,7 @@ Craig Architecture is an applied architectural philosophy for building maintaina
 
 > Build intentionally dirty in a clean way.
 
-Exploratory code may have provisional responsibility placement. It should preserve a clear route to refactoring. Stable rules belong in a core that remains understandable as interfaces, storage, frameworks, and providers evolve.
+Exploratory code may have provisional decomposition and naming while preserving a clear route to refactoring. Exploration does not waive the ownership, contract, import or documentation requirements below. Stable rules belong in a core that remains understandable as interfaces, storage, frameworks, and providers evolve.
 
 ## Dependency Invariant
 
@@ -23,7 +23,7 @@ Inner layers must not depend on outer implementation details. This remains true 
 - Outer adapters translate external representations and implement those contracts.
 - Composition at an outer entry point selects implementations and passes dependencies explicitly.
 
-Temporary co-location of simple exploratory structures may be inexpensive to undo. Embedding stable reasoning in framework objects, hidden global lookup, or vendor-specific payloads makes later cleanup harder.
+Private execution state may stay with its owning implementation. This is not permission to retain reusable application concepts outside their semantic owner. Embedding stable reasoning in framework objects, hidden global lookup, or vendor-specific payloads makes later cleanup harder.
 
 ## Responsibilities and Boundaries
 
@@ -36,6 +36,39 @@ Temporary co-location of simple exploratory structures may be inexpensive to und
 | Infrastructure / adapters | Persistence, filesystems, provider integrations, serialization mappings, and operational mechanics. | Translate at the boundary and preserve domain ownership. |
 
 These are responsibility boundaries, not mandatory package names or separate processes. A small system need not create every layer as its own package. Runtime calls through an injected port do not reverse the source dependency rule.
+
+## Semantic Type Ownership
+
+Reusable native application types belong in the domain: entities, value objects, dataclasses, enumerations and other framework-independent representations of application concepts. Organize them into cohesive modules and subpackages by responsibility and subject matter. Ownership follows the meaning and consumers of a type, not its decorator, syntax or current file location.
+
+Keep these distinctions explicit:
+
+- Domain types represent application concepts independently of concrete frameworks, persistence and transport implementations.
+- Service models validate and represent application inputs and outputs; framework-based validation models do not become domain types merely because they carry similar fields.
+- Infrastructure representations describe provider payloads, storage records or implementation mechanics without independent application-level significance. Translate them at the boundary.
+- Private implementation types represent exclusively internal execution state. They may remain with their owner when this preserves cohesion and does not create a competing application concept.
+
+The private-state distinction does not exempt application-defined exceptions or application-defined capability contracts from the ownership rules below.
+
+## Application Failure Vocabulary
+
+Centralize all application-defined exception classes in a domain-owned errors area, organized into cohesive modules or subpackages by application concept and responsibility. Give exceptions descriptive names and document the failure conditions they represent. Keep them independent of concrete infrastructure and frameworks so the same failure vocabulary can cross architectural boundaries.
+
+Native language, framework and third-party exceptions may still originate in their appropriate implementation layers. Translate them when the application contract requires an application-level outcome; do not create unnecessary inheritance hierarchies or a generic exception framework.
+
+## Application Capability Contracts
+
+Consolidate application-defined capability contracts in an application-owned contracts area, with clear consuming ownership and descriptive names. Concrete infrastructure satisfies these contracts; application services depend on them rather than on concrete implementations. Composition remains at the appropriate outer boundary.
+
+Contracts must communicate expected behavior, results, failure semantics and guarantees, not merely signatures. Consolidation does not justify additional contracts or speculative abstraction layers.
+
+## Imports and Code Documentation
+
+Python production code and tests use absolute imports, never leading-dot relative imports. Preserve the project's declared package namespace. An import-style rule does not require packaging changes, package installation or path workarounds.
+
+Active Python production code requires meaningful, consistent Google-style docstrings for modules, classes, constructors, methods, properties and standalone functions. Explain intent, ownership, behavioral contracts and architectural boundaries in proportion to the element's significance. Document relevant arguments, results, failures, side effects and guarantees without redundant boilerplate or restating type annotations. The [Python guidance](Craig-Architecture-Python.md#docstring-contract) defines the detailed expectations, including Protocols, dataclasses and exceptions.
+
+These ownership and organization requirements are reusable across projects. Exact directories, package namespaces and current compliance belong in each project's binding and local contracts; a particular project's tree is not a universal Craig Architecture layout.
 
 ## Explore and Exploit
 
