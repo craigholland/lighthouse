@@ -2,7 +2,7 @@
 
 ## Last Verified (CI)
 
-No CI workflow or result exists. Local domain and service verification is
+No CI workflow or result exists. Local domain, service, and SQLite verification is
 described below; actual checked commits and results belong in the PR, not a
 fabricated CI record.
 
@@ -14,9 +14,9 @@ Frontend presentation and historical `_archive/` material are outside this scope
 ## Purpose
 
 Own the pure domain data types and permission definitions, Project input/output
-models, and Project CRUD under
+models, and Project CRUD with SQLite persistence under
 [Craig Architecture](../../docs/architecture/standards/README.md). The service
-owns its storage Protocol; concrete infrastructure remains reserved.
+owns its storage Protocol; ProjectDB implements it using the shared SQLiteAdapter.
 
 ## Architectural Rules
 
@@ -29,9 +29,11 @@ owns its storage Protocol; concrete infrastructure remains reserved.
 - Keep framework-specific wiring and operational details at outer boundaries.
   The reserved `services/api/` path does not select a transport, framework,
   endpoint, or process model.
-- `infrastructure/database/` and `infrastructure/adapters/sqlite/` are reserved
-  locations. Their division of responsibilities is not yet defined; do not
-  introduce duplicate persistence abstractions to populate them.
+- `infrastructure/database/` owns domain-specific persistence SQL and record
+  mapping. `infrastructure/adapters/sqlite/` owns shared SQLite connectivity,
+  transaction mechanics, and connection cleanup without domain or schema
+  knowledge. ProjectDB implements the existing ProjectRepository directly;
+  do not introduce a second repository abstraction.
 - Empty directories authorize no implementation. Contracts and functionality
   require separately approved requirements before they are defined.
 - `Agent` identity is global and contains no project or role reference.
@@ -45,6 +47,11 @@ owns its storage Protocol; concrete infrastructure remains reserved.
   descriptive fields using `dataclasses.replace()` and preserve the UUID.
   Future sentinel/null/value distinctions do not introduce partial updates
   or sentinel handling into these models or this service.
+- ProjectDB receives SQLiteAdapter explicitly; storage failures propagate and
+  never select a mock repository. ProjectDB owns the single `projects` table,
+  parameterized SQL, canonical UUID text storage, and reconstruction of domain
+  Projects. The service, Protocol, and domain definitions remain independent
+  of this concrete storage choice.
 
 ## Allowed Dependencies
 
@@ -56,6 +63,9 @@ their validation. Domain code still uses only the Python standard library:
 Domain rules must not import provider SDKs, database/ORM types, transport models,
 services, frontend code, or archived code. Application services must not
 depend on concrete infrastructure adapters.
+SQLite persistence uses only standard-library `sqlite3`, connection/context
+utilities, and the existing domain Project. No additional runtime dependency,
+ORM, migration system, or database framework is introduced.
 
 ## Public API / Key Exports
 
@@ -89,8 +99,22 @@ depend on concrete infrastructure adapters.
   and delete raise the local `ProjectNotFoundError` when absent. Successful
   create, get, and update return ProjectModel; successful delete returns None.
 
-APIs, concrete persistence, registries, permission enforcement, and additional
-domain behavior are **not yet defined**.
+- `SQLiteAdapter(database)`: owns one SQLite connection with explicit
+  `autocommit=False`; supports `":memory:"` and file paths. `transaction()`
+  yields the connection within a non-nested scope that commits on success and
+  rolls back on body or commit failure. Errors propagate. Do not retain the
+  connection or commit, roll back, or close it inside the scope. The caller
+  explicitly calls `close()` after use, including failed repository construction.
+  Closing releases the connection and discards uncommitted work.
+- `ProjectDB(adapter)`: constructs the single `projects` table with
+  `CREATE TABLE IF NOT EXISTS` during initialization. Its five repository
+  methods return domain Projects, tuples, None, or deletion booleans per the
+  Protocol. Add rejects duplicate UUIDs; save updates only and raises LookupError
+  when the UUID is missing. Each operation completes its own transaction; list
+  applies no business sorting policy. It never returns Pydantic models.
+
+APIs, registries, permission enforcement, and additional domain behavior are
+**not yet defined**.
 
 ## File Index
 
@@ -106,18 +130,20 @@ domain behavior are **not yet defined**.
 | `services/project_repository.py` | Storage Protocol owned by ProjectService. |
 | `services/project_service.py` | Project CRUD coordination and ProjectNotFoundError. |
 | `services/api/` | API service boundary; exact interface not yet defined. |
-| `infrastructure/database/` | Database infrastructure; ownership split not yet defined. |
+| `infrastructure/database/project_db.py` | Project-specific SQLite schema, CRUD, and domain mapping. |
 | `infrastructure/adapters/codex/` | Future Codex integration. |
 | `infrastructure/adapters/github/` | Future GitHub integration. |
-| `infrastructure/adapters/sqlite/` | Future SQLite-specific adapter. |
+| `infrastructure/adapters/sqlite/sqlite_adapter.py` | Shared connection lifecycle and transaction scopes. |
 
 ## Known Gaps / Future-State Notes
 
 Domain requirements beyond these data types and permission definitions are
 **not yet defined**. No RoleAssignment or Message entity, messaging behavior,
-other service, registry, enforcement system, concrete persistence, or adapter
-exists. API, configuration, integrations, build tooling, and the database/SQLite
-responsibility split await separately approved requirements.
+other service, registry, or enforcement system exists. Only Project persistence
+is implemented; additional repositories, schemas, migrations, API, production
+configuration/startup, provider integrations, and build tooling await separately
+approved requirements. Transaction scopes are single-threaded and non-nested;
+no pooling, asynchronous access, or multi-operation service transaction is provided.
 
 ## Cross-Folder Contracts
 
@@ -127,7 +153,10 @@ records approved work and applicable verification. `config/` remains reserved.
 [`tests/test_domain.py`](../../tests/test_domain.py) exercises the pure domain
 foundation. [`tests/test_project_service.py`](../../tests/test_project_service.py)
 exercises the real service through the Protocol using a dictionary-backed
-test-only repository. No concrete production repository is selected.
+test-only repository. [`tests/test_sqlite_project_repository.py`](../../tests/test_sqlite_project_repository.py)
+supplies ProjectDB and SQLiteAdapter explicitly to the unchanged service and
+tests actual in-memory and temporary file-backed SQLite, failure propagation,
+rollback, and cleanup. The mocked repository remains test-owned and unchanged.
 
 ## Verification Contract
 
@@ -144,7 +173,10 @@ repository root; no package installation or `PYTHONPATH` override is required.
 They cover construction, frozen/slotted behavior, defaults, permission
 collections, string values, descriptions, and membership, plus Pydantic
 validation, both create signatures and canonical delegation, domain translation,
-UUID generation/preservation, CRUD, and missing-project behavior. Service tests
-prove behavior against a test-owned repository, not live persistence or an API.
+UUID generation/preservation, CRUD, and missing-project behavior. Existing
+service tests use test-owned mock storage. SQLite integration tests cover the
+real Project persistence slice, including file reopen, duplicate rejection,
+failed writes and commits, rollback, and explicit close. They do not establish
+an API, application startup, production deployment, or other persistence.
 Use the development contract for metadata, dependency, documentation, and Git
 checks. Do not execute archived code or its tests to verify this tree.

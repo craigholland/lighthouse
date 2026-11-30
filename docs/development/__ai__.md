@@ -33,11 +33,11 @@ documentation depends on no application runtime or toolchain.
 
 ## Public API / Key Exports
 
-Application APIs, messaging protocols, persistence schemas, and integrated
-runtime verification are **not yet defined**. The backend contract owns the
-domain data types, permission definitions, Project models/service/storage
-Protocol, and focused checks. The root pyproject.toml owns the minimum Python
-version and sole direct runtime dependency.
+Application APIs, messaging protocols, and integrated runtime verification are
+**not yet defined**. The backend contract owns the domain data types, permission
+definitions, Project models/service/storage Protocol, Project-only SQLite schema
+and persistence, and focused checks. The root pyproject.toml owns the minimum
+Python version and sole direct runtime dependency.
 
 ## File Index
 
@@ -48,10 +48,10 @@ version and sole direct runtime dependency.
 
 ## Known Gaps / Future-State Notes
 
-Requirements beyond the domain foundation and bounded Project CRUD are
-**not yet defined**.
-The API boundary, database/SQLite ownership split, integrations, runtime,
-configuration formats, and application verification await later approved work.
+Requirements beyond the domain foundation and bounded Project SQLite CRUD are
+**not yet defined**. The API boundary, further persistence, provider integrations,
+application startup, configuration formats, and production verification await
+later approved work.
 
 ## Cross-Folder Contracts
 
@@ -98,11 +98,25 @@ transitive dependencies come from Pydantic; no optional extras are requested.
 Do not install the project with an implicit build backend or add packaging
 infrastructure just to run these namespace-package tests.
 
-The suite checks pure domain behavior and Project CRUD using a test-owned
-dictionary repository, not a database, API, integration, or running application.
-Record the exact Python and Pydantic versions, commands, test counts, failures,
-and checked commit in the PR. Older-interpreter results do not satisfy this
-contract. No test framework, dependency manager, linter, type checker, build
+The suite preserves pure domain and mocked Project CRUD checks and adds real
+SQLite integration checks through the existing ProjectService with ProjectDB
+and SQLiteAdapter. SQLite is provided by the Python standard library; no new
+runtime dependency is required. Integration tests use `:memory:` or temporary
+file-backed databases, close their connections explicitly, and leave no database
+artifacts in the repository. They cover CRUD, UUID mapping, reopening files,
+duplicate rejection, write and commit failures, rollback, and connection cleanup.
+They do not establish an API, application runtime, or production configuration.
+
+For focused SQLite verification and the exact linked SQLite version:
+
+```powershell
+.\.venv\Scripts\python.exe -W error::ResourceWarning -m unittest discover -s tests -p "test_sqlite_project_repository.py" -v
+.\.venv\Scripts\python.exe -c "import sqlite3; print(sqlite3.sqlite_version)"
+```
+
+Record the exact Python, Pydantic, and linked SQLite versions, commands, test
+counts, failures, and checked commit in the PR. Older-interpreter results do not
+satisfy this contract. No test framework, dependency manager, linter, type checker, build
 system, or CI system is configured by this increment.
 
 Check internal links in active Markdown documents, requested tracked directory
