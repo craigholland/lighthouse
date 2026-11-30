@@ -52,7 +52,11 @@
   .repository-choices { @apply mt-4 max-h-72 overflow-y-auto rounded-lg border border-slate-700/70; scrollbar-width: thin; scrollbar-color: #334155 transparent; }
   .repository-choice { @apply flex flex-wrap items-center justify-between gap-3 border-b border-slate-700/50 p-4 last:border-0; }
   .repository-choice[data-selected="true"] { @apply bg-teal-400/10; }
-  .project-form-actions { @apply sticky bottom-0 z-10 mt-6 flex flex-wrap justify-end gap-3 rounded-lg border-t border-slate-700/60 bg-[#19222b] py-4; }
+  .add-project-view { @apply flex h-full min-h-0 flex-col; }
+  .add-project-view > p, .add-project-view > h1 { @apply shrink-0; }
+  .project-registration-form { @apply flex min-h-0 flex-1 flex-col; }
+  .project-form-body { @apply min-h-0 flex-1 overflow-y-auto pr-2; scrollbar-width: thin; scrollbar-color: #334155 transparent; }
+  .project-form-actions { @apply mt-4 flex shrink-0 flex-wrap justify-end gap-3 border-t border-slate-700/60 pt-4; }
   .disabled-button { @apply rounded-lg border border-slate-700 bg-slate-800/70 px-4 py-2 text-sm text-slate-400; }
   .cancel-button { @apply rounded-lg border border-slate-600/70 px-4 py-2 text-sm text-slate-200 hover:bg-slate-700/35; }
   .workspace-footer { @apply mt-5 flex shrink-0 items-center gap-2 border-t border-slate-800/80 px-6 py-5 text-[10px] text-slate-500; }
