@@ -93,4 +93,13 @@ describe('protected Project transport', () => {
     try { await api.registerProject(input); throw new Error('Expected rejection'); }
     catch (error) { expect(error).toMatchObject({ code: 'unavailable', uncertain: true }); expect(String(error)).not.toMatch(/private-token|function Object/); }
   });
+  it('accepts authoritative Python-normalized names without JavaScript trim assumptions', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(json(configuration)).mockResolvedValueOnce(json({ ...alpha, name: 'Desk' }, 201)));
+    expect(await api.registerProject({ ...input, name: '\u0085Desk\u0085' })).toMatchObject({ name: 'Desk' });
+  });
+  it('matches Python 3.15 whitespace for nonblank interaction checks without normalizing the payload', () => {
+    expect(api.hasProjectNameText('\u0085\u001c\u3000')).toBe(false);
+    expect(api.hasProjectNameText('\ufeff')).toBe(true);
+    expect(api.hasProjectNameText('\u0085Desk\u0085')).toBe(true);
+  });
 });

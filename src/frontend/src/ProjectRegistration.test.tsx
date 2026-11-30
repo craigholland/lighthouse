@@ -284,4 +284,11 @@ describe('Add Project workflow', () => {
     await user.click(screen.getByRole('button', { name: 'Add Project' })); await screen.findAllByRole('radio');
     expect(screen.queryByLabelText('PROJECT NAME')).not.toBeInTheDocument(); expect(save).not.toHaveBeenCalled();
   });
+  it('uses backend-compatible nonblank rules while preserving the original name for Save', async () => {
+    const user = await choose(); const name = screen.getByLabelText('PROJECT NAME');
+    await user.clear(name); await user.type(name, '\u0085\u001c');
+    expect(screen.getByRole('button', { name: 'Save Project' })).toBeDisabled();
+    await user.clear(name); await user.type(name, '\ufeff');
+    expect(screen.getByRole('button', { name: 'Save Project' })).toBeEnabled();
+  });
 });

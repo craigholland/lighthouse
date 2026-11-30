@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { listRepoAccounts, type RepoAccount } from '../api/repoAccounts';
 import { listProjects, type Project } from '../api/projects';
-import { discoverRepositories, registerProject, ProjectRegistrationError, type ProjectRegistrationInput, type RepositorySelection } from '../api/projectRegistration';
+import { discoverRepositories, registerProject, hasProjectNameText, ProjectRegistrationError, type ProjectRegistrationInput, type RepositorySelection } from '../api/projectRegistration';
 
 type Accounts = { status: 'idle' } | { status: 'loading' } | { status: 'ready'; rows: RepoAccount[] } | { status: 'error' };
 type Repositories = { status: 'idle' | 'loading' } | { status: 'ready'; rows: RepositorySelection[] } | { status: 'error'; error: ProjectRegistrationError };
@@ -90,7 +90,7 @@ export function useProjectRegistration(active: boolean, onSaved: (project: Proje
   const selected = rows.find(row => row.github_repository_id === selection.draft?.repositoryId);
   const busy = submission.status === 'saving' || submission.status === 'reconciling' || submission.status === 'registered' && submission.workspace === 'loading';
   const held = busy || submission.status === 'uncertain' || submission.status === 'registered';
-  const canSave = !held && accounts.status === 'ready' && accounts.rows.some(row => row.uid === selection.accountUid) && selected !== undefined && !selected.already_registered && !!selection.draft?.name.trim();
+  const canSave = !held && accounts.status === 'ready' && accounts.rows.some(row => row.uid === selection.accountUid) && selected !== undefined && !selected.already_registered && !!selection.draft && hasProjectNameText(selection.draft.name);
   function chooseRepository(id: string) {
     if (held) return;
     const row = rows.find(row => row.github_repository_id === id && !row.already_registered);

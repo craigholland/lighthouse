@@ -7,6 +7,12 @@ export interface RepositorySelection {
   description: string; private: boolean; already_registered: boolean; project_uid: string | null;
 }
 export interface ProjectRegistrationInput { repo_account_uid: string; github_repository_id: string; name: string; description: string }
+// Interaction-only nonblank check mirrors Python 3.15 str.isspace, including
+// U+0085/control separators and excluding JS trim's U+FEFF. Send original text;
+// only the backend normalizes the persisted name.
+export function hasProjectNameText(value: string): boolean {
+  return /[^\u0009-\u000d\u001c-\u0020\u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]/u.test(value);
+}
 export class ProjectRegistrationError extends Error {
   constructor(public readonly code: string, message: string, public readonly uncertain = false, public readonly retryAfter: number | null = null) { super(message); }
 }
@@ -55,7 +61,7 @@ export function registerProject(input: ProjectRegistrationInput, signal?: AbortS
   // Explicit field construction prevents presentation-only full names from entering Save.
   return request('/projects', { repo_account_uid: input.repo_account_uid, github_repository_id: input.github_repository_id, name: input.name, description: input.description }, value => {
     const saved = project(value);
-    if (!isCanonicalUid(saved.uid) || saved.repo_account_uid !== input.repo_account_uid || saved.github_repository_id !== input.github_repository_id || saved.name !== input.name.trim() || saved.description !== input.description) throw new Error('Inconsistent persisted result');
+    if (!isCanonicalUid(saved.uid) || saved.repo_account_uid !== input.repo_account_uid || saved.github_repository_id !== input.github_repository_id || saved.description !== input.description) throw new Error('Inconsistent persisted result');
     return saved;
   }, true, signal);
 }
