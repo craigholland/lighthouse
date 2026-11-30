@@ -1,4 +1,8 @@
-"""Short-lived device attempts. Polling runs only on explicit bounded requests."""
+"""Own process-local device attempts and verified selection state, not HTTP or storage.
+
+Provider calls are request-driven. One-shot expiry timers clear retained state;
+cancellation does not interrupt a provider call already executing elsewhere.
+"""
 
 import secrets
 import threading
@@ -16,6 +20,15 @@ from src.backend.services.contracts.github_provider import GithubProvider
 
 @dataclass(slots=True)
 class _Attempt:
+    """Private mutable state for one finite authorization workflow.
+
+    Deadlines and next-poll times use the service's injected monotonic clock;
+    intervals are seconds. Candidate keys identify one observed generation.
+    Busy prevents overlapping operations, while committing defers local expiry
+    and cancellation after persistence admission. Grant/token repr is redacted.
+    A completed result is an in-memory acknowledgement-recovery value, not a ledger.
+    """
+
     id: str
     app: GithubApp
     grant: DeviceGrant | None = field(repr=False)
@@ -36,7 +49,24 @@ class _Attempt:
 
 
 class GithubAuthorizationService:
+    """Own device-flow state, expiry, polling admission and verified candidate use.
+
+    Injected provider/store capabilities isolate infrastructure. A reentrant lock
+    protects process-local attempts; external I/O runs outside it. Busy/committing
+    flags serialize each attempt's state transitions, not all provider/store work.
+    At most 16 retained attempts are admitted. Restart loses attempts/results;
+    multiple application processes do not share this state.
+    """
+
     def __init__(self, provider: GithubProvider | None, credentials: CredentialStore, *, now: Callable[[], float] = time.monotonic, timer_factory=threading.Timer):
+        """Retain capabilities and initialize empty state without starting I/O or timers.
+
+        Args:
+            provider: Configured capability, or None to leave authorization unavailable.
+            credentials: Caller-owned protected-store capability used for readiness.
+            now: Consistent monotonic-seconds source for workflow timing.
+            timer_factory: One-shot timer factory; tests can supply deterministic timers.
+        """
         self.provider = provider
         self.credentials = credentials
         self._now = now
@@ -46,9 +76,25 @@ class GithubAuthorizationService:
 
     @property
     def configured(self) -> bool:
+        """Whether a provider capability was supplied, without testing its live configuration."""
         return self.provider is not None
 
     def start(self) -> dict:
+        """Verify App configuration, request a grant and retain one finite attempt.
+
+        Returns:
+            Public verification instructions and an unpredictable attempt identifier.
+
+        Raises:
+            FlowError: Configuration/storage readiness or the retained-attempt cap fails.
+            ProviderError: App verification or device grant issuance fails.
+
+        A daemon one-shot timer schedules expiry at a capped 900-second grant
+        lifetime. It skips an admitted persistence commit; this is not a hard
+        deadline for clearing state or stopping work.
+        Concurrent starts perform provider I/O outside the lock and recheck capacity
+        before retaining state. No network polling worker is started.
+        """
         if not self.configured:
             raise FlowError("unconfigured")
         if not self.credentials.available:
@@ -72,12 +118,22 @@ class GithubAuthorizationService:
             return self._snapshot(attempt)
 
     def _expire(self, attempt_id: str) -> None:
+        """Clear a timed-out attempt unless terminal or already admitted to persistence.
+
+        This timer callback owns only local state cleanup; it does not stop network
+        I/O. A committing attempt finishes through its selection context instead.
+        """
         with self._lock:
             attempt = self._attempts.get(attempt_id)
             if attempt is not None and not attempt.committing and attempt.status not in ("completed", "cancelled", "denied", "failed"):
                 self._clear(attempt, "expired", "Authorization attempt expired. Connect GitHub again.")
 
     def _prune(self) -> None:
+        """Expire retained state and remove idle entries more than 60 seconds past deadline.
+
+        The caller holds the service lock. Busy work is retained; completed results
+        survive only this finite in-memory window, never process restart.
+        """
         for key, attempt in list(self._attempts.items()):
             if self._now() >= attempt.deadline:
                 if attempt.status not in ("completed", "cancelled", "denied", "failed") and not attempt.committing:
@@ -87,6 +143,11 @@ class GithubAuthorizationService:
 
     @staticmethod
     def _clear(attempt: _Attempt, status: str, message: str) -> None:
+        """Set a terminal outcome, discard grant/tokens/candidates and cancel its timer.
+
+        Callers hold the lock. Saved result metadata is intentionally retained for
+        matching acknowledgement recovery. Provider grants are not remotely revoked.
+        """
         attempt.status = status
         attempt.message = message
         attempt.grant = None
@@ -97,6 +158,11 @@ class GithubAuthorizationService:
             attempt.timer = None
 
     def _get(self, attempt_id: str) -> _Attempt:
+        """Prune and resolve an attempt while the caller holds the lock.
+
+        Raises:
+            FlowError: No retained attempt has that identifier.
+        """
         self._prune()
         attempt = self._attempts.get(attempt_id)
         if attempt is None:
@@ -104,12 +170,23 @@ class GithubAuthorizationService:
         return attempt
 
     def _active(self, attempt: _Attempt) -> None:
+        """Require pending/authorized state, applying expiry before persistence admission.
+
+        Raises:
+            FlowError: The attempt has expired, been cancelled or reached a terminal state.
+        """
         if self._now() >= attempt.deadline and not attempt.committing:
             self._clear(attempt, "expired", "Authorization attempt expired. Connect GitHub again.")
         if attempt.status not in ("pending", "authorized"):
             raise FlowError("inactive_attempt")
 
     def _snapshot(self, attempt: _Attempt) -> dict:
+        """Build public status without exposing device credentials or access/refresh tokens.
+
+        Remaining lifetime and retry hints are relative seconds. can_save is a state
+        readiness hint, not proof that SQLite or a future protected write will succeed.
+        The caller holds the lock; this function performs no provider/storage I/O.
+        """
         return {
             "attempt_id": attempt.id, "status": attempt.status, "message": attempt.message,
             "user_code": attempt.user_code if attempt.status == "pending" else None,
@@ -122,10 +199,26 @@ class GithubAuthorizationService:
         }
 
     def status(self, attempt_id: str) -> dict:
+        """Read a retained public snapshot, pruning local expired state under the lock.
+
+        Unknown/removed identifiers raise FlowError. Reading status starts no provider
+        polling and does not restore an attempt after API restart.
+        """
         with self._lock:
             return self._snapshot(self._get(attempt_id))
 
     def cancel(self, attempt_id: str) -> dict:
+        """Discard temporary state unless Save has crossed into persistence.
+
+        Returns:
+            A cancelled snapshot, or the existing completed result status.
+
+        Raises:
+            FlowError: The attempt is unknown or persistence is already committing.
+
+        Cancellation is locally repeatable while retained. It neither revokes tokens
+        at GitHub nor interrupts an in-flight provider call; late evidence is rejected.
+        """
         with self._lock:
             attempt = self._get(attempt_id)
             if attempt.committing:
@@ -135,6 +228,21 @@ class GithubAuthorizationService:
             return self._snapshot(attempt)
 
     def poll(self, attempt_id: str) -> dict:
+        """Perform at most one interval-admitted exchange and evidence-verification step.
+
+        Returns:
+            Public pending, authorized or terminal state; early/busy polls do no I/O.
+
+        Raises:
+            FlowError: The attempt is unknown/pruned, or cancellation/expiry is
+                detected while accepting an in-flight provider result.
+
+        Pending/slow-down/outage classifications advance retry timing. After exchange,
+        retained tokens allow transient verification recovery without reusing a
+        consumed device code. User/installations are checked outside the lock, then
+        active state is rechecked so cancelled/expired late results are not accepted.
+        Provider socket timeouts are not a hard total shutdown deadline. No permanent network polling loop exists.
+        """
         with self._lock:
             attempt = self._get(attempt_id)
             if attempt.status != "pending" or attempt.busy or self._now() < attempt.next_poll:
@@ -180,6 +288,22 @@ class GithubAuthorizationService:
         return self.status(attempt_id)
 
     def candidates(self, attempt_id: str, *, refresh: bool = False) -> tuple[tuple[str, GithubOwner], ...]:
+        """Return the current generation or explicitly refresh verified installation owners.
+
+        Args:
+            attempt_id: Retained authorized attempt identifier.
+            refresh: Invalidate existing candidate keys before fresh provider checks.
+
+        Returns:
+            Opaque-key/owner pairs; a successful empty discovery is an empty tuple.
+
+        Raises:
+            FlowError: State is inactive/busy, or the authorizing identity changed.
+            ProviderError: Refresh evidence could not be obtained.
+
+        A failed refresh leaves the old generation invalid. Cancellation during I/O
+        prevents late results from becoming current candidates.
+        """
         with self._lock:
             attempt = self._get(attempt_id)
             self._active(attempt)
@@ -206,6 +330,17 @@ class GithubAuthorizationService:
                 attempt.busy = False
 
     def saved_result(self, attempt_id: str, candidate_id: str):
+        """Return a completed result only for its original candidate while still retained.
+
+        Returns:
+            The prior registration output, or None for a not-yet-completed attempt.
+
+        Raises:
+            FlowError: The attempt is gone or a different candidate requests replay.
+
+        This acknowledges the same operation; it cannot register another owner or
+        recover process-lost state.
+        """
         with self._lock:
             attempt = self._get(attempt_id)
             if attempt.status == "completed":
@@ -216,6 +351,24 @@ class GithubAuthorizationService:
 
     @contextmanager
     def selection(self, attempt_id: str, candidate_id: str) -> Iterator[VerifiedSelection]:
+        """Reverify one selected owner and admit its persistence operation exclusively.
+
+        Args:
+            attempt_id: Retained authorized attempt.
+            candidate_id: Opaque key from its current verified generation.
+
+        Yields:
+            Fresh user/owner observations with the App identity verified at start
+            and the token pair retained from exchange, for one registration.
+
+        Raises:
+            FlowError: State/candidate/identity/access changed before admission.
+            ProviderError: Fresh provider evidence could not be obtained.
+
+        Busy guards overlapping attempt work. After revalidation, committing prevents
+        Cancel/expiry from promising rollback of vault/SQLite writes. The lock is not
+        held over caller persistence; finally releases admission and prunes state.
+        """
         with self._lock:
             attempt = self._get(attempt_id)
             self._active(attempt)
@@ -246,6 +399,11 @@ class GithubAuthorizationService:
                 self._prune()
 
     def complete(self, attempt_id: str, candidate_id: str, result: object) -> None:
+        """Retain matching replay output and clear sensitive state after confirmed Save.
+
+        The registration caller supplies the original candidate/result while owning
+        selection admission. The result remains process-local and finite-lived.
+        """
         with self._lock:
             attempt = self._get(attempt_id)
             attempt.saved_candidate = candidate_id
@@ -253,5 +411,11 @@ class GithubAuthorizationService:
             self._clear(attempt, "completed", "Selected Repo Account saved.")
 
     def uncertain(self, attempt_id: str) -> None:
+        """Freeze an unknown registration outcome and clear reusable temporary secrets.
+
+        Registration retains a potentially committed protected entry separately.
+        This failed attempt cannot bind the same token pair to another owner; recovery
+        requires checking stored state or beginning a new authorization.
+        """
         with self._lock:
             self._clear(self._get(attempt_id), "failed", "Registration outcome requires attention. Check the stored account or reconnect; this attempt cannot save another account.")

@@ -73,9 +73,13 @@ separate reusable Craig Architecture requirements from this project's paths and
 namespace. Reusable GitHub values now live in `domain/github/`, application errors
 in `domain/errors/`, and Protocols in `services/contracts/`; active Python imports
 are absolute. Service output models remain separate from pure domain values.
-Comprehensive Google-style production docstrings and final compliance review
-remain for separately authorized Pass 3; structural checks do not claim that work
-is complete.
+Google-style production docstrings cover the explicit Python implementation.
+The architectural assessment distinguishes preserved foundations from current
+operational limits: provider I/O has no hard end-to-end cancellation guarantee,
+vault/SQLite recovery is not atomic, and live GitHub compatibility remains unproved.
+Agent registration, assignments, permission enforcement and bidirectional handoffs
+are still future work; the current application does not yet remove the human liaison.
+Further implementation requires Owner direction.
 
 | Path | Responsibility |
 | --- | --- |

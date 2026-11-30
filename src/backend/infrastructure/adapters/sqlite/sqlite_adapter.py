@@ -1,4 +1,8 @@
-"""Shared SQLite connection ownership and transaction mechanics."""
+"""Own SQLite connectivity and transaction mechanics without domain/schema policy.
+
+Callers construct repositories explicitly and keep each connection on its owning
+thread. Read-only access prioritizes non-modification over universal availability.
+"""
 
 import sqlite3
 from collections.abc import Iterator
@@ -8,7 +12,31 @@ from pathlib import Path
 
 
 class SQLiteAdapter:
+    """Own one synchronous SQLite connection and non-nested transaction scopes.
+
+    Writable callers choose deliberate schema provisioning through repositories.
+    Strict read-only mode uses an existing-file URI and EXCLUSIVE locking to avoid
+    WAL sidecar writes; unsupported/contended reads fail rather than use a stale
+    immutable-file fallback. No pooling, cross-thread sharing or schema ownership
+    belongs here. The caller closes the adapter, including failed composition.
+    """
+
     def __init__(self, database: str | PathLike[str], *, read_only: bool = False, existing_only: bool = False) -> None:
+        """Open the selected connection immediately, without creating application tables.
+
+        Args:
+            database: File/path-like location, or :memory: for ordinary writable use.
+            read_only: Require an existing file with mode=ro and strict read safeguards.
+            existing_only: In writable mode use mode=rw, rejecting a missing file.
+
+        Raises:
+            ValueError: A file-only mode selects :memory:.
+            sqlite3.Error: Opening or initial read-only locking setup fails.
+
+        Writable defaults may create a file. read_only takes precedence over
+        existing_only. autocommit=False gives transaction ownership to this adapter;
+        the connection must be used/closed on its creating thread.
+        """
         if read_only:
             if str(database) == ":memory:":
                 raise ValueError("Read-only access requires an existing database file")
@@ -33,10 +61,18 @@ class SQLiteAdapter:
 
     @contextmanager
     def transaction(self) -> Iterator[sqlite3.Connection]:
-        """Yield the owned connection; commit on success, roll back on failure.
+        """Yield the owned connection, committing success and rolling back failures.
 
-        Scopes cannot be nested. Do not retain, commit, roll back, or close the
-        connection yourself; its lifecycle remains owned by this adapter.
+        Yields:
+            The same thread-owned connection for one non-nested operation.
+
+        Raises:
+            RuntimeError: Another transaction scope is active on this adapter.
+            sqlite3.Error: A body operation or commit/rollback fails.
+
+        Do not retain, close, commit or roll back the connection inside this scope.
+        The active-scope flag is reset even on failure; no cross-operation service
+        transaction or concurrent access guarantee is provided.
         """
         if self._transaction_active:
             raise RuntimeError("Nested SQLite transactions are not supported")
@@ -48,5 +84,9 @@ class SQLiteAdapter:
             self._transaction_active = False
 
     def close(self) -> None:
-        """Release the connection, rolling back any uncommitted work."""
+        """Release the connection and discard uncommitted work on its owning thread.
+
+        The composing caller must invoke this even if repository initialization fails.
+        Closing does not create schema, checkpoint WAL or repair a database.
+        """
         self._connection.close()

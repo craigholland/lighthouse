@@ -193,6 +193,16 @@ expiry, interval/slow_down enforcement, one-use selection and temporary tokens.
 One-shot expiry timers clear secrets; no permanent network polling worker exists.
 Polling/discovery errors are distinct from successful empty installation results.
 
+Cancellation clears retained attempt state and rejects late evidence; it cannot
+interrupt a provider call already running on a worker. Provider requests use
+socket timeouts, response/page caps and a nominal 45-second discovery check before
+each page. These are not hard end-to-end deadlines: the final response is not
+followed by another elapsed-budget check. Metadata, bindings and protected tokens
+persist independently across restart; they have no joint atomic commit or automatic
+crash reconciliation. In-flight attempts, replay results and CSRF are process-local
+and provide no restart/multi-worker continuity. Stronger timing, durable coordination
+or automatic recovery needs separately authorized work.
+
 GitHub HTTP/translation and protected storage live in infrastructure. Narrow
 ports and registration policy live with services; FastAPI composes request-owned
 SQLite and translates transport. No generic OAuth, identity or credential framework

@@ -32,11 +32,12 @@ framework- and infrastructure-independent; moving a file cannot replace that
 dependency check. In particular, existing credential privacy, redacted
 representations and translation boundaries are preserved by structural relocation.
 
-## Current implementation and known noncompliance
+## Current implementation and remaining limits
 
-The requirements above are approved. Pass 2 implements structural placement and
-absolute imports; comprehensive production docstrings and final compliance review
-remain outstanding for Pass 3. Current ownership is:
+The requirements above are approved. Structural placement and absolute imports
+are implemented. Production docstrings now document explicit modules, classes,
+constructors, methods/properties and standalone/nested functions. Coverage does
+not certify behavior, live compatibility or the absence of debt. Current ownership is:
 
 | Current location/state | Responsibility |
 | --- | --- |
@@ -46,14 +47,14 @@ remain outstanding for Pass 3. Current ownership is:
 | `services/contracts/` | `ProjectRepository`, `RepoAccountRepository`, `GithubProvider`, `CredentialStore` and `AuthorizationBindingRepository`, in corresponding descriptive modules; consuming ownership and signatures are preserved. |
 | `services/models/registration.py` | `RegistrationResult`, an unchanged native service-output wrapper containing a Pydantic `RepoAccountModel`. It is not a framework-independent domain concept. |
 | Active Python production and tests | Absolute imports, including package exports, fixtures and outer composition. No path/package installation workaround. |
-| Production docstrings | Existing meaningful docstrings are retained. Many class/method/Protocol elements still lack the comprehensive Google-style contracts required for Pass 3. |
+| Production docstrings | Google-style contracts describe actual behavior, failure/resource ownership and limits. Protocol documentation distinguishes production semantics from partial test-double behavior. |
 
 `RegistrationResult` exposes an ownership conflict if moved mechanically into
 the domain: its existing `account` field depends on a service/Pydantic model.
 Keeping its unchanged service-output representation in `services/models/` resolves
 placement without introducing that outward domain dependency. Replacing the field,
 changing the return contract or designing a domain-only result requires separate
-Owner direction; none is performed in Pass 2.
+Owner direction; documentation remediation performs neither.
 
 `_Attempt` remains exclusively private authorization execution state. The Windows
 `_Credential` structure and urllib `_NoRedirect` implementation remain in
@@ -65,27 +66,41 @@ not decorators. Application concepts cannot be designated private to evade owner
 
 ## Pass boundaries and verification
 
-1. **Pass 1 — formalize standards:** merged; established the governing requirements.
-2. **Pass 2 — structural remediation:** authorized relocation/import changes only,
-   with affected documentation reconciled and existing behavior preserved. No
-   compatibility shims, new abstractions or product capabilities are added.
-3. **Pass 3 — documentation and final compliance review:** requires separate
-   Owner authorization. Production docstrings and final compliance are not
-   claimed complete by structural relocation.
+The standards and structural remediation are merged. Pass 3 supplies production
+docstrings and a final source-based architectural assessment, with unresolved
+findings in its PR delivery record. It changes no executable behavior, tests,
+fields, signatures, imports, schema, API contract, dependency or frontend code.
+Further remediation and functional development require separate Owner authority.
 
-Pass 2 changes Python definition locations and imports while preserving class
-definitions, test assertions, business behavior, dependency/configuration files,
-schemas and API contracts. It does not authorize Pass 3 or further features.
-Do not consult or modify `_archive/`. Current-state contracts record outstanding
-documentation gaps without waiving the approved requirements.
+Current operational/verification limits remain explicit:
+
+- Test doubles do not implement every production duplicate/missing-record or
+  refresh-state persistence semantic. Service tests are not full port conformance.
+- Provider socket timeouts and between-page elapsed checks are not a hard total
+  deadline. Cancel invalidates local state, not an executing network operation.
+- Vault, metadata and binding commits are separate. Crashes can require cleanup or
+  reconnection; attempts/results and browser CSRF do not survive process restart
+  or coordinate multiple API workers.
+- Strict non-modifying SQLite reads can reject WAL/contention instead of providing
+  universal concurrent-read availability.
+- Native binding readiness is not vault writeability. Authorization is Windows-
+  specific, with live GitHub compatibility awaiting separately authorized proof.
+- Global Agent identity, project roles and declared permissions remain foundations.
+  Role assignment, agent authentication/enforcement and two-way communication are
+  not implemented. Browser Origin/CSRF is not an agent authority model.
+
+Do not consult or modify `_archive/`. These limitations are not permission to
+silently expand current functionality or weaken the governing standards.
 
 Use the existing [Lighthouse verification contract](../development/__ai__.md#verification-contract).
-For Pass 2, inspect every active Python import, domain dependency purity, contract
-and exception ownership, obsolete paths, duplicate definitions, cycles and import
-side effects. Compare relocated class ASTs and import-stripped existing module/test
-ASTs to the baseline to detect accidental behavioral/assertion changes. Verify
+Inspect every active Python import, domain dependency purity, contract and
+exception ownership, obsolete paths, duplicate definitions, cycles and import
+side effects. For documentation-only changes, compare full executable ASTs to
+the baseline after removing docstring expressions and source-location metadata;
+imports and executable bodies must remain equivalent. Inventory required docstrings
+and manually assess their accuracy, including overloads and nested functions. Verify
 operator examples and Markdown links, full backend/frontend checks and the locked
 Rust check. Protected frontend, configuration, dependency and archive blobs remain
 unchanged. Record actual checks, reviewed commit and independent whole-change
 review in the PR; passing tests alone do not establish architectural correctness.
-Craig alone authorizes merge and the start of the next pass.
+Craig alone authorizes merge and any successor work.

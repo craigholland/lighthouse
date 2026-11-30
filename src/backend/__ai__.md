@@ -42,9 +42,10 @@ shared SQLiteAdapter.
   exceptions and standalone functions require meaningful Google-style docstrings
   per the [Python contract](../../docs/architecture/standards/Craig-Architecture-Python.md#docstring-contract).
   Protocols must explain behavioral expectations and failures, not just signatures.
-  Structural placement and absolute imports are implemented by Pass 2. The Known
-  Gaps section records comprehensive docstrings/final compliance reserved for
-  separately authorized Pass 3; relocation does not claim that work is complete.
+  Structural placement and absolute imports are implemented. Production docstrings
+  cover explicit modules, classes and callables, including Protocols, overloads and
+  nested delivery helpers. Maintain accurate limits rather than inferring quality
+  from presence checks; Known Gaps records remaining operational/testing concerns.
 - Keep framework wiring at outer boundaries. `services/api/` is the FastAPI
   delivery/composition boundary and composes each service with its database
   implementation and SQLiteAdapter. Inner services and domain objects retain their
@@ -88,9 +89,12 @@ shared SQLiteAdapter.
 - GitHub HTTP/translation and OS credentials are infrastructure, consumed through
   narrow service-owned ports. Device attempts/candidates are unpredictable,
   expiring and backend-owned; browser-supplied identity is never authority.
-  Require fresh App/user/installation/owner evidence and explicit selection.
-  Temporary secrets are cleared on Cancel/expiry; one-shot timers do no network
-  polling. A consumed or uncertain attempt cannot register another owner.
+  Verify App metadata at attempt start; Save rechecks user/installation/owner
+  evidence and explicit selection. Retained-authorization checks verify the App
+  again; Save does not promise a separate fresh App metadata request.
+  Accepted Cancel/expiry discards retained attempt secrets; an admitted commit
+  defers that cleanup, and in-flight I/O is not interrupted. One-shot timers do no
+  network polling. A consumed or uncertain attempt cannot register another owner.
 - Tokens stay only in temporary backend state or Windows Credential Manager.
   SQLite retains a separate non-secret association and refresh claim. Verify
   protected retention before reporting success; preserve old bindings on failed
@@ -288,16 +292,22 @@ Registries, permission enforcement and further domain behavior remain undefined.
 
 ## Known Gaps / Future-State Notes
 
-The [remediation bindings](../../docs/architecture/lighthouse-bindings.md#current-implementation-and-known-noncompliance)
-describe completed structural ownership and retained types. Comprehensive
-Google-style class/method/Protocol docstrings and final compliance review remain
-outstanding for separately authorized Pass 3. Existing meaningful docstrings are
-preserved; imports, definition relocation and passing tests do not certify complete
-documentation compliance. `_Attempt` stays private service execution state;
+The [remediation bindings](../../docs/architecture/lighthouse-bindings.md#current-implementation-and-remaining-limits)
+describe current ownership, documented contracts and retained types. Docstrings
+describe actual behavior; their coverage and passing tests do not certify complete
+operational readiness. `_Attempt` stays private service execution state;
 Windows/provider implementation structures and API-only request/middleware types
 stay with their respective boundaries. RegistrationResult stays a service-output
 model because its Pydantic account field cannot move into the pure domain unchanged.
 No compatibility modules, duplicate definitions or new framework are introduced.
+
+Some test-owned repositories/bindings differ from production on duplicate/missing
+writes or refresh-state reset; service tests are not complete port-conformance
+proof. Provider calls have soft socket/between-page timing bounds and are not
+interrupted by local cancellation. Vault/SQLite writes are not jointly atomic;
+interruption can leave cleanup/reconnection work. Attempts/results/CSRF are
+process-local, not durable or shared multi-worker coordination. Stronger timing,
+recovery and test contracts need separately authorized implementation.
 
 Additional product/domain functionality is not authorized by these standards.
 No RoleAssignment or Message entity, messaging behavior,
@@ -360,4 +370,7 @@ production deployment or live GitHub authorization. API tests cover the metadata
 and missing IDs, valid empty versus failed databases, and concurrent request
 ownership. Actual local API/native window observations are recorded in the PR.
 Use the development contract for metadata, dependency, documentation, and Git
-checks. Do not execute archived code or its tests to verify this tree.
+checks. Documentation-only changes must preserve all executable ASTs (including
+imports) after excluding docstrings/source locations; tests and protected blobs
+remain unchanged. Inventory all declared scopes and manually review documentation
+accuracy, not just presence. Do not execute archived code or its tests.

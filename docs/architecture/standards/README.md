@@ -26,11 +26,12 @@ ownership, centralized application exceptions, consolidated consuming Protocols,
 absolute Python imports and meaningful Google-style production docstrings.
 They do not prescribe Lighthouse's exact tree for other projects.
 
-Pass 1 established the standards; the Owner subsequently authorized **Pass 2 only**
-for structural remediation. The [bindings](../lighthouse-bindings.md) describe the
-implemented ownership/import structure and retained service/infrastructure types.
-Comprehensive docstrings and final compliance remain for separately authorized
-Pass 3. Passing structural checks does not prove complete compliance. Use the
+Passes 1 and 2 established standards and structural ownership. The Owner-authorized
+Pass 3 documents the explicit production implementation and investigates actual
+compliance without changing executable behavior. The [bindings](../lighthouse-bindings.md)
+describe current ownership and remaining limits; the PR delivery record contains
+the qualitative assessment and unresolved findings. Documentation coverage and
+passing checks are not a blanket architectural or operational readiness claim. Use the
 [development contract](../../development/__ai__.md#verification-contract) for
 Lighthouse's existing verification environment, not new tooling.
 

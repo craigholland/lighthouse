@@ -1,4 +1,4 @@
-"""Storage capabilities consumed by RepoAccountService, in domain types."""
+"""Define RepoAccountService-owned create/read storage capabilities."""
 
 from typing import Protocol
 from uuid import UUID
@@ -7,8 +7,38 @@ from src.backend.domain.repo_account import RepoAccount
 
 
 class RepoAccountRepository(Protocol):
-    def add(self, account: RepoAccount) -> None: ...
+    """Native metadata storage required by RepoAccountService.
 
-    def get(self, account_id: UUID) -> RepoAccount | None: ...
+    Implementations return domain RepoAccount values and distinguish missing data
+    from failed reads. SQLite supplies local/external identity constraints and
+    per-operation transactions; test-owned storage can be in memory. The contract
+    adds no provider lookup, editing, authorization or resource-management API.
+    The outer caller owns adapter construction and cleanup.
+    """
 
-    def list(self) -> tuple[RepoAccount, ...]: ...
+    def add(self, account: RepoAccount) -> None:
+        """Store metadata for a newly generated local account identity.
+
+        Args:
+            account: Native repository-owner metadata, never an authorization token.
+
+        SQLite rejects duplicate local or numeric GitHub identities without replacing
+        metadata. Storage-specific failures propagate through the service unchanged.
+        """
+        ...
+
+    def get(self, account_id: UUID) -> RepoAccount | None:
+        """Return the native account for a local UUID, or None when absent.
+
+        Failed storage must raise rather than be represented as a missing account.
+        Reading a record establishes no current provider authorization.
+        """
+        ...
+
+    def list(self) -> tuple[RepoAccount, ...]:
+        """Return a tuple of stored account metadata without an ordering policy.
+
+        An empty tuple means a successful empty read, not unavailable storage.
+        No provider discovery, filtering or authorization inference occurs.
+        """
+        ...
