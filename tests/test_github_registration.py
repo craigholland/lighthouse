@@ -5,7 +5,7 @@ from dataclasses import replace
 from uuid import uuid4
 
 from src.backend.services.github_authorization import GithubAuthorizationService
-from src.backend.services.github_contracts import CredentialError, FlowError, ProviderError
+from src.backend.domain.errors.github import CredentialError, FlowError, ProviderError
 from src.backend.services.models.repo_account import RepoAccountCreate
 from src.backend.services.repo_account_registration import RepoAccountRegistrationService
 from src.backend.services.repo_account_service import RepoAccountService

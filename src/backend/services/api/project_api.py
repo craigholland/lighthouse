@@ -11,15 +11,15 @@ from fastapi import FastAPI, HTTPException, Response
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from ...infrastructure.adapters.sqlite.sqlite_adapter import SQLiteAdapter
-from ...infrastructure.database.project_db import ProjectDB
-from ...infrastructure.database.repo_account_db import RepoAccountDB
-from ..models.project import ProjectModel
-from ..models.repo_account import RepoAccountModel
-from ..project_service import ProjectService
-from ..repo_account_service import RepoAccountService
-from ..repo_account_registration import RepoAccountRegistrationService
-from .github_api import configure_github
+from src.backend.infrastructure.adapters.sqlite.sqlite_adapter import SQLiteAdapter
+from src.backend.infrastructure.database.project_db import ProjectDB
+from src.backend.infrastructure.database.repo_account_db import RepoAccountDB
+from src.backend.services.models.project import ProjectModel
+from src.backend.services.models.repo_account import RepoAccountModel
+from src.backend.services.project_service import ProjectService
+from src.backend.services.repo_account_service import RepoAccountService
+from src.backend.services.repo_account_registration import RepoAccountRegistrationService
+from src.backend.services.api.github_api import configure_github
 
 Result = TypeVar("Result")
 

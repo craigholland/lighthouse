@@ -70,10 +70,12 @@ merge authority. Directory scaffolding grants no further functionality approval.
 
 The [Lighthouse architectural bindings](docs/architecture/lighthouse-bindings.md)
 separate reusable Craig Architecture requirements from this project's paths and
-namespace. Pass 1 formalizes native-type ownership, centralized application errors,
-consolidated Protocols, absolute Python imports and Google-style production
-docstrings. Existing code still has documented placement/import/docstring gaps;
-structural remediation and final compliance require separately authorized passes.
+namespace. Reusable GitHub values now live in `domain/github/`, application errors
+in `domain/errors/`, and Protocols in `services/contracts/`; active Python imports
+are absolute. Service output models remain separate from pure domain values.
+Comprehensive Google-style production docstrings and final compliance review
+remain for separately authorized Pass 3; structural checks do not claim that work
+is complete.
 
 | Path | Responsibility |
 | --- | --- |

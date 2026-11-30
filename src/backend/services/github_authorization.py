@@ -7,10 +7,11 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 
-from .github_contracts import (
-    CredentialStore, DeviceGrant, FlowError, GithubApp, GithubOwner,
-    GithubProvider, GithubTokens, GithubUser, ProviderError,
-)
+from src.backend.domain.errors.github import FlowError, ProviderError
+from src.backend.domain.github.authorization import DeviceGrant, GithubTokens, VerifiedSelection
+from src.backend.domain.github.identity import GithubApp, GithubOwner, GithubUser
+from src.backend.services.contracts.credential_store import CredentialStore
+from src.backend.services.contracts.github_provider import GithubProvider
 
 
 @dataclass(slots=True)
@@ -32,14 +33,6 @@ class _Attempt:
     saved_candidate: str | None = None
     result: object | None = None
     timer: object | None = field(default=None, repr=False)
-
-
-@dataclass(frozen=True, slots=True)
-class VerifiedSelection:
-    app: GithubApp
-    user: GithubUser
-    owner: GithubOwner
-    tokens: GithubTokens = field(repr=False)
 
 
 class GithubAuthorizationService:

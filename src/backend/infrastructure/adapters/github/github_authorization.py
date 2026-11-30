@@ -11,9 +11,9 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode, urlsplit, parse_qs
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
-from ....services.github_contracts import (
-    DeviceGrant, GithubApp, GithubOwner, GithubTokens, GithubUser, ProviderError,
-)
+from src.backend.domain.github.authorization import DeviceGrant, GithubTokens
+from src.backend.domain.github.identity import GithubApp, GithubOwner, GithubUser
+from src.backend.domain.errors.github import ProviderError
 
 
 class _NoRedirect(HTTPRedirectHandler):

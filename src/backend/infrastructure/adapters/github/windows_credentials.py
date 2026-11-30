@@ -7,7 +7,8 @@ from ctypes import wintypes
 from hashlib import sha256
 from uuid import UUID
 
-from ....services.github_contracts import CredentialError, GithubTokens
+from src.backend.domain.errors.github import CredentialError
+from src.backend.domain.github.authorization import GithubTokens
 
 
 class _Credential(ctypes.Structure):

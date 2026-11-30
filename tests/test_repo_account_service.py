@@ -8,7 +8,7 @@ from pydantic import ValidationError
 
 from src.backend.domain.repo_account import RepoAccount
 from src.backend.services.models.repo_account import RepoAccountCreate, RepoAccountModel
-from src.backend.services.repo_account_repository import RepoAccountRepository
+from src.backend.services.contracts.repo_account_repository import RepoAccountRepository
 from src.backend.services.repo_account_service import RepoAccountService
 
 

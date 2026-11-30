@@ -8,8 +8,9 @@ from pydantic import ValidationError
 
 from src.backend.domain.project import Project
 from src.backend.services.models.project import ProjectCreate, ProjectModel
-from src.backend.services.project_repository import ProjectRepository
-from src.backend.services.project_service import ProjectNotFoundError, ProjectService
+from src.backend.services.contracts.project_repository import ProjectRepository
+from src.backend.domain.errors.project import ProjectNotFoundError
+from src.backend.services.project_service import ProjectService
 
 
 class MemoryProjectRepository:

@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 from uuid import UUID
 
-from .permissions import Permission
+from src.backend.domain.permissions import Permission
 
 
 @dataclass(frozen=True, slots=True)

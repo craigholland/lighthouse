@@ -4,13 +4,10 @@ from dataclasses import replace
 from typing import overload
 from uuid import UUID, uuid4
 
-from ..domain.project import Project
-from .models.project import ProjectCreate, ProjectModel
-from .project_repository import ProjectRepository
-
-
-class ProjectNotFoundError(LookupError):
-    """The selected project does not exist."""
+from src.backend.domain.errors.project import ProjectNotFoundError
+from src.backend.domain.project import Project
+from src.backend.services.models.project import ProjectCreate, ProjectModel
+from src.backend.services.contracts.project_repository import ProjectRepository
 
 
 class ProjectService:

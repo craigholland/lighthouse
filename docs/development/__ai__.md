@@ -24,12 +24,14 @@ truth; verification/review history belongs in delivery records. Do not import
 archived decisions, create unauthorized backlogs or begin successor features.
 
 The [Lighthouse architectural bindings](../architecture/lighthouse-bindings.md)
-record approved native-type/error/Protocol ownership, absolute Python imports and
-Google-style production docstrings separately from observed noncompliance.
+record native-type/error/Protocol ownership, absolute Python imports and
+Google-style production docstring requirements separately from current gaps.
 Universal requirements live in the standards; exact Lighthouse directories and
-the existing `src.backend` namespace are project bindings. Pass 1 is documentation
-only; no structural, import, production-docstring, dependency or tooling change
-is authorized. Do not begin Pass 2 or Pass 3 without separate Owner direction.
+the existing `src.backend` namespace are project bindings. Pass 2 permits existing
+definition relocation, import conversion and affected documentation only, with
+behavior, fields, signatures and test assertions preserved. Comprehensive
+production docstrings/final compliance remain for separately authorized Pass 3.
+No dependency/tooling, frontend, schema/API or functional changes are authorized.
 
 ## Allowed Dependencies
 
@@ -65,11 +67,10 @@ APIs, messaging, registry and production deployment are not implemented.
 
 ## Known Gaps / Future-State Notes
 
-Architectural requirements are now formalized, but code placement, Protocol
-consolidation, exception centralization, absolute-import conversion and
-comprehensive production docstrings remain outstanding. See the
+Structural ownership and absolute imports are implemented. Comprehensive
+production docstrings and final compliance review remain outstanding. See the
 [observed gaps](../architecture/lighthouse-bindings.md#current-implementation-and-known-noncompliance).
-Documentation changes and passing tests do not establish completed remediation.
+Relocation and passing tests do not establish completed Pass 3 compliance.
 
 Settings shows persisted Repo Account metadata and a GitHub-only Add form; its
 optional display label is a draft until explicit verified Save. App configuration
@@ -104,8 +105,8 @@ py -3.15 -m venv .venv
 ```
 
 Pydantic 2.14.4 stays pinned; FastAPI/Uvicorn are the new HTTP runtime dependencies
-and HTTPX2 is test-only. Existing domain/Project service/Protocol/model definitions
-remain unchanged. The suite includes existing domain/mocked-service/SQLite tests
+and HTTPX2 is test-only. Existing class definitions and behavior are preserved while
+their canonical module locations/imports change. The suite includes domain/mocked-service/SQLite tests
 and actual API/temporary-database integration: missing/invalid files and schema,
 empty data, IDs, readonly writes, no mutation, failure propagation and concurrent
 same-thread open/use/close. It leaves no repository database artifacts.
@@ -165,15 +166,19 @@ be seeded or provisioned as a side effect of those checks.
 
 Use `git diff --check`, `git diff --cached --check`, and committed PR check
 `git diff --check origin/development...HEAD`. Check active Markdown links,
-preserved implementation/test/dependency/configuration blobs and archive tree identity;
+protected dependency/configuration/frontend blobs and archive tree identity;
 do not consult or run archived content. Confirm clean worktree after commit.
 Standards changes require explicit Owner authorization, as in the Pass 1 assignment.
-For Pass 1, verify that the complete diff contains only authorized Markdown,
-reconcile all active contracts, check local links/anchors and references, and
-independently review the exact committed change. Use the existing Python 3.15+
-environment for applicable regression checks; no new tooling is needed. Frontend
-build/native checks are not architectural compliance evidence and need not be
-repeated for this documentation-only change with all implementation/configuration
-blobs unchanged. Record precisely which checks ran and which were not repeated.
+For Pass 2, compare relocated class definitions and import-stripped existing
+module/test ASTs to the baseline, ensuring no changed fields, methods, assertions,
+SQL, API schema or failure policies. Inspect all active imports (including nested,
+conditional, package and fixture imports), canonical definitions, domain purity,
+contract/error locations, import cycles and import-time side effects. Check
+documentation links/anchors and operator examples against the actual structure.
+Run the complete backend/frontend suites, TypeScript/Vite build, locked Cargo check
+and dependency consistency with the existing approved environment; no new tooling
+is needed. Independently review the complete exact-head change, beyond test results.
+Do not run live GitHub authorization or protected credential operations for this
+pass. Record actual checks and limits; keep comprehensive docstring work for Pass 3.
 There is no CI, configured Python linter/type checker, remote hosting or production
 proof. Keep environment paths, credentials and local configuration outside Git.

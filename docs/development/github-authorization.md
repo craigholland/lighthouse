@@ -103,8 +103,12 @@ initialization and same-thread open/use/close.
 | `authorized_at` | Time the registration evidence was checked; not permanent connection health. |
 | `refresh_state` | `ready`, `refreshing`, or `attention`; coordinates safe token rotation. |
 
-No device code, access token or refresh token is stored in SQLite or domain/API
-models. Existing RepoAccount fields, service, Protocol and DB remain unchanged.
+No device code, access token or refresh token is stored in SQLite, RepoAccount
+metadata or public Pydantic/API responses. Backend-only native authorization
+values in `domain/github/authorization.py` carry temporary/protected credentials;
+their secret fields retain `repr=False` and must never be logged or exposed through
+generic serialization. Existing RepoAccount fields, service behavior, Protocol
+signatures and DB behavior remain unchanged.
 
 ## Credential retention, rotation and recovery
 

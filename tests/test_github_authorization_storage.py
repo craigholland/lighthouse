@@ -13,7 +13,8 @@ from src.backend.infrastructure.adapters.github.windows_credentials import Windo
 from src.backend.infrastructure.adapters.sqlite.sqlite_adapter import SQLiteAdapter
 from src.backend.infrastructure.database.github_authorization_db import GithubAuthorizationDB
 from src.backend.infrastructure.database.repo_account_db import RepoAccountDB
-from src.backend.services.github_contracts import AuthorizationBinding, CredentialError
+from src.backend.domain.github.authorization import AuthorizationBinding
+from src.backend.domain.errors.github import CredentialError
 from src.backend.services.models.repo_account import RepoAccountCreate
 from src.backend.services.repo_account_service import RepoAccountService
 from tests.github_fakes import Clock, Provider

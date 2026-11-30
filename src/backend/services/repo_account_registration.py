@@ -2,21 +2,15 @@
 
 import threading
 import time
-from dataclasses import dataclass
 from uuid import UUID, uuid4
 
-from .github_authorization import GithubAuthorizationService
-from .github_contracts import AuthorizationBinding, AuthorizationBindingRepository, CredentialError, FlowError, ProviderError
-from .models.repo_account import RepoAccountCreate, RepoAccountModel
-from .repo_account_service import RepoAccountService
-
-
-@dataclass(frozen=True, slots=True)
-class RegistrationResult:
-    account: RepoAccountModel
-    already_registered: bool
-    checked_at: float
-    warning: str = ""
+from src.backend.domain.errors.github import CredentialError, FlowError, ProviderError
+from src.backend.domain.github.authorization import AuthorizationBinding
+from src.backend.services.contracts.authorization_binding_repository import AuthorizationBindingRepository
+from src.backend.services.github_authorization import GithubAuthorizationService
+from src.backend.services.models.registration import RegistrationResult
+from src.backend.services.models.repo_account import RepoAccountCreate
+from src.backend.services.repo_account_service import RepoAccountService
 
 
 class RepoAccountRegistrationService:

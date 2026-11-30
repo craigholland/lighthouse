@@ -3,8 +3,8 @@
 import sqlite3
 from uuid import UUID
 
-from ...services.github_contracts import AuthorizationBinding
-from ..adapters.sqlite.sqlite_adapter import SQLiteAdapter
+from src.backend.domain.github.authorization import AuthorizationBinding
+from src.backend.infrastructure.adapters.sqlite.sqlite_adapter import SQLiteAdapter
 
 
 class GithubAuthorizationDB:

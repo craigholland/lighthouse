@@ -1,0 +1,13 @@
+"""Non-secret binding storage and refresh claims consumed by registration."""
+
+from typing import Protocol
+from uuid import UUID
+
+from src.backend.domain.github.authorization import AuthorizationBinding
+
+
+class AuthorizationBindingRepository(Protocol):
+    def get(self, account_id: UUID) -> AuthorizationBinding | None: ...
+    def save(self, binding: AuthorizationBinding) -> None: ...
+    def claim_refresh(self, account_id: UUID, credential_key: str) -> bool: ...
+    def finish_refresh(self, account_id: UUID, credential_key: str, *, succeeded: bool) -> bool: ...
