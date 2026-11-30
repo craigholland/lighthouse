@@ -166,7 +166,8 @@ the OS generic credential API; no new third-party dependency or file fallback.
   ProjectCreate and delegates to one canonical UUID/domain/add path. Updates use
   immutable replacement preserving all four identity/association fields. Missing
   get returns None; missing update/save/delete raises ProjectNotFoundError. Storage
-  failures propagate. No Project write HTTP endpoint is implemented.
+  failures propagate. General Project update/delete HTTP endpoints remain absent;
+  protected verified registration is described below.
 - `RepoAccountCreate`: frozen, extra-forbidding Pydantic input; required strict
   positive integer `github_id`, strict nonblank `login`, canonical user/organization
   literal, optional strict string `label` defaulting empty. Trim login/label;
