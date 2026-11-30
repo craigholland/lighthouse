@@ -13,11 +13,13 @@ uses separately protected local operations, the existing RepoAccountService and
 SQLite, with tokens retained in Windows Credential Manager. Stored metadata does
 not establish authorization; connection checks are explicit and timestamped.
 Agent Registry, messaging, user-facing Project registration and automatic
-orchestration remain unimplemented. [Add Project Pass 1](docs/development/projects.md)
+orchestration remain unimplemented. The [Project foundation](docs/development/projects.md)
 establishes permanent repository identity, descriptive-only updates and explicit
 database upgrade. Persistent records use independent UUID keys named uid;
-GitHub identities retain their external types. Discovery and registration backend
-work is in progress in Pass 2; the Add Project UI remains deferred.
+GitHub identities retain their external types. The
+[Pass 2 backend](docs/development/repository-registration.md) adds authorized
+repository discovery and fresh protected Project registration. The Add Project
+UI and live Project acceptance remain deferred to Pass 3.
 
 ## Run locally
 

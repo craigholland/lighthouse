@@ -1,5 +1,8 @@
 export interface Project {
   uid: string;
+  repo_account_uid: string;
+  // New API external IDs use canonical decimal strings, never JavaScript numbers.
+  github_repository_id: string;
   name: string;
   description: string;
   github_repository: string;
@@ -35,7 +38,12 @@ async function request(path: string, signal?: AbortSignal): Promise<unknown> {
 
 function project(value: unknown): Project {
   if (typeof value !== 'object' || value === null ||
-      !['uid', 'name', 'description', 'github_repository'].every(key => typeof (value as Record<string, unknown>)[key] === 'string')) {
+      !['uid', 'repo_account_uid', 'github_repository_id', 'name', 'description', 'github_repository'].every(key => typeof (value as Record<string, unknown>)[key] === 'string')) {
+    throw new ProjectApiError('invalid', 'The backend returned an invalid project response.');
+  }
+  const digits = (value as Record<string, string>).github_repository_id;
+  if (!/^[1-9][0-9]{0,18}$/.test(digits) || digits.trim() !== digits ||
+      (digits.length === 19 && digits > '9223372036854775807')) {
     throw new ProjectApiError('invalid', 'The backend returned an invalid project response.');
   }
   return value as Project;

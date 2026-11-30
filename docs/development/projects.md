@@ -2,8 +2,9 @@
 
 The Project foundation uses standardized uid records, internal CRUD and SQLite constraints.
 **Add Project is still a frontend placeholder.** Authorized repository discovery,
-live eligibility checks and registration endpoints belong to Pass 2; UI selection
-and live Project acceptance belong to Pass 3. No repository HTTP calls are added.
+fresh eligibility checks and protected registration endpoints are implemented in
+the [Pass 2 backend](repository-registration.md). UI selection and live Project
+acceptance belong to Pass 3.
 
 ## Identity and field ownership
 
@@ -36,15 +37,16 @@ or provider-driven rename operation exists in this increment.
 `ProjectService.create(ProjectCreate)` generates one UUID, constructs one native
 Project, calls `ProjectRepository.add()` and returns `ProjectModel`. Its complete
 keyword convenience form constructs `ProjectCreate` and delegates to that same
-canonical path. Supplied associations are internal application inputs for now,
-not proof of GitHub eligibility. Future selection must use a registered owner's
-accessible public/private repositories, exclude archived repositories, and leave
-already-registered entries visible but unavailable. None of that discovery runs yet.
+canonical path. These internal inputs do not themselves prove GitHub eligibility.
+The protected registration workflow reauthorizes and fetches current owner-scoped
+repository evidence before calling this path. Discovery returns public/private
+unarchived repositories and annotates existing Projects by numeric identity.
 
 `get()` returns output or None; `list()` returns an output tuple without a sorting
 policy. `update(UUID, ProjectUpdate)` uses immutable replacement and preserves all
 four identity/association fields. Internal `delete()` remains available; no new
-Project write route or UI control is exposed.
+general update/delete route or UI control is exposed. Verified creation alone has
+the separately protected POST route.
 
 The existing five-operation, application-owned Protocol stores native values:
 
@@ -67,7 +69,10 @@ owns numeric uniqueness; `ON CONFLICT(github_repository_id) DO NOTHING` distingu
 that conflict without relabeling other integrity failures. Conditional metadata
 updates match every association field atomically; failed matches distinguish
 absence from reassignment. Each call owns one adapter transaction. Separate service
-read/save calls do not gain a shared transaction.
+read/save calls do not gain a shared transaction. Creation obtains the SQLite
+writer with INSERT before reading schema, avoiding a deferred lock upgrade for
+competing registrations. The supported-schema/trigger guard still runs before
+commit and integrity-error translation; unsupported transactional writes roll back.
 
 ## Current schema and foreign keys
 
@@ -95,7 +100,8 @@ to memory, file, existing-only and read-only connections; the latter retain thei
 EXCLUSIVE locking safeguard before any database read. Journal mode, transaction
 ownership, same-thread lifetime and strict WAL-read limitations are unchanged.
 Foreign keys also protect existing authorization relationships. No credential
-operations or schema changes to Repo Account/authorization owners are added.
+operations occur in ProjectDB. Account/binding schemas follow the uid standard
+through the deliberate consolidated upgrade below.
 
 ProjectDB can deliberately initialize a missing current Project table only after
 `repo_accounts` exists. It never replaces an existing table. Ordinary operations
@@ -123,10 +129,13 @@ isolated temporary databases only.
 
 GET `/api/projects` and `/api/projects/{UUID}` retain paths/methods, 404 absence,
 422 invalid UUID, sanitized 503 storage failure, no-store responses and same-worker
-read-only ownership. Output adds owner UUID and numeric repository ID to the existing
-fields. JSON retains the exact integer token, including 9007199254740993 and the
-signed-64-bit maximum. The unchanged frontend reads only its existing string fields
-and does not use the new numeric ID. Precision-safe frontend consumption is Pass 3.
+read-only ownership. Output includes owner UUID and repository ID with the existing
+fields. All Project JSON serializes the external repository ID as a canonical
+decimal string, including 9007199254740993 and the signed-64-bit maximum; Python
+and SQLite retain integers. The existing frontend validates/retains all six fields
+without rounding while preserving its visible exploration behavior. The protected
+creation/discovery routes and status codes are documented
+[separately](repository-registration.md#protected-http-contract).
 
 Run the full [verification contract](__ai__.md#verification-contract). Focused tests
 use actual SQLite plus test-owned mocks for validation, immutable associations,

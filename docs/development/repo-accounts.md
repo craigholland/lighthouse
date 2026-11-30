@@ -99,7 +99,7 @@ remain unavailable (405) on these paths. Verified selection uses a separate
 protected registration endpoint, not a POST of arbitrary identity fields. Each
 query opens, uses and closes its own existing
 read-only database on the same worker thread with schema initialization disabled.
-Project route paths/methods and strict WAL behavior remain unchanged; their output
+Project GET paths/methods and strict WAL behavior remain unchanged; their output
 has the approved additive association fields described in [Projects](projects.md); see the
 [workspace workflow](workspace-ui.md#boundaries-and-lifecycle).
 
@@ -149,5 +149,6 @@ temporary database, never seeded into an ordinary development database:
 Actual versions, checked commit, counts and review findings belong in the PR.
 GitHub device flow/registration is implemented separately; the Owner has confirmed
 the live Repo Account workflow. Project owner relationships are now persisted.
-Repository discovery, user-facing Project registration, account update/delete, new frameworks,
+The [backend discovery/Project registration](repository-registration.md) is
+implemented; user-facing Project registration, account update/delete, new frameworks,
 packaging and process orchestration remain deferred.

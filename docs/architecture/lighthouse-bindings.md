@@ -54,7 +54,8 @@ not certify behavior, live compatibility or the absence of debt. Current ownersh
 | Current location/state | Responsibility |
 | --- | --- |
 | `domain/github/identity.py` | `GithubApp`, `GithubUser` and `GithubOwner`: native application identities, independent of transport/provider implementations. |
-| `domain/github/authorization.py` | `DeviceGrant`, `GithubTokens`, `AuthorizationBinding` and `VerifiedSelection`: backend authorization values/evidence. Secret fields retain `repr=False`; domain placement grants no serialization/logging permission. |
+| `domain/github/authorization.py` | Grants, protected tokens, independent binding records and verified selection/account-access evidence. Secret fields retain `repr=False`; domain placement grants no serialization/logging permission. |
+| `domain/github/repository.py` | Temporary native GitHub repository metadata without a persistent uid. |
 | `domain/errors/project.py`, `domain/errors/github.py` | `ProjectNotFoundError`, `DuplicateRepositoryError`, `ProjectRepoAccountNotFoundError` and `ProjectAssociationError`; GitHub ProviderError/CredentialError/FlowError retain their existing semantics. |
 | `services/contracts/` | `ProjectRepository`, `RepoAccountRepository`, `GithubProvider`, `CredentialStore` and `AuthorizationBindingRepository`, in corresponding descriptive modules; consuming ownership and operation signatures are preserved; the Project Protocol now explicitly requires unique repositories, existing owners and immutable associations. |
 | `services/models/registration.py` | `RegistrationResult`, an unchanged native service-output wrapper containing a Pydantic `RepoAccountModel`. It is not a framework-independent domain concept. |
@@ -87,13 +88,17 @@ Project DDL recognition and the explicit operator database upgrade stay with
 infrastructure/database, not startup, domain or application services. Shared
 foreign-key activation precedes the existing adapter transaction model; no journal
 or credential-storage policy changes. The live database remains untouched during
-implementation/review. Discovery and UI registration require subsequent authority.
+implementation/review. Authorized backend repository discovery and fresh Project
+registration reuse existing service/storage owners and explicit provider/store
+dependencies. The [registration guide](../development/repository-registration.md)
+owns protected endpoint/error/precision contracts. UI registration and live Project
+acceptance remain Pass 3.
 
 Current operational/verification limits remain explicit:
 
-- Project test storage matches its revised duplicate/missing-owner/missing-save
-  and association guarantees. Account/binding doubles still differ on some duplicate
-  and refresh-state persistence semantics; service tests are not full port conformance.
+- Test storage matches the affected identity/uniqueness/owner/refresh guarantees.
+  Dictionary service fixtures are not SQLite concurrency proof; separate-connection
+  HTTP registration tests exercise duplicate arbitration on the actual database.
 - Provider socket timeouts and between-page elapsed checks are not a hard total
   deadline. Cancel invalidates local state, not an executing network operation.
 - Vault, metadata and binding commits are separate. Crashes can require cleanup or
@@ -116,8 +121,8 @@ Inspect every active Python import, domain purity, contract/error ownership,
 cycles and import-time side effects. Inventory required production docstrings and
 manually assess their meaning, including overloads and nested functions. Verify
 operator examples and Markdown links, full backend/frontend checks and locked
-Rust/dependency checks. Preserve frontend implementation, configuration, dependency
-and archive blobs; do not consult archived content. Project replacement verification
+Rust/dependency checks. Preserve unrelated frontend behavior and configuration,
+dependency and archive blobs; do not consult archived content. Project replacement verification
 uses isolated test files only and demonstrates backup, rollback, relationship
 preservation and safe re-execution. Record the checked commit and independent
 whole-change review in the PR; passing tests alone do not establish correctness.

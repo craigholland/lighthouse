@@ -154,7 +154,8 @@ the OS generic credential API; no new third-party dependency or file fallback.
 - `ProjectUpdate`: only required name/description, with the same validation. Extra
   identity/association fields are rejected. No partial updates or sentinels.
 - `ProjectModel`: all six fields, including required local UUID, attribute-based
-  domain validation and exact Python integer identity. No connectivity fields.
+  domain validation and exact Python integer identity; JSON repository IDs are
+  decimal strings through signed-64-bit maximum. No connectivity fields.
 - `ProjectRepository`: add/get/list/save/delete in native vocabulary. Add enforces
   a new local UUID, globally unique numeric repository and existing owner. Save
   changes only name/description; absent save raises ProjectNotFoundError, association
@@ -260,6 +261,11 @@ the OS generic credential API; no new third-party dependency or file fallback.
   observation, archive exclusion, deterministic name ordering and existing-Project
   classification by numeric repository identity. Selection JSON uses decimal-string
   external IDs; native values remain integers. Discovery is not Save authority.
+- `ProjectRegistrationService`: fresh authorization/repository observation and final
+  generation recheck, then one canonical ProjectService.create call. Input accepts
+  account/repository IDs and descriptive text, never a client GitHub full name.
+  Actual SQLite uniqueness handles competing requests; lost write acknowledgements
+  propagate as unconfirmed creation, without inferred success or blind retry.
 - `GithubAuthorization`: verified public App/client/slug, official device flow,
   secret-free device-token refresh, real user and fully paginated accessible
   installation owners and installation-scoped user-accessible repositories.
@@ -277,6 +283,11 @@ the OS generic credential API; no new third-party dependency or file fallback.
   candidates/refresh, one-candidate registration and explicit authorization check.
   The [endpoint table](../../docs/development/github-authorization.md#local-api-and-state-ownership)
   defines paths; Origin/session/body middleware and sanitized errors apply.
+- `api.project_registration_api`: POST repository discovery (refresh may write) and
+  POST Project creation, behind that same method-aware middleware. New IDs use
+  canonical decimal strings, input is extra-forbidding and failures are classified.
+  The [backend registration guide](../../docs/development/repository-registration.md)
+  owns exact payloads, status codes, concurrency and remaining limits.
 
 Registries, permission enforcement and further domain behavior remain undefined.
 
@@ -310,9 +321,11 @@ Registries, permission enforcement and further domain behavior remain undefined.
 | `services/repo_account_registration.py` | Protected account registration/reconnect and partial-failure policy. |
 | `services/account_authorization.py` | Reusable current authorization, guarded refresh and protected-generation verification. |
 | `services/repository_discovery.py` | Scoped repository observation and eligible selection classification. |
-| `services/models/repository.py` | Frozen repository selections with lossless external-ID JSON transport. |
+| `services/project_registration.py` | Fresh repository eligibility and delegation to canonical Project creation. |
+| `services/models/repository.py` | Frozen repository selections and native registration input. |
 | `services/api/project_api.py` | Read-only routes and per-request composition. |
 | `services/api/github_api.py` | Guarded workflow HTTP/composition and streamed request boundary. |
+| `services/api/project_registration_api.py` | Protected repository discovery/Project registration and lossless wire validation. |
 | `services/api/__main__.py` | Explicit separate loopback API startup. |
 | `infrastructure/database/project_db.py` | Parameterized CRUD, unique repository/owner enforcement and permanent association. |
 | `infrastructure/database/project_schema.py` | Exact recognized Project DDL and non-modifying compatibility checks. |
@@ -334,10 +347,10 @@ stay with their respective boundaries. RegistrationResult stays a service-output
 model because its Pydantic account field cannot move into the pure domain unchanged.
 No compatibility modules, duplicate definitions or new framework are introduced.
 
-The Project test repository now matches the revised duplicate, missing-owner,
-missing-save and association contracts. Other test-owned account repositories/bindings
-still differ on some duplicate writes or refresh-state reset; service tests are
-not complete port-conformance proof. Provider calls have soft socket/between-page timing bounds and are not
+Test-owned Project/account/binding repositories match the affected uniqueness,
+missing-owner, stable binding identity and refresh-state guarantees; dictionary
+fixtures do not prove SQLite concurrency. Actual separate-connection registration
+tests exercise duplicate arbitration. Provider calls have soft socket/between-page timing bounds and are not
 interrupted by local cancellation. Vault/SQLite writes are not jointly atomic;
 interruption can leave cleanup/reconnection work. Attempts/results/CSRF are
 process-local, not durable or shared multi-worker coordination. Stronger timing,
@@ -349,7 +362,8 @@ registry, or enforcement system exists. Project and Repo Account persistence
 and GitHub device authorization/verified registration are implemented. A real
 Lighthouse App configuration and live proof are deployment operations; the Owner
 confirmed the live Repo Account workflow before this pass. Fixtures remain distinct
-from live evidence. Account editing/deletion, repository discovery/user-facing Project registration,
+from live evidence. Backend discovery/fresh Project registration are implemented;
+the Add Project UI and live Project acceptance remain Pass 3. Account editing/deletion,
 additional schemas, generalized migrations/write APIs, production deployment,
 further provider integrations and packaging await separate requirements.
 Transaction scopes are single-threaded and non-nested;

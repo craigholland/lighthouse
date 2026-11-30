@@ -29,11 +29,14 @@ from src.backend.services.github_authorization import GithubAuthorizationService
 from src.backend.infrastructure.adapters.github.github_authorization import GithubAuthorization
 from src.backend.infrastructure.adapters.github.windows_credentials import WindowsCredentialStore
 from src.backend.services.api.github_api import configure_github
+from src.backend.services.api.project_registration_api import configure_project_registration
+from src.backend.services.project_registration import ProjectRegistrationService
+from src.backend.services.repository_discovery import RepositoryDiscoveryService
 
 Result = TypeVar("Result")
 
 
-def create_app(database_path: str | Path, *, authorization: GithubAuthorizationService | None = None, registration: RepoAccountRegistrationService | None = None, account_authorization: AccountAuthorizationService | None = None) -> FastAPI:
+def create_app(database_path: str | Path, *, authorization: GithubAuthorizationService | None = None, registration: RepoAccountRegistrationService | None = None, account_authorization: AccountAuthorizationService | None = None, discovery: RepositoryDiscoveryService | None = None) -> FastAPI:
     """Compose a loopback FastAPI app for one explicit database without opening it.
 
     Args:
@@ -41,7 +44,8 @@ def create_app(database_path: str | Path, *, authorization: GithubAuthorizationS
         authorization: Explicit device-attempt workflow for an injected test graph.
         registration: Explicit persistent Save workflow for that same graph.
         account_authorization: Explicit current-verification workflow for that graph.
-            Supply all three or none; defaults construct approved production capabilities.
+        discovery: Explicit repository workflow using that graph's provider/verifier.
+            Supply all four or none; defaults construct approved production capabilities.
 
     Returns:
         App with four read-only metadata routes, protected registration routes,
@@ -52,7 +56,7 @@ def create_app(database_path: str | Path, *, authorization: GithubAuthorizationS
     seed or substitute another database. App construction does no provider calls.
     """
     database = Path(database_path).resolve()
-    if authorization is None and registration is None and account_authorization is None:
+    if authorization is None and registration is None and account_authorization is None and discovery is None:
         provider = None
         client_id, slug = os.getenv("LIGHTHOUSE_GITHUB_APP_CLIENT_ID", ""), os.getenv("LIGHTHOUSE_GITHUB_APP_SLUG", "")
         if client_id and slug:
@@ -64,7 +68,8 @@ def create_app(database_path: str | Path, *, authorization: GithubAuthorizationS
         authorization = GithubAuthorizationService(provider, credentials)
         registration = RepoAccountRegistrationService(authorization, credentials)
         account_authorization = AccountAuthorizationService(provider, credentials)
-    elif authorization is None or registration is None or account_authorization is None:
+        discovery = RepositoryDiscoveryService(account_authorization, provider)
+    elif authorization is None or registration is None or account_authorization is None or discovery is None:
         raise ValueError("Supply the complete explicit authorization workflow graph")
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
@@ -145,4 +150,5 @@ def create_app(database_path: str | Path, *, authorization: GithubAuthorizationS
         return account
 
     configure_github(app, database, authorization=authorization, registration=registration, account_authorization=account_authorization)
+    configure_project_registration(app, database, discovery=discovery, registration=ProjectRegistrationService(discovery, account_authorization))
     return app

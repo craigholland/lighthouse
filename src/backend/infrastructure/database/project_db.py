@@ -46,12 +46,13 @@ class ProjectDB:
             ProjectRepoAccountNotFoundError: The required owner UUID is absent.
             ValueError: The local UUID exists or numeric ID is outside the input contract.
 
-        The transaction does not replace an existing row; other SQLite failures
-        propagate and roll back the operation.
+        INSERT acquires the writer before schema reads, avoiding a deferred read-to-
+        write lock upgrade between competing registrations. The same transaction
+        verifies schema before commit, including rejected inserts; unsupported schema
+        or triggers roll back every write. Other SQLite failures propagate.
         """
         _require_repository_id(project.github_repository_id)
         with self._adapter.transaction() as connection:
-            require_current_schema(connection)
             try:
                 result = connection.execute(
                     """INSERT INTO projects
@@ -61,11 +62,13 @@ class ProjectDB:
                      project.github_repository, project.name, project.description),
                 )
             except sqlite3.IntegrityError as error:
+                require_current_schema(connection)
                 if error.sqlite_errorcode == sqlite3.SQLITE_CONSTRAINT_FOREIGNKEY:
                     raise ProjectRepoAccountNotFoundError(project.repo_account_uid) from None
                 if error.sqlite_errorcode == sqlite3.SQLITE_CONSTRAINT_PRIMARYKEY:
                     raise ValueError("Project local identity already exists") from None
                 raise
+            require_current_schema(connection)
             if result.rowcount == 0:
                 raise DuplicateRepositoryError(project.github_repository_id)
 

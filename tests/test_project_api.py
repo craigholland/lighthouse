@@ -45,8 +45,8 @@ class ProjectApiTests(unittest.TestCase):
     def test_additive_association_fields_preserve_exact_numeric_identity(self):
         response = self.client.get(f"/api/projects/{self.project.uid}")
         self.assertEqual(response.json()["repo_account_uid"], str(ACCOUNT_ID))
-        self.assertEqual(response.json()["github_repository_id"], 9007199254740993)
-        self.assertIn('"github_repository_id":9007199254740993', response.text)
+        self.assertEqual(response.json()["github_repository_id"], "9007199254740993")
+        self.assertIn('"github_repository_id":"9007199254740993"', response.text)
 
     def test_not_null_project_uuid_is_enforced_by_sqlite(self):
         with closing(SQLiteAdapter(self.path)) as adapter:
@@ -191,11 +191,12 @@ class ProjectApiTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             SQLiteAdapter(":memory:", read_only=True)
 
-    def test_only_read_endpoints_are_exposed(self):
+    def test_general_project_writes_remain_absent_and_registration_requires_protection(self):
         for method in ("POST", "PUT", "PATCH", "DELETE"):
             for path in ("/api/projects", f"/api/projects/{self.project.uid}"):
                 with self.subTest(method=method, path=path):
-                    self.assertEqual(self.client.request(method, path).status_code, 405)
+                    expected = 403 if method == "POST" and path == "/api/projects" else 405
+                    self.assertEqual(self.client.request(method, path).status_code, expected)
         self.assertEqual(self.client.get("/docs").status_code, 404)
 
     def test_local_cors_allowlist_and_host_validation(self):

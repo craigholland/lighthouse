@@ -31,9 +31,11 @@ ORIGINS = {"http://127.0.0.1:1420", "http://localhost:1420", "http://tauri.local
 BOOTSTRAP = "/api/github/configuration"
 
 
-def _protected_path(path: str) -> bool:
+def _protected_path(path: str, method: str) -> bool:
     """Identify workflow routes requiring local-session security, separately from metadata GETs."""
-    return path.startswith("/api/github/") or path.startswith("/api/repo-accounts/") and path.endswith("/authorization/check")
+    return (path.startswith("/api/github/")
+            or path.startswith("/api/repo-accounts/") and path.endswith(("/authorization/check", "/repositories"))
+            or path == "/api/projects" and method == "POST")
 
 
 class GithubRequestBoundary:
@@ -67,7 +69,7 @@ class GithubRequestBoundary:
         stops request buffering; this does not cancel a provider operation already
         running on a worker. Security state is shared only within this app process.
         """
-        if scope["type"] != "http" or not _protected_path(scope["path"]):
+        if scope["type"] != "http" or not _protected_path(scope["path"], scope["method"]):
             return await self.app(scope, receive, send)
         if scope["method"] == "OPTIONS":
             return await self.app(scope, receive, send)
@@ -175,7 +177,7 @@ def configure_github(app: FastAPI, database: Path, *, authorization: GithubAutho
 
         Existing unprotected metadata validation retains FastAPI's normal translation.
         """
-        if _protected_path(request.url.path):
+        if _protected_path(request.url.path, request.method):
             return JSONResponse({"detail": "Invalid registration request."}, status_code=422)
         return await request_validation_exception_handler(request, error)
 

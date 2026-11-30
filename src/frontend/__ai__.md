@@ -123,7 +123,7 @@ Add Project and Agent Registry remain placeholders. Repo Account records are
 persisted and readable. GitHub device authorization/one-owner registration require
 operator App/schema/Windows store setup. The Owner confirmed live account
 registration before Project Pass 1; synthetic fixtures remain separate evidence.
-Repository discovery/user-facing Project creation,
+User-facing repository discovery/Project creation,
 account editing/deletion, orchestration, tray, installers, sidecars and auto-update
 remain unimplemented. Start Python separately. Default API/Vite ports are 8000/1420;
 alternate ports require reconciling proxy, built-client URL, CORS and CSP.
@@ -133,9 +133,12 @@ Native verification is Windows-specific; production deployment is deferred.
 
 The [backend](../backend/__ai__.md) owns Project/account use cases and storage. GET
 `/api/projects` and `/api/projects/{UUID}` return the six-field ProjectModel JSON.
-Pass 1 adds repo_account_uid and numeric github_repository_id; the unchanged client
-reads only uid/name/description/github_repository strings and does not use the new
-numeric identifier. Precision-safe identifier consumption belongs to Pass 3.
+All six Project fields are represented: uid, repo_account_uid, name, description,
+github_repository and github_repository_id. New external repository IDs arrive as
+canonical positive signed-64-bit decimal strings and are validated/retained without
+numeric conversion. Existing visible details/navigation are preserved. The
+[backend registration contract](../../docs/development/repository-registration.md)
+is implemented but has no frontend discovery or Save workflow until Pass 3.
 Preliminary databases require explicit [replacement](../../docs/development/database-upgrade.md#operator-procedure)
 after review/merge; startup never replaces data. GET
 `/api/repo-accounts` and `/api/repo-accounts/{UUID}` return RepoAccountModel JSON.

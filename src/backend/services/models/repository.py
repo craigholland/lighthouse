@@ -4,6 +4,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_serializer
 
+from src.backend.services.models.project import ProjectUpdate
+
 
 class RepositorySelection(BaseModel):
     """Current unarchived repository metadata and numeric-identity registration status.
@@ -29,3 +31,15 @@ class RepositorySelection(BaseModel):
     def decimal_identity(self, value: int) -> str:
         """Serialize native external integers as exact canonical decimal JSON strings."""
         return str(value)
+
+
+class ProjectRegistration(ProjectUpdate):
+    """Request registration by selected local account and exact external repository ID.
+
+    Names and descriptions use the existing Project descriptive validation. The
+    repository full name is absent: current provider evidence supplies it at Save.
+    This input contains neither an authorization snapshot nor credentials.
+    """
+
+    repo_account_uid: UUID
+    github_repository_id: int = Field(strict=True, gt=0, le=2**63 - 1)
