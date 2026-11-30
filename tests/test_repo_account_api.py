@@ -28,12 +28,12 @@ class RepoAccountApiTests(unittest.TestCase):
         self.addCleanup(self.directory.cleanup)
         self.path = Path(self.directory.name) / "accounts #% 雪.sqlite3"
         with closing(SQLiteAdapter(self.path)) as adapter:
-            self.project = ProjectService(ProjectDB(adapter)).create(name="Existing", description="Preserved", github_repository="owner/repo")
             service = RepoAccountService(RepoAccountDB(adapter))
             self.accounts = (
                 service.create(RepoAccountCreate(github_id=9007199254740993, login="example-user", account_type="user", label="Personal")),
                 service.create(RepoAccountCreate(github_id=2**63 - 1, login="example-org", account_type="organization")),
             )
+            self.project = ProjectService(ProjectDB(adapter)).create(repo_account_id=self.accounts[0].id, github_repository_id=101, name="Existing", description="Preserved", github_repository="example-user/repo")
         self.client = TestClient(create_app(self.path), base_url="http://127.0.0.1")
         self.addCleanup(self.client.close)
 
@@ -57,6 +57,7 @@ class RepoAccountApiTests(unittest.TestCase):
     def test_initialized_empty_table_is_empty(self):
         with closing(SQLiteAdapter(self.path)) as adapter:
             with adapter.transaction() as connection:
+                connection.execute("DELETE FROM projects")
                 connection.execute("DELETE FROM repo_accounts")
         response = self.client.get("/api/repo-accounts")
         self.assertEqual(response.status_code, 200)
@@ -87,11 +88,12 @@ class RepoAccountApiTests(unittest.TestCase):
     def test_project_only_database_needs_explicit_provisioning_not_implicit_schema(self):
         with closing(SQLiteAdapter(self.path)) as adapter:
             with adapter.transaction() as connection:
+                connection.execute("DELETE FROM projects")
                 connection.execute("DROP TABLE repo_accounts")
         before = self.path.read_bytes(), self.path.stat().st_mtime_ns
         self.assert_unavailable(self.client)
         self.assertEqual((self.path.read_bytes(), self.path.stat().st_mtime_ns), before)
-        self.assertEqual(self.client.get(f"/api/projects/{self.project.id}").json(), self.project.model_dump(mode="json"))
+        self.assertEqual(self.client.get("/api/projects").json(), [])
         with closing(SQLiteAdapter(self.path)) as adapter:
             RepoAccountDB(adapter)
         self.assertEqual(self.client.get("/api/repo-accounts").json(), [])
@@ -99,11 +101,14 @@ class RepoAccountApiTests(unittest.TestCase):
     def test_invalid_schema_is_unavailable(self):
         with closing(SQLiteAdapter(self.path)) as adapter:
             with adapter.transaction() as connection:
+                connection.execute("DELETE FROM projects")
                 connection.execute("DROP TABLE repo_accounts")
                 connection.execute("CREATE TABLE repo_accounts (id TEXT)")
         self.assert_unavailable(self.client)
 
     def test_invalid_stored_values_are_sanitized(self):
+        with closing(SQLiteAdapter(self.path)) as adapter:
+            ProjectDB(adapter, initialize_schema=False).delete(self.project.id)
         for column, values in {"id": (None, "broken", b"broken"), "github_id": (0, -1, 1.5, "broken"), "login": ("  ", b"bytes"), "label": (b"bytes",)}.items():
             for value in values:
                 with self.subTest(column=column, value=value):

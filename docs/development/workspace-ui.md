@@ -44,7 +44,7 @@ the same attempt/candidate. Existing metadata is preserved on explicit reconnect
 
 ## Boundaries and lifecycle
 
-Projects: React → typed HTTP client → FastAPI → unchanged ProjectService → unchanged
+Projects: React → typed HTTP client → FastAPI → ProjectService →
 ProjectRepository Protocol → ProjectDB → SQLiteAdapter → SQLite. Repo Account
 reads follow the same path through RepoAccountService/Protocol/DB and the shared
 adapter. The registration service adds verified evidence/protected retention
@@ -54,7 +54,9 @@ The API requires `--database`; there is no discovery, default database or mock
 fallback. SQLite `mode=ro` prevents creation/writes; both repositories use
 `initialize_schema=False` to prevent schema initialization. Each synchronous route
 opens, uses and closes one adapter within its own worker thread. Existing
-writable callers retain their defaults and CRUD behavior.
+writable Project callers use the revised [Project identity/update contract](projects.md).
+Foreign keys are enabled before entering the normal transaction model; no journal
+change or automatic Project table replacement occurs.
 
 Read-only connections also select connection-local EXCLUSIVE locking before the
 first read. Normal WAL reads can create/write `-wal`/`-shm` files despite
@@ -69,7 +71,11 @@ Metadata GET `/api/projects`, `/api/projects/{UUID}`, `/api/repo-accounts` and
 JSON. Missing records are 404, malformed UUIDs 422, and unavailable
 or invalid databases/records sanitized 503 errors without paths or traces. An
 initialized table with no rows returns an empty list, distinct from failed storage.
-These safeguards are unchanged. New workflow routes use Origin/session-CSRF,
+Project output additionally includes repo_account_id and exact numeric
+github_repository_id. The existing client uses only its original string fields;
+precision-safe numeric Project-ID consumption is deferred to Pass 3. Preliminary
+Project schemas need explicit [replacement](projects.md#explicit-table-replacement).
+These read safeguards are unchanged. New workflow routes use Origin/session-CSRF,
 bounded JSON and existing-only writable connections with no initialization; see
 the [endpoint/security contract](github-authorization.md#local-api-and-state-ownership).
 
@@ -135,8 +141,9 @@ Inspect Project details, placeholders, accordion/form states, selected/focus sta
 scrolling at ordinary desktop sizes. Failed storage must remain an error.
 Record screenshots, actual native startup, exact versions and checked commit in
 the PR, or explicitly state a native prerequisite limitation. Production
-packaging/deployment, GitHub connections, Agent Registry, messaging and persistent UI/API
-writes remain deferred.
+packaging/deployment, Agent Registry, messaging and Project write UI/API remain
+deferred. GitHub account registration/checking requires operator setup; its live
+evidence is separate from these automated checks.
 
 ## Visual references
 

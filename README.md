@@ -12,8 +12,10 @@ Project exploration and metadata GET routes remain read-only. GitHub registratio
 uses separately protected local operations, the existing RepoAccountService and
 SQLite, with tokens retained in Windows Credential Manager. Stored metadata does
 not establish authorization; connection checks are explicit and timestamped.
-Agent Registry, messaging, Project creation and automatic orchestration remain
-unimplemented. Existing domain and Project CRUD contracts are preserved.
+Agent Registry, messaging, user-facing Project registration and automatic
+orchestration remain unimplemented. [Add Project Pass 1](docs/development/projects.md)
+establishes permanent repository identity, descriptive-only updates and explicit
+Project table replacement. Discovery and the Add Project UI remain deferred.
 
 ## Run locally
 
@@ -30,13 +32,16 @@ py -3.15 -m venv .venv
 .\.venv\Scripts\python.exe -m src.backend.services.api --database "<absolute-path-to-existing-SQLite-file>" --port 8000
 ```
 
-Replace the placeholder with an existing file containing the Project and Repo
-Account schemas. For an existing Project-only database, follow the deliberate,
-repeatable [schema provisioning procedure](docs/development/repo-accounts.md#explicit-schema-provisioning)
+Replace the placeholder with an existing file containing the current Project and
+Repo Account schemas. Preliminary four-field Projects require the deliberate
+[backup/replacement procedure](docs/development/projects.md#explicit-table-replacement)
+after reviewed code is merged; startup never replaces them. If account tables are
+absent, first follow the deliberate, repeatable [schema provisioning procedure](docs/development/repo-accounts.md#explicit-schema-provisioning)
 before reading accounts. This adds only the new table, with no seeded records.
 To enable registration, also follow [GitHub App setup and authorization-table
 provisioning](docs/development/github-authorization.md). Without that setup, Projects
-and stored account metadata remain usable and Connect GitHub stays unavailable.
+with current schemas and stored account metadata remain usable; Connect GitHub
+stays unavailable.
 Lighthouse uses public client ID/slug configuration; no App secret or private key.
 Keep paths and machine configuration outside tracked files. Missing, invalid or
 uninitialized databases produce errors, never empty fallbacks or newly created
@@ -76,7 +81,9 @@ are absolute. Service output models remain separate from pure domain values.
 Google-style production docstrings cover the explicit Python implementation.
 The architectural assessment distinguishes preserved foundations from current
 operational limits: provider I/O has no hard end-to-end cancellation guarantee,
-vault/SQLite recovery is not atomic, and live GitHub compatibility remains unproved.
+vault/SQLite recovery is not atomic, and live deployment evidence remains distinct
+from synthetic verification. The Owner confirmed live Repo Account registration;
+this Project foundation performs no live GitHub or credential operations.
 Agent registration, assignments, permission enforcement and bidirectional handoffs
 are still future work; the current application does not yet remove the human liaison.
 Further implementation requires Owner direction.
@@ -90,8 +97,9 @@ Further implementation requires Owner direction.
 | [tests/](tests/) | Domain, service, real SQLite and API unittest checks. |
 
 ProjectDB and RepoAccountDB own their SQL/mapping; SQLiteAdapter owns shared
-connection/transaction mechanics. Writable callers initialize their own table
-by default. Read-only API requests skip initialization and own their connections
+connection/transaction mechanics and enables foreign keys before entering its
+normal transaction model. Writable callers explicitly choose table initialization;
+Project initialization requires the existing owner table and never migrates it. Read-only API requests skip initialization and own their connections
 on one worker thread. [Repo Account guidance](docs/development/repo-accounts.md)
 describes identity, provisioning, endpoints and current limits.
 The [authorization guide](docs/development/github-authorization.md) describes device

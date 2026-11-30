@@ -8,19 +8,19 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
-class ProjectCreate(BaseModel):
-    """Frozen, extra-forbidding input for complete Project creation/replacement.
+class ProjectUpdate(BaseModel):
+    """Replace only Lighthouse-owned descriptive fields, never repository identity.
 
-    All three descriptive strings are required and reject null/coercion. Name and
-    repository references are trimmed and checked; description is preserved even
-    when empty. This is not a partial-update or sentinel-aware representation.
+    Both strings are required and strict; name is trimmed/nonblank and description
+    is preserved verbatim, including empty text. Frozen/extra-forbidding behavior
+    rejects association fields rather than silently ignoring reassignment attempts.
+    This is a full replacement, without partial-update or sentinel semantics.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     name: str = Field(strict=True)
     description: str = Field(strict=True)
-    github_repository: str = Field(strict=True)
 
     @field_validator("name")
     @classmethod
@@ -37,6 +37,20 @@ class ProjectCreate(BaseModel):
         if not value:
             raise ValueError("name must contain non-whitespace text")
         return value
+
+
+class ProjectCreate(ProjectUpdate):
+    """Validate all creation fields without establishing live repository eligibility.
+
+    The registered owner's UUID and positive signed-64-bit repository ID identify
+    the permanent association. Repository full name is trimmed GitHub metadata;
+    user-owned name/description validation is shared with ProjectUpdate. Boolean,
+    fractional and string-coerced numeric IDs are rejected without precision loss.
+    """
+
+    repo_account_id: UUID
+    github_repository_id: int = Field(strict=True, gt=0, le=2**63 - 1)
+    github_repository: str = Field(strict=True)
 
     @field_validator("github_repository")
     @classmethod
@@ -57,10 +71,12 @@ class ProjectCreate(BaseModel):
 
 
 class ProjectModel(ProjectCreate):
-    """Frozen service output adding a required UUID to validated descriptive fields.
+    """Represent all six Project fields, preserving both local and GitHub identities.
 
     Attribute-based validation accepts native Project objects. The ID is local
     identity, not a GitHub identifier; inherited strict input rules still apply.
+    Repository IDs remain Python integers, including values above JavaScript's
+    safe integer range; frontend consumption of those IDs is deferred.
     """
 
     model_config = ConfigDict(from_attributes=True)

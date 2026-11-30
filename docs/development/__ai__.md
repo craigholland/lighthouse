@@ -27,11 +27,13 @@ The [Lighthouse architectural bindings](../architecture/lighthouse-bindings.md)
 record native-type/error/Protocol ownership, absolute Python imports and
 Google-style production docstring requirements separately from current gaps.
 Universal requirements live in the standards; exact Lighthouse directories and
-the existing `src.backend` namespace are project bindings. Pass 3 permits production
-docstrings/documentation comments, current guidance reconciliation and a source-based
-architectural assessment only. Executable bodies, imports, fields, signatures,
-tests, dependencies, frontend and schema/API contracts remain unchanged. Report
-non-documentation findings for Owner disposition; do not silently remediate them.
+the existing `src.backend` namespace are project bindings. Add Project Pass 1 now
+implements permanent repository identity, descriptive-only updates, strict numeric
+IDs, relational/unique SQLite constraints and an explicit backup-first replacement
+command. The [Project guide](projects.md) owns that contract and operator procedure.
+Discovery, user-facing Project registration and Add Project UI remain deferred.
+No live database replacement, credential operation or dependency/frontend
+implementation change is authorized in this pass.
 
 ## Allowed Dependencies
 
@@ -58,6 +60,8 @@ APIs, messaging, registry and production deployment are not implemented.
   paths/namespace, approved standards, observed gaps and remediation pass limits.
 - [Workspace workflow](workspace-ui.md): versions, components, local ports,
   database configuration, security and native verification limits.
+- [Project guide](projects.md): stable identity, permanent association, service/storage
+  contracts, additive read output and explicit backup/replacement procedure.
 - [Repo Account guidance](repo-accounts.md): identity, explicit schema provisioning,
   read-only account presentation, metadata/authorization distinction and limits.
 - [GitHub authorization](github-authorization.md): manual App setup, device flow,
@@ -69,15 +73,16 @@ APIs, messaging, registry and production deployment are not implemented.
 
 Structural ownership, absolute imports and explicit production docstrings are
 implemented. See the [remaining limits](../architecture/lighthouse-bindings.md#current-implementation-and-remaining-limits):
-partial fake/production contract agreement, soft provider timing/cancellation,
-cross-store/process recovery, strict read availability and unproved live/platform
-compatibility. The PR delivery record holds detailed findings and qualitative
+remaining account/binding fake/production differences, soft provider timing/cancellation,
+cross-store/process recovery, strict read availability and platform/production limits. The PR delivery record holds detailed findings and qualitative
 assessment; coverage and passing tests alone do not establish full readiness.
 
 Settings shows persisted Repo Account metadata and a GitHub-only Add form; its
 optional display label is a draft until explicit verified Save. App configuration
-and live authorization proof remain pending; mocked/native fixture evidence is
-not a live grant. Project creation/discovery, agents, account editing/deletion,
+is required per deployment. The Owner confirmed live Repo Account registration
+before Project Pass 1; mocked/native fixtures remain separate evidence. The current
+pass uses isolated databases and no real credentials. User-facing Project
+registration/discovery, agents, account editing/deletion,
 Issues/PRs, messaging, automatic coordination, sidecars, installers, auto-updates
 and production deployment await separate authorization. Native observations are
 Windows-specific; local startup is two explicit processes, not orchestration.
@@ -107,8 +112,8 @@ py -3.15 -m venv .venv
 ```
 
 Pydantic 2.14.4 stays pinned; FastAPI/Uvicorn are the new HTTP runtime dependencies
-and HTTPX2 is test-only. Existing class definitions and behavior are preserved while
-their canonical module locations/imports change. The suite includes domain/mocked-service/SQLite tests
+and HTTPX2 is test-only. Add Project Pass 1 changes only the approved Project
+contracts and narrowly shared foreign-key setup, without dependency changes. The suite includes domain/mocked-service/SQLite tests
 and actual API/temporary-database integration: missing/invalid files and schema,
 empty data, IDs, readonly writes, no mutation, failure propagation and concurrent
 same-thread open/use/close. It leaves no repository database artifacts.
@@ -171,25 +176,20 @@ Use `git diff --check`, `git diff --cached --check`, and committed PR check
 protected dependency/configuration/frontend blobs and archive tree identity;
 do not consult or run archived content. Confirm clean worktree after commit.
 Standards changes require explicit Owner authorization, as in the Pass 1 assignment.
-For Pass 3, compare complete production ASTs to the baseline after removing only
-docstring expressions and source-location metadata. Preserve executable imports,
-fields, methods, SQL, validation/API shape and failure policies; compare test blobs
-unchanged. Count modules, classes, explicit constructors, other methods/properties,
-and standalone/nested functions once each (constructors include explicit __init__
-and __new__; overload declarations count separately; generated methods are excluded).
-Require meaningful docstrings throughout and
-manually review their accuracy and proportionate Google-style contracts.
-Inspect all active imports (including nested,
-conditional, package and fixture imports), canonical definitions, domain purity,
-contract/error locations, import cycles and import-time side effects. Check
-documentation links/anchors and operator examples against the actual structure.
-Run the complete backend/frontend suites, TypeScript/Vite build, locked Cargo check
-and dependency consistency with the existing approved environment; no new tooling
-is needed. Independently review the complete exact-head change, beyond test results.
-Do not run live GitHub authorization or protected credential operations for this
-pass. Record actual checks and limits. Assess organization, cohesion, contracts
-and strategic alignment to project-scoped two-way agent communication. Document
-non-documentation findings by category/evidence/impact/priority and required Owner
-authority in the PR; do not add successor implementation or arbitrary architecture scores.
+Inspect every active Python import and domain dependency, including nested,
+conditional, package and fixture imports. Verify centralized error/Protocol owners,
+no relative imports, cycles or import-time resources, and meaningful Google-style
+production docstrings. Manually assess semantics rather than just coverage.
+Check active Markdown links/anchors and execute operator examples on isolated
+fixtures. For Project Pass 1, run the replacement CLI tests against temporary
+files: old/current recognition, consistent backup, correct constraints, unchanged
+account/binding records, rollback, dependent-schema rejection and repeat safety
+with new Projects. Actual SQLite checks prove strict IDs, uniqueness, foreign
+keys and permanent ordinary-save associations. Check frontend implementation,
+dependency manifests and the archive tree remain unchanged without reading
+archived content. Run full backend/frontend suites, TypeScript/Vite build, locked
+Cargo and dependency checks. Record commands, versions, exact checked commit,
+independent whole-change review findings and disposition in the PR. No live
+GitHub or protected credential operations or live table replacement are authorized.
 There is no CI, configured Python linter/type checker, remote hosting or production
 proof. Keep environment paths, credentials and local configuration outside Git.

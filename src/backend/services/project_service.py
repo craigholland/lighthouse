@@ -6,12 +6,12 @@ from uuid import UUID, uuid4
 
 from src.backend.domain.errors.project import ProjectNotFoundError
 from src.backend.domain.project import Project
-from src.backend.services.models.project import ProjectCreate, ProjectModel
+from src.backend.services.models.project import ProjectCreate, ProjectModel, ProjectUpdate
 from src.backend.services.contracts.project_repository import ProjectRepository
 
 
 class ProjectService:
-    """Own validated Project creation, reads, full replacement and deletion.
+    """Own creation, reads, descriptive replacement and internal Project deletion.
 
     The repository stores native Project objects; public results are Pydantic
     ProjectModel values. The service generates local UUIDs and translates between
@@ -34,19 +34,20 @@ class ProjectService:
 
     @overload
     def create(
-        self, *, name: str, description: str, github_repository: str
+        self, *, repo_account_id: UUID, github_repository_id: int,
+        github_repository: str, name: str, description: str
     ) -> ProjectModel:
         """Build the canonical input from complete keyword fields, then delegate creation."""
         ...
 
     def create(
-        self, project: ProjectCreate | None = None, **fields: str
+        self, project: ProjectCreate | None = None, **fields: object
     ) -> ProjectModel:
         """Create one native Project and return its validated output representation.
 
         Args:
             project: Canonical ProjectCreate input, exclusive of individual fields.
-            **fields: Complete descriptive fields used to construct ProjectCreate.
+            **fields: Complete creation fields used to construct ProjectCreate.
 
         Returns:
             ProjectModel with one newly generated local UUID.
@@ -67,6 +68,8 @@ class ProjectService:
 
         domain_project = Project(
             id=uuid4(),
+            repo_account_id=project.repo_account_id,
+            github_repository_id=project.github_repository_id,
             name=project.name,
             description=project.description,
             github_repository=project.github_repository,
@@ -91,21 +94,24 @@ class ProjectService:
         """
         return tuple(ProjectModel.model_validate(project) for project in self._repository.list())
 
-    def update(self, project_id: UUID, project: ProjectCreate) -> ProjectModel:
-        """Replace all descriptive fields while preserving the original local UUID.
+    def update(self, project_id: UUID, project: ProjectUpdate) -> ProjectModel:
+        """Replace name/description while preserving identity and repository association.
 
         Args:
             project_id: Existing Project identity.
-            project: Complete validated replacement, not a partial patch.
+            project: Complete descriptive replacement, not creation or a partial patch.
 
         Returns:
             The updated ProjectModel; the original immutable domain value is untouched.
 
         Raises:
-            ProjectNotFoundError: The initial repository read found no Project.
+            ProjectNotFoundError: The read or subsequent save found no Project.
+            TypeError: Input is not the focused ProjectUpdate representation.
 
         Read and save are separate operations; later storage failures propagate.
         """
+        if type(project) is not ProjectUpdate:
+            raise TypeError("project must be a ProjectUpdate")
         existing = self._repository.get(project_id)
         if existing is None:
             raise ProjectNotFoundError(project_id)
@@ -113,7 +119,6 @@ class ProjectService:
             existing,
             name=project.name,
             description=project.description,
-            github_repository=project.github_repository,
         )
         self._repository.save(updated)
         return ProjectModel.model_validate(updated)

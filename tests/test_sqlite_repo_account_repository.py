@@ -60,12 +60,12 @@ class SQLiteRepoAccountTests(unittest.TestCase):
 
     def test_explicit_initialization_is_repeatable_and_preserves_existing_projects(self):
         with closing(SQLiteAdapter(":memory:")) as adapter:
-            project_db = ProjectDB(adapter)
-            project = ProjectService(project_db).create(name="Existing", description="Kept", github_repository="owner/repo")
-            with adapter.transaction() as connection:
-                before = connection.execute("SELECT sql FROM sqlite_master WHERE name = 'projects'").fetchone()
             accounts = RepoAccountDB(adapter)
             accounts.add(self.account)
+            project_db = ProjectDB(adapter)
+            project = ProjectService(project_db).create(repo_account_id=self.account.id, github_repository_id=101, name="Existing", description="Kept", github_repository="owner/repo")
+            with adapter.transaction() as connection:
+                before = connection.execute("SELECT sql FROM sqlite_master WHERE name = 'projects'").fetchone()
             RepoAccountDB(adapter)
             self.assertEqual(accounts.list(), (self.account,))
             self.assertEqual(ProjectService(project_db).get(project.id), project)
