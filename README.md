@@ -5,13 +5,16 @@ between independent AI development agents. Its first desktop UI provides a
 persistent Workspace sidebar, Projects from an existing SQLite database and a
 Project details view. Projects, Agents and Settings form a collapsible Workspace
 accordion. Add Project and Agents remain placeholders; Settings includes a Repo
-Account overview and a GitHub-only form shell with authorization/saving disabled.
+Account overview, persisted repository-owner details and a GitHub-only form shell
+with authorization/saving disabled.
 
 The UI and HTTP API are **read-only**. Existing ProjectService CRUD and its domain
 and repository contracts remain intact. No GitHub connection, Agent Registry,
 messaging, Project creation form or automatic orchestration is implemented yet.
-The optional Repo Account label is an unsaved local draft. Cancel discards it;
-no account is discovered, authenticated or registered by this interface.
+The optional label in Add Repo Account is an unsaved local draft. Cancel discards
+it; no account is discovered, authenticated or registered by this interface.
+Internal RepoAccountService creation and SQLite storage support read-only account
+presentation. Stored records do not establish active GitHub authorization.
 
 ## Run locally
 
@@ -28,7 +31,10 @@ py -3.15 -m venv .venv
 .\.venv\Scripts\python.exe -m src.backend.services.api --database "<absolute-path-to-existing-SQLite-file>" --port 8000
 ```
 
-Replace the placeholder with an existing file containing the Project schema.
+Replace the placeholder with an existing file containing the Project and Repo
+Account schemas. For an existing Project-only database, follow the deliberate,
+repeatable [schema provisioning procedure](docs/development/repo-accounts.md#explicit-schema-provisioning)
+before reading accounts. This adds only the new table, with no seeded records.
 Keep paths and machine configuration outside tracked files. Missing, invalid or
 uninitialized databases produce errors, never empty fallbacks or newly created
 files/schema. The API binds only to `127.0.0.1`.
@@ -62,14 +68,16 @@ merge authority. Directory scaffolding grants no further functionality approval.
 | Path | Responsibility |
 | --- | --- |
 | [src/frontend/](src/frontend/) | React UI/Tauri shell; [contract](src/frontend/__ai__.md). |
-| [src/backend/](src/backend/) | Domain, Project CRUD/storage and read-only FastAPI; [contract](src/backend/__ai__.md). |
+| [src/backend/](src/backend/) | Domain, Project CRUD and Repo Account create/read/storage, read-only FastAPI; [contract](src/backend/__ai__.md). |
 | [docs/development/](docs/development/) | Local workflow and [verification contract](docs/development/__ai__.md#verification-contract). |
 | [config/](config/) | Reserved future application configuration. |
 | [tests/](tests/) | Domain, service, real SQLite and API unittest checks. |
 
-ProjectDB owns Project SQL/mapping; SQLiteAdapter owns connection/transaction
-mechanics. Writable callers initialize schema by default. Read-only API requests
-skip initialization and own their connections on one worker thread.
+ProjectDB and RepoAccountDB own their SQL/mapping; SQLiteAdapter owns shared
+connection/transaction mechanics. Writable callers initialize their own table
+by default. Read-only API requests skip initialization and own their connections
+on one worker thread. [Repo Account guidance](docs/development/repo-accounts.md)
+describes identity, provisioning, endpoints and current limits.
 
 No installer, Python sidecar/bundling, auto-update, remote hosting or production
 deployment is included. [_archive/](_archive/) preserves historical material and

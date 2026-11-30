@@ -14,18 +14,19 @@ outside this boundary.
 ## Purpose
 
 Provide the read-only Workspace and Project Explorer using React/TypeScript,
-Tailwind CSS 4, Vite and Tauri 2, plus the local Settings → Repo Account form
-shell. The accordion sidebar persists during view transitions.
+Tailwind CSS 4, Vite and Tauri 2, plus persisted Repo Account list/details and the
+local Add form shell. The accordion sidebar persists during view transitions.
 
 ## Architectural Rules
 
 - Use local React state. No router or global state framework is needed.
-- Use only the two Project GET endpoints. Never import Python, access SQLite,
+- Use only the four Project/Repo Account GET endpoints. Never import Python, access SQLite,
   duplicate business validation, discover databases or supply sample UI records.
 - Render Project text as text, never raw HTML. Build external URLs from an
   HTTPS GitHub prefix and encoded path components. Browser links use
   `noopener noreferrer`; native links use the scoped opener plugin.
-- Only the Project list scrolls; Add Project, Agents and Settings stay visible.
+- Project/account lists scroll independently; their Add actions and top-level
+  navigation stay visible.
   Native buttons, current-page semantics, skip link and focus indicators support
   keyboard use. Selected Projects are indented and highlighted.
 - Initially only Projects is expanded. At most one top-level section is expanded;
@@ -37,8 +38,13 @@ shell. The accordion sidebar persists during view transitions.
 - Folding/unfolding navigation alone must not reload Project data. The existing
   initial selection, API client, details and error handling remain unchanged.
 - Repo Account means a GitHub repository-owning individual or organization, not
-  necessarily the authorizing person. Future identity comes from verified stable
-  numeric GitHub IDs, not labels or mutable logins. No account model/API is defined.
+  necessarily the authorizing person. The stored external identity is a stable
+  numeric GitHub ID, distinct from local UUID, login and label. Stored metadata
+  never implies active GitHub authorization or verified provider access.
+- Load accounts on first nested expansion and retain the list for App lifetime;
+  navigation folding alone does not refetch. Render labels with login fallback,
+  real empty/loading/error states and explicit Retry. Selection fetches a fresh
+  detail with both IDs, type and label/login. Never fabricate an account/status.
 - The optional account label is component-local. Cancel or navigation away from
   the form discards it; folding its heading alone preserves the visible draft.
   Form entry focuses the label; Cancel returns focus to Repo Account navigation.
@@ -63,14 +69,23 @@ Node 24.13+; native Windows verification uses Rust 1.93, MSVC and WebView2.
 - `App`: local view and Project-list state; initially selects the first loaded
   Project unless the user already navigated elsewhere. Separately owns top-level
   expansion and nested Repo Account expansion; active section derives from view.
+  Owns lazy account-list state and explicit retry; does not auto-select an account.
 - `Workspace`: persistent accordion navigation with independently scrolling
-  Projects and nested Settings → Repo Account empty state/Add action.
+  Projects and nested Settings → Repo Account list/Add action.
+- `RepoAccountNavigation`: loading/error/empty/account rows, label fallback and
+  selected destination semantics; owns the presentation list-state type.
 - `ProjectDetails`: fresh detail GET, fields, safe link and request states.
 - `Placeholder`: Add Project/Agent Registry placeholders and Settings overview.
-- `RepoAccountOverview`: ownership terminology and truthful empty account state.
+- `RepoAccountOverview`: ownership terminology and real list/error/empty summary.
+- `RepoAccountDetails`: fresh read-only account detail and metadata/authorization
+  distinction; cancellation/retry preserve selection consistency.
 - `RepoAccountForm`: fixed GitHub provider, optional local label, unavailable
   authorization/saving and Cancel navigation; no network or persistence behavior.
 - `api/projects.ts`: typed Project JSON, list/get requests and safe error categories.
+- `api/repoAccounts.ts`: typed account list/get/error boundary. HTTP github_id
+  stays a JSON integer; the client retains its original token as decimal display
+  text to avoid precision loss. Engines without source context accept only safe
+  integer values and reject larger IDs visibly; never round an identity.
 
 ## File Index
 
@@ -78,8 +93,9 @@ Node 24.13+; native Windows verification uses Rust 1.93, MSVC and WebView2.
 | --- | --- |
 | `src/main.tsx`, `src/App.tsx` | React composition and view state. |
 | `src/components/` | Navigation, status panels and vector icons. |
-| `src/views/` | Project details, placeholders, Repo Account overview/form shell. |
+| `src/views/` | Project/account details, placeholders, account overview/form shell. |
 | `src/api/projects.ts` | Typed, read-only HTTP client. |
+| `src/api/repoAccounts.ts` | Read-only account client and exact numeric ID display translation. |
 | `src/styles.css` | Tailwind 4 styling and focus rules. |
 | `src/**/*.test.ts*`, `src/test/` | Focused tests and test-owned fixtures. |
 | `vite.config.ts` | Loopback proxy and Vitest configuration. |
@@ -87,18 +103,20 @@ Node 24.13+; native Windows verification uses Rust 1.93, MSVC and WebView2.
 
 ## Known Gaps / Future-State Notes
 
-Add Project and Agent Registry remain placeholders. Repo Account has no domain
-model, service, persistence, verified identities, authorization or registration;
-its form is presentation only. No GitHub API, writes, orchestration, tray, installer, sidecar or auto-update is
+Add Project and Agent Registry remain placeholders. Repo Account records are
+persisted and readable, with no GitHub-verified authorization, discovery, editing,
+deletion or UI registration. Its Add form is presentation only. No GitHub API,
+writes, orchestration, tray, installer, sidecar or auto-update is
 implemented. Start Python separately. Default API/Vite ports are 8000/1420;
 alternate ports require reconciling proxy, built-client URL, CORS and CSP.
 Native verification is Windows-specific; production deployment is deferred.
 
 ## Cross-Folder Contracts
 
-The [backend](../backend/__ai__.md) owns Project use cases and storage. GET
-`/api/projects` and `/api/projects/{UUID}` return existing ProjectModel JSON.
-Malformed UUIDs are 422, absent Projects 404, and invalid/unavailable storage
+The [backend](../backend/__ai__.md) owns Project/account use cases and storage. GET
+`/api/projects` and `/api/projects/{UUID}` return existing ProjectModel JSON;
+`/api/repo-accounts` and `/api/repo-accounts/{UUID}` return RepoAccountModel JSON.
+Malformed UUIDs are 422, absent records 404, and invalid/unavailable storage
 sanitized 503 errors. Network/proxy failures remain visible UI errors.
 
 ## Verification Contract
@@ -111,4 +129,7 @@ placeholders, single-section/nested accordion states, hidden tab stops, local
 draft/discard behavior and disabled form actions. Tests alone do not prove a
 desktop window ran. See the
 [development contract](../../docs/development/__ai__.md#verification-contract)
-and [local workflow](../../docs/development/workspace-ui.md).
+and [local workflow](../../docs/development/workspace-ui.md). Account checks cover
+persisted-shaped lists/detail states, label fallback, exact IDs beyond JavaScript's
+safe range, metadata-only wording and cancellation/retry. Native account fixtures
+must be labeled synthetic and isolated in temporary databases.

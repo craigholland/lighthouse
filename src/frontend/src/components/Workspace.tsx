@@ -1,20 +1,22 @@
 import type { Project } from '../api/projects';
 import type { Ref } from 'react';
 import { Icon } from './Icon';
+import { RepoAccountNavigation, type RepoAccountListState } from './RepoAccountNavigation';
 
 export type Section = 'projects' | 'agents' | 'settings';
-export type View = { kind: 'projects' | 'add' | 'agents' | 'settings' | 'repo-account' | 'add-repo-account' } | { kind: 'project'; id: string };
+export type View = { kind: 'projects' | 'add' | 'agents' | 'settings' | 'repo-account' | 'add-repo-account' } | { kind: 'project' | 'account'; id: string };
 
 export function sectionFor(view: View): Section {
   if (view.kind === 'agents') return 'agents';
-  if (view.kind === 'settings' || view.kind === 'repo-account' || view.kind === 'add-repo-account') return 'settings';
+  if (view.kind === 'settings' || view.kind === 'repo-account' || view.kind === 'add-repo-account' || view.kind === 'account') return 'settings';
   return 'projects';
 }
 
-export function Workspace({ projects, loading, failed, view, select, expanded, repoExpanded, toggleSection, toggleRepoAccount, repoAccountRef }: {
+export function Workspace({ projects, loading, failed, view, select, expanded, repoExpanded, toggleSection, toggleRepoAccount, repoAccountRef, accounts, retryAccounts }: {
   projects: Project[]; loading: boolean; failed: boolean; view: View; select: (view: View) => void;
   expanded: Section | null; repoExpanded: boolean; toggleSection: (section: Section) => void;
   toggleRepoAccount: () => void; repoAccountRef: Ref<HTMLButtonElement>;
+  accounts: RepoAccountListState; retryAccounts: () => void;
 }) {
   const active = sectionFor(view);
   return <aside className="workspace" aria-label="Workspace">
@@ -62,7 +64,7 @@ export function Workspace({ projects, loading, failed, view, select, expanded, r
           </button>
         </h3>
         <div id="workspace-repo-account" className="workspace-panel repo-account-children" role="group" aria-label="Repo Account navigation" hidden={!repoExpanded}>
-          <p className="px-2 py-3 text-xs leading-5 text-slate-400">No accounts registered</p>
+          <RepoAccountNavigation state={accounts} selectedId={view.kind === 'account' ? view.id : null} select={id => select({ kind: 'account', id })} retry={retryAccounts} />
           <button className="nav-button repo-add-button" aria-current={view.kind === 'add-repo-account' ? 'page' : undefined} onClick={() => select({ kind: 'add-repo-account' })}>
             <Icon name="plus" className="size-4 shrink-0" /><span>Add Repo Account</span>
           </button>

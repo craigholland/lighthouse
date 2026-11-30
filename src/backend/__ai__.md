@@ -14,9 +14,11 @@ Frontend presentation and historical `_archive/` material are outside this scope
 ## Purpose
 
 Own the pure domain data types and permission definitions, Project input/output
-models, Project CRUD with SQLite persistence, and its read-only HTTP boundary under
+models, Project CRUD and Repo Account create/get/list with SQLite persistence,
+and their read-only HTTP boundary under
 [Craig Architecture](../../docs/architecture/standards/README.md). The service
-owns its storage Protocol; ProjectDB implements it using the shared SQLiteAdapter.
+owns each storage Protocol; ProjectDB and RepoAccountDB implement them using the
+shared SQLiteAdapter.
 
 ## Architectural Rules
 
@@ -27,8 +29,8 @@ owns its storage Protocol; ProjectDB implements it using the shared SQLiteAdapte
   defined with their inner consumers. Concrete adapters implement those contracts
   and translate external representations at the infrastructure boundary.
 - Keep framework wiring at outer boundaries. `services/api/` is the FastAPI
-  delivery/composition boundary and may compose ProjectService with ProjectDB
-  and SQLiteAdapter. Inner services and domain objects retain their existing
+  delivery/composition boundary and composes each service with its database
+  implementation and SQLiteAdapter. Inner services and domain objects retain their
   inward dependencies.
 - `infrastructure/database/` owns domain-specific persistence SQL and record
   mapping. `infrastructure/adapters/sqlite/` owns shared SQLite connectivity,
@@ -58,6 +60,13 @@ owns its storage Protocol; ProjectDB implements it using the shared SQLiteAdapte
   connection within that route on one worker thread. Do not share connections
   or split ownership across dependency entry/exit workers. Writable defaults
   remain unchanged for existing callers.
+- Repo Account identity is a local UUID plus a unique positive numeric GitHub
+  repository-owner ID; login/label are not external identity. Stored metadata
+  does not establish authorization. The internal create operation exposes no
+  HTTP/UI registration bypass. There is no account update/delete or connection
+  status. RepoAccountDB owns its single table and parameterized SQL; explicit
+  repeatable provisioning adds that table without rebuilding Projects. Read-only
+  account access must never initialize it.
 
 ## Allowed Dependencies
 
@@ -71,7 +80,7 @@ Domain rules must not import provider SDKs, database/ORM types, transport models
 services, frontend code, or archived code. Inner application services must not
 depend on concrete infrastructure adapters.
 SQLite persistence uses only standard-library `sqlite3`, connection/context
-utilities, and the existing domain Project. No additional runtime dependency,
+utilities, and the domain Project/RepoAccount types. No additional runtime dependency,
 ORM, migration system, or database framework is introduced by SQLite storage.
 
 ## Public API / Key Exports
@@ -83,6 +92,9 @@ ORM, migration system, or database framework is introduced by SQLite storage.
   `permissions: frozenset[Permission] = frozenset()`.
 - `Agent`: frozen, slotted dataclass with UUID `id`, `name`, and
   `description: str = ""`; independent of projects and roles.
+- `RepoAccount`: frozen, slotted dataclass with local UUID `id`, integer
+  `github_id`, `login`, `account_type: Literal["user", "organization"]`, and
+  `label: str = ""`. It contains no credentials or authorization state.
 - `permissions.Permission`: memberless `StrEnum` base whose custom `__new__`
   associates a canonical string value and descriptive metadata.
 - `permissions.Message`: only `send`, `read`, and `acknowledge`, with canonical
@@ -105,6 +117,18 @@ ORM, migration system, or database framework is introduced by SQLite storage.
   returns None when absent; list returns a tuple in repository order. Update
   and delete raise the local `ProjectNotFoundError` when absent. Successful
   create, get, and update return ProjectModel; successful delete returns None.
+- `RepoAccountCreate`: frozen, extra-forbidding Pydantic input; required strict
+  positive integer `github_id`, strict nonblank `login`, canonical user/organization
+  literal, optional strict string `label` defaulting empty. Trim login/label;
+  reject nulls, booleans as numeric IDs and type coercion. No GitHub lookup occurs.
+- `RepoAccountModel`: input plus required UUID `id`, with attribute-based domain
+  conversion. It represents stored metadata, not verified authorization.
+- `RepoAccountRepository`: `add(RepoAccount)`, `get(UUID) -> RepoAccount | None`,
+  `list() -> tuple[RepoAccount, ...]`. No inheritance or speculative queries.
+- `RepoAccountService`: constructor-injected repository; internal
+  `create(RepoAccountCreate) -> RepoAccountModel` generates a local UUID and stores
+  a domain object. `get(UUID)` returns a model or None; `list()` returns model
+  tuples. Duplicate/storage failures propagate through the repository.
 
 - `SQLiteAdapter(database, *, read_only=False)`: owns one connection with explicit
   `autocommit=False`; writable defaults support `":memory:"` and file paths.
@@ -127,10 +151,20 @@ ORM, migration system, or database framework is introduced by SQLite storage.
   applies no business sorting policy. It never returns Pydantic models.
   Malformed stored UUID values/types become sqlite3.DataError at the row-mapping
   boundary, so the API consistently reports invalid records as sanitized 503.
+- `RepoAccountDB(adapter, *, initialize_schema=True)`: the same shared adapter,
+  with explicit optional initialization of `repo_accounts`. Canonical UUID text,
+  lossless SQLite integer GitHub ID, login, checked user/organization type and
+  empty-default label. GitHub ID is UNIQUE; duplicate GitHub/local IDs fail
+  without replacing records. It returns only domain objects, tuples or None;
+  each operation owns a transaction. Invalid stored UUIDs raise sqlite3.DataError.
+  It neither initializes nor modifies the Project table. The
+  [operator procedure](../../docs/development/repo-accounts.md#explicit-schema-provisioning)
+  provisions an existing file deliberately; API requests pass False.
 
-- `api.project_api.create_app(database_path)`: configures only GET `/api/projects`
-  and GET `/api/projects/{UUID}`, returning existing ProjectModel JSON. Missing
-  Projects are 404, malformed UUIDs are 422, and unavailable/invalid databases
+- `api.project_api.create_app(database_path)`: configures GET `/api/projects`,
+  `/api/projects/{UUID}`, `/api/repo-accounts`, `/api/repo-accounts/{UUID}`,
+  returning ProjectModel or RepoAccountModel JSON (lists as arrays). Missing
+  records are 404, malformed UUIDs are 422, and unavailable/invalid databases
   or stored records produce sanitized 503 errors without paths/traces. Imports
   and app construction open no database. No writes or generated API docs exist.
 - `python -m src.backend.services.api --database <existing-file> --port 8000`:
@@ -146,15 +180,20 @@ Registries, permission enforcement and further domain behavior remain undefined.
 | `domain/project.py` | Immutable project data. |
 | `domain/project_role.py` | Immutable project role data and declared permissions. |
 | `domain/agent.py` | Immutable global agent data. |
+| `domain/repo_account.py` | Immutable GitHub repository-owner metadata and local UUID. |
 | `domain/permissions/_base.py` | Shared string-enum metadata construction. |
 | `domain/permissions/message.py` | The three approved message permission definitions. |
 | `domain/permissions/__init__.py` | Public `Permission` and `Message` exports. |
 | `services/models/project.py` | Validated frozen Project input/output representations. |
 | `services/project_repository.py` | Storage Protocol owned by ProjectService. |
 | `services/project_service.py` | Project CRUD coordination and ProjectNotFoundError. |
+| `services/models/repo_account.py` | Validated frozen account input/output, no verification claim. |
+| `services/repo_account_repository.py` | Three storage operations owned by RepoAccountService. |
+| `services/repo_account_service.py` | Internal create/get/list with domain translation. |
 | `services/api/project_api.py` | Read-only routes and per-request composition. |
 | `services/api/__main__.py` | Explicit separate loopback API startup. |
 | `infrastructure/database/project_db.py` | Project-specific SQLite schema, CRUD, and domain mapping. |
+| `infrastructure/database/repo_account_db.py` | Repo Account schema, unique GitHub identity, insertion/read/domain mapping. |
 | `infrastructure/adapters/codex/` | Future Codex integration. |
 | `infrastructure/adapters/github/` | Future GitHub integration. |
 | `infrastructure/adapters/sqlite/sqlite_adapter.py` | Shared connection lifecycle and transaction scopes. |
@@ -163,8 +202,9 @@ Registries, permission enforcement and further domain behavior remain undefined.
 
 Domain requirements beyond these data types and permission definitions are
 **not yet defined**. No RoleAssignment or Message entity, messaging behavior,
-other service, registry, or enforcement system exists. Only Project persistence
-is implemented; additional repositories, schemas, migrations, write APIs,
+registry, or enforcement system exists. Project and Repo Account persistence
+are implemented; account update/delete, authorization, discovery, additional
+repositories/schemas, migrations, write APIs,
 production deployment, provider integrations and Python packaging await separately
 approved requirements. Transaction scopes are single-threaded and non-nested;
 no pooling, asynchronous access, or multi-operation service transaction is provided.
@@ -174,8 +214,8 @@ mode, checkpoint, copy or convert databases to make them readable.
 
 ## Cross-Folder Contracts
 
-The [frontend](../frontend/__ai__.md) owns presentation and consumes only the two
-Project GET routes over HTTP/JSON. [Development guidance](../../docs/development/__ai__.md)
+The [frontend](../frontend/__ai__.md) owns presentation and consumes only the four
+Project/Repo Account GET routes over HTTP/JSON. [Development guidance](../../docs/development/__ai__.md)
 records approved work and applicable verification. `config/` remains reserved.
 [`tests/test_domain.py`](../../tests/test_domain.py) exercises the pure domain
 foundation. [`tests/test_project_service.py`](../../tests/test_project_service.py)
@@ -187,6 +227,10 @@ rollback, and cleanup. The mocked repository remains test-owned and unchanged.
 [`tests/test_project_api.py`](../../tests/test_project_api.py) exercises the real
 API/service/SQLite path for HTTP behavior, non-modifying reads, no file/schema
 creation, safe errors, concurrency and same-thread connection cleanup.
+The three `test_*repo_account*` modules cover the pure model/service with test-owned
+dictionary storage, actual SQLite persistence/provisioning and read-only HTTP.
+Exact numeric IDs, uniqueness, Project preservation, malformed storage, WAL byte
+preservation, and same-thread request ownership are included.
 
 ## Verification Contract
 
@@ -207,7 +251,7 @@ UUID generation/preservation, CRUD, and missing-project behavior. Existing
 service tests use test-owned mock storage. SQLite integration tests cover the
 real Project persistence slice, including file reopen, duplicate rejection,
 failed writes and commits, rollback, and explicit close. They do not establish
-production deployment or other persistence. API tests cover both routes, malformed
+production deployment or provider integration. API tests cover all four routes, malformed
 and missing IDs, valid empty versus failed databases, and concurrent request
 ownership. Actual local API/native window observations are recorded in the PR.
 Use the development contract for metadata, dependency, documentation, and Git
