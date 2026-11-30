@@ -101,7 +101,8 @@ ProjectDB can deliberately initialize a missing current Project table only after
 `repo_accounts` exists. It never replaces an existing table. Ordinary operations
 require recognized current DDL, including constraints; missing/obsolete/unknown
 schemas fail explicitly. Recognition normalizes layout/casing outside SQL literals,
-not arbitrary SQL equivalence. A differently authored but similar schema requires
+preserving token boundaries and non-ASCII identifier characters, not arbitrary SQL
+equivalence. A differently authored but similar schema requires
 operator investigation, not automatic repair. Ordinary access rejects Project
 triggers, which could otherwise suppress inserts or change failure semantics.
 

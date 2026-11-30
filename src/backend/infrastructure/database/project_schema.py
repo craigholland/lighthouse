@@ -34,8 +34,11 @@ def normalized_schema(sql: str) -> str:
     layouts require explicit operator investigation rather than destructive repair.
     """
     parts = re.findall(r"'(?:''|[^'])*'|[^']+", sql)
-    normalized = "".join(part if part.startswith("'") else re.sub(r"\s+", "", part).lower() for part in parts)
-    return normalized.rstrip(";")
+    case_map = str.maketrans("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz")
+    # Preserve token boundaries and literals. Only SQLite ASCII whitespace/casing
+    # is normalized; Unicode characters can be significant identifier content.
+    normalized = "".join(part if part.startswith("'") else re.sub(r"[ \t\n\r\f]+", " ", part).translate(case_map) for part in parts)
+    return normalized.strip(" \t\n\r\f;")
 
 
 def project_schema_state(connection: sqlite3.Connection) -> str:

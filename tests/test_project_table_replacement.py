@@ -150,6 +150,21 @@ class ProjectTableReplacementTests(unittest.TestCase):
         self.assertEqual(self.snapshot(self.path), before)
         self.assertEqual(self.snapshot(self.backup), before)
 
+    def test_schema_recognition_preserves_token_boundaries_and_unicode_identifiers(self):
+        for index, column in enumerate(("nameTEXTNOTNULL", "name\u00a0TEXT\u00a0NOT\u00a0NULL")):
+            with self.subTest(column=column):
+                with closing(SQLiteAdapter(self.path)) as adapter:
+                    with adapter.transaction() as connection:
+                        connection.execute("DROP TABLE projects")
+                        connection.execute(PRELIMINARY_PROJECT_SCHEMA.replace("name TEXT NOT NULL", column))
+                        connection.execute("INSERT INTO projects VALUES (?, ?, ?, ?)", (str(UUID(int=1)), "Retain unfamiliar record", "", "owner/repo"))
+                before = self.snapshot(self.path)
+                backup = Path(self.folder.name) / f"unfamiliar-{index}.sqlite3"
+                with self.assertRaises(sqlite3.DatabaseError):
+                    replace_project_table(self.path, backup)
+                self.assertEqual(self.snapshot(self.path), before)
+                self.assertEqual(self.snapshot(backup), before)
+
     def test_incompatible_relationship_schemas_fail_before_ddl_and_retain_backup(self):
         with closing(SQLiteAdapter(self.path)) as adapter:
             with adapter.transaction() as connection:
