@@ -4,15 +4,21 @@ import type { useProjectRegistration } from '../hooks/useProjectRegistration';
 
 export function AddProject({ workflow: w, cancel, addAccount, reviewAccount, viewProject }: { workflow: ReturnType<typeof useProjectRegistration>; cancel: () => void; addAccount: () => void; reviewAccount: (uid: string) => void; viewProject: (uid: string) => void }) {
   const heading = useRef<HTMLHeadingElement>(null);
+  const errorPanel = useRef<HTMLDivElement>(null);
+  const recoveryPanel = useRef<HTMLDivElement>(null);
+  const confirmedPanel = useRef<HTMLDivElement>(null);
   useEffect(() => heading.current?.focus(), []);
   const error = w.submission.status === 'failed' ? w.submission.error : w.selection.repositories.status === 'error' ? w.selection.repositories.error : null;
   const authorizationProblem = error && ['authorization_missing', 'reconnect', 'authorization_unusable', 'credential_store', 'credential_storage_unavailable', 'unconfigured'].includes(error.code);
   const pending = w.submission;
+  useEffect(() => { if (error) errorPanel.current?.focus(); }, [error]);
+  useEffect(() => { if (pending.status === 'uncertain') recoveryPanel.current?.focus(); }, [pending.status]);
+  useEffect(() => { if (pending.status === 'registered' && pending.workspace === 'failed') confirmedPanel.current?.focus(); }, [pending]);
   return <section className="repo-account-view add-project-view" aria-labelledby="add-project-title">
     <p className="text-xs text-slate-500 mb-3">PROJECTS</p>
     <h1 ref={heading} tabIndex={-1} id="add-project-title" className="project-title">Add Project</h1>
     <p className="mt-3 text-sm text-slate-400">Choose an accessible GitHub repository. Registration changes only this local workspace.</p>
-    {pending.status === 'registered' ? <div role="status" className="detail-card mt-7">
+    {pending.status === 'registered' ? <div ref={confirmedPanel} tabIndex={-1} role="status" className="detail-card mt-7">
       <h2 className="text-lg text-teal-200">{pending.origin === 'created' ? 'Project registered successfully' : 'An existing Project was found'}</h2>
       <p className="mt-3 text-sm text-slate-300">{pending.project.name}</p>
       {pending.origin === 'existing' && <p className="mt-3 text-sm text-slate-400">Stored data confirms this repository is registered. It does not establish which request created it.</p>}
@@ -35,13 +41,13 @@ export function AddProject({ workflow: w, cancel, addAccount, reviewAccount, vie
         {w.selection.repositories.status === 'loading' && <p role="status" className="mt-4 text-sm text-slate-400">Loading repositories…</p>}
         {w.selection.repositories.status === 'ready' && <RepositoryChoices rows={w.selection.repositories.rows} accountUid={w.selection.accountUid} selectedId={w.selection.draft?.repositoryId ?? null} disabled={w.held} choose={w.chooseRepository} viewProject={viewProject} />}
       </section>}
-      {error && <div role="alert" className="mt-5 text-sm text-amber-300"><p>{error.message}</p>{error.retryAfter && <p>Wait at least {error.retryAfter} seconds before retrying.</p>}{authorizationProblem && w.selection.accountUid && <button type="button" className="cancel-button mt-3" disabled={w.busy} onClick={() => reviewAccount(w.selection.accountUid)}>Review account authorization</button>}</div>}
+      {error && <div ref={errorPanel} tabIndex={-1} role="alert" className="mt-5 text-sm text-amber-300"><p>{error.message}</p>{error.retryAfter && <p>Wait at least {error.retryAfter} seconds before retrying.</p>}{authorizationProblem && w.selection.accountUid && <button type="button" className="cancel-button mt-3" disabled={w.busy} onClick={() => reviewAccount(w.selection.accountUid)}>Review account authorization</button>}</div>}
       {w.selection.notice && <p role="status" className="mt-4 text-sm text-amber-300">{w.selection.notice}</p>}
       {w.selection.draft && <fieldset disabled={w.held} className="account-form-section" aria-label="Project metadata">
         <label className="field-label block" htmlFor="project-name">PROJECT NAME</label><input id="project-name" className="account-label-input" value={w.selection.draft.name} onChange={event => w.edit('name', event.target.value)} required />
         <label className="field-label block mt-5" htmlFor="project-description">PROJECT DESCRIPTION</label><textarea id="project-description" className="account-label-input min-h-28" value={w.selection.draft.description} onChange={event => w.edit('description', event.target.value)} />
       </fieldset>}
-      {(pending.status === 'uncertain' || pending.status === 'reconciling') && <div role="alert" className="authorization-state">
+      {(pending.status === 'uncertain' || pending.status === 'reconciling') && <div ref={recoveryPanel} tabIndex={-1} role="alert" className="authorization-state">
         <h2 className="font-semibold text-amber-200">Save outcome is uncertain</h2><p className="mt-2">The earlier Save may still complete. Cancelling a browser request does not undo registration. Check stored Projects before considering another attempt.</p>
         {pending.status === 'reconciling' ? <p role="status" className="mt-3">Checking registered Projects…</p> : <>
           {pending.resolution === 'absent' && <p className="mt-3">No Project for this repository is visible yet. The earlier request could still finish.</p>}

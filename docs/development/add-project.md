@@ -63,6 +63,8 @@ backoff remains enforced by the backend. Duplicate Save refreshes discovery so t
 existing Project can be opened. Archived/inaccessible Save rejection invalidates
 the cached selection/collection until explicit Refresh; it does not select a
 replacement or continue using known-stale eligibility.
+Error, uncertain-result and confirmed-creation recovery panels receive focus so
+their messages remain visible in the scrollable form at smaller window sizes.
 
 Lost/invalid acknowledgements, uncertain storage and network failures during Save
 hold the form in **Save outcome is uncertain**. Check registered Projects reads

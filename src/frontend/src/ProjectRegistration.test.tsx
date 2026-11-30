@@ -150,6 +150,7 @@ describe('Add Project workflow', () => {
     save.mockRejectedValueOnce(new ProjectRegistrationError('provider_rate_limited', 'GitHub is rate limited.', false, 120));
     await user.click(screen.getByRole('button', { name: 'Save Project' }));
     await screen.findByText('Wait at least 120 seconds before retrying.');
+    expect(screen.getByRole('alert')).toHaveFocus();
     expect(screen.getByLabelText('PROJECT NAME')).toHaveValue('alpha_repo retained');
     expect(save).toHaveBeenCalledTimes(1);
   });
@@ -182,6 +183,7 @@ describe('Add Project workflow', () => {
     const user = await choose(); list.mockRejectedValueOnce(new Error('private list failure'));
     await user.click(screen.getByRole('button', { name: 'Save Project' }));
     await screen.findByText('Registration is confirmed, but the Workspace list could not be refreshed.');
+    expect(screen.getByText('Registration is confirmed, but the Workspace list could not be refreshed.').closest('[role="status"]')).toHaveFocus();
     expect(screen.queryByText('private list failure')).not.toBeInTheDocument();
     list.mockResolvedValue([persisted]); await user.click(screen.getByRole('button', { name: 'Retry Workspace refresh' }));
     await screen.findByRole('heading', { name: persisted.name }); expect(save).toHaveBeenCalledTimes(1);
@@ -205,6 +207,7 @@ describe('Add Project workflow', () => {
   it('holds uncertain Save across navigation and reconciles actual storage without another POST', async () => {
     const user = await choose(); save.mockRejectedValueOnce(new ProjectRegistrationError('network', 'Unknown result.', true));
     await user.click(screen.getByRole('button', { name: 'Save Project' })); await screen.findByText('Save outcome is uncertain');
+    expect(screen.getByText('Save outcome is uncertain').closest('[role="alert"]')).toHaveFocus();
     expect(screen.getByRole('button', { name: 'Save Project' })).toBeDisabled();
     await user.click(screen.getByRole('button', { name: 'Return to Projects' }));
     await user.click(screen.getByRole('button', { name: /Reopen Add Project to check/ }));
