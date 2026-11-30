@@ -33,7 +33,7 @@ class RepoAccountApiTests(unittest.TestCase):
                 service.create(RepoAccountCreate(github_id=9007199254740993, login="example-user", account_type="user", label="Personal")),
                 service.create(RepoAccountCreate(github_id=2**63 - 1, login="example-org", account_type="organization")),
             )
-            self.project = ProjectService(ProjectDB(adapter)).create(repo_account_id=self.accounts[0].id, github_repository_id=101, name="Existing", description="Preserved", github_repository="example-user/repo")
+            self.project = ProjectService(ProjectDB(adapter)).create(repo_account_uid=self.accounts[0].uid, github_repository_id=101, name="Existing", description="Preserved", github_repository="example-user/repo")
         self.client = TestClient(create_app(self.path), base_url="http://127.0.0.1")
         self.addCleanup(self.client.close)
 
@@ -43,16 +43,16 @@ class RepoAccountApiTests(unittest.TestCase):
         self.assertEqual(response.json(), [account.model_dump(mode="json") for account in self.accounts])
         self.assertEqual(response.headers["cache-control"], "no-store")
         for account in self.accounts:
-            response = self.client.get(f"/api/repo-accounts/{account.id}")
+            response = self.client.get(f"/api/repo-accounts/{account.uid}")
             self.assertEqual(response.status_code, 200)
             self.assertEqual(response.json(), account.model_dump(mode="json"))
             self.assertEqual(response.headers["cache-control"], "no-store")
         self.assertEqual(self.client.get("/api/projects").json(), [self.project.model_dump(mode="json")])
-        self.assertEqual(self.client.get(f"/api/projects/{self.project.id}").json(), self.project.model_dump(mode="json"))
+        self.assertEqual(self.client.get(f"/api/projects/{self.project.uid}").json(), self.project.model_dump(mode="json"))
 
     def test_missing_and_malformed_uuid(self):
         self.assertEqual(self.client.get(f"/api/repo-accounts/{UUID(int=1)}").status_code, 404)
-        self.assertEqual(self.client.get("/api/repo-accounts/broken-id").status_code, 422)
+        self.assertEqual(self.client.get("/api/repo-accounts/broken-uid").status_code, 422)
 
     def test_initialized_empty_table_is_empty(self):
         with closing(SQLiteAdapter(self.path)) as adapter:
@@ -64,7 +64,7 @@ class RepoAccountApiTests(unittest.TestCase):
         self.assertEqual(response.json(), [])
 
     def assert_unavailable(self, client):
-        for route in ("/api/repo-accounts", f"/api/repo-accounts/{self.accounts[0].id}"):
+        for route in ("/api/repo-accounts", f"/api/repo-accounts/{self.accounts[0].uid}"):
             with self.subTest(route=route):
                 response = client.get(route)
                 self.assertEqual(response.status_code, 503)
@@ -103,13 +103,13 @@ class RepoAccountApiTests(unittest.TestCase):
             with adapter.transaction() as connection:
                 connection.execute("DELETE FROM projects")
                 connection.execute("DROP TABLE repo_accounts")
-                connection.execute("CREATE TABLE repo_accounts (id TEXT)")
+                connection.execute("CREATE TABLE repo_accounts (uid TEXT)")
         self.assert_unavailable(self.client)
 
     def test_invalid_stored_values_are_sanitized(self):
         with closing(SQLiteAdapter(self.path)) as adapter:
-            ProjectDB(adapter, initialize_schema=False).delete(self.project.id)
-        for column, values in {"id": (None, "broken", b"broken"), "github_id": (0, -1, 1.5, "broken"), "login": ("  ", b"bytes"), "label": (b"bytes",)}.items():
+            ProjectDB(adapter, initialize_schema=False).delete(self.project.uid)
+        for column, values in {"uid": ("broken", b"broken"), "github_id": (0, -1, 1.5, "broken"), "login": ("  ", b"bytes"), "label": (b"bytes",)}.items():
             for value in values:
                 with self.subTest(column=column, value=value):
                     with closing(SQLiteAdapter(self.path)) as adapter:
@@ -128,7 +128,7 @@ class RepoAccountApiTests(unittest.TestCase):
         before = self.path.read_bytes(), self.path.stat().st_mtime_ns
         for _ in range(2):
             self.assertEqual(self.client.get("/api/repo-accounts").status_code, 200)
-            self.assertEqual(self.client.get(f"/api/repo-accounts/{self.accounts[0].id}").status_code, 200)
+            self.assertEqual(self.client.get(f"/api/repo-accounts/{self.accounts[0].uid}").status_code, 200)
         self.assertEqual((self.path.read_bytes(), self.path.stat().st_mtime_ns), before)
         self.assertEqual(list(self.path.parent.iterdir()), [self.path])
 
@@ -157,7 +157,7 @@ class RepoAccountApiTests(unittest.TestCase):
 
     def test_mutation_methods_are_unavailable(self):
         for method in ("POST", "PUT", "PATCH", "DELETE"):
-            for route in ("/api/repo-accounts", f"/api/repo-accounts/{self.accounts[0].id}"):
+            for route in ("/api/repo-accounts", f"/api/repo-accounts/{self.accounts[0].uid}"):
                 with self.subTest(method=method, route=route):
                     self.assertEqual(self.client.request(method, route).status_code, 405)
 

@@ -100,12 +100,12 @@ describe('GitHub registration form', () => {
     expect(screen.getByRole('radio', { name: /synthetic-user/ })).not.toBeChecked();
   });
   it('indicates duplicates and offers the existing record without saving', async () => {
-    vi.mocked(eligibleAccounts).mockResolvedValue([{ ...candidate, account_id: personal.id }]);
+    vi.mocked(eligibleAccounts).mockResolvedValue([{ ...candidate, repo_account_uid: personal.uid }]);
     const u = user(), props = await form(); await authorize(u);
     await u.click(screen.getByRole('radio', { name: /synthetic-user/ }));
     expect(screen.getByText(/Already registered. Save Account will replace/)).toBeVisible();
     await u.click(screen.getByRole('button', { name: 'View existing account' }));
-    expect(props.viewAccount).toHaveBeenCalledWith(personal.id); expect(saveAccount).not.toHaveBeenCalled();
+    expect(props.viewAccount).toHaveBeenCalledWith(personal.uid); expect(saveAccount).not.toHaveBeenCalled();
   });
   it('disables Save at expiry and retains label/selection on recoverable save failure', async () => {
     vi.mocked(saveAccount).mockRejectedValueOnce(new Error('Fixture storage failure'));
@@ -190,7 +190,7 @@ describe('registration integration and truthful connection checks', () => {
     expect(listProjects).toHaveBeenCalledTimes(1);
   });
   it('does not infer health from stored rows and reports current check outcomes', async () => {
-    const u = user(); render(<AuthorizationPanel id={personal.id} reconnect={vi.fn()} />);
+    const u = user(); render(<AuthorizationPanel uid={personal.uid} reconnect={vi.fn()} />);
     expect(screen.getByText(/Authorization not checked/)).toBeVisible(); expect(checkAuthorization).not.toHaveBeenCalled();
     vi.mocked(checkAuthorization).mockResolvedValueOnce({ state: 'attention', message: 'Authorization requires attention.', checked_at: null });
     await u.click(screen.getByRole('button', { name: 'Check authorization' }));

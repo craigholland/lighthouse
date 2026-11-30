@@ -1,9 +1,10 @@
 # Projects: repository identity and persistence
 
-Add Project Pass 1 implements the domain, internal CRUD and SQLite foundation.
+The Project foundation uses standardized uid records, internal CRUD and SQLite constraints.
 **Add Project is still a frontend placeholder.** Authorized repository discovery,
-live eligibility checks and registration endpoints belong to Pass 2; UI selection
-and live Project acceptance belong to Pass 3. No repository HTTP calls are added.
+fresh eligibility checks and protected registration endpoints are implemented in
+the [Pass 2 backend](repository-registration.md). UI selection and live Project
+acceptance belong to Pass 3.
 
 ## Identity and field ownership
 
@@ -11,8 +12,8 @@ The frozen, slotted native `Project` has six required fields:
 
 | Field | Meaning |
 | --- | --- |
-| `id: UUID` | Permanent local Lighthouse identity. |
-| `repo_account_id: UUID` | Permanent local identity of the registered repository owner. One owner can have many Projects. |
+| `uid: UUID` | Permanent local Lighthouse identity. |
+| `repo_account_uid: UUID` | Permanent local identity of the registered repository owner. One owner can have many Projects. |
 | `github_repository_id: int` | Permanent GitHub identity, unique across all Projects, including different owners/names. |
 | `github_repository: str` | Last known GitHub-owned `owner/repository` full name. Ordinary updates cannot alter it. |
 | `name: str` | Lighthouse-owned, editable display name. |
@@ -36,15 +37,16 @@ or provider-driven rename operation exists in this increment.
 `ProjectService.create(ProjectCreate)` generates one UUID, constructs one native
 Project, calls `ProjectRepository.add()` and returns `ProjectModel`. Its complete
 keyword convenience form constructs `ProjectCreate` and delegates to that same
-canonical path. Supplied associations are internal application inputs for now,
-not proof of GitHub eligibility. Future selection must use a registered owner's
-accessible public/private repositories, exclude archived repositories, and leave
-already-registered entries visible but unavailable. None of that discovery runs yet.
+canonical path. These internal inputs do not themselves prove GitHub eligibility.
+The protected registration workflow reauthorizes and fetches current owner-scoped
+repository evidence before calling this path. Discovery returns public/private
+unarchived repositories and annotates existing Projects by numeric identity.
 
 `get()` returns output or None; `list()` returns an output tuple without a sorting
 policy. `update(UUID, ProjectUpdate)` uses immutable replacement and preserves all
 four identity/association fields. Internal `delete()` remains available; no new
-Project write route or UI control is exposed.
+general update/delete route or UI control is exposed. Verified creation alone has
+the separately protected POST route.
 
 The existing five-operation, application-owned Protocol stores native values:
 
@@ -54,8 +56,8 @@ The existing five-operation, application-owned Protocol stores native values:
 - `delete`: True if removed, False if absent; other failures propagate.
 
 `DuplicateRepositoryError.github_repository_id` identifies a registered repository;
-`ProjectRepoAccountNotFoundError.repo_account_id` identifies a missing owner;
-`ProjectAssociationError.project_id` identifies a rejected reassignment. All are
+`ProjectRepoAccountNotFoundError.repo_account_uid` identifies a missing owner;
+`ProjectAssociationError.project_uid` identifies a rejected reassignment. All are
 domain-owned. Missing update/save/delete uses `ProjectNotFoundError` with the UUID
 as its argument. Duplicate local UUIDs and invalid native numeric IDs raise
 `ValueError`. Other SQLite/operational failures propagate, rather than being
@@ -67,14 +69,17 @@ owns numeric uniqueness; `ON CONFLICT(github_repository_id) DO NOTHING` distingu
 that conflict without relabeling other integrity failures. Conditional metadata
 updates match every association field atomically; failed matches distinguish
 absence from reassignment. Each call owns one adapter transaction. Separate service
-read/save calls do not gain a shared transaction.
+read/save calls do not gain a shared transaction. Creation obtains the SQLite
+writer with INSERT before reading schema, avoiding a deferred lock upgrade for
+competing registrations. The supported-schema/trigger guard still runs before
+commit and integrity-error translation; unsupported transactional writes roll back.
 
 ## Current schema and foreign keys
 
 ```sql
 CREATE TABLE projects (
-    id TEXT PRIMARY KEY NOT NULL,
-    repo_account_id TEXT NOT NULL REFERENCES repo_accounts(id),
+    uid TEXT PRIMARY KEY NOT NULL,
+    repo_account_uid TEXT NOT NULL REFERENCES repo_accounts(uid),
     github_repository_id INTEGER NOT NULL UNIQUE
         CHECK (typeof(github_repository_id) = 'integer' AND github_repository_id > 0),
     github_repository TEXT NOT NULL,
@@ -95,7 +100,8 @@ to memory, file, existing-only and read-only connections; the latter retain thei
 EXCLUSIVE locking safeguard before any database read. Journal mode, transaction
 ownership, same-thread lifetime and strict WAL-read limitations are unchanged.
 Foreign keys also protect existing authorization relationships. No credential
-operations or schema changes to Repo Account/authorization owners are added.
+operations occur in ProjectDB. Account/binding schemas follow the uid standard
+through the deliberate consolidated upgrade below.
 
 ProjectDB can deliberately initialize a missing current Project table only after
 `repo_accounts` exists. It never replaces an existing table. Ordinary operations
@@ -106,65 +112,36 @@ equivalence. A differently authored but similar schema requires
 operator investigation, not automatic repair. Ordinary access rejects Project
 triggers, which could otherwise suppress inserts or change failure semantics.
 
-## Explicit table replacement
+## Explicit database upgrade
 
-**Use only after the reviewed code is merged and the Owner deliberately schedules
-the operation. This pass does not authorize running it on the live database.**
-
-1. Stop the backend, desktop and every other process using the selected database.
-2. Resolve the exact existing database file. Choose a new backup filename in an
-   existing local directory outside the source checkout/Git. Do not select a
-   replacement database or change journal mode.
-3. From the repository root, run the following command with those absolute paths:
-
-   ```powershell
-   .\.venv\Scripts\python.exe -m src.backend.infrastructure.database.replace_project_table `
-       --database "<absolute-existing-database-path>" `
-       --backup "<absolute-new-backup-path-outside-Git>" `
-       --replace-obsolete-projects
-   if ($LASTEXITCODE -ne 0) { throw "Project table replacement failed; inspect the retained backup and selected database." }
-   ```
-
-4. Read the receipt's paths, `previous_project_count` and `result`. Keep the backup.
-   `replaced` means only recognized obsolete Projects were discarded;
-   `already-current` means the current table and every registered Project were kept.
-5. Restart the separately launched backend/desktop against the same database after
-   successful verification. A replaced table is empty; Add Project remains a
-   placeholder until later passes. Existing Repo Account metadata remains available.
-
-The command resolves an existing file with `mode=rw`, reserves the backup file
-exclusively and creates a consistent SQLite backup before inspecting the table
-layout/count and relationship schemas. A read snapshot ties backup to inspection.
-It verifies the existing Repo Account and authorization DDL against their current
-owners, snapshots their rows and all non-Project schema, and checks integrity/FKs.
-It refuses missing/unknown schemas, custom preliminary indexes/triggers and incoming
-Project foreign keys (including case variants), so DROP cannot discard dependent
-data. It never provisions prerequisite tables or accesses Windows credentials.
-
-Only the known four-field preliminary table is dropped/recreated, in one adapter
-transaction. The command verifies the complete current DDL/constraints, an empty
-replacement table, unchanged account/binding rows and other schema, unchanged
-journal mode, integrity and foreign-key consistency before committing. A failure
-rolls back DDL; its backup, including an incomplete backup if copying failed, is
-retained for investigation. No success receipt is emitted for an uncertain/failed
-operation. Already-current execution performs no DDL and preserves Projects; use a
-fresh backup path each time. Imports, startup, reads, construction and CRUD never
-invoke the replacement command.
+The consolidated [operator procedure](database-upgrade.md#operator-procedure) replaces
+Project-only replacement. It supports the complete pre-Add Project, Pass 1 and final
+uid schema graphs, preserves all non-preliminary Projects and existing owner UUIDs,
+and assigns independent binding UUIDs once. It preserves credential namespace,
+references, metadata and refresh state without protected-store operations. Current
+schema execution retains all records/identities without DDL or UUID generation.
+Unknown, mixed or partial schemas stop rather than guessing. Application startup,
+reads, construction and CRUD never migrate data. Live upgrade remains a separate
+Owner operation after reviewed code is merged; implementation verification uses
+isolated temporary databases only.
 
 ## Read-only API compatibility and verification
 
 GET `/api/projects` and `/api/projects/{UUID}` retain paths/methods, 404 absence,
 422 invalid UUID, sanitized 503 storage failure, no-store responses and same-worker
-read-only ownership. Output adds owner UUID and numeric repository ID to the existing
-fields. JSON retains the exact integer token, including 9007199254740993 and the
-signed-64-bit maximum. The unchanged frontend reads only its existing string fields
-and does not use the new numeric ID. Precision-safe frontend consumption is Pass 3.
+read-only ownership. Output includes owner UUID and repository ID with the existing
+fields. All Project JSON serializes the external repository ID as a canonical
+decimal string, including 9007199254740993 and the signed-64-bit maximum; Python
+and SQLite retain integers. The existing frontend validates/retains all six fields
+without rounding while preserving its visible exploration behavior. The protected
+creation/discovery routes and status codes are documented
+[separately](repository-registration.md#protected-http-contract).
 
 Run the full [verification contract](__ai__.md#verification-contract). Focused tests
 use actual SQLite plus test-owned mocks for validation, immutable associations,
 duplicates, strict IDs, FK enforcement, reopen/read-only/WAL behavior and rollback.
-`tests/test_project_table_replacement.py` runs the documented module/flags as a
-separate process against temporary files, verifies backup/preservation, rollback,
-unknown/dependent schemas, safe re-execution after registration and no implicit
-replacement through normal construction/API reads. No live database replacement,
+`tests/test_database_upgrade.py` runs the consolidated upgrade module/flags on
+temporary files, verifies all supported source graphs, binding/owner/Project identity
+preservation, backup/rollback, unknown/dependent-schema rejection, safe repetition
+and no implicit upgrade through ordinary construction/API reads. No live database replacement,
 GitHub repository requests or protected credential operations belong to these checks.

@@ -82,6 +82,29 @@ The direction of development is deliberate: explore lightly, identify stable con
 
 ## Canonical State and Derived Projections
 
+### Record Identity Standard
+
+Every persistent application record has its own independently generated,
+permanent UUID primary identity named `uid`. This includes entities, associations
+and one-to-one relationship records. Application behavior generates a UUID version
+4 when creating a record; persistence retains that value rather than assigning or
+replacing it. Composite, auto-incrementing and natural primary keys are prohibited.
+Natural business identities remain separately constrained for uniqueness.
+
+Foreign keys use `<entity>_uid` and the referenced UUID identity type. A unique
+relationship is not the record's primary identity: an association keeps its own
+`uid` even when its foreign key is unique. Updates, reconnection or replacement of
+relationship metadata must not regenerate an existing record's UUID.
+
+External identifiers retain their provider-defined semantic types and meaningful
+names. An external numeric ID, transient attempt/candidate identifier, correlation
+value or credential reference is not automatically a persistent record primary key.
+Classify identity by ownership and persistence semantics; do not mechanically rename
+every occurrence of `id` or assign record UUIDs to temporary observations.
+
+Language and storage representations belong in project bindings. This universal
+standard does not require SQLite or prescribe another project's schema syntax.
+
 Identify the authoritative state for each concept. Views, caches, summaries, indexes, and other projections derive from that state and should be rebuildable where practical.
 
 Rendering, persistence layout, and provider payloads must not quietly become competing definitions of domain truth. Translate at boundaries and make deliberate transformations visible.

@@ -8,7 +8,7 @@ that identity. Stored metadata does **not** establish active GitHub authorizatio
 
 ## Responsibilities and schema
 
-The frozen, slotted `RepoAccount` domain dataclass contains only `id`, `github_id`,
+The frozen, slotted `RepoAccount` domain dataclass contains only `uid`, `github_id`,
 `login`, `account_type` (`user` or `organization`) and `label` (default empty).
 Pydantic `RepoAccountCreate` validates supplied metadata: strict positive integer
 ID, required nonblank login, canonical account type, optional string label, no
@@ -27,7 +27,7 @@ owns parameterized SQL, canonical UUID text and domain mapping. It adds only:
 
 ```sql
 CREATE TABLE IF NOT EXISTS repo_accounts (
-    id TEXT PRIMARY KEY,
+    uid TEXT PRIMARY KEY NOT NULL,
     github_id INTEGER NOT NULL UNIQUE,
     login TEXT NOT NULL,
     account_type TEXT NOT NULL
@@ -50,7 +50,7 @@ reference the existing owner UUID, with many Projects permitted per owner.
 Viewing Settings never initializes schema. Account reads return a sanitized 503
 until an operator deliberately provisions repo_accounts. A valid empty table
 returns an empty list. Preliminary Project schemas also require the separate
-[backup/replacement procedure](projects.md#explicit-table-replacement) before current
+[backup/replacement procedure](database-upgrade.md#operator-procedure) before current
 Project reads can succeed; account provisioning alone does not convert them.
 
 Stop the local API before provisioning; select the intended existing database
@@ -90,7 +90,7 @@ construction perform no provisioning.
 The metadata query operations are:
 
 - GET `/api/repo-accounts`: persisted records, or `[]` for a valid empty table.
-- GET `/api/repo-accounts/{account_id}`: one record by local UUID, or 404.
+- GET `/api/repo-accounts/{repo_account_uid}`: one record by local UUID, or 404.
 
 JSON uses RepoAccountModel, including a numeric `github_id`. Malformed UUIDs
 return 422. Missing files/tables, invalid schema/records and unavailable storage
@@ -99,7 +99,7 @@ remain unavailable (405) on these paths. Verified selection uses a separate
 protected registration endpoint, not a POST of arbitrary identity fields. Each
 query opens, uses and closes its own existing
 read-only database on the same worker thread with schema initialization disabled.
-Project route paths/methods and strict WAL behavior remain unchanged; their output
+Project GET paths/methods and strict WAL behavior remain unchanged; their output
 has the approved additive association fields described in [Projects](projects.md); see the
 [workspace workflow](workspace-ui.md#boundaries-and-lifecycle).
 
@@ -149,5 +149,6 @@ temporary database, never seeded into an ordinary development database:
 Actual versions, checked commit, counts and review findings belong in the PR.
 GitHub device flow/registration is implemented separately; the Owner has confirmed
 the live Repo Account workflow. Project owner relationships are now persisted.
-Repository discovery, user-facing Project registration, account update/delete, new frameworks,
+The [backend discovery/Project registration](repository-registration.md) is
+implemented; user-facing Project registration, account update/delete, new frameworks,
 packaging and process orchestration remain deferred.

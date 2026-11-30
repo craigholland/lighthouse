@@ -4,6 +4,12 @@ These are the authoritative Craig Architecture standards for the new Lighthouse.
 They establish architectural guidance, not application requirements or approval
 to implement a domain model, service, interface, or integration.
 
+The mandatory [Record Identity Standard](Craig-Architecture.md#record-identity-standard)
+requires independent immutable UUID primary keys named `uid`, UUID foreign keys
+named `<entity>_uid`, application-owned UUIDv4 generation and separate natural-key
+uniqueness. External/transient identifiers retain their own semantics. The Python
+supplement and Lighthouse bindings define the native/storage representations.
+
 - [Craig Architecture](Craig-Architecture.md): dependency direction, responsibility
   boundaries, explicit wiring, state ownership, and incremental evolution.
 - [Python guidance](Craig-Architecture-Python.md): Python architecture guidance;

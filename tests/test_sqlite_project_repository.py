@@ -28,20 +28,20 @@ class SQLiteProjectRepositoryTests(unittest.TestCase):
         self.repository = ProjectDB(adapter=self.adapter)
         repository: ProjectRepository = self.repository
         self.service = ProjectService(repository=repository)
-        self.input = ProjectCreate(repo_account_id=ACCOUNT_ID, github_repository_id=101, name="Example", description="", github_repository="owner/repo")
+        self.input = ProjectCreate(repo_account_uid=ACCOUNT_ID, github_repository_id=101, name="Example", description="", github_repository="owner/repo")
 
     def test_service_create_and_get_with_domain_storage(self):
         result = self.service.create(self.input)
         self.assertIsInstance(result, ProjectModel)
-        self.assertEqual(self.service.get(result.id), result)
+        self.assertEqual(self.service.get(result.uid), result)
         self.assertEqual(
-            self.repository.get(result.id), Project(result.id, ACCOUNT_ID, 101, "owner/repo", "Example", "")
+            self.repository.get(result.uid), Project(result.uid, ACCOUNT_ID, 101, "owner/repo", "Example", "")
         )
 
     def test_field_based_creation_and_multiple_operations_share_in_memory_database(self):
         first = self.service.create(**self.input.model_dump())
         second = self.service.create(self.input.model_copy(update={"github_repository_id":102}))
-        self.assertNotEqual(first.id, second.id)
+        self.assertNotEqual(first.uid, second.uid)
         self.assertCountEqual(self.service.list(), (first, second))
         self.assertIsInstance(self.service.list(), tuple)
         self.assertTrue(all(isinstance(project, Project) for project in self.repository.list()))
@@ -53,20 +53,20 @@ class SQLiteProjectRepositoryTests(unittest.TestCase):
 
     def test_update_preserves_id_and_replaces_all_descriptive_fields(self):
         created = self.service.create(self.input)
-        original = self.repository.get(created.id)
+        original = self.repository.get(created.uid)
         replacement = ProjectUpdate(name="New", description="Changed")
-        updated = self.service.update(created.id, replacement)
-        self.assertEqual(updated.id, created.id)
+        updated = self.service.update(created.uid, replacement)
+        self.assertEqual(updated.uid, created.uid)
         self.assertEqual(updated.model_dump(include={"name","description"}), replacement.model_dump())
-        self.assertEqual(self.service.get(created.id), updated)
-        self.assertEqual(original, Project(created.id, ACCOUNT_ID, 101, "owner/repo", "Example", ""))
-        self.assertEqual(self.repository.get(created.id), replace(original, **replacement.model_dump()))
+        self.assertEqual(self.service.get(created.uid), updated)
+        self.assertEqual(original, Project(created.uid, ACCOUNT_ID, 101, "owner/repo", "Example", ""))
+        self.assertEqual(self.repository.get(created.uid), replace(original, **replacement.model_dump()))
 
     def test_service_delete_removes_only_selected_project(self):
         first = self.service.create(self.input)
         second = self.service.create(self.input.model_copy(update={"github_repository_id":102}))
-        self.assertIsNone(self.service.delete(first.id))
-        self.assertIsNone(self.service.get(first.id))
+        self.assertIsNone(self.service.delete(first.uid))
+        self.assertIsNone(self.service.get(first.uid))
         self.assertEqual(self.service.list(), (second,))
 
     def test_service_missing_update_and_delete_keep_existing_error_behavior(self):
@@ -78,40 +78,40 @@ class SQLiteProjectRepositoryTests(unittest.TestCase):
 
     def test_repository_delete_reports_whether_a_record_existed(self):
         created = self.service.create(self.input)
-        self.assertIs(self.repository.delete(created.id), True)
-        self.assertIs(self.repository.delete(created.id), False)
+        self.assertIs(self.repository.delete(created.uid), True)
+        self.assertIs(self.repository.delete(created.uid), False)
 
     def test_uuid_is_stored_as_canonical_text_and_reconstructed(self):
         project = Project(UUID("ABCD1234-5678-4000-8000-123456789ABC"), ACCOUNT_ID, 101, "owner/repo", "Name", "")
         self.repository.add(project)
         with self.adapter.transaction() as connection:
-            stored_id, storage_type = connection.execute("SELECT id, typeof(id) FROM projects").fetchone()
+            stored_id, storage_type = connection.execute("SELECT uid, typeof(uid) FROM projects").fetchone()
         self.assertEqual(stored_id, "abcd1234-5678-4000-8000-123456789abc")
         self.assertEqual(storage_type, "text")
-        restored = self.repository.get(project.id)
-        self.assertIsInstance(restored.id, UUID)
+        restored = self.repository.get(project.uid)
+        self.assertIsInstance(restored.uid, UUID)
         self.assertEqual(restored, project)
 
     def test_parameters_preserve_quotes_unicode_and_sql_like_text(self):
         values = ProjectCreate(
-            repo_account_id=ACCOUNT_ID, github_repository_id=101, name="Example'); DROP TABLE projects; --",
+            repo_account_uid=ACCOUNT_ID, github_repository_id=101, name="Example'); DROP TABLE projects; --",
             description="  O'Brien\n雪\x00  ",
             github_repository="o'wner/repo",
         )
         created = self.service.create(values)
-        self.assertEqual(self.service.get(created.id), created)
+        self.assertEqual(self.service.get(created.uid), created)
         changed = ProjectUpdate(name="雪 ' ?", description="")
-        updated = self.service.update(created.id, changed)
-        self.assertEqual(self.service.get(created.id), updated)
+        updated = self.service.update(created.uid, changed)
+        self.assertEqual(self.service.get(created.uid), updated)
         self.assertEqual(self.service.list(), (updated,))
-        self.assertIsNone(self.service.delete(created.id))
+        self.assertIsNone(self.service.delete(created.uid))
 
     def test_duplicate_uuid_is_rejected_without_replacing_original(self):
         created = self.service.create(self.input)
-        original = self.repository.get(created.id)
+        original = self.repository.get(created.uid)
         with self.assertRaises(ValueError):
             self.repository.add(replace(original, github_repository_id=102, name="Replacement"))
-        self.assertEqual(self.repository.get(created.id), original)
+        self.assertEqual(self.repository.get(created.uid), original)
         next_project = self.service.create(self.input.model_copy(update={"github_repository_id":102}))
         self.assertCountEqual(self.service.list(), (created, next_project))
 
@@ -123,13 +123,13 @@ class SQLiteProjectRepositoryTests(unittest.TestCase):
     def test_schema_initialization_is_repeatable_and_creates_only_projects(self):
         created = self.service.create(self.input)
         reopened_repository = ProjectDB(adapter=self.adapter)
-        self.assertEqual(reopened_repository.get(created.id), self.repository.get(created.id))
+        self.assertEqual(reopened_repository.get(created.uid), self.repository.get(created.uid))
         with self.adapter.transaction() as connection:
             tables = connection.execute("SELECT name FROM sqlite_master WHERE type = 'table'").fetchall()
             columns = connection.execute("PRAGMA table_info(projects)").fetchall()
         self.assertCountEqual(tables, [("repo_accounts",), ("projects",)])
         self.assertEqual([column[1:3] for column in columns], [
-            ("id", "TEXT"), ("repo_account_id", "TEXT"), ("github_repository_id", "INTEGER"), ("github_repository", "TEXT"), ("name", "TEXT"), ("description", "TEXT")
+            ("uid", "TEXT"), ("repo_account_uid", "TEXT"), ("github_repository_id", "INTEGER"), ("github_repository", "TEXT"), ("name", "TEXT"), ("description", "TEXT")
         ])
 
     def test_sql_failure_rolls_back_all_writes_in_transaction(self):
@@ -137,16 +137,16 @@ class SQLiteProjectRepositoryTests(unittest.TestCase):
         other_id = UUID(int=1)
         with self.assertRaises(sqlite3.IntegrityError):
             with self.adapter.transaction() as connection:
-                connection.execute("UPDATE projects SET name = ? WHERE id = ?", ("Changed", str(created.id)))
+                connection.execute("UPDATE projects SET name = ? WHERE uid = ?", ("Changed", str(created.uid)))
                 connection.execute(
                     "INSERT INTO projects VALUES (?, ?, ?, ?, ?, ?)",
                     (str(other_id), str(ACCOUNT_ID), 102, "owner/other", "Other", ""),
                 )
                 connection.execute(
                     "INSERT INTO projects VALUES (?, ?, ?, ?, ?, ?)",
-                    (str(created.id), str(ACCOUNT_ID), 103, "owner/duplicate", "Duplicate", ""),
+                    (str(created.uid), str(ACCOUNT_ID), 103, "owner/duplicate", "Duplicate", ""),
                 )
-        self.assertEqual(self.service.get(created.id), created)
+        self.assertEqual(self.service.get(created.uid), created)
         self.assertIsNone(self.service.get(other_id))
         self.assertIsInstance(self.service.create(self.input.model_copy(update={"github_repository_id":102})), ProjectModel)
 
@@ -154,18 +154,18 @@ class SQLiteProjectRepositoryTests(unittest.TestCase):
         created = self.service.create(self.input)
         with self.assertRaisesRegex(RuntimeError, "abort"):
             with self.adapter.transaction() as connection:
-                connection.execute("DELETE FROM projects WHERE id = ?", (str(created.id),))
+                connection.execute("DELETE FROM projects WHERE uid = ?", (str(created.uid),))
                 raise RuntimeError("abort")
-        self.assertEqual(self.service.get(created.id), created)
+        self.assertEqual(self.service.get(created.uid), created)
 
     def test_nested_scope_is_rejected_without_committing_outer_writes(self):
         created = self.service.create(self.input)
         with self.assertRaisesRegex(RuntimeError, "Nested"):
             with self.adapter.transaction() as connection:
-                connection.execute("DELETE FROM projects WHERE id = ?", (str(created.id),))
+                connection.execute("DELETE FROM projects WHERE uid = ?", (str(created.uid),))
                 with self.adapter.transaction():
                     self.fail("nested transaction was admitted")
-        self.assertEqual(self.service.get(created.id), created)
+        self.assertEqual(self.service.get(created.uid), created)
 
     def test_read_only_database_propagates_write_failures_without_success(self):
         created = self.service.create(self.input)
@@ -173,8 +173,8 @@ class SQLiteProjectRepositoryTests(unittest.TestCase):
             connection.execute("PRAGMA query_only = ON")
         operations = (
             lambda: self.service.create(self.input),
-            lambda: self.service.update(created.id, ProjectUpdate(name="Example", description="")),
-            lambda: self.service.delete(created.id),
+            lambda: self.service.update(created.uid, ProjectUpdate(name="Example", description="")),
+            lambda: self.service.delete(created.uid),
         )
         for operation in operations:
             with self.subTest(operation=operation), self.assertRaises(sqlite3.OperationalError):
@@ -204,47 +204,47 @@ class SQLiteProjectRepositoryTests(unittest.TestCase):
         created = self.service.create(self.input)
         other = RepoAccount(UUID(int=3), 20, "other", "user")
         RepoAccountDB(self.adapter).add(other)
-        for changes in ({"github_repository": "renamed/repo"}, {"repo_account_id":other.id}):
+        for changes in ({"github_repository": "renamed/repo"}, {"repo_account_uid":other.uid}):
             with self.subTest(changes=changes), self.assertRaises(DuplicateRepositoryError) as raised:
                 self.service.create(self.input.model_copy(update=changes))
             self.assertEqual(raised.exception.github_repository_id, created.github_repository_id)
         # Bypass ProjectDB to prove the database itself owns uniqueness.
         with self.assertRaises(sqlite3.IntegrityError):
             with self.adapter.transaction() as connection:
-                connection.execute("INSERT INTO projects VALUES (?, ?, ?, ?, ?, ?)", (str(UUID(int=9)), str(other.id), 101, "other/name", "Duplicate", ""))
+                connection.execute("INSERT INTO projects VALUES (?, ?, ?, ?, ?, ?)", (str(UUID(int=9)), str(other.uid), 101, "other/name", "Duplicate", ""))
         self.assertEqual(self.service.list(), (created,))
 
     def test_repo_account_fk_is_enabled_and_prevents_orphans_and_parent_deletion(self):
         with self.assertRaises(ProjectRepoAccountNotFoundError) as raised:
-            self.service.create(self.input.model_copy(update={"repo_account_id":UUID(int=9)}))
-        self.assertEqual(raised.exception.repo_account_id, UUID(int=9))
+            self.service.create(self.input.model_copy(update={"repo_account_uid":UUID(int=9)}))
+        self.assertEqual(raised.exception.repo_account_uid, UUID(int=9))
         created = self.service.create(self.input)
         with self.adapter.transaction() as connection:
             self.assertEqual(connection.execute("PRAGMA foreign_keys").fetchone(), (1,))
         with self.assertRaises(sqlite3.IntegrityError):
             with self.adapter.transaction() as connection:
-                connection.execute("DELETE FROM repo_accounts WHERE id = ?", (str(ACCOUNT_ID),))
-        self.assertEqual(self.service.get(created.id), created)
+                connection.execute("DELETE FROM repo_accounts WHERE uid = ?", (str(ACCOUNT_ID),))
+        self.assertEqual(self.service.get(created.uid), created)
 
     def test_reassignment_rejected_atomically_by_save(self):
         created = self.service.create(self.input)
-        original = self.repository.get(created.id)
-        for changes in ({"repo_account_id":UUID(int=3)}, {"github_repository_id":102}, {"github_repository":"owner/renamed"}):
+        original = self.repository.get(created.uid)
+        for changes in ({"repo_account_uid":UUID(int=3)}, {"github_repository_id":102}, {"github_repository":"owner/renamed"}):
             with self.subTest(changes=changes), self.assertRaises(ProjectAssociationError) as raised:
                 self.repository.save(replace(original, name="Rejected", **changes))
-            self.assertEqual(raised.exception.project_id, original.id)
-            self.assertEqual(self.repository.get(original.id), original)
+            self.assertEqual(raised.exception.project_uid, original.uid)
+            self.assertEqual(self.repository.get(original.uid), original)
         for value in (True, 101.0, "101"):
             with self.subTest(value=value), self.assertRaises(ValueError):
                 self.repository.save(replace(original, github_repository_id=value, name="Rejected"))
-        self.assertEqual(self.repository.get(original.id), original)
+        self.assertEqual(self.repository.get(original.uid), original)
 
     def test_numeric_id_constraints_and_exact_signed_64_bit_roundtrip(self):
         for value in (1, 9007199254740993, 2**63-1):
             created = self.service.create(self.input.model_copy(update={"github_repository_id":value}))
-            self.assertEqual(self.repository.get(created.id).github_repository_id, value)
+            self.assertEqual(self.repository.get(created.uid).github_repository_id, value)
             with self.adapter.transaction() as connection:
-                self.assertEqual(connection.execute("SELECT typeof(github_repository_id) FROM projects WHERE id = ?", (str(created.id),)).fetchone(), ("integer",))
+                self.assertEqual(connection.execute("SELECT typeof(github_repository_id) FROM projects WHERE uid = ?", (str(created.uid),)).fetchone(), ("integer",))
         original = Project(UUID(int=100), ACCOUNT_ID, 5, "owner/repo", "Name", "")
         for value in (0, -1, True, 1.0, 1.5, "1", 2**63):
             with self.subTest(value=value), self.assertRaises(ValueError):
@@ -252,7 +252,7 @@ class SQLiteProjectRepositoryTests(unittest.TestCase):
         for value in (0, -1, 1.5, "bad", 1e30, None):
             with self.subTest(sql_value=value), self.assertRaises(sqlite3.IntegrityError):
                 with self.adapter.transaction() as connection:
-                    connection.execute("INSERT INTO projects VALUES (?, ?, ?, ?, ?, ?)", (str(original.id), str(ACCOUNT_ID), value, "owner/raw", "Raw", ""))
+                    connection.execute("INSERT INTO projects VALUES (?, ?, ?, ?, ?, ?)", (str(original.uid), str(ACCOUNT_ID), value, "owner/raw", "Raw", ""))
 
     def test_unrelated_integrity_failure_is_not_duplicate_or_missing_owner(self):
         with self.assertRaises(sqlite3.IntegrityError):
@@ -288,21 +288,21 @@ class SQLiteFilePersistenceTests(unittest.TestCase):
             with closing(SQLiteAdapter(path)) as adapter:
                 provision_owner(adapter)
                 service = ProjectService(repository=ProjectDB(adapter=adapter))
-                first = service.create(repo_account_id=ACCOUNT_ID, github_repository_id=200, name="First", description="", github_repository="owner/repo")
-                second = service.create(repo_account_id=ACCOUNT_ID, github_repository_id=201, name="Second", description="", github_repository="owner/repo")
+                first = service.create(repo_account_uid=ACCOUNT_ID, github_repository_id=200, name="First", description="", github_repository="owner/repo")
+                second = service.create(repo_account_uid=ACCOUNT_ID, github_repository_id=201, name="Second", description="", github_repository="owner/repo")
             with closing(SQLiteAdapter(path)) as adapter:
                 provision_owner(adapter)
                 service = ProjectService(repository=ProjectDB(adapter=adapter))
                 self.assertCountEqual(service.list(), (first, second))
-                updated = service.update(first.id, ProjectUpdate(
+                updated = service.update(first.uid, ProjectUpdate(
                     name="Updated", description="Retained"
                 ))
-                self.assertIsNone(service.delete(second.id))
+                self.assertIsNone(service.delete(second.uid))
             with closing(SQLiteAdapter(path)) as adapter:
                 provision_owner(adapter)
                 service = ProjectService(repository=ProjectDB(adapter=adapter))
-                self.assertEqual(service.get(first.id), updated)
-                self.assertIsNone(service.get(second.id))
+                self.assertEqual(service.get(first.uid), updated)
+                self.assertIsNone(service.get(second.uid))
                 self.assertEqual(service.list(), (updated,))
 
     def test_commit_failure_is_propagated_and_rolled_back(self):
@@ -311,15 +311,15 @@ class SQLiteFilePersistenceTests(unittest.TestCase):
             with closing(SQLiteAdapter(path)) as writer, closing(SQLiteAdapter(path)) as reader:
                 provision_owner(writer)
                 service = ProjectService(repository=ProjectDB(adapter=writer))
-                original = service.create(repo_account_id=ACCOUNT_ID, github_repository_id=202, name="Original", description="", github_repository="owner/repo")
+                original = service.create(repo_account_uid=ACCOUNT_ID, github_repository_id=202, name="Original", description="", github_repository="owner/repo")
                 with writer.transaction() as connection:
                     connection.execute("PRAGMA busy_timeout = 0")
                 with reader.transaction() as connection:
                     connection.execute("SELECT * FROM projects").fetchall()
                     with self.assertRaisesRegex(sqlite3.OperationalError, "locked"):
-                        service.create(repo_account_id=ACCOUNT_ID, github_repository_id=203, name="Uncommitted", description="", github_repository="owner/repo")
+                        service.create(repo_account_uid=ACCOUNT_ID, github_repository_id=203, name="Uncommitted", description="", github_repository="owner/repo")
                 self.assertEqual(service.list(), (original,))
-                created = service.create(repo_account_id=ACCOUNT_ID, github_repository_id=204, name="After rollback", description="", github_repository="owner/repo")
+                created = service.create(repo_account_uid=ACCOUNT_ID, github_repository_id=204, name="After rollback", description="", github_repository="owner/repo")
                 self.assertCountEqual(service.list(), (original, created))
 
     def test_invalid_database_path_surfaces_connection_failure(self):

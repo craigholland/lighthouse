@@ -18,7 +18,7 @@ beforeEach(() => {
   vi.mocked(listProjects).mockResolvedValue([alpha]);
   vi.mocked(getProject).mockResolvedValue(alpha);
   vi.mocked(listRepoAccounts).mockResolvedValue([personal, organization]);
-  vi.mocked(getRepoAccount).mockImplementation(async id => id === personal.id ? personal : organization);
+  vi.mocked(getRepoAccount).mockImplementation(async id => id === personal.uid ? personal : organization);
   vi.mocked(githubConfiguration).mockResolvedValue(unconfigured);
 });
 afterEach(() => vi.unstubAllGlobals());
@@ -54,9 +54,9 @@ describe('stored Repo Accounts', () => {
     await openAccounts(user);
     await user.click(await screen.findByRole('button', { name: personal.label }));
     expect(await screen.findByRole('heading', { name: personal.label })).toBeVisible();
-    expect(getRepoAccount).toHaveBeenCalledWith(personal.id, expect.any(AbortSignal));
+    expect(getRepoAccount).toHaveBeenCalledWith(personal.uid, expect.any(AbortSignal));
     const main = screen.getByRole('main');
-    for (const value of [personal.login, personal.github_id, personal.id, 'Individual']) expect(within(main).getByText(value)).toBeVisible();
+    for (const value of [personal.login, personal.github_id, personal.uid, 'Individual']) expect(within(main).getByText(value)).toBeVisible();
     expect(within(main).getByText(/does not establish active GitHub authorization/)).toBeVisible();
     expect(within(main).queryByText(/^(Connected|Verified|Authorized)$/i)).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: personal.label })).toHaveAttribute('aria-current', 'page');
@@ -65,7 +65,7 @@ describe('stored Repo Accounts', () => {
     expect(await screen.findByRole('heading', { name: organization.login })).toBeVisible();
     expect(within(main).getByText('Organization')).toBeVisible();
     expect(within(main).getByText(organization.github_id)).toBeVisible();
-    expect(within(main).queryByText(personal.id)).not.toBeInTheDocument();
+    expect(within(main).queryByText(personal.uid)).not.toBeInTheDocument();
   });
 
   it('shows a truthful empty state only after a successful empty list', async () => {

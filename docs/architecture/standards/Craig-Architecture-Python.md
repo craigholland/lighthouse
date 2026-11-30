@@ -48,6 +48,16 @@ Treat circular imports as a structural warning. Consider moving a shared concept
 
 ## State and Error Behavior
 
+Persistent native record identities use `uid: uuid.UUID`, with foreign keys named
+`<entity>_uid` and native UUID values. Generate each new record's independent UUID
+through application-owned `uuid4()` creation; retain it through ordinary updates
+and association metadata replacement. The [Record Identity Standard](Craig-Architecture.md#record-identity-standard)
+applies equally to entities and one-to-one/association records. Preserve existing
+UUID values during naming migrations. External IDs keep their native semantic
+types; temporary observations and credential references do not acquire record
+UUIDs merely because their representations carry identifiers. Project bindings
+own concrete database representation and upgrade policy.
+
 Express state transitions, allowed operations, failure outcomes, and units clearly. Keep source state distinct from cached observations or persisted representations. Define deterministic ordering, rounding, time inputs, and random-state ownership where reproducibility requires them.
 
 Use explicit results or exceptions appropriate to the layer. Translate provider and persistence failures at their boundaries rather than exposing SDK-specific errors as core vocabulary.

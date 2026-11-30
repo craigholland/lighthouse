@@ -8,7 +8,7 @@ export interface AuthorizationState {
   expires_in: number; next_poll_in: number; can_save: boolean;
   authorized_user: { id: string; login: string } | null; installation_url: string;
 }
-export interface Candidate { candidate_id: string; login: string; account_type: 'user' | 'organization'; account_id: string | null }
+export interface Candidate { candidate_id: string; login: string; account_type: 'user' | 'organization'; repo_account_uid: string | null }
 export interface AuthorizationCheck { state: 'completed' | 'attention' | 'not_checked' | 'unavailable'; message: string; checked_at: number | null }
 export interface RegistrationResult { account: RepoAccount; already_registered: boolean; authorization: AuthorizationCheck; warning: string }
 export class GithubApiError extends Error {
@@ -75,7 +75,7 @@ export async function eligibleAccounts(attempt: string, refresh = false, signal?
   if (!Array.isArray(data.candidates)) throw new GithubApiError(502, 'The backend candidate list is invalid.');
   return data.candidates.map(value => {
     const row = object(value);
-    if (typeof row.candidate_id !== 'string' || !/^[A-Za-z0-9_-]{32}$/.test(row.candidate_id) || typeof row.login !== 'string' || (row.account_type !== 'user' && row.account_type !== 'organization') || (row.account_id !== null && typeof row.account_id !== 'string')) throw new GithubApiError(502, 'The backend candidate list is invalid.');
+    if (typeof row.candidate_id !== 'string' || !/^[A-Za-z0-9_-]{32}$/.test(row.candidate_id) || typeof row.login !== 'string' || (row.account_type !== 'user' && row.account_type !== 'organization') || (row.repo_account_uid !== null && typeof row.repo_account_uid !== 'string')) throw new GithubApiError(502, 'The backend candidate list is invalid.');
     return row as unknown as Candidate;
   });
 }

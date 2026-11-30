@@ -21,8 +21,8 @@ change permissions, or require an App private key or client secret.
 3. Use only repository **Metadata: read** (GitHub's baseline metadata access).
    No additional account/user permissions or webhook subscriptions are needed
    for this increment. Do not request Issues, Pull Requests, Contents write,
-   Administration or other unnecessary permissions. No repository browser or
-   mutation is implemented.
+   Administration or other unnecessary permissions. Backend repository discovery
+   uses this same Metadata access; repository mutation is not implemented.
 4. Copy the public **client ID** and URL-friendly **App slug** from the same App.
    The client ID is not the numeric App ID. Set these only in the backend's local
    environment, never in tracked deployment values:
@@ -84,7 +84,9 @@ Remove-Item Env:LIGHTHOUSE_DATABASE
 if ($provisionExitCode -ne 0) { throw "Authorization schema initialization failed" }
 ```
 
-The repeatable CREATE TABLE does not rebuild Projects, rewrite account metadata,
+For an older complete schema graph, use the [consolidated upgrade](database-upgrade.md)
+instead; current-table provisioning is not a migration. The repeatable CREATE TABLE
+does not rebuild Projects, rewrite account metadata,
 change journal mode or seed data. It requires the existing account table and
 does not repair an incompatible schema. API startup, reads and registration do
 not initialize tables. Registration uses the shared SQLiteAdapter's opt-in
@@ -96,7 +98,8 @@ initialization and same-thread open/use/close.
 
 | Field | Meaning |
 | --- | --- |
-| `account_id` | Local Repo Account UUID, one binding per account. |
+| `uid` | Independent immutable binding-record UUID, retained across reconnect and refresh. |
+| `repo_account_uid` | Unique local Repo Account relationship, one binding per account. |
 | `github_user_id` | Verified authorizing user's stable numeric ID. |
 | `github_app_id`, `client_id` | Verified App identity; client ID is public. |
 | `installation_id` | Verified installation permitting owner access. |
@@ -108,7 +111,8 @@ No device code, access token or refresh token is stored in SQLite, RepoAccount
 metadata or public Pydantic/API responses. Backend-only native authorization
 values in `domain/github/authorization.py` carry temporary/protected credentials;
 their secret fields retain `repr=False` and must never be logged or exposed through
-generic serialization. RepoAccount fields, service behavior and Protocol signatures remain unchanged.
+generic serialization. Local record identities use uid UUIDs and repo_account_uid
+relationships; externally assigned provider identities retain their semantic names.
 The shared SQLiteAdapter now enables/verifies foreign keys before transactions,
 including this existing binding relationship; see [Project persistence](projects.md#current-schema-and-foreign-keys).
 
@@ -177,6 +181,8 @@ New operations are local to the configured loopback API:
 | POST `/api/github/authorizations/{attempt}/candidates/refresh` | Explicit provider refresh, invalidating previous candidates. |
 | POST `/api/github/authorizations/{attempt}/registration` | One opaque candidate ID and optional label only. |
 | POST `/api/repo-accounts/{UUID}/authorization/check` | Explicit current check/secure refresh if needed. |
+| POST `/api/repo-accounts/{UUID}/repositories` | Current owner-scoped eligible repository observations; may refresh credentials. |
+| POST `/api/projects` | Fresh verified repository registration through ProjectService. |
 
 The host allowlist and exact existing Vite/Tauri origins remain. Every protected
 read/provider-changing action requires the process CSRF header. Mutations also
@@ -197,9 +203,11 @@ Polling/discovery errors are distinct from successful empty installation results
 
 Cancellation clears retained attempt state and rejects late evidence; it cannot
 interrupt a provider call already running on a worker. Provider requests use
-socket timeouts, response/page caps and a nominal 45-second discovery check before
-each page. These are not hard end-to-end deadlines: the final response is not
-followed by another elapsed-budget check. Metadata, bindings and protected tokens
+socket timeouts, response/page caps and nominal 45-second elapsed budgets.
+Installation discovery retains its older before-page checks; repository discovery
+additionally checks after the final response and complete application classification.
+These cannot interrupt blocking I/O or establish hard execution deadlines.
+Metadata, bindings and protected tokens
 persist independently across restart; they have no joint atomic commit or automatic
 crash reconciliation. In-flight attempts, replay results and CSRF are process-local
 and provide no restart/multi-worker continuity. Stronger timing, durable coordination
@@ -211,7 +219,11 @@ SQLite and translates transport. No generic OAuth, identity or credential framew
 is introduced. HTTP calls use fixed HTTPS hosts, no redirects, bounded response
 size/time, paginated installations and explicit rate-limit backoff. Candidate
 owners come only from accessible installations for the verified App; foreign or
-suspended installations are excluded. Repository browsing is deferred.
+suspended installations are excluded. `AccountAuthorizationService` owns reusable
+current access and guarded refresh; `RepoAccountRegistrationService` receives its
+device-attempt service and protected store explicitly. No service is a provider/
+credential container. The [repository registration guide](repository-registration.md)
+documents observation/Save operations and lossless external-ID transport.
 
 ## Verification and evidence limits
 
@@ -263,10 +275,11 @@ with a synthetic provider. They do not establish hosted GitHub compatibility or
 successful live authorization. The separately Owner-confirmed live result above
 is distinct from this earlier fixture evidence and does not authorize new exercises.
 
-The increment does not add Project creation/repository selection, Issues/PRs,
+The frontend does not add Project creation/repository selection; the backend
+supports those protected workflows for Pass 3. Issues/PRs,
 repository mutation, agents/roles/messaging, another provider, general user login,
 App private-key/installation-token management, automatic installation, account
-editing/deletion, background synchronization or desktop packaging.
+editing/deletion, background synchronization and desktop packaging remain deferred.
 
 ## Provider and platform references
 

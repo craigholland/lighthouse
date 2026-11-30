@@ -6,19 +6,19 @@ import type { AuthorizationCheck } from '../api/github';
 
 type State = { status: 'loading' } | { status: 'ready'; account: RepoAccount } | { status: 'error'; error: Error };
 
-export function RepoAccountDetails({ id, initialAuthorization, reconnect }: { id: string; initialAuthorization?: AuthorizationCheck; reconnect: () => void }) {
+export function RepoAccountDetails({ uid, initialAuthorization, reconnect }: { uid: string; initialAuthorization?: AuthorizationCheck; reconnect: () => void }) {
   const [state, setState] = useState<State>({ status: 'loading' });
   const [attempt, retry] = useState(0);
   useEffect(() => {
     const controller = new AbortController();
     setState({ status: 'loading' });
-    getRepoAccount(id, controller.signal).then(account => {
+    getRepoAccount(uid, controller.signal).then(account => {
       if (!controller.signal.aborted) setState({ status: 'ready', account });
     }).catch(error => {
       if (!controller.signal.aborted) setState({ status: 'error', error });
     });
     return () => controller.abort();
-  }, [id, attempt]);
+  }, [uid, attempt]);
 
   if (state.status === 'loading') return <StatePanel title="Loading Repo Account…">Retrieving stored account information.</StatePanel>;
   if (state.status === 'error') return <StatePanel title={state.error instanceof RepoAccountApiError && state.error.kind === 'not-found' ? 'Repo Account not found' : 'Unable to load Repo Account'} action={() => retry(value => value + 1)}>{state.error.message}</StatePanel>;
@@ -34,8 +34,8 @@ export function RepoAccountDetails({ id, initialAuthorization, reconnect }: { id
       <div><dt className="field-label">GITHUB LOGIN</dt><dd className="mt-3 break-words text-sm">{account.login}</dd></div>
       <div><dt className="field-label">ACCOUNT TYPE</dt><dd className="mt-3 text-sm">{account.account_type === 'user' ? 'Individual' : 'Organization'}</dd></div>
       <div><dt className="field-label">GITHUB NUMERIC ACCOUNT ID</dt><dd className="mt-3 break-all font-mono text-xs leading-6">{account.github_id}</dd></div>
-      <div><dt className="field-label">LIGHTHOUSE RECORD UUID</dt><dd className="mt-3 break-all font-mono text-xs leading-6">{account.id}</dd></div>
+      <div><dt className="field-label">LIGHTHOUSE RECORD UUID</dt><dd className="mt-3 break-all font-mono text-xs leading-6">{account.uid}</dd></div>
     </dl>
-    <AuthorizationPanel id={id} initial={initialAuthorization} reconnect={reconnect} />
+    <AuthorizationPanel uid={uid} initial={initialAuthorization} reconnect={reconnect} />
   </article>;
 }

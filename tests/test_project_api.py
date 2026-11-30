@@ -27,7 +27,7 @@ class ProjectApiTests(unittest.TestCase):
         with closing(SQLiteAdapter(self.path)) as adapter:
             provision_owner(adapter)
             service = ProjectService(ProjectDB(adapter))
-            self.project = service.create(repo_account_id=ACCOUNT_ID, github_repository_id=9007199254740993, name="Lighthouse", description="Persistent description", github_repository="owner/repo")
+            self.project = service.create(repo_account_uid=ACCOUNT_ID, github_repository_id=9007199254740993, name="Lighthouse", description="Persistent description", github_repository="owner/repo")
         self.client = TestClient(create_app(self.path), base_url="http://127.0.0.1")
         self.addCleanup(self.client.close)
 
@@ -38,22 +38,22 @@ class ProjectApiTests(unittest.TestCase):
         self.assertEqual(response.headers["cache-control"], "no-store")
 
     def test_get_by_uuid_returns_persisted_attributes(self):
-        response = self.client.get(f"/api/projects/{self.project.id}")
+        response = self.client.get(f"/api/projects/{self.project.uid}")
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json(), self.project.model_dump(mode="json"))
 
     def test_additive_association_fields_preserve_exact_numeric_identity(self):
-        response = self.client.get(f"/api/projects/{self.project.id}")
-        self.assertEqual(response.json()["repo_account_id"], str(ACCOUNT_ID))
-        self.assertEqual(response.json()["github_repository_id"], 9007199254740993)
-        self.assertIn('"github_repository_id":9007199254740993', response.text)
+        response = self.client.get(f"/api/projects/{self.project.uid}")
+        self.assertEqual(response.json()["repo_account_uid"], str(ACCOUNT_ID))
+        self.assertEqual(response.json()["github_repository_id"], "9007199254740993")
+        self.assertIn('"github_repository_id":"9007199254740993"', response.text)
 
     def test_not_null_project_uuid_is_enforced_by_sqlite(self):
         with closing(SQLiteAdapter(self.path)) as adapter:
             with self.assertRaises(sqlite3.IntegrityError):
                 with adapter.transaction() as connection:
-                    connection.execute("UPDATE projects SET id = NULL")
-        self.assertEqual(self.client.get(f"/api/projects/{self.project.id}").status_code, 200)
+                    connection.execute("UPDATE projects SET uid = NULL")
+        self.assertEqual(self.client.get(f"/api/projects/{self.project.uid}").status_code, 200)
 
     def test_missing_project_is_404(self):
         response = self.client.get(f"/api/projects/{UUID(int=1)}")
@@ -65,13 +65,13 @@ class ProjectApiTests(unittest.TestCase):
 
     def test_empty_initialized_database_is_an_empty_list(self):
         with closing(SQLiteAdapter(self.path)) as adapter:
-            ProjectDB(adapter).delete(self.project.id)
+            ProjectDB(adapter).delete(self.project.uid)
         response = self.client.get("/api/projects")
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json(), [])
 
     def assert_database_error(self, client):
-        for route in ("/api/projects", f"/api/projects/{self.project.id}"):
+        for route in ("/api/projects", f"/api/projects/{self.project.uid}"):
             with self.subTest(route=route):
                 response = client.get(route)
                 self.assertEqual(response.status_code, 503)
@@ -103,10 +103,10 @@ class ProjectApiTests(unittest.TestCase):
     def test_invalid_stored_uuid_is_a_sanitized_database_error(self):
         with closing(SQLiteAdapter(self.path)) as adapter:
             with adapter.transaction() as connection:
-                connection.execute("UPDATE projects SET id = ?", ("broken-id",))
+                connection.execute("UPDATE projects SET uid = ?", ("broken-uid",))
         response = self.client.get("/api/projects")
         self.assertEqual(response.status_code, 503)
-        self.assertNotIn("broken-id", response.text)
+        self.assertNotIn("broken-uid", response.text)
 
     def test_non_text_stored_uuid_types_are_sanitized_database_errors(self):
         for value in (b"not-a-uuid", 42, 1.5):
@@ -114,7 +114,7 @@ class ProjectApiTests(unittest.TestCase):
                 with closing(SQLiteAdapter(self.path)) as adapter:
                     repository = ProjectDB(adapter)
                     with adapter.transaction() as connection:
-                        connection.execute("UPDATE projects SET id = ?", (value,))
+                        connection.execute("UPDATE projects SET uid = ?", (value,))
                     with self.assertRaises(sqlite3.DataError):
                         repository.list()
                 response = self.client.get("/api/projects")
@@ -143,7 +143,7 @@ class ProjectApiTests(unittest.TestCase):
             with closing(SQLiteAdapter(path)) as adapter:
                 provision_owner(adapter)
                 project = ProjectService(ProjectDB(adapter)).create(
-                    repo_account_id=ACCOUNT_ID, github_repository_id=101,
+                    repo_account_uid=ACCOUNT_ID, github_repository_id=101,
                     name="WAL project", description="", github_repository="owner/repo"
                 )
         self.assertFalse(Path(str(path) + "-wal").exists())
@@ -157,10 +157,10 @@ class ProjectApiTests(unittest.TestCase):
             with closing(SQLiteAdapter(path)) as adapter:
                 provision_owner(adapter)
                 project = ProjectService(ProjectDB(adapter)).create(
-                    repo_account_id=ACCOUNT_ID, github_repository_id=101,
+                    repo_account_uid=ACCOUNT_ID, github_repository_id=101,
                     name="Committed in WAL", description="Before WAL commit", github_repository="owner/repo"
                 )
-            writer.execute("UPDATE projects SET description = ? WHERE id = ?", ("Uncheckpointed content", str(project.id)))
+            writer.execute("UPDATE projects SET description = ? WHERE uid = ?", ("Uncheckpointed content", str(project.uid)))
             project = project.model_copy(update={"description": "Uncheckpointed content"})
             self.assertGreater(Path(str(path) + "-wal").stat().st_size, 0)
             self.assert_non_modifying_wal_reads(path, project)
@@ -175,27 +175,28 @@ class ProjectApiTests(unittest.TestCase):
         before = self.path.read_bytes(), self.path.stat().st_mtime_ns
         for _ in range(3):
             self.assertEqual(self.client.get("/api/projects").status_code, 200)
-            self.assertEqual(self.client.get(f"/api/projects/{self.project.id}").status_code, 200)
+            self.assertEqual(self.client.get(f"/api/projects/{self.project.uid}").status_code, 200)
         self.assertEqual((self.path.read_bytes(), self.path.stat().st_mtime_ns), before)
         self.assertEqual(list(self.path.parent.iterdir()), [self.path])
 
     def test_read_only_connection_rejects_actual_writes(self):
         with closing(SQLiteAdapter(self.path, read_only=True)) as adapter:
             repository = ProjectDB(adapter, initialize_schema=False)
-            self.assertEqual(repository.get(self.project.id).id, self.project.id)
+            self.assertEqual(repository.get(self.project.uid).uid, self.project.uid)
             with self.assertRaises(sqlite3.OperationalError):
-                repository.delete(self.project.id)
-        self.assertEqual(self.client.get(f"/api/projects/{self.project.id}").status_code, 200)
+                repository.delete(self.project.uid)
+        self.assertEqual(self.client.get(f"/api/projects/{self.project.uid}").status_code, 200)
 
     def test_read_only_memory_selection_is_rejected(self):
         with self.assertRaises(ValueError):
             SQLiteAdapter(":memory:", read_only=True)
 
-    def test_only_read_endpoints_are_exposed(self):
+    def test_general_project_writes_remain_absent_and_registration_requires_protection(self):
         for method in ("POST", "PUT", "PATCH", "DELETE"):
-            for path in ("/api/projects", f"/api/projects/{self.project.id}"):
+            for path in ("/api/projects", f"/api/projects/{self.project.uid}"):
                 with self.subTest(method=method, path=path):
-                    self.assertEqual(self.client.request(method, path).status_code, 405)
+                    expected = 403 if method == "POST" and path == "/api/projects" else 405
+                    self.assertEqual(self.client.request(method, path).status_code, expected)
         self.assertEqual(self.client.get("/docs").status_code, 404)
 
     def test_local_cors_allowlist_and_host_validation(self):

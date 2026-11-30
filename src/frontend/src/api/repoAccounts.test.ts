@@ -43,7 +43,7 @@ describe('typed read-only Repo Account client', () => {
     await expect(listRepoAccounts(controller.signal)).rejects.toBe(error);
   });
 
-  it.each(['not json', '{}', '[null]', '[{"id":7}]', `[${JSON.stringify(personal)}]`, `[${accountJson(personal).replace('9007199254740993', '0')}]`, `[${accountJson(personal).replace('"user"', '["user"]')}]`])('rejects invalid records instead of fabricating them: %s', async body => {
+  it.each(['not json', '{}', '[null]', '[{"uid":7}]', `[${JSON.stringify(personal)}]`, `[${accountJson(personal).replace('9007199254740993', '0')}]`, `[${accountJson(personal).replace('"user"', '["user"]')}]`])('rejects invalid records instead of fabricating them: %s', async body => {
     vi.stubGlobal('fetch', vi.fn().mockImplementation(async () => new Response(body)));
     await expect(listRepoAccounts()).rejects.toBeInstanceOf(RepoAccountApiError);
     await expect(listRepoAccounts()).rejects.toMatchObject({ kind: 'invalid' });

@@ -5,7 +5,9 @@ from dataclasses import replace
 from uuid import uuid4
 
 from src.backend.services.github_authorization import GithubAuthorizationService
+from src.backend.services.account_authorization import AccountAuthorizationService
 from src.backend.domain.errors.github import CredentialError, FlowError, ProviderError
+from src.backend.domain.repo_account import RepoAccount
 from src.backend.services.models.repo_account import RepoAccountCreate
 from src.backend.services.repo_account_registration import RepoAccountRegistrationService
 from src.backend.services.repo_account_service import RepoAccountService
@@ -17,9 +19,10 @@ class GithubRegistrationTests(unittest.TestCase):
         self.clock, self.store = Clock(), Store()
         self.provider = Provider(self.clock)
         self.auth = GithubAuthorizationService(self.provider, self.store, now=self.clock, timer_factory=Timer)
-        self.registration = RepoAccountRegistrationService(self.auth, now=self.clock)
+        self.registration = RepoAccountRegistrationService(self.auth, self.store, now=self.clock)
+        self.access = AccountAuthorizationService(self.provider, self.store, now=self.clock)
         self.accounts = RepoAccountService(Accounts())
-        self.bindings = Bindings()
+        self.bindings = Bindings(self.accounts)
 
     def authorized(self):
         attempt = self.auth.start()["attempt_id"]
@@ -30,6 +33,23 @@ class GithubRegistrationTests(unittest.TestCase):
     def register(self):
         attempt, candidate = self.authorized()
         return self.registration.register(attempt, candidate, "Personal", self.accounts, self.bindings)
+
+    def test_affected_fakes_reject_duplicate_local_record_identities(self):
+        repository = Accounts()
+        account = RepoAccount(uuid4(), 100, "synthetic", "user")
+        repository.add(account)
+        with self.assertRaises(ValueError):
+            repository.add(replace(account, github_id=200))
+        self.assertEqual(repository.get(account.uid), account)
+        registered = self.register()
+        binding = self.bindings.get(registered.account.uid)
+        other = self.accounts.create(RepoAccountCreate(github_id=300, login="other", account_type="user"))
+        with self.assertRaises(ValueError):
+            self.bindings.save(replace(binding, repo_account_uid=other.uid))
+        self.assertIsNone(self.bindings.get(other.uid))
+        with self.assertRaises(LookupError):
+            self.bindings.save(replace(binding, uid=uuid4(), repo_account_uid=uuid4()))
+        self.assertEqual(self.bindings.get(registered.account.uid), binding)
 
     def test_start_public_state_keeps_private_codes_and_tokens_backend_only(self):
         state = self.auth.start()
@@ -137,20 +157,23 @@ class GithubRegistrationTests(unittest.TestCase):
         self.assertEqual(len(self.accounts.list()), 1)
         self.assertEqual(result.account.github_id, 100)
         self.assertEqual(result.account.label, "Personal")
-        binding = self.bindings.get(result.account.id)
+        binding = self.bindings.get(result.account.uid)
         self.assertEqual((binding.github_user_id, binding.github_app_id, binding.installation_id), (10, 8, 11))
         self.assertEqual(self.store.get(binding.credential_key), self.provider.tokens)
         self.assertNotIn("access_token", result.account.model_dump())
 
     def test_duplicate_identity_reconnects_with_new_ref_without_metadata_overwrite(self):
         first = self.register()
-        old = self.bindings.get(first.account.id)
+        old = self.bindings.get(first.account.uid)
         self.provider.installations = (replace(self.provider.installations[0], login="renamed"),)
         attempt, candidate = self.authorized()
         second = self.registration.register(attempt, candidate, "Different label", self.accounts, self.bindings)
         self.assertTrue(second.already_registered)
         self.assertEqual(first.account, second.account)
-        current = self.bindings.get(first.account.id)
+        current = self.bindings.get(first.account.uid)
+        self.assertEqual(current.uid, old.uid)
+        self.assertNotEqual(current.uid, first.account.uid)
+        self.assertEqual(current.uid.version, 4)
         self.assertNotEqual(old.credential_key, current.credential_key)
         self.assertIsNone(self.store.get(old.credential_key))
         self.assertEqual(len(self.accounts.list()), 1)
@@ -170,8 +193,8 @@ class GithubRegistrationTests(unittest.TestCase):
         with self.assertRaises(FlowError) as error:
             self.registration.register(attempt, candidate, "", self.accounts, self.bindings)
         self.assertEqual(error.exception.code, "metadata_conflict")
-        self.assertEqual(self.accounts.get(original.id), original)
-        self.assertIsNone(self.bindings.get(original.id))
+        self.assertEqual(self.accounts.get(original.uid), original)
+        self.assertIsNone(self.bindings.get(original.uid))
         self.assertEqual(self.store.records, {})
 
     def test_forged_cross_attempt_expired_and_changed_provider_evidence_rejected(self):
@@ -200,7 +223,7 @@ class GithubRegistrationTests(unittest.TestCase):
         with self.assertRaises(OSError): self.registration.register(attempt, candidate, "", self.accounts, self.bindings)
         self.assertEqual(len(self.accounts.list()), 1)
         self.assertEqual(self.store.records, {})
-        self.assertEqual(self.registration.check(self.accounts.list()[0].id, self.accounts, self.bindings)["state"], "not_checked")
+        self.assertEqual(self.access.check(self.accounts.list()[0].uid, self.accounts, self.bindings)["state"], "not_checked")
         self.bindings.fail_save = False
         result = self.registration.register(attempt, candidate, "", self.accounts, self.bindings)
         self.assertTrue(result.already_registered)
@@ -208,17 +231,17 @@ class GithubRegistrationTests(unittest.TestCase):
 
     def test_failed_reconnection_preserves_previous_binding_and_secret(self):
         first = self.register()
-        previous = self.bindings.get(first.account.id)
+        previous = self.bindings.get(first.account.uid)
         self.bindings.fail_save = True
         attempt, candidate = self.authorized()
         with self.assertRaises(OSError): self.registration.register(attempt, candidate, "", self.accounts, self.bindings)
-        self.assertEqual(self.bindings.get(first.account.id), previous)
+        self.assertEqual(self.bindings.get(first.account.uid), previous)
         self.assertEqual(list(self.store.records), [previous.credential_key])
 
     def test_lost_binding_ack_is_recovered_by_actual_readback(self):
         self.bindings.lost_ack = True
         result = self.register()
-        self.assertEqual(self.registration.check(result.account.id, self.accounts, self.bindings)["state"], "completed")
+        self.assertEqual(self.access.check(result.account.uid, self.accounts, self.bindings)["state"], "completed")
 
     def test_unknown_binding_outcome_freezes_attempt_and_cannot_share_refresh_pair_with_another_owner(self):
         attempt, candidate = self.authorized()
@@ -241,42 +264,42 @@ class GithubRegistrationTests(unittest.TestCase):
 
     def test_missing_revoked_expired_and_unavailable_authorization_states(self):
         result = self.register()
-        binding = self.bindings.get(result.account.id)
-        self.assertEqual(self.registration.check(result.account.id, self.accounts, self.bindings)["state"], "completed")
+        binding = self.bindings.get(result.account.uid)
+        self.assertEqual(self.access.check(result.account.uid, self.accounts, self.bindings)["state"], "completed")
         self.provider.user_error = ProviderError("unavailable")
-        self.assertEqual(self.registration.check(result.account.id, self.accounts, self.bindings)["state"], "unavailable")
+        self.assertEqual(self.access.check(result.account.uid, self.accounts, self.bindings)["state"], "unavailable")
         self.provider.user_error = ProviderError("revoked")
-        self.assertEqual(self.registration.check(result.account.id, self.accounts, self.bindings)["state"], "attention")
+        self.assertEqual(self.access.check(result.account.uid, self.accounts, self.bindings)["state"], "attention")
         self.provider.user_error = None
         self.store.records[binding.credential_key] = replace(self.provider.tokens, refresh_expires_at=self.clock() - 1)
-        self.assertEqual(self.registration.check(result.account.id, self.accounts, self.bindings)["state"], "attention")
+        self.assertEqual(self.access.check(result.account.uid, self.accounts, self.bindings)["state"], "attention")
         self.store.records.clear()
-        self.assertEqual(self.registration.check(result.account.id, self.accounts, self.bindings)["state"], "attention")
+        self.assertEqual(self.access.check(result.account.uid, self.accounts, self.bindings)["state"], "attention")
 
     def test_refresh_rotation_is_secured_before_success(self):
         result = self.register()
-        binding = self.bindings.get(result.account.id)
+        binding = self.bindings.get(result.account.uid)
         self.store.records[binding.credential_key] = replace(self.provider.tokens, expires_at=self.clock() - 1)
-        state = self.registration.check(result.account.id, self.accounts, self.bindings)
+        state = self.access.check(result.account.uid, self.accounts, self.bindings)
         self.assertEqual(state["state"], "completed")
         self.assertEqual(self.provider.refreshes, 1)
         self.assertEqual(self.store.get(binding.credential_key).refresh_token, "fixture-rotated-refresh")
-        self.assertEqual(self.bindings.get(result.account.id).refresh_state, "ready")
+        self.assertEqual(self.bindings.get(result.account.uid).refresh_state, "ready")
 
     def test_failed_rotation_requires_reconnect_and_does_not_retry_old_refresh_pair(self):
         result = self.register()
-        binding = self.bindings.get(result.account.id)
+        binding = self.bindings.get(result.account.uid)
         self.store.records[binding.credential_key] = replace(self.provider.tokens, expires_at=self.clock() - 1)
         self.store.fail_put = True
-        self.assertEqual(self.registration.check(result.account.id, self.accounts, self.bindings)["state"], "attention")
-        self.assertEqual(self.bindings.get(result.account.id).refresh_state, "attention")
+        self.assertEqual(self.access.check(result.account.uid, self.accounts, self.bindings)["state"], "attention")
+        self.assertEqual(self.bindings.get(result.account.uid).refresh_state, "attention")
         self.store.fail_put = False
-        self.registration.check(result.account.id, self.accounts, self.bindings)
+        self.access.check(result.account.uid, self.accounts, self.bindings)
         self.assertEqual(self.provider.refreshes, 1)
 
     def test_refresh_claim_rereads_a_pair_rotated_by_another_process(self):
         result = self.register()
-        binding = self.bindings.get(result.account.id)
+        binding = self.bindings.get(result.account.uid)
         self.store.records[binding.credential_key] = replace(self.provider.tokens, expires_at=self.clock() - 1)
         original_get = self.store.get
         first = True
@@ -288,24 +311,23 @@ class GithubRegistrationTests(unittest.TestCase):
                 self.store.records[key] = replace(self.provider.tokens, refresh_token="fixture-another-process-rotation")
             return value
         self.store.get = racing_get
-        self.assertEqual(self.registration.check(result.account.id, self.accounts, self.bindings)["state"], "completed")
+        self.assertEqual(self.access.check(result.account.uid, self.accounts, self.bindings)["state"], "completed")
         self.assertEqual(self.provider.refreshes, 0)
-        self.assertEqual(self.bindings.get(result.account.id).refresh_state, "ready")
+        self.assertEqual(self.bindings.get(result.account.uid).refresh_state, "ready")
 
     def test_late_refresh_cannot_overwrite_new_reconnection_binding(self):
         result = self.register()
-        old = self.bindings.get(result.account.id)
+        old = self.bindings.get(result.account.uid)
         self.store.records[old.credential_key] = replace(self.provider.tokens, expires_at=self.clock() - 1)
         replacement = replace(old, credential_key=str(uuid4()))
         self.provider.on_refresh = lambda: self.bindings.save(replacement)
-        self.assertEqual(self.registration.check(result.account.id, self.accounts, self.bindings)["state"], "attention")
-        self.assertEqual(self.bindings.get(result.account.id), replacement)
+        self.assertEqual(self.access.check(result.account.uid, self.accounts, self.bindings)["state"], "attention")
+        self.assertEqual(self.bindings.get(result.account.uid), replacement)
         self.assertIsNone(self.store.get(old.credential_key))
 
     def test_unconfigured_or_unavailable_credential_store_cannot_start(self):
-        self.auth.provider = None
-        with self.assertRaises(FlowError): self.auth.start()
-        self.auth.provider = self.provider
+        unconfigured = GithubAuthorizationService(None, self.store, now=self.clock, timer_factory=Timer)
+        with self.assertRaises(FlowError): unconfigured.start()
         self.store.available = False
         with self.assertRaises(FlowError): self.auth.start()
 

@@ -33,7 +33,7 @@ describe('typed read-only Project API client', () => {
     await expect(listProjects()).rejects.toMatchObject({ kind: 'unavailable' });
   });
 
-  it.each(['not json', '{}', '[{"id":7}]'])('rejects an invalid response: %s', async response => {
+  it.each(['not json', '{}', '[{"uid":7}]'])('rejects an invalid response: %s', async response => {
     vi.stubGlobal('fetch', vi.fn().mockImplementation(async () => new Response(response)));
     await expect(listProjects()).rejects.toBeInstanceOf(ProjectApiError);
     await expect(listProjects()).rejects.toMatchObject({ kind: 'invalid' });
@@ -45,6 +45,16 @@ describe('typed read-only Project API client', () => {
     const error = new DOMException('Aborted', 'AbortError');
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(error));
     await expect(listProjects(controller.signal)).rejects.toBe(error);
+  });
+
+  it.each(['9007199254740993', '9223372036854775807'])('retains exact decimal repository identity %s', async github_repository_id => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({ ...alpha, github_repository_id }))));
+    expect((await getProject(alpha.uid)).github_repository_id).toBe(github_repository_id);
+  });
+
+  it.each([9007199254740992, true, '0', '01', '-1', '1.0', '1e3', '9223372036854775808', ' 1', '1\n'])('rejects noncanonical or lossy repository identity %s', async github_repository_id => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({ ...alpha, github_repository_id }))));
+    await expect(getProject(alpha.uid)).rejects.toMatchObject({ kind: 'invalid' });
   });
 
   it('builds only GitHub URLs and rejects non owner/repository shapes', () => {

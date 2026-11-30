@@ -1,5 +1,5 @@
 export interface RepoAccount {
-  id: string;
+  uid: string;
   // Decimal text preserves the API's integer token beyond JavaScript's safe range.
   github_id: string;
   login: string;
@@ -50,7 +50,7 @@ export function parseRepoAccountJson(text: string): unknown {
 export function repoAccount(value: unknown): RepoAccount {
   if (typeof value !== 'object' || value === null) throw invalid();
   const row = value as Record<string, unknown>;
-  if (!['id', 'login', 'label'].every(key => typeof row[key] === 'string') ||
+  if (!['uid', 'login', 'label'].every(key => typeof row[key] === 'string') ||
       typeof row.github_id !== 'string' || !/^[1-9]\d*$/.test(row.github_id) ||
       (row.account_type !== 'user' && row.account_type !== 'organization')) throw invalid();
   return row as unknown as RepoAccount;
@@ -62,6 +62,6 @@ export async function listRepoAccounts(signal?: AbortSignal): Promise<RepoAccoun
   return result.map(repoAccount);
 }
 
-export async function getRepoAccount(id: string, signal?: AbortSignal): Promise<RepoAccount> {
-  return repoAccount(await request(`/repo-accounts/${encodeURIComponent(id)}`, signal));
+export async function getRepoAccount(uid: string, signal?: AbortSignal): Promise<RepoAccount> {
+  return repoAccount(await request(`/repo-accounts/${encodeURIComponent(uid)}`, signal));
 }

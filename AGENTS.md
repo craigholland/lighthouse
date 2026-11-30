@@ -65,9 +65,13 @@
   authorization responses, finite attempts, cancellation and safe refresh claims.
   No live credentials/installations/App settings may be changed without explicit
   Owner authorization. Synthetic fixtures are not live authorization evidence.
-- Add Project Pass 1 authorizes domain/service/persistence foundation and isolated
-  replacement verification only. Do not replace the live database or access protected
-  credentials for this task. Pass 2 discovery and Pass 3 UI need further direction.
+- Follow the mandatory Record Identity Standard: each persistent record has an
+  independent immutable uid UUID, with <entity>_uid foreign keys. Preserve external
+  and transient identifiers; no identity aliases. The [consolidated upgrade](docs/development/database-upgrade.md)
+  preserves owner UUIDs, protected references and binding identities; it never runs
+  automatically. Pass 2 permits standardized identities, authorized discovery and
+  protected backend Project registration. Do not upgrade the live DB or perform live
+  GitHub/credential exercises. Add Project UI remains reserved for Pass 3.
 - Directory scaffolding grants no further approval. Repository selection/creation,
   Issues/PR integration, agents, messaging, orchestration, sidecars, installers and
   successor work remain unapproved. Archived decisions do not apply automatically.

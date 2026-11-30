@@ -5,7 +5,7 @@ Pydantic validation is local representation validation, not a GitHub lookup.
 
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_serializer, field_validator
 
 
 class ProjectUpdate(BaseModel):
@@ -48,7 +48,7 @@ class ProjectCreate(ProjectUpdate):
     fractional and string-coerced numeric IDs are rejected without precision loss.
     """
 
-    repo_account_id: UUID
+    repo_account_uid: UUID
     github_repository_id: int = Field(strict=True, gt=0, le=2**63 - 1)
     github_repository: str = Field(strict=True)
 
@@ -76,9 +76,14 @@ class ProjectModel(ProjectCreate):
     Attribute-based validation accepts native Project objects. The ID is local
     identity, not a GitHub identifier; inherited strict input rules still apply.
     Repository IDs remain Python integers, including values above JavaScript's
-    safe integer range; frontend consumption of those IDs is deferred.
+    safe integer range; JSON alone uses canonical decimal strings.
     """
 
     model_config = ConfigDict(from_attributes=True)
 
-    id: UUID
+    uid: UUID
+
+    @field_serializer("github_repository_id", when_used="json")
+    def serialize_repository_id(self, value: int) -> str:
+        """Preserve exact external identity across JSON and JavaScript boundaries."""
+        return str(value)

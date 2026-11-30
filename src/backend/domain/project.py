@@ -9,8 +9,8 @@ class Project:
     """One GitHub repository registered as an immutable Lighthouse Project value.
 
     Attributes:
-        id: Permanent local UUID, independent of GitHub identity.
-        repo_account_id: Registered owner's local UUID; permanent for this Project.
+        uid: Permanent local UUID, independent of GitHub identity.
+        repo_account_uid: Registered owner's local UUID; permanent for this Project.
         github_repository_id: Stable numeric GitHub identity; permanent and globally
             unique among registered Projects, regardless of repository renames.
         github_repository: Last known GitHub-owned owner/repository full name.
@@ -24,8 +24,8 @@ class Project:
     provider synchronization or repository reassignment operation exists yet.
     """
 
-    id: UUID
-    repo_account_id: UUID
+    uid: UUID
+    repo_account_uid: UUID
     github_repository_id: int
     github_repository: str
     name: str

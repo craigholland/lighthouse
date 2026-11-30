@@ -32,7 +32,7 @@ class RepoAccountDB:
             with adapter.transaction() as connection:
                 connection.execute(
                     """CREATE TABLE IF NOT EXISTS repo_accounts (
-                        id TEXT PRIMARY KEY,
+                        uid TEXT PRIMARY KEY NOT NULL,
                         github_id INTEGER NOT NULL UNIQUE,
                         login TEXT NOT NULL,
                         account_type TEXT NOT NULL
@@ -52,11 +52,11 @@ class RepoAccountDB:
         """
         with self._adapter.transaction() as connection:
             connection.execute(
-                "INSERT INTO repo_accounts (id, github_id, login, account_type, label) VALUES (?, ?, ?, ?, ?)",
-                (str(account.id), account.github_id, account.login, account.account_type, account.label),
+                "INSERT INTO repo_accounts (uid, github_id, login, account_type, label) VALUES (?, ?, ?, ?, ?)",
+                (str(account.uid), account.github_id, account.login, account.account_type, account.label),
             )
 
-    def get(self, account_id: UUID) -> RepoAccount | None:
+    def get(self, repo_account_uid: UUID) -> RepoAccount | None:
         """Return native metadata by local UUID, or None when the row is absent.
 
         Mapping/SQLite failures propagate. Stored metadata never establishes active
@@ -64,8 +64,8 @@ class RepoAccountDB:
         """
         with self._adapter.transaction() as connection:
             row = connection.execute(
-                "SELECT id, github_id, login, account_type, label FROM repo_accounts WHERE id = ?",
-                (str(account_id),),
+                "SELECT uid, github_id, login, account_type, label FROM repo_accounts WHERE uid = ?",
+                (str(repo_account_uid),),
             ).fetchone()
         return None if row is None else _to_account(row)
 
@@ -77,7 +77,7 @@ class RepoAccountDB:
         """
         with self._adapter.transaction() as connection:
             rows = connection.execute(
-                "SELECT id, github_id, login, account_type, label FROM repo_accounts"
+                "SELECT uid, github_id, login, account_type, label FROM repo_accounts"
             ).fetchall()
         return tuple(_to_account(row) for row in rows)
 
@@ -92,9 +92,11 @@ def _to_account(row: tuple[str, int, str, str, str]) -> RepoAccount:
     coerce or enforce its annotations.
     """
     try:
-        account_id = UUID(row[0])
+        repo_account_uid = UUID(row[0])
+        if str(repo_account_uid) != row[0]:
+            raise ValueError("Stored UUID text is not canonical")
     except (ValueError, TypeError, AttributeError) as error:
         raise sqlite3.DataError("Stored Repo Account UUID is invalid") from error
     return RepoAccount(
-        id=account_id, github_id=row[1], login=row[2], account_type=row[3], label=row[4]
+        uid=repo_account_uid, github_id=row[1], login=row[2], account_type=row[3], label=row[4]
     )

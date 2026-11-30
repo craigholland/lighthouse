@@ -1,14 +1,14 @@
 import { useEffect, useState } from 'react';
 import { checkAuthorization, type AuthorizationCheck } from '../api/github';
 
-export function AuthorizationPanel({ id, initial, reconnect }: { id: string; initial?: AuthorizationCheck; reconnect: () => void }) {
+export function AuthorizationPanel({ uid, initial, reconnect }: { uid: string; initial?: AuthorizationCheck; reconnect: () => void }) {
   const [state, setState] = useState<AuthorizationCheck>(initial || { state: 'not_checked', message: 'Authorization not checked. Stored metadata alone does not establish GitHub access.', checked_at: null });
   const [busy, setBusy] = useState(false);
   const [request, setRequest] = useState<AbortController | null>(null);
   useEffect(() => () => request?.abort(), [request]);
   async function check() {
     const controller = new AbortController(); setRequest(controller); setBusy(true);
-    try { const value = await checkAuthorization(id, controller.signal); if (!controller.signal.aborted) setState(value); }
+    try { const value = await checkAuthorization(uid, controller.signal); if (!controller.signal.aborted) setState(value); }
     catch { if (!controller.signal.aborted) setState({ state: 'unavailable', message: 'Authorization could not be checked. Check the backend and GitHub setup, then retry.', checked_at: null }); }
     finally { if (!controller.signal.aborted) setBusy(false); }
   }

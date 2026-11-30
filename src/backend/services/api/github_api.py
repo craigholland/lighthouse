@@ -6,7 +6,6 @@ CSRF is browser protection, not authenticated multi-agent authorization.
 """
 
 import hmac
-import os
 import secrets
 import sqlite3
 from contextlib import closing
@@ -19,8 +18,6 @@ from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
-from src.backend.infrastructure.adapters.github.github_authorization import GithubAuthorization
-from src.backend.infrastructure.adapters.github.windows_credentials import WindowsCredentialStore
 from src.backend.infrastructure.adapters.sqlite.sqlite_adapter import SQLiteAdapter
 from src.backend.infrastructure.database.github_authorization_db import GithubAuthorizationDB
 from src.backend.infrastructure.database.repo_account_db import RepoAccountDB
@@ -28,14 +25,17 @@ from src.backend.services.github_authorization import GithubAuthorizationService
 from src.backend.domain.errors.github import CredentialError, FlowError, ProviderError
 from src.backend.services.repo_account_registration import RepoAccountRegistrationService
 from src.backend.services.repo_account_service import RepoAccountService
+from src.backend.services.account_authorization import AccountAuthorizationService
 
 ORIGINS = {"http://127.0.0.1:1420", "http://localhost:1420", "http://tauri.localhost", "tauri://localhost"}
 BOOTSTRAP = "/api/github/configuration"
 
 
-def _protected_path(path: str) -> bool:
+def _protected_path(path: str, method: str) -> bool:
     """Identify workflow routes requiring local-session security, separately from metadata GETs."""
-    return path.startswith("/api/github/") or path.startswith("/api/repo-accounts/") and path.endswith("/authorization/check")
+    return (path.startswith("/api/github/")
+            or path.startswith("/api/repo-accounts/") and path.endswith(("/authorization/check", "/repositories"))
+            or path == "/api/projects" and method == "POST")
 
 
 class GithubRequestBoundary:
@@ -69,7 +69,7 @@ class GithubRequestBoundary:
         stops request buffering; this does not cancel a provider operation already
         running on a worker. Security state is shared only within this app process.
         """
-        if scope["type"] != "http" or not _protected_path(scope["path"]):
+        if scope["type"] != "http" or not _protected_path(scope["path"], scope["method"]):
             return await self.app(scope, receive, send)
         if scope["method"] == "OPTIONS":
             return await self.app(scope, receive, send)
@@ -154,29 +154,20 @@ class SelectionRequest(BaseModel):
     label: str = Field(default="", strict=True)
 
 
-def configure_github(app: FastAPI, database: Path, registration: RepoAccountRegistrationService | None = None) -> None:
+def configure_github(app: FastAPI, database: Path, *, authorization: GithubAuthorizationService, registration: RepoAccountRegistrationService, account_authorization: AccountAuthorizationService) -> None:
     """Compose and register local workflow delivery without running authorization.
 
     Args:
         app: Outer FastAPI application receiving middleware and routes.
         database: Resolved explicit database used by request-scoped storage.
-        registration: Optional injected service for deterministic tests; absent
-            input composes public client/slug configuration and Windows storage.
+        authorization: Explicit process-local device-attempt service.
+        registration: Explicit persistent account Save service.
+        account_authorization: Explicit current-access verifier, sharing approved capabilities.
 
     A random CSRF capability and attempts are process-local. Provider/store
     construction accesses no entry or provider; schema readiness is checked only
     on requests. No App secret, private key or automatic installation is introduced.
     """
-    if registration is None:
-        provider = None
-        client_id, slug = os.getenv("LIGHTHOUSE_GITHUB_APP_CLIENT_ID", ""), os.getenv("LIGHTHOUSE_GITHUB_APP_SLUG", "")
-        if client_id and slug:
-            try:
-                provider = GithubAuthorization(client_id, slug)
-            except ValueError:
-                pass
-        registration = RepoAccountRegistrationService(GithubAuthorizationService(provider, WindowsCredentialStore(str(database))))
-    authorization = registration.authorization
     csrf = secrets.token_urlsafe(32)
     app.add_middleware(GithubRequestBoundary, csrf_token=csrf)
 
@@ -186,7 +177,7 @@ def configure_github(app: FastAPI, database: Path, registration: RepoAccountRegi
 
         Existing unprotected metadata validation retains FastAPI's normal translation.
         """
-        if _protected_path(request.url.path):
+        if _protected_path(request.url.path, request.method):
             return JSONResponse({"detail": "Invalid registration request."}, status_code=422)
         return await request_validation_exception_handler(request, error)
 
@@ -265,7 +256,7 @@ def configure_github(app: FastAPI, database: Path, registration: RepoAccountRegi
         they do not establish live provider compatibility or credential writeability.
         """
         storage = ready()
-        configured, protected = authorization.configured, authorization.credentials.available
+        configured, protected = authorization.configured, authorization.protected_storage_available
         message = "Ready to connect GitHub." if configured and protected and storage else "Configure LIGHTHOUSE_GITHUB_APP_CLIENT_ID and LIGHTHOUSE_GITHUB_APP_SLUG, provision the selected database, and use Windows protected credential storage."
         return {"configured": configured, "can_start": configured and protected and storage, "message": message, "csrf_token": csrf}
 
@@ -307,7 +298,7 @@ def configure_github(app: FastAPI, database: Path, registration: RepoAccountRegi
         """
         rows = authorization.candidates(attempt_id, refresh=refresh)
         existing = with_database(lambda accounts, bindings: accounts.list())
-        return {"candidates": [{"candidate_id": key, "login": owner.login, "account_type": owner.account_type, "account_id": next((str(row.id) for row in existing if row.github_id == owner.github_id), None)} for key, owner in rows]}
+        return {"candidates": [{"candidate_id": key, "login": owner.login, "account_type": owner.account_type, "repo_account_uid": next((str(row.uid) for row in existing if row.github_id == owner.github_id), None)} for key, owner in rows]}
 
     @app.get("/api/github/authorizations/{attempt_id}/candidates")
     def eligible_accounts(attempt_id: str):
@@ -337,11 +328,11 @@ def configure_github(app: FastAPI, database: Path, registration: RepoAccountRegi
             return {"account": result.account.model_dump(mode="json"), "already_registered": result.already_registered, "authorization": {"state": "completed", "message": "Authorization completed: selected account saved with protected credentials.", "checked_at": result.checked_at}, "warning": result.warning}
         return call(lambda: with_database(save, writable=True))
 
-    @app.post("/api/repo-accounts/{account_id}/authorization/check")
-    def check_authorization(account_id: UUID, body: EmptyRequest):
+    @app.post("/api/repo-accounts/{repo_account_uid}/authorization/check")
+    def check_authorization(repo_account_uid: UUID, body: EmptyRequest):
         """Explicitly verify retained access, allowing guarded refresh through existing-only writes.
 
         The result distinguishes unchecked/attention/unavailable from a successful
         current observation. A stored account or binding alone never supplies health.
         """
-        return call(lambda: with_database(lambda accounts, bindings: registration.check(account_id, accounts, bindings), writable=True))
+        return call(lambda: with_database(lambda accounts, bindings: account_authorization.check(repo_account_uid, accounts, bindings), writable=True))

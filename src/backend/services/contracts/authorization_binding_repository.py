@@ -17,7 +17,7 @@ class AuthorizationBindingRepository(Protocol):
     The outer caller owns connection lifetime and deliberate schema provisioning.
     """
 
-    def get(self, account_id: UUID) -> AuthorizationBinding | None:
+    def get(self, repo_account_uid: UUID) -> AuthorizationBinding | None:
         """Return the stored association for a local account, or None when unbound.
 
         Invalid or unavailable storage raises rather than establishing absence or
@@ -30,11 +30,14 @@ class AuthorizationBindingRepository(Protocol):
         Args:
             binding: Non-secret evidence and reference to an already protected pair.
 
-        The account must exist. This replaces binding metadata, not account fields;
+        The account must exist. A new binding has its own application-generated uid;
+        an existing binding requires that same uid, even on reconnect. A competing
+        new identity raises ValueError rather than replacing the stored identity.
+        This replaces binding metadata, not account fields or binding uid;
         acknowledgement failure may need readback before a credential is discarded.
         """
         ...
-    def claim_refresh(self, account_id: UUID, credential_key: str) -> bool:
+    def claim_refresh(self, repo_account_uid: UUID, credential_key: str) -> bool:
         """Atomically claim a ready association with the expected credential reference.
 
         Returns:
@@ -45,11 +48,11 @@ class AuthorizationBindingRepository(Protocol):
         have rotated the same reference before this claim was obtained.
         """
         ...
-    def finish_refresh(self, account_id: UUID, credential_key: str, *, succeeded: bool) -> bool:
+    def finish_refresh(self, repo_account_uid: UUID, credential_key: str, *, succeeded: bool) -> bool:
         """Complete only the same credential reference still in refreshing state.
 
         Args:
-            account_id: Local account whose claim is being completed.
+            repo_account_uid: Local account whose claim is being completed.
             credential_key: Expected reference, preventing overwrite of reconnection.
             succeeded: Set ready on confirmed retention, otherwise attention.
 

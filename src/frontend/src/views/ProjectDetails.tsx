@@ -7,7 +7,7 @@ import { StatePanel } from '../components/StatePanel';
 
 type State = { status: 'loading' } | { status: 'ready'; project: Project } | { status: 'error'; error: Error };
 
-export function ProjectDetails({ id }: { id: string }) {
+export function ProjectDetails({ uid }: { uid: string }) {
   const [state, setState] = useState<State>({ status: 'loading' });
   const [attempt, retry] = useState(0);
   const [linkError, setLinkError] = useState(false);
@@ -15,13 +15,13 @@ export function ProjectDetails({ id }: { id: string }) {
     const controller = new AbortController();
     setState({ status: 'loading' });
     setLinkError(false);
-    getProject(id, controller.signal).then(project => {
+    getProject(uid, controller.signal).then(project => {
       if (!controller.signal.aborted) setState({ status: 'ready', project });
     }).catch(error => {
       if (!controller.signal.aborted) setState({ status: 'error', error });
     });
     return () => controller.abort();
-  }, [id, attempt]);
+  }, [uid, attempt]);
 
   if (state.status === 'loading') return <StatePanel title="Loading project…">Retrieving project information.</StatePanel>;
   if (state.status === 'error') return <StatePanel title={state.error instanceof ProjectApiError && state.error.kind === 'not-found' ? 'Project not found' : 'Unable to load project'} action={() => retry(value => value + 1)}>{state.error.message}</StatePanel>;
@@ -47,7 +47,7 @@ export function ProjectDetails({ id }: { id: string }) {
         }}><span className="break-all">{project.github_repository}</span><Icon name="external" className="shrink-0" /><span className="sr-only"> (opens in external browser)</span></a> : <p className="mt-4 text-sm text-slate-400">Repository link unavailable</p>}
         {linkError && <p role="alert" className="mt-3 text-xs text-amber-300">Could not open the external browser.</p>}
       </section>
-      <section className="detail-card" aria-labelledby="id-heading"><h2 id="id-heading" className="field-label">PROJECT UUID</h2><p className="mt-4 break-all font-mono text-xs leading-6 text-slate-300">{project.id}</p></section>
+      <section className="detail-card" aria-labelledby="id-heading"><h2 id="id-heading" className="field-label">PROJECT UUID</h2><p className="mt-4 break-all font-mono text-xs leading-6 text-slate-300">{project.uid}</p></section>
     </div>
     <div className="mt-8 flex items-center gap-2 text-xs text-slate-500"><span className="size-1.5 rounded-full bg-teal-500/70" />You’re viewing this project in read-only mode.</div>
   </article>;

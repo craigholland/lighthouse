@@ -57,7 +57,8 @@ class AuthorizationBinding:
     """Non-secret metadata associating an account with one authorization.
 
     Attributes:
-        account_id: Local RepoAccount UUID.
+        uid: Independent immutable local identity of this persistent binding record.
+        repo_account_uid: Local RepoAccount UUID.
         github_user_id: Stable identity of the authorizing person.
         github_app_id: Verified GitHub App identity.
         installation_id: Installation permitting access to the owner.
@@ -70,7 +71,8 @@ class AuthorizationBinding:
     state records retention workflow state, not automatic provider verification.
     """
 
-    account_id: UUID
+    uid: UUID
+    repo_account_uid: UUID
     github_user_id: int
     github_app_id: int
     installation_id: int
@@ -78,6 +80,25 @@ class AuthorizationBinding:
     credential_key: str
     authorized_at: float
     refresh_state: Literal["ready", "refreshing", "attention"] = "ready"
+
+
+@dataclass(frozen=True, slots=True)
+class VerifiedAccountAccess:
+    """Temporary backend-only evidence for one currently authorized owner operation.
+
+    Attributes:
+        binding: Exact persistent identity/metadata/generation observed during checks.
+        owner: Installation owner verified for the binding's App and authorizing user.
+        tokens: Protected generation used by the operation; excluded from repr.
+
+    This observation has no independent record uid and grants no permanent access.
+    Consumers recheck binding/generation/expiry after provider work. It must never
+    be serialized as public service output or retained in frontend state.
+    """
+
+    binding: AuthorizationBinding
+    owner: GithubOwner
+    tokens: GithubTokens = field(repr=False)
 
 
 @dataclass(frozen=True, slots=True)

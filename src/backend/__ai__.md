@@ -129,16 +129,16 @@ the OS generic credential API; no new third-party dependency or file fallback.
 
 ## Public API / Key Exports
 
-- `Project`: frozen, slotted dataclass with required `id: UUID`,
-  `repo_account_id: UUID`, `github_repository_id: int`, `github_repository: str`,
+- `Project`: frozen, slotted dataclass with required `uid: UUID`,
+  `repo_account_uid: UUID`, `github_repository_id: int`, `github_repository: str`,
   `name: str` and `description: str`. The first three are permanent identities;
   full name is last-known GitHub metadata, while name/description are user-owned.
-- `ProjectRole`: frozen, slotted dataclass with UUID `id` and `project_id`,
+- `ProjectRole`: frozen, slotted dataclass with UUID `uid` and `project_uid`,
   `name`, `description`, `responsibilities: tuple[str, ...] = ()`, and
   `permissions: frozenset[Permission] = frozenset()`.
-- `Agent`: frozen, slotted dataclass with UUID `id`, `name`, and
+- `Agent`: frozen, slotted dataclass with UUID `uid`, `name`, and
   `description: str = ""`; independent of projects and roles.
-- `RepoAccount`: frozen, slotted dataclass with local UUID `id`, integer
+- `RepoAccount`: frozen, slotted dataclass with local UUID `uid`, integer
   `github_id`, `login`, `account_type: Literal["user", "organization"]`, and
   `label: str = ""`. It contains no credentials or authorization state.
 - `permissions.Permission`: memberless `StrEnum` base whose custom `__new__`
@@ -154,7 +154,8 @@ the OS generic credential API; no new third-party dependency or file fallback.
 - `ProjectUpdate`: only required name/description, with the same validation. Extra
   identity/association fields are rejected. No partial updates or sentinels.
 - `ProjectModel`: all six fields, including required local UUID, attribute-based
-  domain validation and exact Python integer identity. No connectivity fields.
+  domain validation and exact Python integer identity; JSON repository IDs are
+  decimal strings through signed-64-bit maximum. No connectivity fields.
 - `ProjectRepository`: add/get/list/save/delete in native vocabulary. Add enforces
   a new local UUID, globally unique numeric repository and existing owner. Save
   changes only name/description; absent save raises ProjectNotFoundError, association
@@ -165,12 +166,13 @@ the OS generic credential API; no new third-party dependency or file fallback.
   ProjectCreate and delegates to one canonical UUID/domain/add path. Updates use
   immutable replacement preserving all four identity/association fields. Missing
   get returns None; missing update/save/delete raises ProjectNotFoundError. Storage
-  failures propagate. No Project write HTTP endpoint is implemented.
+  failures propagate. General Project update/delete HTTP endpoints remain absent;
+  protected verified registration is described below.
 - `RepoAccountCreate`: frozen, extra-forbidding Pydantic input; required strict
   positive integer `github_id`, strict nonblank `login`, canonical user/organization
   literal, optional strict string `label` defaulting empty. Trim login/label;
   reject nulls, booleans as numeric IDs and type coercion. No GitHub lookup occurs.
-- `RepoAccountModel`: input plus required UUID `id`, with attribute-based domain
+- `RepoAccountModel`: input plus required UUID `uid`, with attribute-based domain
   conversion. It represents stored metadata, not verified authorization.
 - `RepoAccountRepository`: `add(RepoAccount)`, `get(UUID) -> RepoAccount | None`,
   `list() -> tuple[RepoAccount, ...]`. No inheritance or speculative queries.
@@ -205,11 +207,11 @@ the OS generic credential API; no new third-party dependency or file fallback.
   integers round-trip. Each operation owns one transaction; malformed UUIDs become
   sqlite3.DataError. See [Projects](../../docs/development/projects.md) for the full
   schema, error semantics and explicit replacement command.
-- `replace_project_table`: operator-only, existing-file backup and controlled
-  replacement of the recognized preliminary table, preserving account/binding rows
-  and all unrelated schema. Current tables retain Projects on repeated execution.
-  Unknown/dependent schemas fail safely. Run only after review/merge and deliberate
-  Owner operation; this implementation/verification pass must not touch the live DB.
+- `upgrade_database`: explicit existing-file backup and upgrade of recognized complete
+  pre-AddProject/Pass1 graphs to uid schemas. Preserve owner UUIDs, all binding
+  metadata/references/state and legitimate Projects; assign binding UUIDs once.
+  Current graphs keep all records/identities without DDL or UUID generation. Unknown
+  or partial graphs fail safely. No live upgrade is permitted during implementation.
 - `RepoAccountDB(adapter, *, initialize_schema=True)`: the same shared adapter,
   with explicit optional initialization of `repo_accounts`. Canonical UUID text,
   lossless SQLite integer GitHub ID, login, checked user/organization type and
@@ -251,21 +253,42 @@ the OS generic credential API; no new third-party dependency or file fallback.
   separate Owner direction; Pass 2 changes no output fields or behavior.
 - `RepoAccountRegistrationService`: fresh evidence, protected write/readback,
   existing RepoAccountService creation/reuse, binding/reconnect and truthful
-  compensation/recovery. Explicit check validates provider access and securely
-  rotates expired tokens; successful results are point-in-time checks.
+  compensation/recovery. Its device-attempt service and protected store are
+  injected explicitly; it does not obtain capabilities from another service.
+- `AccountAuthorizationService`: reusable current App/user/installation verification,
+  retained-generation checks and the existing durable refresh claim/readback policy.
+  Explicit authorization checks and repository observation share this owner.
+- `RepositoryDiscoveryService`: fresh authorization, complete owner-scoped repository
+  observation, archive exclusion, deterministic name ordering and existing-Project
+  classification by numeric repository identity. Selection JSON uses decimal-string
+  external IDs; native values remain integers. Discovery is not Save authority.
+- `ProjectRegistrationService`: fresh authorization/repository observation and final
+  generation recheck, then one canonical ProjectService.create call. Input accepts
+  account/repository IDs and descriptive text, never a client GitHub full name.
+  Actual SQLite uniqueness handles competing requests; lost write acknowledgements
+  propagate as unconfirmed creation, without inferred success or blind retry.
 - `GithubAuthorization`: verified public App/client/slug, official device flow,
   secret-free device-token refresh, real user and fully paginated accessible
-  installation owners. Foreign/suspended installations are not candidates.
+  installation owners and installation-scoped user-accessible repositories.
+  Foreign/suspended installations are not candidates. Repository responses validate
+  owner/identity fields and complete pagination, with a final elapsed-budget gate.
 - `WindowsCredentialStore`: only database-namespaced UUID targets in Windows
   Credential Manager; unavailable/failed storage never falls back to files.
-- `GithubAuthorizationDB`: explicit optional binding-table provisioning, read/
-  atomic save and refresh claim/completion. No tokens, implicit migrations or
+- `GithubAuthorizationDB`: explicit optional binding-table provisioning; independent
+  uid and unique repo_account_uid relationship. Application creation generates the
+  uid once; save requires that same uid on reconnect. Read/atomic save and refresh
+  claim/completion preserve it. No tokens, implicit migrations or
   domain schema changes. See the
   [provisioning/security guide](../../docs/development/github-authorization.md).
 - `api.github_api`: readiness/CSRF bootstrap, protected start/status/poll/cancel,
   candidates/refresh, one-candidate registration and explicit authorization check.
   The [endpoint table](../../docs/development/github-authorization.md#local-api-and-state-ownership)
   defines paths; Origin/session/body middleware and sanitized errors apply.
+- `api.project_registration_api`: POST repository discovery (refresh may write) and
+  POST Project creation, behind that same method-aware middleware. New IDs use
+  canonical decimal strings, input is extra-forbidding and failures are classified.
+  The [backend registration guide](../../docs/development/repository-registration.md)
+  owns exact payloads, status codes, concurrency and remaining limits.
 
 Registries, permission enforcement and further domain behavior remain undefined.
 
@@ -278,7 +301,8 @@ Registries, permission enforcement and further domain behavior remain undefined.
 | `domain/agent.py` | Immutable global agent data. |
 | `domain/repo_account.py` | Immutable GitHub repository-owner metadata and local UUID. |
 | `domain/github/identity.py` | Native GithubApp, GithubUser and GithubOwner identities. |
-| `domain/github/authorization.py` | Native DeviceGrant, GithubTokens, AuthorizationBinding and VerifiedSelection; secret repr redaction retained. |
+| `domain/github/authorization.py` | Native grants, tokens, bindings and verified selection/account-access evidence; secret repr redaction retained. |
+| `domain/github/repository.py` | Non-persisted native GitHub repository observation; external numeric identities, no local uid. |
 | `domain/errors/project.py` | Missing Project/owner, duplicate repository and association-change failures. |
 | `domain/errors/github.py` | ProviderError, CredentialError and FlowError, unchanged failure vocabulary. |
 | `domain/permissions/_base.py` | Shared string-enum metadata construction. |
@@ -295,13 +319,18 @@ Registries, permission enforcement and further domain behavior remain undefined.
 | `services/contracts/authorization_binding_repository.py` | Application-owned non-secret binding storage/refresh capability. |
 | `services/models/registration.py` | RegistrationResult service-output representation containing RepoAccountModel. |
 | `services/github_authorization.py` | Expiring device attempts, verified candidate state and cancellation. |
-| `services/repo_account_registration.py` | Protected registration/reconnect/check and partial-failure policy. |
+| `services/repo_account_registration.py` | Protected account registration/reconnect and partial-failure policy. |
+| `services/account_authorization.py` | Reusable current authorization, guarded refresh and protected-generation verification. |
+| `services/repository_discovery.py` | Scoped repository observation and eligible selection classification. |
+| `services/project_registration.py` | Fresh repository eligibility and delegation to canonical Project creation. |
+| `services/models/repository.py` | Frozen repository selections and native registration input. |
 | `services/api/project_api.py` | Read-only routes and per-request composition. |
 | `services/api/github_api.py` | Guarded workflow HTTP/composition and streamed request boundary. |
+| `services/api/project_registration_api.py` | Protected repository discovery/Project registration and lossless wire validation. |
 | `services/api/__main__.py` | Explicit separate loopback API startup. |
 | `infrastructure/database/project_db.py` | Parameterized CRUD, unique repository/owner enforcement and permanent association. |
 | `infrastructure/database/project_schema.py` | Exact recognized Project DDL and non-modifying compatibility checks. |
-| `infrastructure/database/replace_project_table.py` | Deliberate backup-first replacement of known preliminary Projects; never automatic. |
+| `infrastructure/database/upgrade_database.py` | Consolidated explicit uid graph upgrade; backup, preservation and repeat-safe verification. |
 | `infrastructure/database/repo_account_db.py` | Repo Account schema, unique GitHub identity, insertion/read/domain mapping. |
 | `infrastructure/database/github_authorization_db.py` | Non-secret association and atomic refresh claims. |
 | `infrastructure/adapters/codex/` | Future Codex integration. |
@@ -319,10 +348,10 @@ stay with their respective boundaries. RegistrationResult stays a service-output
 model because its Pydantic account field cannot move into the pure domain unchanged.
 No compatibility modules, duplicate definitions or new framework are introduced.
 
-The Project test repository now matches the revised duplicate, missing-owner,
-missing-save and association contracts. Other test-owned account repositories/bindings
-still differ on some duplicate writes or refresh-state reset; service tests are
-not complete port-conformance proof. Provider calls have soft socket/between-page timing bounds and are not
+Test-owned Project/account/binding repositories match the affected uniqueness,
+missing-owner, stable binding identity and refresh-state guarantees; dictionary
+fixtures do not prove SQLite concurrency. Actual separate-connection registration
+tests exercise duplicate arbitration. Provider calls have soft socket/between-page timing bounds and are not
 interrupted by local cancellation. Vault/SQLite writes are not jointly atomic;
 interruption can leave cleanup/reconnection work. Attempts/results/CSRF are
 process-local, not durable or shared multi-worker coordination. Stronger timing,
@@ -334,7 +363,8 @@ registry, or enforcement system exists. Project and Repo Account persistence
 and GitHub device authorization/verified registration are implemented. A real
 Lighthouse App configuration and live proof are deployment operations; the Owner
 confirmed the live Repo Account workflow before this pass. Fixtures remain distinct
-from live evidence. Account editing/deletion, repository discovery/user-facing Project registration,
+from live evidence. Backend discovery/fresh Project registration are implemented;
+the Add Project UI and live Project acceptance remain Pass 3. Account editing/deletion,
 additional schemas, generalized migrations/write APIs, production deployment,
 further provider integrations and packaging await separate requirements.
 Transaction scopes are single-threaded and non-nested;
@@ -355,7 +385,7 @@ test-only repository. [`tests/test_sqlite_project_repository.py`](../../tests/te
 supplies ProjectDB and SQLiteAdapter explicitly to the service and
 tests actual in-memory and temporary file-backed SQLite, failure propagation,
 rollback, and cleanup. The Project mock remains test-owned with targeted contract
-conformance. [`tests/test_project_table_replacement.py`](../../tests/test_project_table_replacement.py)
+conformance. [`tests/test_database_upgrade.py`](../../tests/test_database_upgrade.py)
 executes the explicit command on isolated files, including safe re-execution and
 rollback. No live database replacement or protected credential access is allowed.
 [`tests/test_project_api.py`](../../tests/test_project_api.py) exercises the real

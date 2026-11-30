@@ -71,10 +71,10 @@ Metadata GET `/api/projects`, `/api/projects/{UUID}`, `/api/repo-accounts` and
 JSON. Missing records are 404, malformed UUIDs 422, and unavailable
 or invalid databases/records sanitized 503 errors without paths or traces. An
 initialized table with no rows returns an empty list, distinct from failed storage.
-Project output additionally includes repo_account_id and exact numeric
+Project output additionally includes repo_account_uid and exact numeric
 github_repository_id. The existing client uses only its original string fields;
 precision-safe numeric Project-ID consumption is deferred to Pass 3. Preliminary
-Project schemas need explicit [replacement](projects.md#explicit-table-replacement).
+Project schemas need explicit [replacement](database-upgrade.md#operator-procedure).
 These read safeguards are unchanged. New workflow routes use Origin/session-CSRF,
 bounded JSON and existing-only writable connections with no initialization; see
 the [endpoint/security contract](github-authorization.md#local-api-and-state-ownership).
