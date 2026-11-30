@@ -14,15 +14,15 @@ from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
-from ...infrastructure.adapters.github.github_authorization import GithubAuthorization
-from ...infrastructure.adapters.github.windows_credentials import WindowsCredentialStore
-from ...infrastructure.adapters.sqlite.sqlite_adapter import SQLiteAdapter
-from ...infrastructure.database.github_authorization_db import GithubAuthorizationDB
-from ...infrastructure.database.repo_account_db import RepoAccountDB
-from ..github_authorization import GithubAuthorizationService
-from ..github_contracts import CredentialError, FlowError, ProviderError
-from ..repo_account_registration import RepoAccountRegistrationService
-from ..repo_account_service import RepoAccountService
+from src.backend.infrastructure.adapters.github.github_authorization import GithubAuthorization
+from src.backend.infrastructure.adapters.github.windows_credentials import WindowsCredentialStore
+from src.backend.infrastructure.adapters.sqlite.sqlite_adapter import SQLiteAdapter
+from src.backend.infrastructure.database.github_authorization_db import GithubAuthorizationDB
+from src.backend.infrastructure.database.repo_account_db import RepoAccountDB
+from src.backend.services.github_authorization import GithubAuthorizationService
+from src.backend.domain.errors.github import CredentialError, FlowError, ProviderError
+from src.backend.services.repo_account_registration import RepoAccountRegistrationService
+from src.backend.services.repo_account_service import RepoAccountService
 
 ORIGINS = {"http://127.0.0.1:1420", "http://localhost:1420", "http://tauri.localhost", "tauri://localhost"}
 BOOTSTRAP = "/api/github/configuration"

@@ -3,9 +3,9 @@
 from dataclasses import replace
 from uuid import UUID
 
-from src.backend.services.github_contracts import (
-    CredentialError, DeviceGrant, GithubApp, GithubOwner, GithubTokens, GithubUser,
-)
+from src.backend.domain.errors.github import CredentialError
+from src.backend.domain.github.authorization import DeviceGrant, GithubTokens
+from src.backend.domain.github.identity import GithubApp, GithubOwner, GithubUser
 
 
 class Clock:

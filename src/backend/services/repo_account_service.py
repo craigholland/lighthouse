@@ -2,9 +2,9 @@
 
 from uuid import UUID, uuid4
 
-from ..domain.repo_account import RepoAccount
-from .models.repo_account import RepoAccountCreate, RepoAccountModel
-from .repo_account_repository import RepoAccountRepository
+from src.backend.domain.repo_account import RepoAccount
+from src.backend.services.models.repo_account import RepoAccountCreate, RepoAccountModel
+from src.backend.services.contracts.repo_account_repository import RepoAccountRepository
 
 
 class RepoAccountService:

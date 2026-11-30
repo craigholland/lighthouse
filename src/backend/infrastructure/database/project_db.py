@@ -3,8 +3,8 @@
 import sqlite3
 from uuid import UUID
 
-from ...domain.project import Project
-from ..adapters.sqlite.sqlite_adapter import SQLiteAdapter
+from src.backend.domain.project import Project
+from src.backend.infrastructure.adapters.sqlite.sqlite_adapter import SQLiteAdapter
 
 
 class ProjectDB:

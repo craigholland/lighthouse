@@ -5,7 +5,7 @@ from pathlib import Path
 
 import uvicorn
 
-from .project_api import create_app
+from src.backend.services.api.project_api import create_app
 
 
 def main() -> None:

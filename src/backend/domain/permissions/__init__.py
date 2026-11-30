@@ -1,6 +1,6 @@
 """Public permission definitions."""
 
-from ._base import Permission
-from .message import Message
+from src.backend.domain.permissions._base import Permission
+from src.backend.domain.permissions.message import Message
 
 __all__ = ["Permission", "Message"]

@@ -3,7 +3,7 @@
 from typing import Protocol
 from uuid import UUID
 
-from ..domain.project import Project
+from src.backend.domain.project import Project
 
 
 class ProjectRepository(Protocol):

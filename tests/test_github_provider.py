@@ -8,7 +8,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qs
 
 from src.backend.infrastructure.adapters.github.github_authorization import GithubAuthorization
-from src.backend.services.github_contracts import ProviderError
+from src.backend.domain.errors.github import ProviderError
 
 
 class Response:

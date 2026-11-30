@@ -3,7 +3,7 @@
 from typing import Protocol
 from uuid import UUID
 
-from ..domain.repo_account import RepoAccount
+from src.backend.domain.repo_account import RepoAccount
 
 
 class RepoAccountRepository(Protocol):

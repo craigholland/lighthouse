@@ -42,8 +42,9 @@ shared SQLiteAdapter.
   exceptions and standalone functions require meaningful Google-style docstrings
   per the [Python contract](../../docs/architecture/standards/Craig-Architecture-Python.md#docstring-contract).
   Protocols must explain behavioral expectations and failures, not just signatures.
-  These are approved requirements; the Known Gaps section records current
-  noncompliance. Pass 1 makes no source/import/docstring changes.
+  Structural placement and absolute imports are implemented by Pass 2. The Known
+  Gaps section records comprehensive docstrings/final compliance reserved for
+  separately authorized Pass 3; relocation does not claim that work is complete.
 - Keep framework wiring at outer boundaries. `services/api/` is the FastAPI
   delivery/composition boundary and composes each service with its database
   implementation and SQLiteAdapter. Inner services and domain objects retain their
@@ -152,8 +153,7 @@ the OS generic credential API; no new third-party dependency or file fallback.
   Field-based creation builds a ProjectCreate and delegates to the canonical
   model path, which generates a UUID once and adds one domain object. Get
   returns None when absent; list returns a tuple in repository order. Update
-  and delete raise `ProjectNotFoundError` (currently defined in the service,
-  pending relocation to domain errors) when absent. Successful
+  and delete raise `domain.errors.project.ProjectNotFoundError` when absent. Successful
   create, get, and update return ProjectModel; successful delete returns None.
 - `RepoAccountCreate`: frozen, extra-forbidding Pydantic input; required strict
   positive integer `github_id`, strict nonblank `login`, canonical user/organization
@@ -215,10 +215,20 @@ the OS generic credential API; no new third-party dependency or file fallback.
   local hosts/UI origins and `Cache-Control: no-store` on successful reads.
 - `GithubAuthorizationService`: finite in-memory device attempts, interval-checked
   poll/verification, candidate generations, expiry/cancel and one-use selection.
-  Device/user tokens never appear in public snapshots. `github_contracts.py`
-  currently mixes reusable native authorization types, application errors and
-  provider/store/binding Protocols. This is known placement noncompliance,
-  not the required long-term ownership; see Known Gaps and the project bindings.
+  Device/user tokens never appear in public snapshots. `domain/github/identity.py`
+  owns App/user/owner values; `domain/github/authorization.py` owns grants, protected
+  token values, non-secret bindings and verified selection evidence. These native
+  values depend only on domain/standard-library types. Backend-only secret fields
+  retain `repr=False`; domain placement never authorizes public serialization.
+- `domain.errors.project.ProjectNotFoundError` and the GitHub authorization errors
+  in `domain/errors/github.py` retain existing inheritance, messages and metadata.
+  The five Protocols live in `services/contracts/` under their consuming services'
+  ownership, with unchanged method signatures and structural typing.
+- `models.registration.RegistrationResult`: frozen/slotted service output wrapping
+  the existing Pydantic RepoAccountModel, already-registered flag, check timestamp
+  and warning. It stays outside the pure domain to preserve its field type without
+  introducing a service/Pydantic dependency there. A domain-only redesign needs
+  separate Owner direction; Pass 2 changes no output fields or behavior.
 - `RepoAccountRegistrationService`: fresh evidence, protected write/readback,
   existing RepoAccountService creation/reuse, binding/reconnect and truthful
   compensation/recovery. Explicit check validates provider access and securely
@@ -247,16 +257,23 @@ Registries, permission enforcement and further domain behavior remain undefined.
 | `domain/project_role.py` | Immutable project role data and declared permissions. |
 | `domain/agent.py` | Immutable global agent data. |
 | `domain/repo_account.py` | Immutable GitHub repository-owner metadata and local UUID. |
+| `domain/github/identity.py` | Native GithubApp, GithubUser and GithubOwner identities. |
+| `domain/github/authorization.py` | Native DeviceGrant, GithubTokens, AuthorizationBinding and VerifiedSelection; secret repr redaction retained. |
+| `domain/errors/project.py` | ProjectNotFoundError, unchanged missing-project meaning. |
+| `domain/errors/github.py` | ProviderError, CredentialError and FlowError, unchanged failure vocabulary. |
 | `domain/permissions/_base.py` | Shared string-enum metadata construction. |
 | `domain/permissions/message.py` | The three approved message permission definitions. |
 | `domain/permissions/__init__.py` | Public `Permission` and `Message` exports. |
 | `services/models/project.py` | Validated frozen Project input/output representations. |
-| `services/project_repository.py` | Current ProjectService-owned Protocol; required consolidation is deferred. |
-| `services/project_service.py` | Project CRUD; current ProjectNotFoundError location awaits domain/errors relocation. |
+| `services/contracts/project_repository.py` | ProjectService-owned storage Protocol. |
+| `services/project_service.py` | Project CRUD using the repository contract and domain error. |
 | `services/models/repo_account.py` | Validated frozen account input/output, no verification claim. |
-| `services/repo_account_repository.py` | Current RepoAccountService-owned Protocol; required consolidation is deferred. |
+| `services/contracts/repo_account_repository.py` | RepoAccountService-owned storage Protocol. |
 | `services/repo_account_service.py` | Internal create/get/list with domain translation. |
-| `services/github_contracts.py` | Current mixed native types/errors/Protocols; semantic relocation is required, not performed. |
+| `services/contracts/github_provider.py` | Application-owned GitHub provider capability. |
+| `services/contracts/credential_store.py` | Application-owned protected credential capability. |
+| `services/contracts/authorization_binding_repository.py` | Application-owned non-secret binding storage/refresh capability. |
+| `services/models/registration.py` | RegistrationResult service-output representation containing RepoAccountModel. |
 | `services/github_authorization.py` | Expiring device attempts, verified candidate state and cancellation. |
 | `services/repo_account_registration.py` | Protected registration/reconnect/check and partial-failure policy. |
 | `services/api/project_api.py` | Read-only routes and per-request composition. |
@@ -271,19 +288,16 @@ Registries, permission enforcement and further domain behavior remain undefined.
 
 ## Known Gaps / Future-State Notes
 
-The Owner-approved [remediation bindings](../../docs/architecture/lighthouse-bindings.md#current-implementation-and-known-noncompliance)
-identify current architectural gaps. Reusable native dataclasses in
-`services/github_contracts.py` require domain placement. `ProjectNotFoundError`,
-`CredentialError`, `ProviderError` and `FlowError` are not yet centralized in
-`domain/errors/`; the five existing application Protocols are not yet consolidated
-in `services/contracts/`. Relative backend imports remain, and comprehensive
-Google-style docstrings are missing across production elements, including Protocol
-behavioral contracts. The required destination directories do not yet exist.
-Pass 1 updates standards/contracts only; it neither fixes nor waives these gaps.
-Pass 2 structural work and Pass 3 documentation/final compliance require separate
-Owner authorization. The current File Index describes actual files, not completed
-relocations. Keep production behavior, privacy and dependency direction intact
-when later remediation is authorized.
+The [remediation bindings](../../docs/architecture/lighthouse-bindings.md#current-implementation-and-known-noncompliance)
+describe completed structural ownership and retained types. Comprehensive
+Google-style class/method/Protocol docstrings and final compliance review remain
+outstanding for separately authorized Pass 3. Existing meaningful docstrings are
+preserved; imports, definition relocation and passing tests do not certify complete
+documentation compliance. `_Attempt` stays private service execution state;
+Windows/provider implementation structures and API-only request/middleware types
+stay with their respective boundaries. RegistrationResult stays a service-output
+model because its Pydantic account field cannot move into the pure domain unchanged.
+No compatibility modules, duplicate definitions or new framework are introduced.
 
 Additional product/domain functionality is not authorized by these standards.
 No RoleAssignment or Message entity, messaging behavior,

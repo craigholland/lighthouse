@@ -1,6 +1,6 @@
 """Message permission definitions; no messaging behavior."""
 
-from ._base import Permission
+from src.backend.domain.permissions._base import Permission
 
 
 class Message(Permission):

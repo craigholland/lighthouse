@@ -3,8 +3,8 @@
 import sqlite3
 from uuid import UUID
 
-from ...domain.repo_account import RepoAccount
-from ..adapters.sqlite.sqlite_adapter import SQLiteAdapter
+from src.backend.domain.repo_account import RepoAccount
+from src.backend.infrastructure.adapters.sqlite.sqlite_adapter import SQLiteAdapter
 
 
 class RepoAccountDB:

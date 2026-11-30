@@ -1,0 +1,13 @@
+"""Protected credential retention required by application authorization services."""
+
+from typing import Protocol
+
+from src.backend.domain.github.authorization import GithubTokens
+
+
+class CredentialStore(Protocol):
+    @property
+    def available(self) -> bool: ...
+    def put(self, key: str, tokens: GithubTokens) -> None: ...
+    def get(self, key: str) -> GithubTokens | None: ...
+    def delete(self, key: str) -> None: ...
