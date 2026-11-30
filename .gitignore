@@ -34,3 +34,12 @@ private/
 *.db
 *.sqlite
 *.sqlite3
+
+# Frontend and native build output
+node_modules/
+target/
+*.tsbuildinfo
+src/frontend/src-tauri/gen/
+src/frontend/src-tauri/icons/*
+!src/frontend/src-tauri/icons/icon.ico
+!src/frontend/src-tauri/icons/icon.png

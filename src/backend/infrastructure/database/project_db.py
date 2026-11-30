@@ -1,5 +1,6 @@
 """Project-specific SQLite storage implementing ProjectRepository."""
 
+import sqlite3
 from uuid import UUID
 
 from ...domain.project import Project
@@ -7,17 +8,18 @@ from ..adapters.sqlite.sqlite_adapter import SQLiteAdapter
 
 
 class ProjectDB:
-    def __init__(self, adapter: SQLiteAdapter) -> None:
+    def __init__(self, adapter: SQLiteAdapter, *, initialize_schema: bool = True) -> None:
         self._adapter = adapter
-        with adapter.transaction() as connection:
-            connection.execute(
-                """CREATE TABLE IF NOT EXISTS projects (
-                    id TEXT PRIMARY KEY,
-                    name TEXT NOT NULL,
-                    description TEXT NOT NULL,
-                    github_repository TEXT NOT NULL
-                )"""
-            )
+        if initialize_schema:
+            with adapter.transaction() as connection:
+                connection.execute(
+                    """CREATE TABLE IF NOT EXISTS projects (
+                        id TEXT PRIMARY KEY,
+                        name TEXT NOT NULL,
+                        description TEXT NOT NULL,
+                        github_repository TEXT NOT NULL
+                    )"""
+                )
 
     def add(self, project: Project) -> None:
         with self._adapter.transaction() as connection:
@@ -57,6 +59,10 @@ class ProjectDB:
 
 
 def _to_project(row: tuple[str, str, str, str]) -> Project:
+    try:
+        project_id = UUID(row[0])
+    except (ValueError, TypeError, AttributeError) as error:
+        raise sqlite3.DataError("Stored Project UUID is invalid") from error
     return Project(
-        id=UUID(row[0]), name=row[1], description=row[2], github_repository=row[3]
+        id=project_id, name=row[1], description=row[2], github_repository=row[3]
     )

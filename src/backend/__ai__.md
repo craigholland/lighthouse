@@ -2,7 +2,7 @@
 
 ## Last Verified (CI)
 
-No CI workflow or result exists. Local domain, service, and SQLite verification is
+No CI workflow or result exists. Local domain, service, SQLite and API verification is
 described below; actual checked commits and results belong in the PR, not a
 fabricated CI record.
 
@@ -14,7 +14,7 @@ Frontend presentation and historical `_archive/` material are outside this scope
 ## Purpose
 
 Own the pure domain data types and permission definitions, Project input/output
-models, and Project CRUD with SQLite persistence under
+models, Project CRUD with SQLite persistence, and its read-only HTTP boundary under
 [Craig Architecture](../../docs/architecture/standards/README.md). The service
 owns its storage Protocol; ProjectDB implements it using the shared SQLiteAdapter.
 
@@ -26,9 +26,10 @@ owns its storage Protocol; ProjectDB implements it using the shared SQLiteAdapte
 - Application services coordinate use cases and use explicitly owned contracts
   defined with their inner consumers. Concrete adapters implement those contracts
   and translate external representations at the infrastructure boundary.
-- Keep framework-specific wiring and operational details at outer boundaries.
-  The reserved `services/api/` path does not select a transport, framework,
-  endpoint, or process model.
+- Keep framework wiring at outer boundaries. `services/api/` is the FastAPI
+  delivery/composition boundary and may compose ProjectService with ProjectDB
+  and SQLiteAdapter. Inner services and domain objects retain their existing
+  inward dependencies.
 - `infrastructure/database/` owns domain-specific persistence SQL and record
   mapping. `infrastructure/adapters/sqlite/` owns shared SQLite connectivity,
   transaction mechanics, and connection cleanup without domain or schema
@@ -52,20 +53,26 @@ owns its storage Protocol; ProjectDB implements it using the shared SQLiteAdapte
   parameterized SQL, canonical UUID text storage, and reconstruction of domain
   Projects. The service, Protocol, and domain definitions remain independent
   of this concrete storage choice.
+- UI requests use an explicit existing file, read-only SQLite, and disabled
+  schema initialization. Every synchronous route opens, uses and closes its
+  connection within that route on one worker thread. Do not share connections
+  or split ownership across dependency entry/exit workers. Writable defaults
+  remain unchanged for existing callers.
 
 ## Allowed Dependencies
 
 Python 3.15 or newer is required by the root
 [`pyproject.toml`](../../pyproject.toml). Pydantic 2.14.4 is the only direct
-third-party runtime dependency and is confined to service representations and
-their validation. Domain code still uses only the Python standard library:
+runtime validation dependency and is confined to service representations and
+their validation. FastAPI 0.165.0 and Uvicorn 0.55.0 are approved for HTTP/startup;
+HTTPX2 is test-only. Domain code still uses only the Python standard library:
 `dataclasses`, `uuid`, `enum`, and `typing`.
 Domain rules must not import provider SDKs, database/ORM types, transport models,
-services, frontend code, or archived code. Application services must not
+services, frontend code, or archived code. Inner application services must not
 depend on concrete infrastructure adapters.
 SQLite persistence uses only standard-library `sqlite3`, connection/context
 utilities, and the existing domain Project. No additional runtime dependency,
-ORM, migration system, or database framework is introduced.
+ORM, migration system, or database framework is introduced by SQLite storage.
 
 ## Public API / Key Exports
 
@@ -99,22 +106,38 @@ ORM, migration system, or database framework is introduced.
   and delete raise the local `ProjectNotFoundError` when absent. Successful
   create, get, and update return ProjectModel; successful delete returns None.
 
-- `SQLiteAdapter(database)`: owns one SQLite connection with explicit
-  `autocommit=False`; supports `":memory:"` and file paths. `transaction()`
+- `SQLiteAdapter(database, *, read_only=False)`: owns one connection with explicit
+  `autocommit=False`; writable defaults support `":memory:"` and file paths.
+  Read-only mode uses an escaped file URI with `mode=ro`, requires an existing
+  file, and never creates a missing database. Before the first read it sets
+  connection-local EXCLUSIVE locking to avoid WAL shared-memory sidecar writes.
+  If SQLite cannot read without side effects it fails visibly; no immutable
+  fallback ignores pending WAL content. `transaction()`
   yields the connection within a non-nested scope that commits on success and
   rolls back on body or commit failure. Errors propagate. Do not retain the
   connection or commit, roll back, or close it inside the scope. The caller
   explicitly calls `close()` after use, including failed repository construction.
   Closing releases the connection and discards uncommitted work.
-- `ProjectDB(adapter)`: constructs the single `projects` table with
-  `CREATE TABLE IF NOT EXISTS` during initialization. Its five repository
+- `ProjectDB(adapter, *, initialize_schema=True)`: constructs the single
+  `projects` table with `CREATE TABLE IF NOT EXISTS` by default. Passing False
+  skips initialization, as required by the read-only API. Its five repository
   methods return domain Projects, tuples, None, or deletion booleans per the
   Protocol. Add rejects duplicate UUIDs; save updates only and raises LookupError
   when the UUID is missing. Each operation completes its own transaction; list
   applies no business sorting policy. It never returns Pydantic models.
+  Malformed stored UUID values/types become sqlite3.DataError at the row-mapping
+  boundary, so the API consistently reports invalid records as sanitized 503.
 
-APIs, registries, permission enforcement, and additional domain behavior are
-**not yet defined**.
+- `api.project_api.create_app(database_path)`: configures only GET `/api/projects`
+  and GET `/api/projects/{UUID}`, returning existing ProjectModel JSON. Missing
+  Projects are 404, malformed UUIDs are 422, and unavailable/invalid databases
+  or stored records produce sanitized 503 errors without paths/traces. Imports
+  and app construction open no database. No writes or generated API docs exist.
+- `python -m src.backend.services.api --database <existing-file> --port 8000`:
+  separate Uvicorn startup on `127.0.0.1`, with port default 8000, allowlisted
+  local hosts/UI origins and `Cache-Control: no-store` on successful reads.
+
+Registries, permission enforcement and further domain behavior remain undefined.
 
 ## File Index
 
@@ -129,7 +152,8 @@ APIs, registries, permission enforcement, and additional domain behavior are
 | `services/models/project.py` | Validated frozen Project input/output representations. |
 | `services/project_repository.py` | Storage Protocol owned by ProjectService. |
 | `services/project_service.py` | Project CRUD coordination and ProjectNotFoundError. |
-| `services/api/` | API service boundary; exact interface not yet defined. |
+| `services/api/project_api.py` | Read-only routes and per-request composition. |
+| `services/api/__main__.py` | Explicit separate loopback API startup. |
 | `infrastructure/database/project_db.py` | Project-specific SQLite schema, CRUD, and domain mapping. |
 | `infrastructure/adapters/codex/` | Future Codex integration. |
 | `infrastructure/adapters/github/` | Future GitHub integration. |
@@ -140,15 +164,18 @@ APIs, registries, permission enforcement, and additional domain behavior are
 Domain requirements beyond these data types and permission definitions are
 **not yet defined**. No RoleAssignment or Message entity, messaging behavior,
 other service, registry, or enforcement system exists. Only Project persistence
-is implemented; additional repositories, schemas, migrations, API, production
-configuration/startup, provider integrations, and build tooling await separately
+is implemented; additional repositories, schemas, migrations, write APIs,
+production deployment, provider integrations and Python packaging await separately
 approved requirements. Transaction scopes are single-threaded and non-nested;
 no pooling, asynchronous access, or multi-operation service transaction is provided.
+Strict non-modifying reads may reject WAL-mode databases or lock contention with
+503 (observed for WAL on Windows SQLite 3.53.4). The API does not change journal
+mode, checkpoint, copy or convert databases to make them readable.
 
 ## Cross-Folder Contracts
 
-The [frontend](../frontend/__ai__.md) owns presentation; no frontend/backend
-communication contract is defined. [Development guidance](../../docs/development/__ai__.md)
+The [frontend](../frontend/__ai__.md) owns presentation and consumes only the two
+Project GET routes over HTTP/JSON. [Development guidance](../../docs/development/__ai__.md)
 records approved work and applicable verification. `config/` remains reserved.
 [`tests/test_domain.py`](../../tests/test_domain.py) exercises the pure domain
 foundation. [`tests/test_project_service.py`](../../tests/test_project_service.py)
@@ -157,6 +184,9 @@ test-only repository. [`tests/test_sqlite_project_repository.py`](../../tests/te
 supplies ProjectDB and SQLiteAdapter explicitly to the unchanged service and
 tests actual in-memory and temporary file-backed SQLite, failure propagation,
 rollback, and cleanup. The mocked repository remains test-owned and unchanged.
+[`tests/test_project_api.py`](../../tests/test_project_api.py) exercises the real
+API/service/SQLite path for HTTP behavior, non-modifying reads, no file/schema
+creation, safe errors, concurrency and same-thread connection cleanup.
 
 ## Verification Contract
 
@@ -177,6 +207,8 @@ UUID generation/preservation, CRUD, and missing-project behavior. Existing
 service tests use test-owned mock storage. SQLite integration tests cover the
 real Project persistence slice, including file reopen, duplicate rejection,
 failed writes and commits, rollback, and explicit close. They do not establish
-an API, application startup, production deployment, or other persistence.
+production deployment or other persistence. API tests cover both routes, malformed
+and missing IDs, valid empty versus failed databases, and concurrent request
+ownership. Actual local API/native window observations are recorded in the PR.
 Use the development contract for metadata, dependency, documentation, and Git
 checks. Do not execute archived code or its tests to verify this tree.
