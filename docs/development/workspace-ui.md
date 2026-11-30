@@ -90,8 +90,9 @@ actual native observations and the checked commit; installed tools alone do not
 prove startup. The frontend requires Node 24.13+; jsdom 29 supports that installed
 version, while current newer jsdom releases need newer Node.
 
-Direct Python dependencies live in pyproject.toml; requirements-dev.lock pins the
-development/test resolution using pip, without a new manager/build backend.
+Direct Python dependencies live in pyproject.toml; requirements-runtime.lock
+pins the Linux production closure, and requirements-dev.lock adds the approved
+test packages and Windows marker using pip, without a new manager/build backend.
 Refresh only in a clean isolated environment after updating direct requirements.
 Frontend package.json, package-lock.json and src-tauri/Cargo.lock own their direct
 requirements and resolution. No dependency grants approval for deferred features.
@@ -101,8 +102,11 @@ requirements and resolution. No dependency grants approval for deferred features
 Use the [root README](../../README.md#run-locally) commands from their documented
 directories. Provision PostgreSQL with Alembic and start Python separately using private
 LIGHTHOUSE_DATABASE_URL configuration, then
-`npm run tauri -- dev`. Stop both when done. No sidecar, installer, process
-orchestration, background service or startup registration is introduced.
+`npm run tauri -- dev`. Alternatively start the [Compose API](docker.md), then
+the same native Tauri command. Use one backend on port 8000. Linux metadata is
+functional while protected GitHub operations report unavailable until Pass 3.
+Stop the chosen runtime when done. No sidecar, installer or Windows startup task
+is introduced.
 
 Vite dev/preview proxy `/api` to `http://127.0.0.1:8000`. Built desktop assets use
 that same absolute API address. The backend CLI accepts `--port`, default 8000;

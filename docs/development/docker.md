@@ -1,0 +1,230 @@
+# Local Docker deployment
+
+Lighthouse runs PostgreSQL 17, a one-shot Alembic migrator and one backend worker
+through the authoritative root `compose.yaml`. Tauri remains native Windows.
+`compose.dev.yaml` adds development builds/read-only source mounts. Base deployment
+uses versioned built images, with no source bind mounts. GitHub credential operations
+remain unavailable in Linux until Pass 3; metadata and database readiness work.
+
+## Prerequisites
+
+Use Linux Docker Engine with the Compose plugin, named volumes and Linux container
+support. KEVEN verification uses Windows 11 Pro build 26200, WSL2 Ubuntu-22.04,
+Docker Engine Community 29.0.0 and Compose 2.40.3. Docker Desktop is not required
+or selected. On another Linux host, use the same images/configuration contract;
+application code has no KEVEN paths or hostname dependency.
+
+Run Docker commands from repository root **inside the Linux Engine environment**.
+On KEVEN, first enter `wsl -d Ubuntu-22.04` and change to the intended checkout.
+Verify `docker version`, `docker compose version` and available storage. Keep a WSL
+session open while using this host: systemd services alone do not keep WSL alive.
+No Windows startup task, security-setting change, LAN listener or host installation
+is provided by this increment. Request Owner direction for missing host components.
+
+## Private bootstrap configuration
+
+Use a fresh explicitly selected project/volume for initial deployment. Do not reuse
+the Owner's ordinary data for tests. Compose project defaults to `lighthouse`,
+with volume `lighthouse_pgdata`; an explicit LIGHTHOUSE_COMPOSE_PROJECT changes
+both. PostgreSQL data is a named volume, never a checkout-directory bind.
+
+Create three different database password files outside Git/build contexts. For
+example, in a Linux shell with existing OpenSSL and sudo available:
+
+```sh
+lighthouse_private="$HOME/.local/share/lighthouse"
+umask 077
+mkdir -p "$lighthouse_private/secrets"
+chmod 700 "$lighthouse_private" "$lighthouse_private/secrets"
+openssl rand -base64 36 > "$lighthouse_private/secrets/admin_password"
+openssl rand -base64 36 > "$lighthouse_private/secrets/migrate_password"
+openssl rand -base64 36 > "$lighthouse_private/secrets/runtime_password"
+sudo chown 999:10001 "$lighthouse_private/secrets/"*_password
+sudo chmod 440 "$lighthouse_private/secrets/"*_password
+cp .env.example "$lighthouse_private/compose.env"
+chmod 600 "$lighthouse_private/compose.env"
+```
+
+Run generation only for **new** files; never overwrite retained deployment secrets.
+Edit the private compose.env to select absolute paths to those files and the
+intended versioned image tags. Its public configuration names are documented in
+[.env.example](../../.env.example); it contains no passwords. Export its path:
+
+```sh
+export LIGHTHOUSE_COMPOSE_ENV="$lighthouse_private/compose.env"
+```
+
+Local Compose secrets are readonly **file bind mounts**, not encrypted Swarm
+secrets. Actual host permissions matter; Compose cannot remap file-secret uid/gid.
+The pinned PostgreSQL image uses uid 999 and backend/migrator uid/gid 10001.
+The protected owner-only parent directory plus physical 999:10001/0440 files lets
+the required containers read them without world readability or host group changes.
+Verify ownership/readability on the chosen Linux host. Never place files under a
+Windows checkout or print their contents. Keep their backups protected separately
+from database backups. OpenBao replaces this temporary bootstrap mechanism in Pass 3.
+
+The database gets all three files for initialization. Migrate receives only its
+password; backend only the runtime password. Backend/migrate have no admin secret.
+The settings boundary builds a structured SQLAlchemy URL in memory, without shell
+concatenation. A native LIGHTHOUSE_DATABASE_URL remains supported, but cannot be
+mixed with structured database environment fields. URLs never serve as credential
+namespaces. Files accept a nonempty UTF-8 password up to 4096 bytes with terminal
+CR/LF removed, total file at most 4098 bytes; embedded NUL/newlines are rejected.
+Malformed/oversized/unreadable configuration fails without echoing secret/path input.
+
+## Images and start
+
+Build the two tags selected in the private configuration. Example tags below match
+the illustrative env file; choose immutable version tags for actual deployment:
+
+```sh
+docker build -f docker/backend/Dockerfile -t lighthouse-backend:0.1.0-postgresql-pass2 .
+docker build -f docker/postgres/Dockerfile -t lighthouse-postgres:17.12-pass2 .
+docker compose --env-file "$LIGHTHOUSE_COMPOSE_ENV" up -d --build --wait
+```
+
+The base file references built images, so `--build` does not build them implicitly.
+For deployment, build/load them first (or pull the exact previously built versions).
+No registry publication or CI is introduced. Backend and migrate use the same
+image. The thin PostgreSQL image packages only its one-time role initialization
+hook, avoiding a source mount in deployment.
+
+Python base: 3.15.1 slim-bookworm pinned to
+`sha256:57f8539684eacb0932ead2cb9ed1f5fc9a5995a0ed6a8cd48d6819804c9133e6`.
+PostgreSQL base: 17.12 bookworm pinned to
+`sha256:1eff563f6c868b9b433566e9f3cf6e5c79fbd3b95bf70ec7277d376cdbfc50d7`.
+Controlled updates require a reviewed tag/digest change, rebuild, dependency and
+Compose/native regression evidence. Stay on PostgreSQL major 17; no latest tag.
+Do not retag a deployed version with different contents. Record actual image IDs.
+
+Production installs exactly `requirements-runtime.lock` using pip --no-deps and
+checks dependency consistency. The 20-package closure comes from approved installed
+Pass 1 dependency metadata, including extras/platform markers. Development adds only
+the same locked test packages and Windows tzdata via requirements-dev.lock.
+No independent package resolution, new manager, OS package installation or test
+suite is included in the production image. Backend/migrate run as 10001:10001 with
+read-only root filesystems, bounded tmpfs, dropped capabilities and no-new-privileges.
+
+## Startup and permissions
+
+On a fresh volume the PostgreSQL entrypoint creates lighthousedb, then its packaged
+hook transactionally creates nonsuperuser lighthouse_migrate/lighthouse_runtime.
+Only database roles/privileges are bootstrapped; no application table/schema DDL.
+PUBLIC database privileges and schema privileges are revoked. Migration gets
+CONNECT plus public USAGE/CREATE; runtime CONNECT/USAGE. Passwords are read server-side
+from mounted files, with client output discarded and statement/error-context logging
+suppressed. No password literal is embedded in tracked SQL or process arguments.
+
+The completion marker and **TCP** pg_isready prevent the temporary socket-only init
+server from releasing migration early. Checks run every 5s, timeout 3s, 12 retries,
+15s grace. Failed initialization remains unhealthy; do not automatically repair or
+reset a retained volume. Inspect private configuration and obtain direction for recovery.
+
+Migration waits for healthy db and executes `python -m alembic upgrade head` once.
+Alembic alone creates/evolves tables. Revision `20261130_02` grants runtime CRUD on
+the three application tables and SELECT only on alembic_version. Runtime cannot
+create schema objects, truncate tables, alter revision bookkeeping, administer roles
+or read server files. Migration owns application tables and is not a superuser.
+
+The deployment roles must exist **before** applying the grants revision. Native/test
+clusters without the optional runtime role retain operator-managed permissions.
+Adding a role after a revision was stamped does not replay grants. Replacing secret
+files does not rotate existing PostgreSQL passwords. Both need a deliberate reviewed
+operator action; initialization hooks run only on an empty volume.
+
+Backend depends on migration **successful completion**, not merely container start.
+Failed migration blocks a fresh backend start. Repeated head upgrades are safe;
+an updated reviewed image runs migration before its backend. Imports/startup/API
+access never run migrations or repair tables. API preflight still rejects wrong
+PostgreSQL major or mismatched revision.
+
+## Networking, health and credentials
+
+Only backend port `127.0.0.1:8000` is published. It explicitly binds 0.0.0.0:8000
+**inside** its container; native CLI remains 127.0.0.1 by default. PostgreSQL has no
+host publication, only internal Docker DNS `db`. Migration and database share an
+internal network. Backend also has an outbound bridge for normal host publication
+and eventual provider egress; no extra inbound/LAN ports are exposed. Agents and
+desktop use application interfaces, never database credentials/connections.
+
+GET `/health/live` reports process responsiveness without database/provider/vault
+access. GET `/health/ready` checks PostgreSQL 17 plus exact Alembic head in a short
+readonly scope, with sanitized/no-store results. It does not claim GitHub readiness.
+The internal health probe has a 3s HTTP bound (Docker timeout 5s), every 10s,
+3 retries, 15s grace. Existing finite database connect/pool/query limits apply;
+HTTP cancellation is not hard server-work cancellation. Graceful shutdown disposes
+the engine; stop grace is 30s. There is one Uvicorn worker.
+
+Public App ID/slug, stable credential namespace, environment name and log level are
+explicit settings. SQL parameters/URLs are not logged. Native Windows continues
+using its existing WindowsCredentialStore. Linux starts without calling Windows
+APIs, has no compatible protected store and no plaintext/fake production fallback.
+Metadata stays functional; configuration reports can_start=false and protected
+device start returns the existing 409 credential_store. No real GitHub authorization or
+live Project registration is part of Pass 2. Tauri/Vite clients still target API loopback 8000;
+Origin/Host/CSRF, no-store and exact identifier contracts are preserved.
+
+## Development
+
+```sh
+docker compose --env-file "$LIGHTHOUSE_COMPOSE_ENV" -f compose.yaml -f compose.dev.yaml up -d --build --wait
+```
+
+The overlay builds both images, sets development environment and mounts backend
+source/migrations/config readonly. It reuses the base graph, roles and PostgreSQL.
+It installs no debugger/reloader dependency; restart backend after source edits.
+Changing migrations requires the explicit reviewed migration/start sequence.
+To return to deployment, use the base file alone and recreate affected services;
+inspect mount configuration before declaring deployment evidence.
+
+## Operations and data preservation
+
+All commands below run from repository root with the same private env file and
+explicit file list (add `-f compose.dev.yaml` only when deliberately in development).
+
+```sh
+docker compose --env-file "$LIGHTHOUSE_COMPOSE_ENV" ps -a
+docker compose --env-file "$LIGHTHOUSE_COMPOSE_ENV" logs -f backend
+docker compose --env-file "$LIGHTHOUSE_COMPOSE_ENV" logs -f db
+docker compose --env-file "$LIGHTHOUSE_COMPOSE_ENV" logs migrate
+docker compose --env-file "$LIGHTHOUSE_COMPOSE_ENV" run --rm --no-deps migrate python -m alembic current
+docker compose --env-file "$LIGHTHOUSE_COMPOSE_ENV" restart backend
+docker compose --env-file "$LIGHTHOUSE_COMPOSE_ENV" down
+docker compose --env-file "$LIGHTHOUSE_COMPOSE_ENV" up -d --wait
+```
+
+`down` preserves the named database volume. Container restart/recreation, backend
+rebuild/replacement and ordinary down/up preserve its data. Inspect selected
+configuration with `config --quiet` / `config --services` and `ps -a`; inspect image
+IDs and mounts without printing secrets. After an image update, build its new tags
+and use `up -d --wait` so migration and backend are recreated as required.
+Use `docker inspect` State.Health for actual readiness, not just running state.
+
+Database unavailability makes readiness/metadata fail safely. Migration failure
+requires inspection and a reviewed fix before another normal up; do not skip it.
+Backend startup failure is visible in status/logs. unless-stopped restarts db/backend
+when the Engine is running; it does not repair schema or rerun migrations on every
+Engine restart. Compose dependency ordering applies to Compose up, not Docker's
+restart-policy recovery. Preflight/head checks remain authoritative. After host/WSL
+restart, start the existing Engine environment and run normal up/health verification.
+
+**Destructive action:** `docker compose --env-file "$LIGHTHOUSE_COMPOSE_ENV" down -v`
+deletes Compose-managed named volumes and their database contents. It is never
+ordinary cleanup. Use only for explicitly authorized disposal of a clearly identified
+test deployment or separately approved data destruction, with appropriate backups.
+
+## Verification limits
+
+Follow the [verification contract](__ai__.md#verification-contract). Record actual
+build/start/migration failure, runtime permissions, secret mounts/log redaction,
+healthy/readiness states, persistent UUIDs after down/recreation/image replacement,
+dev bind behavior and actual native metadata/error navigation. config validation
+alone is not deployment proof. Use isolated project/volume/data and fake provider
+fixtures where appropriate; never seed the Owner database or use real protected
+credentials in tests. OpenBao and live container GitHub acceptance are Pass 3;
+LAN/authentication/distributed readiness are Pass 4.
+
+References: [Compose secrets](https://docs.docker.com/reference/compose-file/container-spec/#secrets),
+[Compose merge rules](https://docs.docker.com/reference/compose-file/merge/),
+[PostgreSQL logging](https://www.postgresql.org/docs/17/runtime-config-logging.html),
+[WSL systemd lifetime](https://learn.microsoft.com/en-us/windows/wsl/systemd/).

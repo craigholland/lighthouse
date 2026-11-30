@@ -62,8 +62,20 @@ support. Tokens never enter SQL, frontend state, logs or tracked configuration.
 Provider operations have soft elapsed gates, not hard cancellation. PostgreSQL and
 the protected store do not share an atomic transaction.
 
-Production Docker Engine/Compose, separate backend/PostgreSQL containers and a
-one-shot migration service belong to Pass 2. OpenBao and SQLite source retirement
+Local Docker Engine/Compose deployment uses db/migrate/backend, with the native
+desktop outside Docker. Root compose.yaml references versioned built images;
+compose.dev.yaml alone adds source mounts/builds. PostgreSQL named storage is
+project-scoped, not checkout-backed. File-backed secrets are supplied privately to
+only the services needing them. Bootstrap admin, nonsuperuser migration and
+restricted runtime roles are separated. Revision 20261130_02 grants runtime CRUD
+on the three application tables and SELECT only on Alembic bookkeeping. Backend
+startup follows healthy database and successful migration. No startup DDL.
+Backend runs non-root with one worker, 0.0.0.0 inside the container and only
+127.0.0.1:8000 published. Database is internal-only. Native defaults remain loopback.
+Liveness is process-only; readiness checks PostgreSQL/head, not protected GitHub
+capability. Infrastructure RuntimeSettings owns explicit native/structured-file
+database configuration, public App/namespace, bind/port, environment and logging.
+See [operations and evidence limits](../development/docker.md). OpenBao and SQLite source retirement
 belong to Pass 3. Distributed authentication/operational readiness belongs to Pass 4.
 Disposable Linux/PG verification containers are test facilities, not deployment.
 Existing SQLite sources and direct legacy tests remain, disconnected from active

@@ -39,6 +39,8 @@ limits in the [verification contract](docs/development/__ai__.md#verification-co
   connection health. Each live authorization/installation change and Project Save
   requires Owner authority; synthetic results are not live proof.
 - One backend process/worker and loopback UI/API remain the current deployment
-  limit. Production containerization is Pass 2; OpenBao/SQLite source retirement
+  limit. Local Compose uses db/migrate/backend with private file secrets, separate
+  migration/runtime roles and loopback-only API publication. Follow the
+  [Docker guide](docs/development/docker.md). OpenBao/SQLite source retirement is
   Pass 3; distributed authentication/deployment Pass 4. Agents, messaging and
   automatic orchestration remain unimplemented. Stop at the authorized milestone.

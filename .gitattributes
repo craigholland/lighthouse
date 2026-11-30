@@ -1,0 +1,2 @@
+# PostgreSQL init hooks execute inside Linux even from a Windows checkout.
+docker/**/*.sh text eol=lf

@@ -114,7 +114,9 @@ evidence is not live proof. Request bounds/cancellation do not stop admitted ser
 work. Recovery/CSRF/attempts are process-local, not durable idempotency or agent
 authentication. Agent Registry, editing/deletion/reassignment, messaging,
 orchestration, tray, installers, sidecars and auto-update remain absent. Native
-evidence is Windows-specific. Start Python separately; default ports 8000/1420.
+evidence is Windows-specific. Start the API separately (native Python or the local Compose backend); ports
+remain 8000/1420. Linux protected GitHub operations remain unavailable until Pass 3;
+metadata/Add Project navigation retain their existing transport and security.
 Alternate ports require matching proxy/built URL, CORS/Origin and CSP.
 
 ## Cross-Folder Contracts

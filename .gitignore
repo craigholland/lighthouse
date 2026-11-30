@@ -15,6 +15,7 @@ dist/
 venv/
 .env
 .env.*
+!.env.example
 .local/
 *.local.toml
 *.local.json
@@ -34,6 +35,10 @@ private/
 *.db
 *.sqlite
 *.sqlite3
+*.dump
+*.backup
+*.bak
+backups/
 
 # Frontend and native build output
 node_modules/

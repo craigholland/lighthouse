@@ -4,9 +4,9 @@ This outer FastAPI boundary selects concrete storage; domain and application
 services do not depend on its HTTP or PostgreSQL composition details.
 """
 
-import os
 from collections.abc import Callable
 from contextlib import asynccontextmanager
+import logging
 from typing import TypeVar
 from uuid import UUID
 
@@ -15,6 +15,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from src.backend.domain.errors.persistence import PersistenceError
+from src.backend.infrastructure.configuration import RuntimeSettings
 from src.backend.infrastructure.database.sqlalchemy.session import Database
 from src.backend.services.models.project import ProjectModel
 from src.backend.services.models.repo_account import RepoAccountModel
@@ -33,11 +34,12 @@ from src.backend.services.repository_discovery import RepositoryDiscoveryService
 Result = TypeVar("Result")
 
 
-def create_app(database_url: str, *, credential_namespace: str | None = None, authorization: GithubAuthorizationService | None = None, registration: RepoAccountRegistrationService | None = None, account_authorization: AccountAuthorizationService | None = None, discovery: RepositoryDiscoveryService | None = None) -> FastAPI:
+def create_app(database_url: str | None = None, *, settings: RuntimeSettings | None = None, credential_namespace: str | None = None, authorization: GithubAuthorizationService | None = None, registration: RepoAccountRegistrationService | None = None, account_authorization: AccountAuthorizationService | None = None, discovery: RepositoryDiscoveryService | None = None) -> FastAPI:
     """Compose a loopback PostgreSQL API without connecting or provisioning schemas.
 
     Args:
         database_url: Explicit PostgreSQL/Psycopg URL, never used as a vault namespace.
+        settings: Outer-boundary configuration; environment is resolved once if absent.
         credential_namespace: Stable explicit Windows-store namespace for this deployment.
         authorization: Explicit device-attempt workflow for an injected test graph.
         registration: Explicit persistent Save workflow for that same graph.
@@ -53,16 +55,19 @@ def create_app(database_url: str, *, credential_namespace: str | None = None, au
     transaction scopes, including joined atomic writes. Missing migrations/storage
     fail visibly; requests never provision, seed or select another database.
     """
-    database = Database(database_url)
+    if settings is not None and database_url is not None:
+        raise ValueError("Supply settings or a database URL, not both")
+    settings = settings or RuntimeSettings.from_environment(database_url=database_url)
+    database = Database(settings.database_url)
     if authorization is None and registration is None and account_authorization is None and discovery is None:
         provider = None
-        client_id, slug = os.getenv("LIGHTHOUSE_GITHUB_APP_CLIENT_ID", ""), os.getenv("LIGHTHOUSE_GITHUB_APP_SLUG", "")
+        client_id, slug = settings.github_client_id, settings.github_app_slug
         if client_id and slug:
             try:
                 provider = GithubAuthorization(client_id, slug)
             except ValueError:
                 pass
-        namespace = credential_namespace or os.getenv("LIGHTHOUSE_CREDENTIAL_NAMESPACE", "")
+        namespace = credential_namespace or settings.credential_namespace
         if provider is not None and not namespace:
             database.dispose()
             raise ValueError("Configure LIGHTHOUSE_CREDENTIAL_NAMESPACE separately from the database URL")
@@ -76,6 +81,7 @@ def create_app(database_url: str, *, credential_namespace: str | None = None, au
     @asynccontextmanager
     async def lifespan(app):
         """Dispose this application's engine on shutdown; startup never migrates."""
+        logging.getLogger("uvicorn.error").info("Lighthouse environment: %s", settings.environment_name)
         try:
             yield
         finally:
@@ -83,6 +89,27 @@ def create_app(database_url: str, *, credential_namespace: str | None = None, au
 
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     app.state.database = database
+
+    @app.get("/health/live")
+    def liveness(response: Response):
+        """Report process responsiveness without database/provider/vault access."""
+        response.headers["Cache-Control"] = "no-store"
+        return {"status": "alive"}
+
+    @app.get("/health/ready")
+    def readiness(response: Response):
+        """Require reachable PostgreSQL 17 and the exact reviewed Alembic head.
+
+        No persistent state changes or GitHub credential-health claims. SQLAlchemy
+        connect/pool/query limits bound database work; failures remain sanitized.
+        """
+        response.headers["Cache-Control"] = "no-store"
+        try:
+            with database.open():
+                pass
+        except (PersistenceError, ValueError, OSError):
+            raise HTTPException(503, "Backend database is not ready", headers={"Cache-Control": "no-store"}) from None
+        return {"status": "ready"}
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
     app.add_middleware(
         CORSMiddleware,

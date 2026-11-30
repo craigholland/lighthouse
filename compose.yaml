@@ -1,0 +1,97 @@
+name: ${LIGHTHOUSE_COMPOSE_PROJECT:-lighthouse}
+
+x-application: &application
+  image: ${LIGHTHOUSE_IMAGE:?Set a versioned built Lighthouse image}
+  init: true
+  read_only: true
+  tmpfs:
+    - /tmp:rw,noexec,nosuid,size=64m
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  networks: [database]
+
+x-database-target: &database-target
+  LIGHTHOUSE_DATABASE_HOST: db
+  LIGHTHOUSE_DATABASE_PORT: "5432"
+  LIGHTHOUSE_ENVIRONMENT: deployment
+  LIGHTHOUSE_LOG_LEVEL: ${LIGHTHOUSE_LOG_LEVEL:-info}
+
+services:
+  db:
+    image: ${LIGHTHOUSE_POSTGRES_IMAGE:?Set a versioned built PostgreSQL 17 image}
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_DB: lighthousedb
+      POSTGRES_PASSWORD_FILE: /run/secrets/admin_password
+      POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256
+    secrets: [admin_password, migrate_password, runtime_password]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    networks: [database]
+    healthcheck:
+      test: [CMD-SHELL, 'test -f "$$PGDATA/.lighthouse-roles-ready" && pg_isready -h 127.0.0.1 -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 15s
+
+  migrate:
+    <<: *application
+    restart: "no"
+    command: [python, -m, alembic, upgrade, head]
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      <<: *database-target
+      LIGHTHOUSE_DATABASE_USER: lighthouse_migrate
+      LIGHTHOUSE_DATABASE_PASSWORD_FILE: /run/secrets/migrate_password
+    secrets: [migrate_password]
+
+  backend:
+    <<: *application
+    restart: unless-stopped
+    command: [python, -m, src.backend.services.api]
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      <<: *database-target
+      LIGHTHOUSE_DATABASE_USER: lighthouse_runtime
+      LIGHTHOUSE_DATABASE_PASSWORD_FILE: /run/secrets/runtime_password
+      LIGHTHOUSE_API_HOST: 0.0.0.0
+      LIGHTHOUSE_API_PORT: "8000"
+      LIGHTHOUSE_GITHUB_APP_CLIENT_ID: ${LIGHTHOUSE_GITHUB_APP_CLIENT_ID:-}
+      LIGHTHOUSE_GITHUB_APP_SLUG: ${LIGHTHOUSE_GITHUB_APP_SLUG:-}
+      LIGHTHOUSE_CREDENTIAL_NAMESPACE: ${LIGHTHOUSE_CREDENTIAL_NAMESPACE:-}
+    secrets: [runtime_password]
+    networks: [database, outbound]
+    ports:
+      - "127.0.0.1:8000:8000"
+    healthcheck:
+      test: [CMD, python, -m, src.backend.infrastructure.container_health]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    stop_grace_period: 30s
+
+networks:
+  database:
+    internal: true
+  outbound: {}
+
+volumes:
+  pgdata:
+    name: ${LIGHTHOUSE_COMPOSE_PROJECT:-lighthouse}_pgdata
+
+secrets:
+  admin_password:
+    file: ${LIGHTHOUSE_DB_ADMIN_PASSWORD_FILE:?Set a private admin secret file}
+  migrate_password:
+    file: ${LIGHTHOUSE_DB_MIGRATE_PASSWORD_FILE:?Set a private migration secret file}
+  runtime_password:
+    file: ${LIGHTHOUSE_DB_RUNTIME_PASSWORD_FILE:?Set a private runtime secret file}
