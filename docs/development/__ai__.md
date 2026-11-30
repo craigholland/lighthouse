@@ -2,127 +2,108 @@
 
 ## Last Verified (CI)
 
-No CI workflow or result exists for the new implementation. Documentation and
-directory scaffolding do not establish running application capabilities.
+No CI workflow/result exists. Record actual local commands, checked commits,
+versions, outcomes and native observations in the PR. Documentation and installed
+tools alone do not establish a running application.
 
 ## Scope
 
-`docs/development/`: new Lighthouse development guidance, approved decisions,
-and implementation documentation. `_archive/` is historical and outside this
-contract's authority.
+`docs/development/`: current development guidance and approved implementation
+boundaries. `_archive/` is historical and non-authoritative.
 
 ## Purpose
 
-Keep current development guidance grounded in approved requirements and the
+Keep guidance aligned with approved Lighthouse requirements and the active
 [Craig Architecture standards](../architecture/standards/README.md).
 
 ## Architectural Rules
 
-Distinguish an approved requirement, a provisional folder boundary, a proposal,
-and implemented behavior. Record verification only for actual checks and their
-identified state. Guidance must preserve inward dependency direction, explicit
-contract ownership, and Craig's scope/merge authority. Do not carry forward
-archived Lighthouse decisions as new requirements or create an implementation
-backlog without an authorized assignment.
+Distinguish approved requirements, implementation and deferred functionality.
+Keep dependencies inward and ownership explicit. Contracts describe current
+truth; verification/review history belongs in delivery records. Do not import
+archived decisions, create unauthorized backlogs or begin successor features.
 
 ## Allowed Dependencies
 
-Link to the active standards, approved task sources, root guidance, and relevant
-local contracts. Historical references grant no implementation authority. This
-documentation depends on no application runtime or toolchain.
+Link to active standards, root guidance and local contracts. This documentation
+introduces no application dependency. Project metadata/lockfiles own approved
+Python, frontend and native dependencies.
 
 ## Public API / Key Exports
 
-Application APIs, messaging protocols, and integrated runtime verification are
-**not yet defined**. The backend contract owns the domain data types, permission
-definitions, Project models/service/storage Protocol, Project-only SQLite schema
-and persistence, and focused checks. The root pyproject.toml owns the minimum
-Python version and sole direct runtime dependency.
+The backend owns domain definitions, Project CRUD/SQLite and two read-only
+FastAPI routes. The frontend owns Workspace presentation and the minimal Tauri
+shell. Their contracts describe HTTP/error behavior and lifecycle. Messaging,
+write UI/APIs, registry and production deployment are not implemented.
 
 ## File Index
 
-- `__ai__.md`: development-documentation ownership and current verification scope.
-- [Root README](../../README.md): project identity and source organization.
-- [Root instructions](../../AGENTS.md): contributor authority and orientation.
-- [Project metadata](../../pyproject.toml): Python 3.15 minimum and Pydantic pin.
+- [Root README](../../README.md): concise startup and source orientation.
+- [Root instructions](../../AGENTS.md): authority and approved scope.
+- [Workspace workflow](workspace-ui.md): versions, components, local ports,
+  database configuration, security and native verification limits.
+- [Python metadata](../../pyproject.toml) and [development lock](../../requirements-dev.lock):
+  direct Python requirements and reproducible development/test resolution.
 
 ## Known Gaps / Future-State Notes
 
-Requirements beyond the domain foundation and bounded Project SQLite CRUD are
-**not yet defined**. The API boundary, further persistence, provider integrations,
-application startup, configuration formats, and production verification await
-later approved work.
+Project creation/discovery, Agents and Settings functionality, GitHub connections,
+messaging, automatic coordination, sidecars, installers, auto-updates and
+production deployment await separate authorization. Native observations are
+Windows-specific; local startup is two explicit processes, not orchestration.
 
 ## Cross-Folder Contracts
 
-[Backend](../../src/backend/__ai__.md) and [frontend](../../src/frontend/__ai__.md)
-contracts govern their own provisional source boundaries. The
-[standards index](../architecture/standards/README.md) identifies the adopted
-standards and the sole project-specific link adaptation.
+The [backend](../../src/backend/__ai__.md) and
+[frontend](../../src/frontend/__ai__.md) own their source boundaries. The
+[standards index](../architecture/standards/README.md) identifies adopted guidance.
+The UI/API cannot modify the selected existing SQLite database.
 
 ## Verification Contract
 
-For documentation/scaffolding changes, run from the repository root:
-
-```powershell
-git diff --check
-git diff --cached --check
-```
-
-For a committed task PR, also run:
-
-```powershell
-git diff --check origin/development...HEAD
-```
-
-Python **3.15 or newer** is the permanent Owner-approved minimum unless Craig
-explicitly revises it. Run all commands from the repository root. Create a local
-environment with an actual supported interpreter; if one is unavailable, report
-that prerequisite rather than testing with an older Python or changing global
-software. With the Windows Python launcher:
+Python **3.15+** remains the permanent Owner-approved minimum. If unavailable,
+report the prerequisite; never substitute Python 3.14 results or change globals.
+From the repository root in an isolated environment:
 
 ```powershell
 py -3.15 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install --only-binary=:all: --index-url https://pypi.org/simple "pydantic==2.14.4"
+.\.venv\Scripts\python.exe -m pip install -r requirements-dev.lock
 .\.venv\Scripts\python.exe -m pip check
-.\.venv\Scripts\python.exe -c "import sys, pydantic; print(sys.version); print(pydantic.__version__); assert sys.version_info >= (3, 15)"
-.\.venv\Scripts\python.exe -m unittest discover -s tests -p "test_*.py" -v
-.\.venv\Scripts\python.exe -c "import tomllib; from pathlib import Path; p = tomllib.loads(Path('pyproject.toml').read_text())['project']; assert p['requires-python'] == '>=3.15'; assert p['dependencies'] == ['pydantic==2.14.4']; print(p)"
+.\.venv\Scripts\python.exe -c "import sys,sqlite3,pydantic,fastapi,uvicorn; print(sys.version); print(sqlite3.sqlite_version,pydantic.__version__,fastapi.__version__,uvicorn.__version__); assert sys.version_info >= (3,15)"
+.\.venv\Scripts\python.exe -W error::ResourceWarning -m unittest discover -s tests -p "test_*.py" -v
+.\.venv\Scripts\python.exe -c "import tomllib; from pathlib import Path; p=tomllib.loads(Path('pyproject.toml').read_text())['project']; assert p['requires-python']=='>=3.15'; print(p)"
 ```
 
-Pydantic 2.14.4 is the only direct third-party runtime dependency. Its
-[2.14 release line explicitly supports Python 3.15](https://pydantic.dev/docs/validation/latest/get-started/changelog/#v2140-2026-10-08);
-the [pinned release metadata](https://pypi.org/project/pydantic/2.14.4/) and actual
-installation/tests establish the selected interpreter combination. Required
-transitive dependencies come from Pydantic; no optional extras are requested.
-Do not install the project with an implicit build backend or add packaging
-infrastructure just to run these namespace-package tests.
+Pydantic 2.14.4 stays pinned; FastAPI/Uvicorn are the new HTTP runtime dependencies
+and HTTPX2 is test-only. Domain and existing service/Protocol/model definitions
+remain unchanged. The suite includes existing domain/mocked-service/SQLite tests
+and actual API/temporary-database integration: missing/invalid files and schema,
+empty data, IDs, readonly writes, no mutation, failure propagation and concurrent
+same-thread open/use/close. It leaves no repository database artifacts.
 
-The suite preserves pure domain and mocked Project CRUD checks and adds real
-SQLite integration checks through the existing ProjectService with ProjectDB
-and SQLiteAdapter. SQLite is provided by the Python standard library; no new
-runtime dependency is required. Integration tests use `:memory:` or temporary
-file-backed databases, close their connections explicitly, and leave no database
-artifacts in the repository. They cover CRUD, UUID mapping, reopening files,
-duplicate rejection, write and commit failures, rollback, and connection cleanup.
-They do not establish an API, application runtime, or production configuration.
-
-For focused SQLite verification and the exact linked SQLite version:
+From `src/frontend/`:
 
 ```powershell
-.\.venv\Scripts\python.exe -W error::ResourceWarning -m unittest discover -s tests -p "test_sqlite_project_repository.py" -v
-.\.venv\Scripts\python.exe -c "import sqlite3; print(sqlite3.sqlite_version)"
+npm ci
+npm test
+npm run build
+npm ls --depth=0
 ```
 
-Record the exact Python, Pydantic, and linked SQLite versions, commands, test
-counts, failures, and checked commit in the PR. Older-interpreter results do not
-satisfy this contract. No test framework, dependency manager, linter, type checker, build
-system, or CI system is configured by this increment.
+Build includes `tsc --noEmit`; Vite emits production assets. Vitest/Testing Library
+checks navigation, selection, states, placeholders, keyboard interaction, plain
+untrusted text and safe client/link behavior. These checks do not prove native
+startup or end-to-end connectivity.
 
-Check internal links in active Markdown documents, requested tracked directory
-paths, standards against their pinned sources and documented adaptations, and
-archive-tree identity against the task baseline. Confirm a clean working tree
-after commit. These are documentation/preservation checks, not application tests
-or CI evidence. Further application commands, dependencies, and their scope are
-**not yet defined**; do not install unrelated tooling or execute archived code
-to fill that gap.
+From `src/frontend/src-tauri/`, run `cargo check --locked`. With the separate API
+running against a test-owned database, run `npm run tauri -- dev` from the frontend
+and inspect ordinary desktop sizes, long-list scrolling, focus and supported
+views. Record screenshots and actual native observations, or explicitly report
+missing MSVC/Rust/WebView2 prerequisites. Do not claim installers were verified.
+
+Use `git diff --check`, `git diff --cached --check`, and committed PR check
+`git diff --check origin/development...HEAD`. Check active Markdown links,
+preserved domain/service/original-test/standards blobs and archive tree identity;
+do not consult or run archived content. Confirm clean worktree after commit.
+There is no CI, configured Python linter/type checker, remote hosting or production
+proof. Keep environment paths, credentials and local configuration outside Git.

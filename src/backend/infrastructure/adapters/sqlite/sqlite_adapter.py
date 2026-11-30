@@ -4,11 +4,18 @@ import sqlite3
 from collections.abc import Iterator
 from contextlib import contextmanager
 from os import PathLike
+from pathlib import Path
 
 
 class SQLiteAdapter:
-    def __init__(self, database: str | PathLike[str]) -> None:
-        self._connection = sqlite3.connect(database, autocommit=False)
+    def __init__(self, database: str | PathLike[str], *, read_only: bool = False) -> None:
+        if read_only:
+            if str(database) == ":memory:":
+                raise ValueError("Read-only access requires an existing database file")
+            uri = Path(database).resolve().as_uri() + "?mode=ro"
+            self._connection = sqlite3.connect(uri, uri=True, autocommit=False)
+        else:
+            self._connection = sqlite3.connect(database, autocommit=False)
         self._transaction_active = False
 
     @contextmanager

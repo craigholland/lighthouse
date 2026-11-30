@@ -7,17 +7,18 @@ from ..adapters.sqlite.sqlite_adapter import SQLiteAdapter
 
 
 class ProjectDB:
-    def __init__(self, adapter: SQLiteAdapter) -> None:
+    def __init__(self, adapter: SQLiteAdapter, *, initialize_schema: bool = True) -> None:
         self._adapter = adapter
-        with adapter.transaction() as connection:
-            connection.execute(
-                """CREATE TABLE IF NOT EXISTS projects (
-                    id TEXT PRIMARY KEY,
-                    name TEXT NOT NULL,
-                    description TEXT NOT NULL,
-                    github_repository TEXT NOT NULL
-                )"""
-            )
+        if initialize_schema:
+            with adapter.transaction() as connection:
+                connection.execute(
+                    """CREATE TABLE IF NOT EXISTS projects (
+                        id TEXT PRIMARY KEY,
+                        name TEXT NOT NULL,
+                        description TEXT NOT NULL,
+                        github_repository TEXT NOT NULL
+                    )"""
+                )
 
     def add(self, project: Project) -> None:
         with self._adapter.transaction() as connection:
