@@ -1,7 +1,7 @@
 """Focused domain checks using only the standard library."""
 
 import unittest
-from dataclasses import FrozenInstanceError, fields
+from dataclasses import FrozenInstanceError, fields, MISSING
 from enum import StrEnum
 from uuid import UUID
 
@@ -13,12 +13,24 @@ from src.backend.domain.project_role import ProjectRole
 
 class DomainModelTests(unittest.TestCase):
     def test_project_construction(self):
-        project = Project(UUID(int=1), "Example", "A sample project", "owner/repo")
+        project = Project(UUID(int=1), UUID(int=2), 101, "owner/repo", "Example", "A sample project")
 
         self.assertEqual(project.id, UUID(int=1))
+        self.assertEqual(project.repo_account_id, UUID(int=2))
+        self.assertEqual(project.github_repository_id, 101)
         self.assertEqual(project.name, "Example")
         self.assertEqual(project.description, "A sample project")
         self.assertEqual(project.github_repository, "owner/repo")
+
+    def test_all_six_project_fields_are_required_without_native_validation(self):
+        definitions = fields(Project)
+        self.assertEqual([field.name for field in definitions], ["id", "repo_account_id", "github_repository_id", "github_repository", "name", "description"])
+        self.assertTrue(all(field.default is MISSING and field.default_factory is MISSING for field in definitions))
+        values = dict(id=UUID(int=1), repo_account_id=UUID(int=2), github_repository_id=1, github_repository="owner/repo", name="Example", description="")
+        for field in values:
+            with self.subTest(field=field), self.assertRaises(TypeError):
+                Project(**{key:value for key,value in values.items() if key != field})
+        self.assertEqual(Project(**(values | {"github_repository_id": -1})).github_repository_id, -1)
 
     def test_project_role_construction_and_permission_collection(self):
         role = ProjectRole(
@@ -63,7 +75,7 @@ class DomainModelTests(unittest.TestCase):
 
     def test_models_are_immutable(self):
         models = (
-            Project(UUID(int=1), "Example", "A sample project", "owner/repo"),
+            Project(UUID(int=1), UUID(int=2), 101, "owner/repo", "Example", "A sample project"),
             ProjectRole(UUID(int=2), UUID(int=1), "Reviewer", "Reviews changes"),
             Agent(UUID(int=3), "Example agent"),
         )
@@ -76,7 +88,7 @@ class DomainModelTests(unittest.TestCase):
 
     def test_models_are_slotted(self):
         models = (
-            Project(UUID(int=1), "Example", "A sample project", "owner/repo"),
+            Project(UUID(int=1), UUID(int=2), 101, "owner/repo", "Example", "A sample project"),
             ProjectRole(UUID(int=2), UUID(int=1), "Reviewer", "Reviews changes"),
             Agent(UUID(int=3), "Example agent"),
         )

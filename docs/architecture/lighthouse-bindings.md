@@ -43,8 +43,8 @@ not certify behavior, live compatibility or the absence of debt. Current ownersh
 | --- | --- |
 | `domain/github/identity.py` | `GithubApp`, `GithubUser` and `GithubOwner`: native application identities, independent of transport/provider implementations. |
 | `domain/github/authorization.py` | `DeviceGrant`, `GithubTokens`, `AuthorizationBinding` and `VerifiedSelection`: backend authorization values/evidence. Secret fields retain `repr=False`; domain placement grants no serialization/logging permission. |
-| `domain/errors/project.py`, `domain/errors/github.py` | `ProjectNotFoundError`, `ProviderError`, `CredentialError` and `FlowError`, with existing inheritance, constructors and failure semantics. |
-| `services/contracts/` | `ProjectRepository`, `RepoAccountRepository`, `GithubProvider`, `CredentialStore` and `AuthorizationBindingRepository`, in corresponding descriptive modules; consuming ownership and signatures are preserved. |
+| `domain/errors/project.py`, `domain/errors/github.py` | `ProjectNotFoundError`, `DuplicateRepositoryError`, `ProjectRepoAccountNotFoundError` and `ProjectAssociationError`; GitHub ProviderError/CredentialError/FlowError retain their existing semantics. |
+| `services/contracts/` | `ProjectRepository`, `RepoAccountRepository`, `GithubProvider`, `CredentialStore` and `AuthorizationBindingRepository`, in corresponding descriptive modules; consuming ownership and operation signatures are preserved; the Project Protocol now explicitly requires unique repositories, existing owners and immutable associations. |
 | `services/models/registration.py` | `RegistrationResult`, an unchanged native service-output wrapper containing a Pydantic `RepoAccountModel`. It is not a framework-independent domain concept. |
 | Active Python production and tests | Absolute imports, including package exports, fixtures and outer composition. No path/package installation workaround. |
 | Production docstrings | Google-style contracts describe actual behavior, failure/resource ownership and limits. Protocol documentation distinguishes production semantics from partial test-double behavior. |
@@ -66,16 +66,20 @@ not decorators. Application concepts cannot be designated private to evade owner
 
 ## Pass boundaries and verification
 
-The standards and structural remediation are merged. Pass 3 supplies production
-docstrings and a final source-based architectural assessment, with unresolved
-findings in its PR delivery record. It changes no executable behavior, tests,
-fields, signatures, imports, schema, API contract, dependency or frontend code.
-Further remediation and functional development require separate Owner authority.
+The standards and three-pass structural/documentation remediation are merged.
+[Add Project Pass 1](../development/projects.md) extends the existing Project owners
+with permanent repository/owner identity, focused updates and SQLite constraints.
+Project DDL recognition and the explicit operator replacement command stay with
+infrastructure/database, not startup, domain or application services. Shared
+foreign-key activation precedes the existing adapter transaction model; no journal
+or credential-storage policy changes. The live database remains untouched during
+implementation/review. Discovery and UI registration require subsequent authority.
 
 Current operational/verification limits remain explicit:
 
-- Test doubles do not implement every production duplicate/missing-record or
-  refresh-state persistence semantic. Service tests are not full port conformance.
+- Project test storage matches its revised duplicate/missing-owner/missing-save
+  and association guarantees. Account/binding doubles still differ on some duplicate
+  and refresh-state persistence semantics; service tests are not full port conformance.
 - Provider socket timeouts and between-page elapsed checks are not a hard total
   deadline. Cancel invalidates local state, not an executing network operation.
 - Vault, metadata and binding commits are separate. Crashes can require cleanup or
@@ -84,7 +88,8 @@ Current operational/verification limits remain explicit:
 - Strict non-modifying SQLite reads can reject WAL/contention instead of providing
   universal concurrent-read availability.
 - Native binding readiness is not vault writeability. Authorization is Windows-
-  specific, with live GitHub compatibility awaiting separately authorized proof.
+  specific. The Owner confirmed the bounded live Repo Account workflow before
+  Project Pass 1; synthetic checks remain separate from operational evidence.
 - Global Agent identity, project roles and declared permissions remain foundations.
   Role assignment, agent authentication/enforcement and two-way communication are
   not implemented. Browser Origin/CSRF is not an agent authority model.
@@ -93,14 +98,13 @@ Do not consult or modify `_archive/`. These limitations are not permission to
 silently expand current functionality or weaken the governing standards.
 
 Use the existing [Lighthouse verification contract](../development/__ai__.md#verification-contract).
-Inspect every active Python import, domain dependency purity, contract and
-exception ownership, obsolete paths, duplicate definitions, cycles and import
-side effects. For documentation-only changes, compare full executable ASTs to
-the baseline after removing docstring expressions and source-location metadata;
-imports and executable bodies must remain equivalent. Inventory required docstrings
-and manually assess their accuracy, including overloads and nested functions. Verify
-operator examples and Markdown links, full backend/frontend checks and the locked
-Rust check. Protected frontend, configuration, dependency and archive blobs remain
-unchanged. Record actual checks, reviewed commit and independent whole-change
-review in the PR; passing tests alone do not establish architectural correctness.
-Craig alone authorizes merge and any successor work.
+Inspect every active Python import, domain purity, contract/error ownership,
+cycles and import-time side effects. Inventory required production docstrings and
+manually assess their meaning, including overloads and nested functions. Verify
+operator examples and Markdown links, full backend/frontend checks and locked
+Rust/dependency checks. Preserve frontend implementation, configuration, dependency
+and archive blobs; do not consult archived content. Project replacement verification
+uses isolated test files only and demonstrates backup, rollback, relationship
+preservation and safe re-execution. Record the checked commit and independent
+whole-change review in the PR; passing tests alone do not establish correctness.
+Craig alone authorizes merge, live replacement and successor work.

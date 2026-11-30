@@ -51,9 +51,10 @@ change permissions, or require an App private key or client secret.
    no registration. A contradictory stored account type is rejected for an
    explicit metadata correction rather than silently changed.
 
-The current development delivery has no configured live Lighthouse App. Tests
-and synthetic-provider native evidence do not prove live GitHub authorization.
-Any live proof requires separately authorized test credentials/installations.
+GitHub App configuration belongs to each local deployment. The Owner confirmed
+live device authorization, explicit account Save, restart retention and an explicit
+post-restart check on 2026-11-30. That bounded operational result does not turn
+synthetic-provider tests into live evidence or authorize further credential exercises.
 
 ## Explicit authorization schema provisioning
 
@@ -107,8 +108,9 @@ No device code, access token or refresh token is stored in SQLite, RepoAccount
 metadata or public Pydantic/API responses. Backend-only native authorization
 values in `domain/github/authorization.py` carry temporary/protected credentials;
 their secret fields retain `repr=False` and must never be logged or exposed through
-generic serialization. Existing RepoAccount fields, service behavior, Protocol
-signatures and DB behavior remain unchanged.
+generic serialization. RepoAccount fields, service behavior and Protocol signatures remain unchanged.
+The shared SQLiteAdapter now enables/verifies foreign keys before transactions,
+including this existing binding relationship; see [Project persistence](projects.md#current-schema-and-foreign-keys).
 
 ## Credential retention, rotation and recovery
 
@@ -258,8 +260,8 @@ bytes unchanged.
 
 These observations verify the local native, persistence and protected-store path
 with a synthetic provider. They do not establish hosted GitHub compatibility or
-successful live authorization. That proof remains pending separate App setup and
-Owner authorization.
+successful live authorization. The separately Owner-confirmed live result above
+is distinct from this earlier fixture evidence and does not authorize new exercises.
 
 The increment does not add Project creation/repository selection, Issues/PRs,
 repository mutation, agents/roles/messaging, another provider, general user login,

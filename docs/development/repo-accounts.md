@@ -41,14 +41,17 @@ raise SQLite integrity errors without replacement. Editing/deleting is not
 implemented. SQLite retains integer IDs exactly in its signed 64-bit range;
 larger Python integers fail storage rather than being rounded. Storage failures
 propagate. Lists return tuples and missing records return None. The shared
-adapter's lifecycle, transaction and strict read-only behavior are unchanged.
+adapter now enables/verifies foreign keys before its normal transaction begins;
+its lifecycle and strict read-only behavior are preserved. [Projects](projects.md)
+reference the existing owner UUID, with many Projects permitted per owner.
 
 ## Explicit schema provisioning
 
-Viewing Settings never initializes schema. An older database with only Projects
-continues serving Projects, but account reads return a sanitized 503 until an
-operator deliberately provisions `repo_accounts`. A valid empty account table
-returns an empty list.
+Viewing Settings never initializes schema. Account reads return a sanitized 503
+until an operator deliberately provisions repo_accounts. A valid empty table
+returns an empty list. Preliminary Project schemas also require the separate
+[backup/replacement procedure](projects.md#explicit-table-replacement) before current
+Project reads can succeed; account provisioning alone does not convert them.
 
 Stop the local API before provisioning; select the intended existing database
 and retain any operator backup outside the repository. From the root, using the
@@ -96,7 +99,8 @@ remain unavailable (405) on these paths. Verified selection uses a separate
 protected registration endpoint, not a POST of arbitrary identity fields. Each
 query opens, uses and closes its own existing
 read-only database on the same worker thread with schema initialization disabled.
-The Project endpoints and strict WAL behavior remain unchanged; see the
+Project route paths/methods and strict WAL behavior remain unchanged; their output
+has the approved additive association fields described in [Projects](projects.md); see the
 [workspace workflow](workspace-ui.md#boundaries-and-lifecycle).
 
 Settings → Repo Account loads the account list on its first expansion. It caches
@@ -143,6 +147,7 @@ temporary database, never seeded into an ordinary development database:
 - [Disabled form with stored accounts present](images/repo-account-form.jpg).
 
 Actual versions, checked commit, counts and review findings belong in the PR.
-GitHub device flow/registration is implemented separately with live proof pending.
-Repository discovery, account update/delete, Project relationships, new frameworks,
+GitHub device flow/registration is implemented separately; the Owner has confirmed
+the live Repo Account workflow. Project owner relationships are now persisted.
+Repository discovery, user-facing Project registration, account update/delete, new frameworks,
 packaging and process orchestration remain deferred.

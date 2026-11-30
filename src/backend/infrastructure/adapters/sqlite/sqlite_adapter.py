@@ -31,32 +31,37 @@ class SQLiteAdapter:
 
         Raises:
             ValueError: A file-only mode selects :memory:.
-            sqlite3.Error: Opening or initial read-only locking setup fails.
+            sqlite3.Error: Opening, read-only locking or foreign-key setup fails.
 
         Writable defaults may create a file. read_only takes precedence over
-        existing_only. autocommit=False gives transaction ownership to this adapter;
-        the connection must be used/closed on its creating thread.
+        existing_only. Foreign keys are enabled/verified outside a transaction,
+        before autocommit=False opens the normal deferred transaction. Setting the
+        PRAGMA inside that transaction would silently do nothing. These are
+        connection-local settings, without schema or journal changes. The connection
+        must be used/closed on its creating thread.
         """
         if read_only:
             if str(database) == ":memory:":
                 raise ValueError("Read-only access requires an existing database file")
             uri = Path(database).resolve().as_uri() + "?mode=ro"
-            self._connection = sqlite3.connect(uri, uri=True, autocommit=False)
-            try:
-                # Set before the first database read. WAL's normal locking mode
-                # can create/write sidecars even with mode=ro. Exclusive mode
-                # avoids the shared-memory wal-index; fail rather than create
-                # files or silently ignore committed WAL content.
-                self._connection.execute("PRAGMA locking_mode=EXCLUSIVE")
-            except BaseException:
-                self._connection.close()
-                raise
+            self._connection = sqlite3.connect(uri, uri=True, autocommit=True)
         elif existing_only:
             if str(database) == ":memory:":
                 raise ValueError("Existing-only access requires an existing database file")
-            self._connection = sqlite3.connect(Path(database).resolve().as_uri() + "?mode=rw", uri=True, autocommit=False)
+            self._connection = sqlite3.connect(Path(database).resolve().as_uri() + "?mode=rw", uri=True, autocommit=True)
         else:
-            self._connection = sqlite3.connect(database, autocommit=False)
+            self._connection = sqlite3.connect(database, autocommit=True)
+        try:
+            if read_only:
+                # Preserve strict non-modifying WAL behavior before the first read.
+                self._connection.execute("PRAGMA locking_mode=EXCLUSIVE")
+            self._connection.execute("PRAGMA foreign_keys=ON")
+            if self._connection.execute("PRAGMA foreign_keys").fetchone() != (1,):
+                raise sqlite3.OperationalError("SQLite foreign-key enforcement is unavailable")
+            self._connection.autocommit = False
+        except BaseException:
+            self._connection.close()
+            raise
         self._transaction_active = False
 
     @contextmanager

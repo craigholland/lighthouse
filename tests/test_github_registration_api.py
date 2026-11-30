@@ -20,6 +20,8 @@ from src.backend.services.api.project_api import create_app
 from src.backend.services.github_authorization import GithubAuthorizationService
 from src.backend.services.repo_account_registration import RepoAccountRegistrationService
 from src.backend.services.project_service import ProjectService
+from tests.project_fixtures import ACCOUNT_ID, provision_owner
+from src.backend.services.models.repo_account import RepoAccountModel
 from tests.github_fakes import Clock, Provider, Store, Timer
 
 
@@ -29,7 +31,8 @@ class GithubApiTests(unittest.TestCase):
         self.addCleanup(self.folder.cleanup)
         self.path = Path(self.folder.name) / "lighthouse.sqlite3"
         with closing(SQLiteAdapter(self.path)) as adapter:
-            self.project = ProjectService(ProjectDB(adapter)).create(name="Preserved", description="Original", github_repository="example/repo")
+            self.preserved_account = RepoAccountModel.model_validate(provision_owner(adapter))
+            self.project = ProjectService(ProjectDB(adapter)).create(repo_account_id=ACCOUNT_ID, github_repository_id=101, name="Preserved", description="Original", github_repository="example/repo")
             RepoAccountDB(adapter)
             GithubAuthorizationDB(adapter)
         self.clock, self.store = Clock(), Store()
@@ -59,7 +62,7 @@ class GithubApiTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         record = response.json()["account"]
         self.assertEqual((record["github_id"], record["login"], record["label"]), (200, "synthetic-org", "Team"))
-        self.assertEqual(self.client.get("/api/repo-accounts").json(), [record])
+        self.assertEqual(self.client.get("/api/repo-accounts").json(), [self.preserved_account.model_dump(mode="json"), record])
         self.assertEqual(self.client.get("/api/projects").json(), [self.project.model_dump(mode="json")])
         with closing(SQLiteAdapter(self.path, read_only=True)) as adapter:
             binding = GithubAuthorizationDB(adapter, initialize_schema=False).get(UUID(record["id"]))
@@ -87,7 +90,7 @@ class GithubApiTests(unittest.TestCase):
         for data in ({"candidate_id": "x" * 32, "label": ""}, {"candidate_id": candidates[0]["candidate_id"], "github_id": 999, "login": "forged", "account_type": "user"}):
             response = self.client.post(f"/api/github/authorizations/{attempt}/registration", json=data)
             self.assertIn(response.status_code, (409, 422))
-        self.assertEqual(self.client.get("/api/repo-accounts").json(), [])
+        self.assertEqual(self.client.get("/api/repo-accounts").json(), [self.preserved_account.model_dump(mode="json")])
 
     def test_cancel_and_expiration_prevent_registration(self):
         attempt, candidates = self.authorized()
@@ -141,7 +144,7 @@ class GithubApiTests(unittest.TestCase):
         with TestClient(self.client.app, base_url="http://127.0.0.1", headers={"Origin": "http://tauri.localhost"}) as client:
             for method, route in routes:
                 with self.subTest(route=route): self.assertEqual(client.request(method, route, json={} if method == "POST" else None).status_code, 403)
-        self.assertEqual(self.client.get("/api/repo-accounts").json(), [])
+        self.assertEqual(self.client.get("/api/repo-accounts").json(), [self.preserved_account.model_dump(mode="json")])
 
     def test_missing_schemas_or_database_are_never_created_by_registration(self):
         attempt, candidates = self.authorized()

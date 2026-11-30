@@ -1,4 +1,4 @@
-"""Own framework-independent Project identity and descriptive metadata."""
+"""Own a Project's permanent repository association and Lighthouse metadata."""
 
 from dataclasses import dataclass
 from uuid import UUID
@@ -6,19 +6,27 @@ from uuid import UUID
 
 @dataclass(frozen=True, slots=True)
 class Project:
-    """An immutable project record, without persistence or provider behavior.
+    """One GitHub repository registered as an immutable Lighthouse Project value.
 
     Attributes:
-        id: Stable local identity preserved across descriptive updates.
-        name: Caller-supplied display name.
-        description: Descriptive text; an empty value is representable.
-        github_repository: Repository reference, without an existence check.
+        id: Permanent local UUID, independent of GitHub identity.
+        repo_account_id: Registered owner's local UUID; permanent for this Project.
+        github_repository_id: Stable numeric GitHub identity; permanent and globally
+            unique among registered Projects, regardless of repository renames.
+        github_repository: Last known GitHub-owned owner/repository full name.
+            Ordinary descriptive updates cannot change this metadata.
+        name: User-editable, Lighthouse-owned display name.
+        description: User-editable, Lighthouse-owned text, including an empty value.
 
-    Construction performs no coercion or validation. Service input models own
-    validation; frozen/slotted storage prevents ordinary attribute replacement.
+    All fields are required. Construction performs no coercion, validation or
+    provider I/O. Service models validate representations and storage enforces
+    relationships/uniqueness. Frozen/slotted values are replaced for edits; no
+    provider synchronization or repository reassignment operation exists yet.
     """
 
     id: UUID
+    repo_account_id: UUID
+    github_repository_id: int
+    github_repository: str
     name: str
     description: str
-    github_repository: str

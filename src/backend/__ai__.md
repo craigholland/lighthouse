@@ -64,8 +64,10 @@ shared SQLiteAdapter.
 - Translate explicitly between Pydantic representations and immutable domain
   Projects. `ProjectService` receives its repository through its constructor;
   the repository stores and returns domain objects only.
-- Current Project input fields are all required. Updates replace all three
-  descriptive fields using `dataclasses.replace()` and preserve the UUID.
+- ProjectCreate requires owner UUID, strict positive signed-64-bit repository ID,
+  repository full name, name and description. ProjectUpdate replaces only name and
+  description using `dataclasses.replace()`, preserving local/owner/repository identity
+  and full name. A repository is registered at most once across all owners.
   Future sentinel/null/value distinctions do not introduce partial updates
   or sentinel handling into these models or this service.
 - ProjectDB receives SQLiteAdapter explicitly; storage failures propagate and
@@ -76,8 +78,8 @@ shared SQLiteAdapter.
 - Metadata GET requests use an explicit existing file, read-only SQLite, and disabled
   schema initialization. Every synchronous route opens, uses and closes its
   connection within that route on one worker thread. Do not share connections
-  or split ownership across dependency entry/exit workers. Writable defaults
-  remain unchanged for existing callers.
+  or split ownership across dependency entry/exit workers. Revised writable Project
+  contracts are documented below; query operations still never initialize schema.
 - Repo Account identity is a local UUID plus a unique positive numeric GitHub
   repository-owner ID; login/label are not external identity. Stored metadata
   does not establish authorization. The internal create operation exposes no
@@ -127,8 +129,10 @@ the OS generic credential API; no new third-party dependency or file fallback.
 
 ## Public API / Key Exports
 
-- `Project`: frozen, slotted dataclass with UUID `id`, `name`, `description`,
-  and `github_repository`.
+- `Project`: frozen, slotted dataclass with required `id: UUID`,
+  `repo_account_id: UUID`, `github_repository_id: int`, `github_repository: str`,
+  `name: str` and `description: str`. The first three are permanent identities;
+  full name is last-known GitHub metadata, while name/description are user-owned.
 - `ProjectRole`: frozen, slotted dataclass with UUID `id` and `project_id`,
   `name`, `description`, `responsibilities: tuple[str, ...] = ()`, and
   `permissions: frozenset[Permission] = frozenset()`.
@@ -142,23 +146,26 @@ the OS generic credential API; no new third-party dependency or file fallback.
 - `permissions.Message`: only `send`, `read`, and `acknowledge`, with canonical
   values `message.send`, `message.read`, and `message.acknowledge` and their
   human-readable descriptions. This is a permission enum, not a Message entity.
-- `ProjectCreate`: frozen Pydantic input with required strict-string `name`,
-  `description`, and `github_repository`; extra fields and nulls are rejected.
-  Name and repository are trimmed; name must be nonblank and repository must
-  have nonempty owner/repository components without whitespace. Description may
-  be empty and is preserved verbatim. No repository existence check is made.
-- `ProjectModel`: extends that input with a required UUID `id` and attribute-based
-  validation of the domain Project; frozen behavior and extra-field rejection
-  are inherited.
-- `ProjectRepository`: narrow Protocol defining `add`, `get`, `list`, `save`,
-  and `delete` using domain Projects and UUIDs.
-- `ProjectService`: `create(ProjectCreate)` or keyword-only complete fields,
-  `get(UUID)`, `list()`, `update(UUID, ProjectCreate)`, and `delete(UUID)`.
-  Field-based creation builds a ProjectCreate and delegates to the canonical
-  model path, which generates a UUID once and adds one domain object. Get
-  returns None when absent; list returns a tuple in repository order. Update
-  and delete raise `domain.errors.project.ProjectNotFoundError` when absent. Successful
-  create, get, and update return ProjectModel; successful delete returns None.
+- `ProjectCreate`: frozen, extra-forbidding input requiring owner UUID, numeric
+  repository identity, full name, display name and description. Strict positive
+  signed-64-bit integer IDs reject Boolean/float/string coercion. Strict name/full
+  name strings are trimmed/nonblank; full name is owner/repository. Description is
+  required, may be empty and is preserved verbatim. No live eligibility check.
+- `ProjectUpdate`: only required name/description, with the same validation. Extra
+  identity/association fields are rejected. No partial updates or sentinels.
+- `ProjectModel`: all six fields, including required local UUID, attribute-based
+  domain validation and exact Python integer identity. No connectivity fields.
+- `ProjectRepository`: add/get/list/save/delete in native vocabulary. Add enforces
+  a new local UUID, globally unique numeric repository and existing owner. Save
+  changes only name/description; absent save raises ProjectNotFoundError, association
+  mismatch ProjectAssociationError. Business conflicts are distinct from operational
+  failures. No unused discovery lookup or generic framework is introduced.
+- `ProjectService`: create(ProjectCreate) or complete keyword fields, get/list,
+  update(UUID, ProjectUpdate) and internal delete. Field creation constructs a
+  ProjectCreate and delegates to one canonical UUID/domain/add path. Updates use
+  immutable replacement preserving all four identity/association fields. Missing
+  get returns None; missing update/save/delete raises ProjectNotFoundError. Storage
+  failures propagate. No Project write HTTP endpoint is implemented.
 - `RepoAccountCreate`: frozen, extra-forbidding Pydantic input; required strict
   positive integer `github_id`, strict nonblank `login`, canonical user/organization
   literal, optional strict string `label` defaulting empty. Trim login/label;
@@ -173,7 +180,8 @@ the OS generic credential API; no new third-party dependency or file fallback.
   tuples. Duplicate/storage failures propagate through the repository.
 
 - `SQLiteAdapter(database, *, read_only=False, existing_only=False)`: owns one connection with explicit
-  `autocommit=False`; writable defaults support `":memory:"` and file paths.
+  `autocommit=False` after enabling/verifying connection-local foreign keys outside
+  a transaction; writable defaults support `":memory:"` and file paths.
   Read-only mode uses an escaped file URI with `mode=ro`, requires an existing
   file, and never creates a missing database. Before the first read it sets
   connection-local EXCLUSIVE locking to avoid WAL shared-memory sidecar writes.
@@ -186,15 +194,22 @@ the OS generic credential API; no new third-party dependency or file fallback.
   Closing releases the connection and discards uncommitted work.
   Writable `existing_only=True` uses an escaped `mode=rw` file URI and cannot
   create a missing file; existing writable defaults/read-only branch are preserved.
-- `ProjectDB(adapter, *, initialize_schema=True)`: constructs the single
-  `projects` table with `CREATE TABLE IF NOT EXISTS` by default. Passing False
-  skips initialization, as required by the read-only API. Its five repository
-  methods return domain Projects, tuples, None, or deletion booleans per the
-  Protocol. Add rejects duplicate UUIDs; save updates only and raises LookupError
-  when the UUID is missing. Each operation completes its own transaction; list
-  applies no business sorting policy. It never returns Pydantic models.
-  Malformed stored UUID values/types become sqlite3.DataError at the row-mapping
-  boundary, so the API consistently reports invalid records as sanitized 503.
+- `ProjectDB(adapter, *, initialize_schema=True)`: optionally creates only a missing
+  current projects table after repo_accounts exists. Each ordinary operation requires
+  recognized current DDL without Project triggers; missing/obsolete/incompatible schemas
+  fail rather than replacing data. SQLite enforces non-null fields, a Repo Account FK,
+  unique numeric repository ID and a positive-integer CHECK. Add translates only
+  the actual repository duplicate/missing-owner/local-UUID outcomes; unrelated storage
+  failures propagate. Save atomically matches the complete association and changes
+  only name/description, never upserting. Canonical UUIDs and exact signed-64-bit
+  integers round-trip. Each operation owns one transaction; malformed UUIDs become
+  sqlite3.DataError. See [Projects](../../docs/development/projects.md) for the full
+  schema, error semantics and explicit replacement command.
+- `replace_project_table`: operator-only, existing-file backup and controlled
+  replacement of the recognized preliminary table, preserving account/binding rows
+  and all unrelated schema. Current tables retain Projects on repeated execution.
+  Unknown/dependent schemas fail safely. Run only after review/merge and deliberate
+  Owner operation; this implementation/verification pass must not touch the live DB.
 - `RepoAccountDB(adapter, *, initialize_schema=True)`: the same shared adapter,
   with explicit optional initialization of `repo_accounts`. Canonical UUID text,
   lossless SQLite integer GitHub ID, login, checked user/organization type and
@@ -224,10 +239,11 @@ the OS generic credential API; no new third-party dependency or file fallback.
   token values, non-secret bindings and verified selection evidence. These native
   values depend only on domain/standard-library types. Backend-only secret fields
   retain `repr=False`; domain placement never authorizes public serialization.
-- `domain.errors.project.ProjectNotFoundError` and the GitHub authorization errors
-  in `domain/errors/github.py` retain existing inheritance, messages and metadata.
-  The five Protocols live in `services/contracts/` under their consuming services'
-  ownership, with unchanged method signatures and structural typing.
+- `domain.errors.project` owns ProjectNotFoundError, DuplicateRepositoryError,
+  ProjectRepoAccountNotFoundError and ProjectAssociationError. GitHub error behavior
+  remains unchanged. The five Protocols retain structural typing under their
+  consuming services' ownership in `services/contracts/`; Project storage guarantees
+  now explicitly enforce uniqueness, an existing owner and association permanence.
 - `models.registration.RegistrationResult`: frozen/slotted service output wrapping
   the existing Pydantic RepoAccountModel, already-registered flag, check timestamp
   and warning. It stays outside the pure domain to preserve its field type without
@@ -263,12 +279,12 @@ Registries, permission enforcement and further domain behavior remain undefined.
 | `domain/repo_account.py` | Immutable GitHub repository-owner metadata and local UUID. |
 | `domain/github/identity.py` | Native GithubApp, GithubUser and GithubOwner identities. |
 | `domain/github/authorization.py` | Native DeviceGrant, GithubTokens, AuthorizationBinding and VerifiedSelection; secret repr redaction retained. |
-| `domain/errors/project.py` | ProjectNotFoundError, unchanged missing-project meaning. |
+| `domain/errors/project.py` | Missing Project/owner, duplicate repository and association-change failures. |
 | `domain/errors/github.py` | ProviderError, CredentialError and FlowError, unchanged failure vocabulary. |
 | `domain/permissions/_base.py` | Shared string-enum metadata construction. |
 | `domain/permissions/message.py` | The three approved message permission definitions. |
 | `domain/permissions/__init__.py` | Public `Permission` and `Message` exports. |
-| `services/models/project.py` | Validated frozen Project input/output representations. |
+| `services/models/project.py` | Frozen ProjectCreate, descriptive-only ProjectUpdate and full ProjectModel. |
 | `services/contracts/project_repository.py` | ProjectService-owned storage Protocol. |
 | `services/project_service.py` | Project CRUD using the repository contract and domain error. |
 | `services/models/repo_account.py` | Validated frozen account input/output, no verification claim. |
@@ -283,7 +299,9 @@ Registries, permission enforcement and further domain behavior remain undefined.
 | `services/api/project_api.py` | Read-only routes and per-request composition. |
 | `services/api/github_api.py` | Guarded workflow HTTP/composition and streamed request boundary. |
 | `services/api/__main__.py` | Explicit separate loopback API startup. |
-| `infrastructure/database/project_db.py` | Project-specific SQLite schema, CRUD, and domain mapping. |
+| `infrastructure/database/project_db.py` | Parameterized CRUD, unique repository/owner enforcement and permanent association. |
+| `infrastructure/database/project_schema.py` | Exact recognized Project DDL and non-modifying compatibility checks. |
+| `infrastructure/database/replace_project_table.py` | Deliberate backup-first replacement of known preliminary Projects; never automatic. |
 | `infrastructure/database/repo_account_db.py` | Repo Account schema, unique GitHub identity, insertion/read/domain mapping. |
 | `infrastructure/database/github_authorization_db.py` | Non-secret association and atomic refresh claims. |
 | `infrastructure/adapters/codex/` | Future Codex integration. |
@@ -301,9 +319,10 @@ stay with their respective boundaries. RegistrationResult stays a service-output
 model because its Pydantic account field cannot move into the pure domain unchanged.
 No compatibility modules, duplicate definitions or new framework are introduced.
 
-Some test-owned repositories/bindings differ from production on duplicate/missing
-writes or refresh-state reset; service tests are not complete port-conformance
-proof. Provider calls have soft socket/between-page timing bounds and are not
+The Project test repository now matches the revised duplicate, missing-owner,
+missing-save and association contracts. Other test-owned account repositories/bindings
+still differ on some duplicate writes or refresh-state reset; service tests are
+not complete port-conformance proof. Provider calls have soft socket/between-page timing bounds and are not
 interrupted by local cancellation. Vault/SQLite writes are not jointly atomic;
 interruption can leave cleanup/reconnection work. Attempts/results/CSRF are
 process-local, not durable or shared multi-worker coordination. Stronger timing,
@@ -313,8 +332,9 @@ Additional product/domain functionality is not authorized by these standards.
 No RoleAssignment or Message entity, messaging behavior,
 registry, or enforcement system exists. Project and Repo Account persistence
 and GitHub device authorization/verified registration are implemented. A real
-Lighthouse App and live authorization proof remain unconfigured; fixtures are not
-a live grant. Account editing/deletion, repository discovery/Project creation,
+Lighthouse App configuration and live proof are deployment operations; the Owner
+confirmed the live Repo Account workflow before this pass. Fixtures remain distinct
+from live evidence. Account editing/deletion, repository discovery/user-facing Project registration,
 additional schemas, generalized migrations/write APIs, production deployment,
 further provider integrations and packaging await separate requirements.
 Transaction scopes are single-threaded and non-nested;
@@ -332,9 +352,12 @@ records approved work and applicable verification. `config/` remains reserved.
 foundation. [`tests/test_project_service.py`](../../tests/test_project_service.py)
 exercises the real service through the Protocol using a dictionary-backed
 test-only repository. [`tests/test_sqlite_project_repository.py`](../../tests/test_sqlite_project_repository.py)
-supplies ProjectDB and SQLiteAdapter explicitly to the unchanged service and
+supplies ProjectDB and SQLiteAdapter explicitly to the service and
 tests actual in-memory and temporary file-backed SQLite, failure propagation,
-rollback, and cleanup. The mocked repository remains test-owned and unchanged.
+rollback, and cleanup. The Project mock remains test-owned with targeted contract
+conformance. [`tests/test_project_table_replacement.py`](../../tests/test_project_table_replacement.py)
+executes the explicit command on isolated files, including safe re-execution and
+rollback. No live database replacement or protected credential access is allowed.
 [`tests/test_project_api.py`](../../tests/test_project_api.py) exercises the real
 API/service/SQLite path for HTTP behavior, non-modifying reads, no file/schema
 creation, safe errors, concurrency and same-thread connection cleanup.

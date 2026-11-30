@@ -41,10 +41,14 @@
   GET routes. Add Project and Agents remain placeholders. Settings supports GitHub
   App device authorization and explicit one-owner registration, with Connect
   unavailable until operator setup. Stored metadata alone never establishes access.
-- Preserve the domain, Project models, ProjectService and repository Protocol.
+- Projects have permanent local UUID, owner UUID and numeric repository identity.
+  ProjectUpdate changes only user-owned name/description; repository full name is
+  GitHub-owned metadata. Follow the [Project contract](docs/development/projects.md).
   UI queries select an explicit existing database, read-only SQLite, and no
   schema initialization. Open, use and close each connection on one request
-  worker thread. Preserve existing writable CRUD for its existing callers.
+  worker thread. SQLite foreign keys are enabled before normal transactions.
+  ProjectDB enforces unique numeric repositories and existing owner relationships.
+  Table replacement is a separate backup-first operator action, never automatic.
 - RepoAccountService owns internal create/get/list through its three-operation
   Protocol. RepoAccountDB uses the shared SQLiteAdapter, with a unique numeric
   GitHub ID and separate local UUID. Provision its table explicitly using the
@@ -61,6 +65,9 @@
   authorization responses, finite attempts, cancellation and safe refresh claims.
   No live credentials/installations/App settings may be changed without explicit
   Owner authorization. Synthetic fixtures are not live authorization evidence.
+- Add Project Pass 1 authorizes domain/service/persistence foundation and isolated
+  replacement verification only. Do not replace the live database or access protected
+  credentials for this task. Pass 2 discovery and Pass 3 UI need further direction.
 - Directory scaffolding grants no further approval. Repository selection/creation,
   Issues/PR integration, agents, messaging, orchestration, sidecars, installers and
   successor work remain unapproved. Archived decisions do not apply automatically.

@@ -16,6 +16,7 @@ from src.backend.infrastructure.adapters.sqlite.sqlite_adapter import SQLiteAdap
 from src.backend.infrastructure.database.project_db import ProjectDB
 from src.backend.services.api.project_api import create_app
 from src.backend.services.project_service import ProjectService
+from tests.project_fixtures import ACCOUNT_ID, provision_owner
 
 
 class ProjectApiTests(unittest.TestCase):
@@ -24,8 +25,9 @@ class ProjectApiTests(unittest.TestCase):
         self.addCleanup(self.directory.cleanup)
         self.path = Path(self.directory.name) / "projects #% 雪.sqlite3"
         with closing(SQLiteAdapter(self.path)) as adapter:
+            provision_owner(adapter)
             service = ProjectService(ProjectDB(adapter))
-            self.project = service.create(name="Lighthouse", description="Persistent description", github_repository="owner/repo")
+            self.project = service.create(repo_account_id=ACCOUNT_ID, github_repository_id=9007199254740993, name="Lighthouse", description="Persistent description", github_repository="owner/repo")
         self.client = TestClient(create_app(self.path), base_url="http://127.0.0.1")
         self.addCleanup(self.client.close)
 
@@ -39,6 +41,19 @@ class ProjectApiTests(unittest.TestCase):
         response = self.client.get(f"/api/projects/{self.project.id}")
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json(), self.project.model_dump(mode="json"))
+
+    def test_additive_association_fields_preserve_exact_numeric_identity(self):
+        response = self.client.get(f"/api/projects/{self.project.id}")
+        self.assertEqual(response.json()["repo_account_id"], str(ACCOUNT_ID))
+        self.assertEqual(response.json()["github_repository_id"], 9007199254740993)
+        self.assertIn('"github_repository_id":9007199254740993', response.text)
+
+    def test_not_null_project_uuid_is_enforced_by_sqlite(self):
+        with closing(SQLiteAdapter(self.path)) as adapter:
+            with self.assertRaises(sqlite3.IntegrityError):
+                with adapter.transaction() as connection:
+                    connection.execute("UPDATE projects SET id = NULL")
+        self.assertEqual(self.client.get(f"/api/projects/{self.project.id}").status_code, 200)
 
     def test_missing_project_is_404(self):
         response = self.client.get(f"/api/projects/{UUID(int=1)}")
@@ -94,7 +109,7 @@ class ProjectApiTests(unittest.TestCase):
         self.assertNotIn("broken-id", response.text)
 
     def test_non_text_stored_uuid_types_are_sanitized_database_errors(self):
-        for value in (b"not-a-uuid", None, 42, 1.5):
+        for value in (b"not-a-uuid", 42, 1.5):
             with self.subTest(value=value):
                 with closing(SQLiteAdapter(self.path)) as adapter:
                     repository = ProjectDB(adapter)
@@ -126,7 +141,9 @@ class ProjectApiTests(unittest.TestCase):
         with closing(sqlite3.connect(path, autocommit=True)) as writer:
             self.assertEqual(writer.execute("PRAGMA journal_mode=WAL").fetchone(), ("wal",))
             with closing(SQLiteAdapter(path)) as adapter:
+                provision_owner(adapter)
                 project = ProjectService(ProjectDB(adapter)).create(
+                    repo_account_id=ACCOUNT_ID, github_repository_id=101,
                     name="WAL project", description="", github_repository="owner/repo"
                 )
         self.assertFalse(Path(str(path) + "-wal").exists())
@@ -138,7 +155,9 @@ class ProjectApiTests(unittest.TestCase):
         with closing(sqlite3.connect(path, autocommit=True)) as writer:
             self.assertEqual(writer.execute("PRAGMA journal_mode=WAL").fetchone(), ("wal",))
             with closing(SQLiteAdapter(path)) as adapter:
+                provision_owner(adapter)
                 project = ProjectService(ProjectDB(adapter)).create(
+                    repo_account_id=ACCOUNT_ID, github_repository_id=101,
                     name="Committed in WAL", description="Before WAL commit", github_repository="owner/repo"
                 )
             writer.execute("UPDATE projects SET description = ? WHERE id = ?", ("Uncheckpointed content", str(project.id)))

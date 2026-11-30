@@ -10,8 +10,10 @@ class ProjectRepository(Protocol):
     """Storage capability consumed through ProjectService constructor injection.
 
     Implementations store native Project objects, not Pydantic models. Callers
-    provide new identities to add and existing identities to save. Each SQLite
-    operation owns its transaction; this Protocol supplies no multi-call atomicity,
+    provide new local identities to add and existing identities to save. A numeric
+    GitHub repository belongs to at most one Project, regardless of name or owner.
+    A Project requires an existing Repo Account. Each storage operation is atomic;
+    this Protocol supplies no multi-call atomicity,
     concurrency control, ordering policy or universal storage-exception class.
     The composing caller owns implementation setup and resource cleanup.
     """
@@ -20,10 +22,17 @@ class ProjectRepository(Protocol):
         """Store a new domain Project under its caller-supplied local UUID.
 
         Args:
-            project: Native value with a new identity; input validation belongs upstream.
+            project: Native value with a new local UUID and permanent association.
 
-        Concrete storage may reject identity collisions and propagate storage failures.
-        The service does not retry or substitute another repository on failure.
+        Raises:
+            DuplicateRepositoryError: The numeric repository ID is already registered.
+            ProjectRepoAccountNotFoundError: The local owning account does not exist.
+            ValueError: The local UUID already exists, or the numeric ID is not a
+                strict positive signed-64-bit integer.
+
+        Enforce numeric repository uniqueness atomically, not only with a preflight
+        lookup. Never overwrite collisions. Other operational/storage failures
+        propagate unchanged and must not be reclassified as a business conflict.
         """
         ...
 
@@ -47,14 +56,20 @@ class ProjectRepository(Protocol):
         ...
 
     def save(self, project: Project) -> None:
-        """Replace the descriptive value for an existing Project identity.
+        """Replace only name and description for an existing Project.
 
         Args:
-            project: Full replacement preserving the identity obtained by the service.
+            project: Replacement preserving local UUID, owner UUID, numeric repository
+                identity and last-known repository full name exactly.
 
-        The caller checks existence before saving; read/save are not one transaction.
-        SQLite rejects a missing row with LookupError, while test storage is simpler.
-        Storage failures propagate; no upsert policy is required for normal callers.
+        Raises:
+            ProjectNotFoundError: The selected local UUID is absent, including deletion
+                between a service read and save. Never insert through this operation.
+            ProjectAssociationError: Any repository/owner association field differs.
+            ValueError: Numeric identity violates the same strict integer contract as add.
+
+        Check association and write atomically. Reject mismatches without changing
+        descriptive data. Read/save calls are separate; operational failures propagate.
         """
         ...
 
