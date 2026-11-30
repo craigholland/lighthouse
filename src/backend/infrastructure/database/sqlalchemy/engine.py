@@ -1,10 +1,10 @@
 """Construct PostgreSQL/Psycopg engines explicitly without connecting on import."""
 
 from sqlalchemy import create_engine
-from sqlalchemy.engine import Engine, make_url
+from sqlalchemy.engine import Engine, URL, make_url
 
 
-def build_engine(database_url: str, *, pool_size: int = 5, max_overflow: int = 5) -> Engine:
+def build_engine(database_url: str | URL, *, pool_size: int = 5, max_overflow: int = 5) -> Engine:
     """Configure the sole runtime database with bounded connection acquisition.
 
     Args:

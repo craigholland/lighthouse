@@ -1,0 +1,27 @@
+# Full-suite verification context; separate from the production allowlist.
+**
+!requirements-runtime.lock
+!requirements-dev.lock
+!pyproject.toml
+!alembic.ini
+!migrations/
+!migrations/**
+!src/
+!src/backend/
+!src/backend/**
+!tests/
+!tests/**
+**/__pycache__/
+**/*.py[cod]
+**/.env*
+**/secrets/
+**/credentials/
+**/*.pem
+**/*.key
+**/.local/
+**/*.local.*
+**/private/
+**/*.db
+**/*.sqlite*
+**/*.dump
+**/*.backup

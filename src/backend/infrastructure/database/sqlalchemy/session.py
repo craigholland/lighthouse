@@ -7,6 +7,7 @@ from pathlib import Path
 from alembic.config import Config
 from alembic.script import ScriptDirectory
 from sqlalchemy import text
+from sqlalchemy.engine import URL
 from sqlalchemy.orm import Session, sessionmaker
 
 from src.backend.domain.errors.persistence import PersistenceError
@@ -35,7 +36,7 @@ class Database:
     short transaction before delivering capabilities; unavailable schema is failure.
     """
 
-    def __init__(self, database_url: str):
+    def __init__(self, database_url: str | URL):
         """Configure a PostgreSQL engine and factory without connecting or provisioning."""
         self.engine = build_engine(database_url)
         self._sessions = sessionmaker(bind=self.engine, autobegin=False, expire_on_commit=False)

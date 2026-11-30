@@ -13,6 +13,7 @@ from alembic import command
 from alembic.autogenerate import compare_metadata
 from alembic.config import Config
 from alembic.migration import MigrationContext
+from alembic.script import ScriptDirectory
 from sqlalchemy import inspect, select, text
 from sqlalchemy.exc import InvalidRequestError, OperationalError
 from sqlalchemy.orm import Session
@@ -267,12 +268,14 @@ class PostgresPersistenceTests(PostgresTestCase):
         self.assertEqual(self.projects.list(), ())
 
     def test_failed_migration_rolls_back_schema_and_revision_together(self):
+        expected_revision = ScriptDirectory.from_config(Config(str(ROOT / "alembic.ini"))).get_current_head()
         with TemporaryDirectory() as directory:
             root = Path(directory)
             (root / "versions").mkdir()
             (root / "env.py").write_text((ROOT / "migrations/env.py").read_text())
-            (root / "versions/initial.py").write_text((ROOT / "migrations/versions/20261130_01_initial.py").read_text())
-            (root / "versions/failure.py").write_text('from alembic import op\nimport sqlalchemy as sa\nrevision="controlled_failure"\ndown_revision="20261130_01"\ndef upgrade():\n op.create_table("migration_witness", sa.Column("value",sa.Text()))\n raise RuntimeError("controlled migration failure")\ndef downgrade():\n pass\n')
+            for revision in (ROOT / "migrations/versions").glob("*.py"):
+                (root / "versions" / revision.name).write_text(revision.read_text())
+            (root / "versions/failure.py").write_text('from alembic import op\nimport sqlalchemy as sa\nrevision="controlled_failure"\ndown_revision='+repr(expected_revision)+'\ndef upgrade():\n op.create_table("migration_witness", sa.Column("value",sa.Text()))\n raise RuntimeError("controlled migration failure")\ndef downgrade():\n pass\n')
             config = Config()
             config.set_main_option("script_location", str(root))
             with self.assertRaisesRegex(RuntimeError, "controlled migration failure"):
@@ -281,7 +284,7 @@ class PostgresPersistenceTests(PostgresTestCase):
                     command.upgrade(config, "head")
         with self.connection() as connection:
             self.assertNotIn("migration_witness", inspect(connection).get_table_names())
-            self.assertEqual(connection.scalar(text("SELECT version_num FROM alembic_version")), "20261130_01")
+            self.assertEqual(connection.scalar(text("SELECT version_num FROM alembic_version")), expected_revision)
 
     def test_two_competing_refresh_claims_have_exactly_one_winner(self):
         account = self.owner()

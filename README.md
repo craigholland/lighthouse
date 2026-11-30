@@ -14,7 +14,15 @@ GitHub/account/Project workflows. Tokens stay outside the database and frontend.
 
 ## Run locally
 
-From the repository root, create an isolated Python environment:
+For coordinated local Docker Engine deployment, follow the
+[Docker operator guide](docs/development/docker.md): versioned backend/PostgreSQL
+images, private file secrets, named storage, healthy-db → Alembic → backend startup.
+Only the backend is published at 127.0.0.1:8000. Use compose.dev.yaml explicitly
+for source-mounted development. GitHub credential operations in the Linux backend
+remain unavailable until Pass 3; metadata works independently.
+
+The alternative native Windows backend retains Windows Credential Manager. Start
+only one backend on port 8000. From the repository root, create its isolated Python environment:
 
 ```powershell
 py -3.15 -m venv .venv
@@ -72,8 +80,11 @@ final writes revalidate current metadata. Account creation and binding save comm
 together; database/vault writes remain separate with guarded uncertain-outcome
 recovery. Provider calls do not have hard end-to-end cancellation guarantees.
 
-Pass 1 establishes PostgreSQL persistence. Production Docker/Compose belongs to
-Pass 2, credential replacement/SQLite source retirement to Pass 3, and distributed
+PostgreSQL persistence and local Docker/Compose deployment are implemented.
+requirements-runtime.lock pins the production dependency closure; requirements-dev.lock
+adds the approved test dependencies. Health endpoints distinguish process liveness
+from database/head readiness, without claiming GitHub credential health.
+Credential replacement/SQLite source retirement belong to Pass 3, and distributed
 authentication/deployment to Pass 4. Existing SQLite sources remain only for direct
 legacy tests, without an active runtime selection. No legacy data migration is
 provided. [_archive/](_archive/) is historical and is not implementation guidance.

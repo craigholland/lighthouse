@@ -23,7 +23,9 @@ is disabled and parameter hiding enabled. Shutdown disposes the engine.
 ## Provisioning
 
 Provision PostgreSQL 17 and create the database/role through your approved local
-operator tooling. Production Docker/Compose deployment is reserved for Pass 2.
+operator tooling. The [Docker operator guide](docker.md) provisions PostgreSQL plus separated
+bootstrap/migration/runtime roles with private file secrets. Native provisioning
+remains an alternative; never run both backends on the same loopback port.
 The migration role must be allowed to create/alter the three application tables
 and Alembic bookkeeping in `public`. Runtime needs ordinary table access and
 schema usage, not schema-creation responsibility. Keep role passwords external.
@@ -37,7 +39,8 @@ From repository root, with the isolated locked Python environment and intended
 .\.venv\Scripts\python.exe -m src.backend.services.api --port 8000
 ```
 
-Alembic alone creates/evolves schema. Initial revision **`20261130_01`** is fresh
+Alembic alone creates/evolves schema. Initial revision **`20261130_01`** creates tables; current head **`20261130_02`**
+adds narrow grants for the optional pre-bootstrapped Compose runtime role. This is fresh
 provisioning, not a SQLite data migration. Paths resolve from configuration/code,
 not a runtime working-directory convention. If invoking outside repository root,
 select the absolute alembic.ini path with `-c` and retain the project's normal
@@ -145,6 +148,7 @@ automatically acceptance of the new deployment.
 
 Windows Credential Manager remains selected natively, using a stable externally
 configured namespace separate from DSN/password. Linux tests use fake stores.
-Production containers/migration service are Pass 2; OpenBao/SQLite source removal
+Local [Compose containers/migration ordering](docker.md) are implemented.
+OpenBao/SQLite source removal is
 Pass 3; authenticated distributed deployment Pass 4. Retained SQLite source and
 direct tests are not available through current API/CLI wiring.

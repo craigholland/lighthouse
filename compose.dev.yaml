@@ -1,0 +1,26 @@
+# Explicit development overlay: production compose.yaml has no source mounts/build.
+x-development-build: &development-build
+  context: .
+  dockerfile: docker/backend/Dockerfile
+
+services:
+  db:
+    build:
+      context: .
+      dockerfile: docker/postgres/Dockerfile
+  migrate:
+    build: *development-build
+    environment:
+      LIGHTHOUSE_ENVIRONMENT: development
+    volumes:
+      - ./src/backend:/app/src/backend:ro
+      - ./migrations:/app/migrations:ro
+      - ./alembic.ini:/app/alembic.ini:ro
+  backend:
+    build: *development-build
+    environment:
+      LIGHTHOUSE_ENVIRONMENT: development
+    volumes:
+      - ./src/backend:/app/src/backend:ro
+      - ./migrations:/app/migrations:ro
+      - ./alembic.ini:/app/alembic.ini:ro

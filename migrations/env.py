@@ -1,10 +1,10 @@
 """Run explicitly invoked Alembic operations using non-logged external configuration."""
 
-import os
 
 from alembic import context
 
 from src.backend.infrastructure.database import models
+from src.backend.infrastructure.configuration import RuntimeSettings
 from src.backend.infrastructure.database.sqlalchemy.base import Base
 from src.backend.infrastructure.database.sqlalchemy.engine import build_engine
 
@@ -21,9 +21,7 @@ def run() -> None:
     if connection is not None:
         _migrate(connection)
         return
-    url = os.environ.get("LIGHTHOUSE_DATABASE_URL", "")
-    if not url:
-        raise ValueError("Set LIGHTHOUSE_DATABASE_URL for the explicit Alembic operation")
+    url = RuntimeSettings.from_environment().database_url
     if context.is_offline_mode():
         context.configure(url=url, target_metadata=Base.metadata, literal_binds=True, version_table_schema="public")
         with context.begin_transaction():

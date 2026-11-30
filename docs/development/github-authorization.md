@@ -36,7 +36,10 @@ change permissions, or require an App private key or client secret.
    below. Set a stable private `LIGHTHOUSE_CREDENTIAL_NAMESPACE` separately from
    the database URL/password; retain it across database endpoint/password changes. Start the Python API and Tauri with the [normal local commands](../../README.md#run-locally).
    Run the backend as the Windows user whose Credential Manager will own the
-   credentials. There is no plaintext fallback or alternate-platform store yet.
+   credentials. There is no plaintext fallback or alternate-platform store yet. The Linux
+Compose backend therefore reports protected credential operations unavailable
+while metadata and database readiness continue to work; live container GitHub
+authorization waits for OpenBao in Pass 3.
 6. In Add Repo Account, click Connect GitHub and complete the displayed code at
    `https://github.com/login/device` in the system browser. Lighthouse verifies
    the actual GitHub user, then paginates accessible App installations.

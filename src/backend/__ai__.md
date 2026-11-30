@@ -48,7 +48,9 @@ authorization freshness and safe uncertain-outcome recovery.
 
 Python >=3.15, Pydantic 2.14.4, FastAPI 0.165.0, Uvicorn 0.55.0,
 SQLAlchemy 2.1.9, Alembic 1.20.1, Psycopg/binary 3.3.9; HTTPX2 2.16.2 for tests.
-Root pyproject/lock own the resolution. No manager/build framework is introduced.
+Root pyproject/locks own the resolution. requirements-runtime.lock is the exact
+20-package Linux production closure; requirements-dev.lock adds the same approved
+test packages and Windows tzdata, with no independently resolved versions. No manager/build framework is introduced.
 Domain imports none of these libraries. Native Windows keeps Credential Manager;
 Linux verification injects test-only stores. No OpenBao implementation yet.
 
@@ -70,7 +72,10 @@ Linux verification injects test-only stores. No OpenBao implementation yet.
   owns retained-access verification/refresh and database-only final checks.
 - RepositoryDiscoveryService owns current owner-scoped repository observations;
   ProjectRegistrationService freshly verifies each Save and joins canonical creation.
-- `api.project_api.create_app(database_url, *, credential_namespace=None, ...)`
+- Infrastructure `RuntimeSettings.from_environment()` centralizes explicit
+  configuration. Native database URL or structured target/password-file input,
+  safe representations/errors, loopback bind default and bounded file reads.
+- `api.project_api.create_app(database_url=None, *, settings=None, credential_namespace=None, ...)`
   creates lazy database configuration and explicit workflow wiring. Sync requests
   create/use/close Sessions on their worker; lifespan disposes the engine.
 - GET `/api/projects`, `/api/projects/{uid}`, `/api/repo-accounts`,
@@ -80,7 +85,12 @@ Linux verification injects test-only stores. No OpenBao implementation yet.
   [authorization](../../docs/development/github-authorization.md#local-api-and-state-ownership)
   and [registration](../../docs/development/repository-registration.md#protected-http-contract) guides.
   No general update/delete HTTP API, manual identity bypass or new permission scopes.
-- CLI reads `LIGHTHOUSE_DATABASE_URL`, accepts `--port`, runs one loopback worker.
+- GET `/health/live` is process-only; `/health/ready` checks PostgreSQL 17/exact
+  Alembic head in a readonly scope. Both are no-store and expose no internal errors;
+  neither establishes GitHub credential readiness.
+- CLI resolves RuntimeSettings once, accepts `--port` and a narrow `--host`
+  override, with native loopback default. Containers explicitly select 0.0.0.0;
+  Compose publishes only 127.0.0.1. One Uvicorn worker, no access/SQL parameter logs.
   `--database` file selection is removed; no database is discovered or provisioned.
 
 ## File Index
@@ -91,6 +101,7 @@ Linux verification injects test-only stores. No OpenBao implementation yet.
 | `services/contracts/`, `services/models/` | Inward-owned capabilities and validated application representations. |
 | `services/*service.py`, authorization/registration/discovery modules | CRUD and short multi-phase use-case sequencing. |
 | `services/api/` | HTTP translation, protected boundary and explicit graph wiring. |
+| `infrastructure/configuration.py`, `container_health.py` | Outer settings/secret-file bootstrap and bounded local readiness probe. |
 | `infrastructure/database/models/` | Infrastructure-only declarative records. |
 | `infrastructure/database/repositories/` | PostgreSQL SQL/mapping/constraint translation, no autonomous commits. |
 | `infrastructure/database/sqlalchemy/` | Base/naming, lazy engine, Sessions and concrete transactions. |
@@ -103,8 +114,9 @@ Linux verification injects test-only stores. No OpenBao implementation yet.
 Single owner, one backend process/worker, loopback API. Process-local attempts,
 CSRF/recovery and soft provider timing bounds remain. No joint database/vault
 transaction, distributed idempotency, agent authentication, registry, messaging or
-automatic handoffs. Production Docker/Compose is Pass 2; OpenBao/SQLite source
-retirement Pass 3; distributed readiness Pass 4. No data migration from SQLite.
+automatic handoffs. Local Docker/Compose is implemented; Linux protected credential
+operations fail explicitly while metadata stays available. OpenBao/SQLite source
+retirement is Pass 3; distributed readiness Pass 4. No data migration from SQLite.
 Unmerged implementation is not authority to replace the Owner's live app/data.
 
 ## Cross-Folder Contracts

@@ -28,8 +28,9 @@ Owner-authorized; tests do not access real protected credentials.
 ## Allowed Dependencies
 
 Use existing pip/venv, standard unittest, locked frontend/npm and Cargo facilities.
-No new package manager, CI or production container deployment in Pass 1.
-Disposable Linux/PostgreSQL verification containers are explicitly permitted.
+No new package manager or CI. Local production-oriented Docker images and Compose
+are implemented; keep development source mounts in the explicit override. Test
+containers use isolated project/volume/data, never the Owner deployment.
 
 ## Public API / Key Exports
 
@@ -38,6 +39,7 @@ GitHub/account/Project workflow and PostgreSQL operator/verification steps.
 
 ## File Index
 
+- [Docker operations](docker.md): images, private bootstrap, roles, Compose and persistence.
 - [PostgreSQL](postgresql.md): schema, transactions, configuration and provisioning.
 - [Workspace](workspace-ui.md): navigation, local processes/security and native limits.
 - [Projects](projects.md): immutable association, validated models and CRUD.
@@ -51,8 +53,9 @@ GitHub/account/Project workflow and PostgreSQL operator/verification steps.
 ## Known Gaps / Future-State Notes
 
 One backend process/worker and loopback operation; process-local attempts/recovery.
-No hard provider cancellation or database/vault atomicity. Production Compose is
-Pass 2, OpenBao and SQLite source removal Pass 3, distributed deployment Pass 4.
+No hard provider cancellation or database/vault atomicity. Local Compose is
+implemented; protected GitHub operations remain unavailable in Linux. OpenBao and
+SQLite source removal are Pass 3, distributed deployment Pass 4.
 Existing live results do not prove the new PostgreSQL deployment or future passes.
 
 ## Cross-Folder Contracts
@@ -91,7 +94,7 @@ Provider/store probes verify zero checked-out database connections during I/O.
 Direct legacy SQLite tests remain distinct; they are not runtime compatibility.
 
 For actual Linux, build [tests/linux.Dockerfile](../../tests/linux.Dockerfile) with
-a clean context containing requirements-dev.lock, pyproject.toml, alembic.ini,
+a clean context containing requirements-runtime.lock, requirements-dev.lock, pyproject.toml, alembic.ini,
 migrations, src/backend and tests. Run on a disposable network with PostgreSQL 17,
 injecting `LIGHTHOUSE_TEST_DATABASE_URL` from a protected env file and
 `LIGHTHOUSE_CHECKED_COMMIT` as the exact tested SHA. No secrets in build arguments,
@@ -112,10 +115,18 @@ From src/frontend/src-tauri: `cargo check --locked`. Preserve package/Cargo lock
 no dependency expansion. Existing full frontend tests cover navigation, exact IDs,
 account/device flow and Project draft/Save/cancel/recovery. Build includes tsc/Vite.
 
-Native Windows: start the PostgreSQL API and Tauri separately using the normal
+Pass 2 deployment verification additionally requires actual build/start, healthy
+database → successful migration → backend ordering, intentional migration failure
+blocking startup, non-root/single-worker/role/network/secret checks, data survival
+after down/container recreation/image replacement, dev source mounts and base
+deployment without them. Inspect logs for secret leakage including a controlled
+failure after bootstrap reads its test passwords. See [commands](docker.md).
+
+Native Windows: start the PostgreSQL API (native or Compose) and Tauri separately using the normal
 8000/1420 configuration. Use an explicitly labeled isolated database with fake
-provider/store data. Verify account and Project views, navigation, protected Add
-Project and visible persisted results. Do not inspect real protected credentials,
+provider/store data. Verify account and Project views, navigation, Add Project loading and visible
+backend failure handling. Container credential operations must fail safely in
+Pass 2; synthetic provider fixtures never establish live authorization. Do not inspect real protected credentials,
 seed the Owner database or change App permissions. Restore any paused ordinary
 runtime and verify its data was not modified. Record actual screenshots/observations
 and limitations. Synthetic connectivity is not live GitHub acceptance.
