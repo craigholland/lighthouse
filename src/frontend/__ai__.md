@@ -14,7 +14,8 @@ outside this boundary.
 ## Purpose
 
 Provide the read-only Workspace and Project Explorer using React/TypeScript,
-Tailwind CSS 4, Vite and Tauri 2. The sidebar persists during view transitions.
+Tailwind CSS 4, Vite and Tauri 2, plus the local Settings → Repo Account form
+shell. The accordion sidebar persists during view transitions.
 
 ## Architectural Rules
 
@@ -27,6 +28,22 @@ Tailwind CSS 4, Vite and Tauri 2. The sidebar persists during view transitions.
 - Only the Project list scrolls; Add Project, Agents and Settings stay visible.
   Native buttons, current-page semantics, skip link and focus indicators support
   keyboard use. Selected Projects are indented and highlighted.
+- Initially only Projects is expanded. At most one top-level section is expanded;
+  an expanded heading can close all sections without changing the main view.
+  Opening another section navigates to its overview. Repo Account expansion is
+  independent and remembered; a collapsed parent hides all nested controls from
+  display, accessibility and keyboard focus. Use semantic heading buttons with
+  aria-expanded/aria-controls and aria-current only for the selected destination.
+- Folding/unfolding navigation alone must not reload Project data. The existing
+  initial selection, API client, details and error handling remain unchanged.
+- Repo Account means a GitHub repository-owning individual or organization, not
+  necessarily the authorizing person. Future identity comes from verified stable
+  numeric GitHub IDs, not labels or mutable logins. No account model/API is defined.
+- The optional account label is component-local. Cancel or navigation away from
+  the form discards it; folding its heading alone preserves the visible draft.
+  Form entry focuses the label; Cancel returns focus to Repo Account navigation.
+  Connect GitHub and Save Account are disabled with explanations. Suppress form
+  submission; never manufacture identities, tokens or registered accounts.
 - Abort superseded requests and ignore late results. Failed storage is an error,
   never an empty list. Do not show old details under a new Project selection.
 - Tauri owns the window and scoped external-link opening only. No Python startup,
@@ -44,10 +61,15 @@ Node 24.13+; native Windows verification uses Rust 1.93, MSVC and WebView2.
 ## Public API / Key Exports
 
 - `App`: local view and Project-list state; initially selects the first loaded
-  Project unless the user already navigated elsewhere.
-- `Workspace`: persistent, scrollable and keyboard-accessible navigation.
+  Project unless the user already navigated elsewhere. Separately owns top-level
+  expansion and nested Repo Account expansion; active section derives from view.
+- `Workspace`: persistent accordion navigation with independently scrolling
+  Projects and nested Settings → Repo Account empty state/Add action.
 - `ProjectDetails`: fresh detail GET, fields, safe link and request states.
-- `Placeholder`: Add Project, Agent Registry and Settings presentation only.
+- `Placeholder`: Add Project/Agent Registry placeholders and Settings overview.
+- `RepoAccountOverview`: ownership terminology and truthful empty account state.
+- `RepoAccountForm`: fixed GitHub provider, optional local label, unavailable
+  authorization/saving and Cancel navigation; no network or persistence behavior.
 - `api/projects.ts`: typed Project JSON, list/get requests and safe error categories.
 
 ## File Index
@@ -56,7 +78,7 @@ Node 24.13+; native Windows verification uses Rust 1.93, MSVC and WebView2.
 | --- | --- |
 | `src/main.tsx`, `src/App.tsx` | React composition and view state. |
 | `src/components/` | Navigation, status panels and vector icons. |
-| `src/views/` | Project details and approved placeholders. |
+| `src/views/` | Project details, placeholders, Repo Account overview/form shell. |
 | `src/api/projects.ts` | Typed, read-only HTTP client. |
 | `src/styles.css` | Tailwind 4 styling and focus rules. |
 | `src/**/*.test.ts*`, `src/test/` | Focused tests and test-owned fixtures. |
@@ -65,8 +87,9 @@ Node 24.13+; native Windows verification uses Rust 1.93, MSVC and WebView2.
 
 ## Known Gaps / Future-State Notes
 
-Add Project, Agent Registry and Settings have no forms or functionality yet.
-No GitHub API, writes, orchestration, tray, installer, sidecar or auto-update is
+Add Project and Agent Registry remain placeholders. Repo Account has no domain
+model, service, persistence, verified identities, authorization or registration;
+its form is presentation only. No GitHub API, writes, orchestration, tray, installer, sidecar or auto-update is
 implemented. Start Python separately. Default API/Vite ports are 8000/1420;
 alternate ports require reconciling proxy, built-client URL, CORS and CSP.
 Native verification is Windows-specific; production deployment is deferred.
@@ -84,6 +107,8 @@ From `src/frontend/`: `npm ci`, `npm test`, and `npm run build` (includes
 `tsc --noEmit`). From `src-tauri/`: `cargo check --locked`. Start the separate
 API then `npm run tauri -- dev` for actual native inspection with test-owned
 persisted data. Check ordinary window sizes, scrolling, focus, selection and
-placeholders; tests alone do not prove a desktop window ran. See the
+placeholders, single-section/nested accordion states, hidden tab stops, local
+draft/discard behavior and disabled form actions. Tests alone do not prove a
+desktop window ran. See the
 [development contract](../../docs/development/__ai__.md#verification-contract)
 and [local workflow](../../docs/development/workspace-ui.md).

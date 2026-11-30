@@ -1,9 +1,34 @@
 # Workspace and Project Explorer
 
 The current UI is read-only. Workspace navigation uses local React state and
-Project data comes from the selected existing SQLite file. Add Project, Agent
-Registry and Settings are placeholders. Synthetic records belong only to tests
-and the temporary database used for visual verification.
+Project data comes from the selected existing SQLite file. Add Project and Agent
+Registry are placeholders. Settings contains Repo Account navigation and a
+GitHub-only form shell, with no authorization, registration or saving. Synthetic
+Projects belong only to tests and explicitly labeled local previews.
+
+## Workspace and Repo Account navigation
+
+Initially Projects is expanded and the existing first-Project selection applies.
+Only one top-level section can be open, or all may be closed. Opening a different
+section navigates to its overview. Closing/reopening the current section preserves
+the main view and does not reload Projects. The Project list scrolls independently.
+
+Settings reveals Repo Account, whose expansion is independent and remembered.
+Collapsed parents hide every nested control from display and keyboard focus.
+Repo Account shows a truthful empty state and Add Repo Account; no account names
+are fabricated or derived from Project repository strings.
+
+A Repo Account means a GitHub individual/organization that owns repositories,
+which may differ from the authorizing person. Future identity will use verified
+stable numeric GitHub IDs rather than mutable logins or optional display labels.
+This terminology does not define an account model, storage or API in this increment.
+
+Add Repo Account occupies the main pane. GitHub is fixed; only an optional local
+display label is editable. Connect GitHub and Save Account are disabled with
+reasons. There is no submission/network/persistence or simulated authorization.
+Cancel returns to the overview, discards the draft and restores navigation focus.
+Navigating away also discards the draft; folding the sidebar alone keeps a visible
+form draft. Backend/account authorization work requires separate Owner approval.
 
 ## Boundaries and lifecycle
 
@@ -87,16 +112,31 @@ Regressions cover BLOB/null/invalid stored UUIDs and closed/active WAL databases
 comparing all database/sidecar bytes. A successful WAL read must include the
 latest committed WAL content; otherwise it must fail honestly without side effects.
 
-Inspect Project details, placeholders, selected/focus states and long-list
+Inspect Project details, placeholders, accordion/form states, selected/focus states and long-list
 scrolling at ordinary desktop sizes. Failed storage must remain an error.
 Record screenshots, actual native startup, exact versions and checked commit in
 the PR, or explicitly state a native prerequisite limitation. Production
-packaging/deployment, GitHub connections, Agent Registry, messaging and UI/API
+packaging/deployment, GitHub connections, Agent Registry, messaging and persistent UI/API
 writes remain deferred.
 
 ## Visual references
 
-These native Tauri captures use synthetic records persisted in a temporary test
+The accordion/form captures use 33 synthetic Projects stored in a temporary
+database, and no registered Repo Accounts. Label text shown in the form is an
+unsaved draft; Connect/Save are disabled. The temporary fixture was removed
+after verification and the existing local three-project preview was restored
+without modifying its database. The smaller window uses a private runtime size
+override; startup configuration remains unchanged.
+
+- [Initial Projects expanded](images/accordion-projects.jpg).
+- [Settings expanded, Repo Account collapsed](images/accordion-settings-closed.jpg).
+- [Repo Account expanded with truthful empty state](images/accordion-repo-account.jpg).
+- [Add Repo Account form and disabled actions](images/accordion-add-repo-account.jpg).
+- [Agents expanded after leaving Settings](images/accordion-agents.jpg).
+- [Independent long Project list scrolling](images/accordion-long-projects.jpg).
+- [1000 × 680 form, keyboard-scrolled to the actions](images/accordion-form-small.jpg).
+
+The initial Project Explorer captures below use synthetic records persisted in a temporary test
 database, not registered production projects. The Project content was unchanged
 while navigating. The smaller-window check used a private Tauri window-size
 override; committed startup defaults remain 1280 × 800.
