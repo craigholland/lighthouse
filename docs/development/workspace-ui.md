@@ -16,6 +16,14 @@ fallback. SQLite `mode=ro` prevents creation/writes and ProjectDB's
 opens, uses and closes one adapter within its own worker thread. Existing
 writable callers retain their defaults and CRUD behavior.
 
+Read-only connections also select connection-local EXCLUSIVE locking before the
+first read. Normal WAL reads can create/write `-wal`/`-shm` files despite
+`mode=ro`; this boundary must fail instead of causing those side effects. WAL
+databases can therefore return 503 (observed on Windows SQLite 3.53.4), as can
+lock contention. No immutable main-file fallback discards committed WAL content,
+and the application never changes journal mode or checkpoints/converts a database.
+The supported ordinary rollback-journal databases keep normal concurrent reads.
+
 Only GET `/api/projects` and `/api/projects/{UUID}` exist. Responses use existing
 ProjectModel JSON. Missing Projects are 404, malformed UUIDs 422, and unavailable
 or invalid databases/records sanitized 503 errors without paths or traces. An
@@ -75,6 +83,9 @@ Follow the [verification contract](__ai__.md#verification-contract). Python test
 exercise the real API/service with temporary SQLite files. Focused UI/client
 tests use controlled fixtures. Native visual verification separately uses
 synthetic Projects actually persisted in a temporary database.
+Regressions cover BLOB/null/invalid stored UUIDs and closed/active WAL databases,
+comparing all database/sidecar bytes. A successful WAL read must include the
+latest committed WAL content; otherwise it must fail honestly without side effects.
 
 Inspect Project details, placeholders, selected/focus states and long-list
 scrolling at ordinary desktop sizes. Failed storage must remain an error.

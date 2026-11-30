@@ -14,6 +14,15 @@ class SQLiteAdapter:
                 raise ValueError("Read-only access requires an existing database file")
             uri = Path(database).resolve().as_uri() + "?mode=ro"
             self._connection = sqlite3.connect(uri, uri=True, autocommit=False)
+            try:
+                # Set before the first database read. WAL's normal locking mode
+                # can create/write sidecars even with mode=ro. Exclusive mode
+                # avoids the shared-memory wal-index; fail rather than create
+                # files or silently ignore committed WAL content.
+                self._connection.execute("PRAGMA locking_mode=EXCLUSIVE")
+            except BaseException:
+                self._connection.close()
+                raise
         else:
             self._connection = sqlite3.connect(database, autocommit=False)
         self._transaction_active = False

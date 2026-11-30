@@ -28,6 +28,8 @@ Replace the placeholder with an existing file containing the Project schema.
 Keep paths and machine configuration outside tracked files. Missing, invalid or
 uninitialized databases produce errors, never empty fallbacks or newly created
 files/schema. The API binds only to `127.0.0.1`.
+WAL-mode databases may be unavailable under strict non-modifying access; the
+workflow explains this concrete limitation. The application does not convert them.
 
 In another terminal, from `src/frontend/`:
 

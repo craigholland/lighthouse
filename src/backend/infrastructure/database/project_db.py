@@ -1,5 +1,6 @@
 """Project-specific SQLite storage implementing ProjectRepository."""
 
+import sqlite3
 from uuid import UUID
 
 from ...domain.project import Project
@@ -58,6 +59,10 @@ class ProjectDB:
 
 
 def _to_project(row: tuple[str, str, str, str]) -> Project:
+    try:
+        project_id = UUID(row[0])
+    except (ValueError, TypeError, AttributeError) as error:
+        raise sqlite3.DataError("Stored Project UUID is invalid") from error
     return Project(
-        id=UUID(row[0]), name=row[1], description=row[2], github_repository=row[3]
+        id=project_id, name=row[1], description=row[2], github_repository=row[3]
     )

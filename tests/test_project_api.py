@@ -93,6 +93,59 @@ class ProjectApiTests(unittest.TestCase):
         self.assertEqual(response.status_code, 503)
         self.assertNotIn("broken-id", response.text)
 
+    def test_non_text_stored_uuid_types_are_sanitized_database_errors(self):
+        for value in (b"not-a-uuid", None, 42, 1.5):
+            with self.subTest(value=value):
+                with closing(SQLiteAdapter(self.path)) as adapter:
+                    repository = ProjectDB(adapter)
+                    with adapter.transaction() as connection:
+                        connection.execute("UPDATE projects SET id = ?", (value,))
+                    with self.assertRaises(sqlite3.DataError):
+                        repository.list()
+                response = self.client.get("/api/projects")
+                self.assertEqual(response.status_code, 503)
+                self.assertEqual(response.json(), {"detail": "Project database is unavailable or invalid."})
+
+    def assert_non_modifying_wal_reads(self, path, project):
+        # The fixture's writer stays idle while comparing every database file,
+        # including WAL/SHM. A read must see committed WAL content or fail
+        # honestly; an immutable main-file-only fallback is not acceptable.
+        before = {file.name: (file.read_bytes(), file.stat().st_mtime_ns) for file in path.parent.iterdir()}
+        with TestClient(create_app(path), base_url="http://127.0.0.1") as client:
+            response = client.get("/api/projects")
+            self.assertIn(response.status_code, (200, 503))
+            if response.status_code == 200:
+                self.assertEqual(response.json(), [project.model_dump(mode="json")])
+            else:
+                self.assertEqual(response.json(), {"detail": "Project database is unavailable or invalid."})
+        after = {file.name: (file.read_bytes(), file.stat().st_mtime_ns) for file in path.parent.iterdir()}
+        self.assertEqual(after, before)
+
+    def test_checkpointed_wal_is_read_without_sidecars_or_rejected_without_creating_them(self):
+        path = Path(self.directory.name) / "closed-wal.sqlite3"
+        with closing(sqlite3.connect(path, autocommit=True)) as writer:
+            self.assertEqual(writer.execute("PRAGMA journal_mode=WAL").fetchone(), ("wal",))
+            with closing(SQLiteAdapter(path)) as adapter:
+                project = ProjectService(ProjectDB(adapter)).create(
+                    name="WAL project", description="", github_repository="owner/repo"
+                )
+        self.assertFalse(Path(str(path) + "-wal").exists())
+        self.assertFalse(Path(str(path) + "-shm").exists())
+        self.assert_non_modifying_wal_reads(path, project)
+
+    def test_active_wal_is_not_modified_or_silently_ignored(self):
+        path = Path(self.directory.name) / "active-wal.sqlite3"
+        with closing(sqlite3.connect(path, autocommit=True)) as writer:
+            self.assertEqual(writer.execute("PRAGMA journal_mode=WAL").fetchone(), ("wal",))
+            with closing(SQLiteAdapter(path)) as adapter:
+                project = ProjectService(ProjectDB(adapter)).create(
+                    name="Committed in WAL", description="Before WAL commit", github_repository="owner/repo"
+                )
+            writer.execute("UPDATE projects SET description = ? WHERE id = ?", ("Uncheckpointed content", str(project.id)))
+            project = project.model_copy(update={"description": "Uncheckpointed content"})
+            self.assertGreater(Path(str(path) + "-wal").stat().st_size, 0)
+            self.assert_non_modifying_wal_reads(path, project)
+
     def test_invalid_stored_model_is_a_sanitized_database_error(self):
         with closing(SQLiteAdapter(self.path)) as adapter:
             with adapter.transaction() as connection:

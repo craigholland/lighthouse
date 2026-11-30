@@ -80,6 +80,10 @@ remain unchanged. The suite includes existing domain/mocked-service/SQLite tests
 and actual API/temporary-database integration: missing/invalid files and schema,
 empty data, IDs, readonly writes, no mutation, failure propagation and concurrent
 same-thread open/use/close. It leaves no repository database artifacts.
+WAL regressions compare database and sidecar bytes, including a committed
+uncheckpointed change: return the correct data or a sanitized error, never create
+sidecars or silently read a stale immutable main file. Invalid stored UUID types
+are also exercised through real SQLite and HTTP.
 
 From `src/frontend/`:
 

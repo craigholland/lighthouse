@@ -109,7 +109,10 @@ ORM, migration system, or database framework is introduced by SQLite storage.
 - `SQLiteAdapter(database, *, read_only=False)`: owns one connection with explicit
   `autocommit=False`; writable defaults support `":memory:"` and file paths.
   Read-only mode uses an escaped file URI with `mode=ro`, requires an existing
-  file, and never creates a missing database. `transaction()`
+  file, and never creates a missing database. Before the first read it sets
+  connection-local EXCLUSIVE locking to avoid WAL shared-memory sidecar writes.
+  If SQLite cannot read without side effects it fails visibly; no immutable
+  fallback ignores pending WAL content. `transaction()`
   yields the connection within a non-nested scope that commits on success and
   rolls back on body or commit failure. Errors propagate. Do not retain the
   connection or commit, roll back, or close it inside the scope. The caller
@@ -122,6 +125,8 @@ ORM, migration system, or database framework is introduced by SQLite storage.
   Protocol. Add rejects duplicate UUIDs; save updates only and raises LookupError
   when the UUID is missing. Each operation completes its own transaction; list
   applies no business sorting policy. It never returns Pydantic models.
+  Malformed stored UUID values/types become sqlite3.DataError at the row-mapping
+  boundary, so the API consistently reports invalid records as sanitized 503.
 
 - `api.project_api.create_app(database_path)`: configures only GET `/api/projects`
   and GET `/api/projects/{UUID}`, returning existing ProjectModel JSON. Missing
@@ -163,6 +168,9 @@ is implemented; additional repositories, schemas, migrations, write APIs,
 production deployment, provider integrations and Python packaging await separately
 approved requirements. Transaction scopes are single-threaded and non-nested;
 no pooling, asynchronous access, or multi-operation service transaction is provided.
+Strict non-modifying reads may reject WAL-mode databases or lock contention with
+503 (observed for WAL on Windows SQLite 3.53.4). The API does not change journal
+mode, checkpoint, copy or convert databases to make them readable.
 
 ## Cross-Folder Contracts
 
