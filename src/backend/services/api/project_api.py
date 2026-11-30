@@ -1,4 +1,8 @@
-"""Read-only Project/account queries plus separately guarded GitHub registration."""
+"""Compose strict metadata reads and the separately guarded registration workflow.
+
+This outer FastAPI boundary selects concrete storage; domain and application
+services do not depend on its HTTP or SQLite composition details.
+"""
 
 import sqlite3
 from collections.abc import Callable
@@ -25,7 +29,21 @@ Result = TypeVar("Result")
 
 
 def create_app(database_path: str | Path, *, registration: RepoAccountRegistrationService | None = None) -> FastAPI:
-    """Configure an existing database; never open it or initialize it at import."""
+    """Compose a loopback FastAPI app for one explicit database without opening it.
+
+    Args:
+        database_path: Selected existing SQLite file, resolved for later requests.
+        registration: Optional application composition for tests; production builds
+            configured provider/native-store capabilities at the outer boundary.
+
+    Returns:
+        App with four read-only metadata routes, protected registration routes,
+        host/CORS restrictions and generated API docs disabled.
+
+    Each synchronous metadata route opens, uses and closes read-only SQLite on its
+    own worker thread. Missing schema/files fail visibly; reads do not provision,
+    seed or substitute another database. App construction does no provider calls.
+    """
     database = Path(database_path).resolve()
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
@@ -42,6 +60,11 @@ def create_app(database_path: str | Path, *, registration: RepoAccountRegistrati
     def query(operation: Callable[[ProjectService], Result]) -> Result:
         # Called inside each synchronous route, not a yield dependency: opening,
         # querying and closing all run on that route's one worker thread.
+        """Run a Project query with same-worker read-only connection ownership.
+
+        Storage/model failures become a sanitized 503 without paths or raw exceptions.
+        Opening and closing remain inside this call, including failed composition.
+        """
         try:
             with closing(SQLiteAdapter(database, read_only=True)) as adapter:
                 repository = ProjectDB(adapter=adapter, initialize_schema=False)
@@ -51,11 +74,17 @@ def create_app(database_path: str | Path, *, registration: RepoAccountRegistrati
 
     @app.get("/api/projects", response_model=tuple[ProjectModel, ...])
     def list_projects(response: Response) -> tuple[ProjectModel, ...]:
+        """Return existing ProjectModel JSON with no-store semantics; never provision or seed data."""
         response.headers["Cache-Control"] = "no-store"
         return query(lambda service: service.list())
 
     @app.get("/api/projects/{project_id}", response_model=ProjectModel)
     def get_project(project_id: UUID, response: Response) -> ProjectModel:
+        """Return one persisted ProjectModel or a 404 for a genuinely missing UUID.
+
+        UUID syntax validation belongs to FastAPI; failed storage is handled separately
+        as 503 rather than being presented as absence.
+        """
         response.headers["Cache-Control"] = "no-store"
         project = query(lambda service: service.get(project_id))
         if project is None:
@@ -63,6 +92,11 @@ def create_app(database_path: str | Path, *, registration: RepoAccountRegistrati
         return project
 
     def query_accounts(operation: Callable[[RepoAccountService], Result]) -> Result:
+        """Run an account query using one worker-owned strict read-only connection.
+
+        No schema initialization or authorization health inference occurs. Storage or
+        stored-model failures translate to a sanitized 503 and resources are closed.
+        """
         try:
             with closing(SQLiteAdapter(database, read_only=True)) as adapter:
                 repository = RepoAccountDB(adapter=adapter, initialize_schema=False)
@@ -72,11 +106,17 @@ def create_app(database_path: str | Path, *, registration: RepoAccountRegistrati
 
     @app.get("/api/repo-accounts", response_model=tuple[RepoAccountModel, ...])
     def list_repo_accounts(response: Response) -> tuple[RepoAccountModel, ...]:
+        """Return stored account metadata with no-store semantics, without provider or vault operations."""
         response.headers["Cache-Control"] = "no-store"
         return query_accounts(lambda service: service.list())
 
     @app.get("/api/repo-accounts/{account_id}", response_model=RepoAccountModel)
     def get_repo_account(account_id: UUID, response: Response) -> RepoAccountModel:
+        """Return one stored account model, or 404 for absence, without checking access.
+
+        The response is metadata only. UUID validation and unavailable/invalid storage
+        remain distinct HTTP outcomes.
+        """
         response.headers["Cache-Control"] = "no-store"
         account = query_accounts(lambda service: service.get(account_id))
         if account is None:

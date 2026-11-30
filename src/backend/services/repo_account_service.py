@@ -1,4 +1,4 @@
-"""Create and read local account metadata through an injected repository."""
+"""Coordinate local repository-owner metadata without provider authorization policy."""
 
 from uuid import UUID, uuid4
 
@@ -8,10 +8,31 @@ from src.backend.services.contracts.repo_account_repository import RepoAccountRe
 
 
 class RepoAccountService:
+    """Own account metadata create/get/list through a constructor-injected port.
+
+    Inputs/outputs are Pydantic service representations; persistence receives
+    native RepoAccount values. The service generates local identity but performs
+    no provider discovery, access check, editing or credential management.
+    Registration supplies verified input separately; repository failures propagate.
+    """
+
     def __init__(self, repository: RepoAccountRepository) -> None:
+        """Retain a caller-owned repository without acquiring storage resources.
+
+        Args:
+            repository: Metadata storage capability; setup/cleanup belong to its caller.
+        """
         self._repository = repository
 
     def create(self, account: RepoAccountCreate) -> RepoAccountModel:
+        """Generate one local UUID, persist native metadata and return service output.
+
+        Args:
+            account: Validated metadata; this operation does not prove its authorization.
+
+        Duplicate/storage errors propagate. The service never silently replaces an
+        existing repository owner or substitutes mock persistence.
+        """
         domain_account = RepoAccount(
             id=uuid4(),
             github_id=account.github_id,
@@ -23,8 +44,16 @@ class RepoAccountService:
         return RepoAccountModel.model_validate(domain_account)
 
     def get(self, account_id: UUID) -> RepoAccountModel | None:
+        """Return validated stored metadata for a local UUID, or None for absence.
+
+        Storage and output-validation failures propagate; metadata is not access health.
+        """
         account = self._repository.get(account_id)
         return None if account is None else RepoAccountModel.model_validate(account)
 
     def list(self) -> tuple[RepoAccountModel, ...]:
+        """Return all metadata as a model tuple without provider calls or ordering policy.
+
+        Failed reads propagate rather than appearing as a successful empty result.
+        """
         return tuple(RepoAccountModel.model_validate(account) for account in self._repository.list())

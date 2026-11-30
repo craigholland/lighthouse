@@ -22,13 +22,16 @@
   representations and exclusively private execution state retain their semantic
   owners. Use absolute Python imports in production/tests under `src.backend`
   and meaningful Google-style docstrings throughout Python production code.
-  Pass 2 relocates existing definitions and converts imports without changing
-  fields, signatures, assertions or behavior. `RegistrationResult` remains a
+  Structural remediation preserves fields, signatures, assertions and behavior.
+  `RegistrationResult` remains a
   service-output representation in `services/models/` because it wraps a Pydantic
   account model; do not move that dependency into the domain or redesign it.
-  Comprehensive production docstrings and final compliance remain for Pass 3,
-  which requires separate Owner direction. No packaging/path/tooling change or
-  functional development is authorized by structural remediation.
+  Production modules, classes and explicit callables have Google-style docstrings.
+  Preserve their documented limitations: partial test-double conformance, soft
+  provider I/O bounds, process-local state, separate vault/SQLite recovery, strict
+  read availability and Windows/live-proof limits. The final assessment reports
+  these without changing behavior. Further fixes or functional development require
+  separate Owner direction; documentation coverage is not a production-readiness claim.
 - Python 3.15 is the minimum supported interpreter for all implementation work
   unless Craig explicitly revises it. Use the root `pyproject.toml` and the
   [development verification contract](docs/development/__ai__.md#verification-contract).

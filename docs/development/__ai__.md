@@ -27,11 +27,11 @@ The [Lighthouse architectural bindings](../architecture/lighthouse-bindings.md)
 record native-type/error/Protocol ownership, absolute Python imports and
 Google-style production docstring requirements separately from current gaps.
 Universal requirements live in the standards; exact Lighthouse directories and
-the existing `src.backend` namespace are project bindings. Pass 2 permits existing
-definition relocation, import conversion and affected documentation only, with
-behavior, fields, signatures and test assertions preserved. Comprehensive
-production docstrings/final compliance remain for separately authorized Pass 3.
-No dependency/tooling, frontend, schema/API or functional changes are authorized.
+the existing `src.backend` namespace are project bindings. Pass 3 permits production
+docstrings/documentation comments, current guidance reconciliation and a source-based
+architectural assessment only. Executable bodies, imports, fields, signatures,
+tests, dependencies, frontend and schema/API contracts remain unchanged. Report
+non-documentation findings for Owner disposition; do not silently remediate them.
 
 ## Allowed Dependencies
 
@@ -67,10 +67,12 @@ APIs, messaging, registry and production deployment are not implemented.
 
 ## Known Gaps / Future-State Notes
 
-Structural ownership and absolute imports are implemented. Comprehensive
-production docstrings and final compliance review remain outstanding. See the
-[observed gaps](../architecture/lighthouse-bindings.md#current-implementation-and-known-noncompliance).
-Relocation and passing tests do not establish completed Pass 3 compliance.
+Structural ownership, absolute imports and explicit production docstrings are
+implemented. See the [remaining limits](../architecture/lighthouse-bindings.md#current-implementation-and-remaining-limits):
+partial fake/production contract agreement, soft provider timing/cancellation,
+cross-store/process recovery, strict read availability and unproved live/platform
+compatibility. The PR delivery record holds detailed findings and qualitative
+assessment; coverage and passing tests alone do not establish full readiness.
 
 Settings shows persisted Repo Account metadata and a GitHub-only Add form; its
 optional display label is a draft until explicit verified Save. App configuration
@@ -169,9 +171,15 @@ Use `git diff --check`, `git diff --cached --check`, and committed PR check
 protected dependency/configuration/frontend blobs and archive tree identity;
 do not consult or run archived content. Confirm clean worktree after commit.
 Standards changes require explicit Owner authorization, as in the Pass 1 assignment.
-For Pass 2, compare relocated class definitions and import-stripped existing
-module/test ASTs to the baseline, ensuring no changed fields, methods, assertions,
-SQL, API schema or failure policies. Inspect all active imports (including nested,
+For Pass 3, compare complete production ASTs to the baseline after removing only
+docstring expressions and source-location metadata. Preserve executable imports,
+fields, methods, SQL, validation/API shape and failure policies; compare test blobs
+unchanged. Count modules, classes, explicit constructors, other methods/properties,
+and standalone/nested functions once each (constructors include explicit __init__
+and __new__; overload declarations count separately; generated methods are excluded).
+Require meaningful docstrings throughout and
+manually review their accuracy and proportionate Google-style contracts.
+Inspect all active imports (including nested,
 conditional, package and fixture imports), canonical definitions, domain purity,
 contract/error locations, import cycles and import-time side effects. Check
 documentation links/anchors and operator examples against the actual structure.
@@ -179,6 +187,9 @@ Run the complete backend/frontend suites, TypeScript/Vite build, locked Cargo ch
 and dependency consistency with the existing approved environment; no new tooling
 is needed. Independently review the complete exact-head change, beyond test results.
 Do not run live GitHub authorization or protected credential operations for this
-pass. Record actual checks and limits; keep comprehensive docstring work for Pass 3.
+pass. Record actual checks and limits. Assess organization, cohesion, contracts
+and strategic alignment to project-scoped two-way agent communication. Document
+non-documentation findings by category/evidence/impact/priority and required Owner
+authority in the PR; do not add successor implementation or arbitrary architecture scores.
 There is no CI, configured Python linter/type checker, remote hosting or production
 proof. Keep environment paths, credentials and local configuration outside Git.
