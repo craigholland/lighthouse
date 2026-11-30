@@ -1,7 +1,7 @@
 """Implement the application protected-store port with Windows generic credentials.
 
-Only database-namespaced UUID references are accessed. Tokens are never written
-to SQLite/plaintext files, enumerated broadly or exposed as API representations.
+Only explicitly namespaced UUID references are accessed. Tokens are never written
+to database/plaintext files, enumerated broadly or exposed as API representations.
 """
 
 import ctypes
@@ -35,7 +35,7 @@ class _Credential(ctypes.Structure):
 class WindowsCredentialStore:
     """Protect token pairs under the current Windows user's generic credential store.
 
-    Targets combine a database-namespace hash and a canonical UUID reference.
+    Targets combine a stable configured namespace hash and a canonical UUID reference.
     There is no enumeration, unrelated credential reuse, plaintext fallback or
     remote revocation. Non-Windows/native binding failure leaves the capability
     unavailable; successful binding alone does not establish entry access health.
@@ -45,10 +45,11 @@ class WindowsCredentialStore:
         """Set the target namespace and bind native functions without accessing entries.
 
         Args:
-            database_namespace: Selected database identity used to isolate targets.
+            database_namespace: Stable private deployment namespace, independent of DSN/password.
 
         Native binding failure is retained as unavailable rather than replaced by file
-        storage. Database-path/profile changes can require a new authorization.
+        storage. Namespace/profile changes can require a new authorization; changing
+        a database URL or password does not change an explicitly retained namespace.
         """
         self._prefix = "Lighthouse/GitHub/" + sha256(database_namespace.encode()).hexdigest()[:32] + "/"
         self._api = None

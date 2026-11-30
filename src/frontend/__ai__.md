@@ -8,7 +8,7 @@ native observations and Owner-assisted live acceptance separately in the PR.
 ## Scope
 
 `src/frontend/`: React presentation, typed HTTP clients, Vite/Tailwind, tests and
-minimal Tauri shell. No SQLite/provider-credential access or archived dependencies.
+minimal Tauri shell. No direct database/provider-credential access or archived dependencies.
 
 ## Purpose
 
@@ -123,12 +123,12 @@ The [backend](../backend/__ai__.md) owns authorization, eligibility, UUID genera
 and storage. The [Project workflow API](../../docs/development/repository-registration.md#protected-http-contract)
 defines POST payload/status contracts. Project JSON includes uid, repo_account_uid,
 github_repository_id, github_repository, name and description. New external IDs are
-positive signed-64-bit decimal strings in JSON, Python/SQLite integers internally.
+positive signed-64-bit decimal strings in JSON, Python integers/PostgreSQL BIGINT internally.
 Account github_id retains its exact numeric-token parser. UUIDs stay distinct,
 without legacy aliases. The [Add Project guide](../../docs/development/add-project.md)
-owns draft/Save/Cancel/recovery details. Older schemas require deliberate
-[backup/upgrade](../../docs/development/database-upgrade.md#operator-procedure),
-never startup migration or reconnection solely for identity renaming.
+owns draft/Save/Cancel/recovery details. Schema is provisioned/evolved explicitly through
+[Alembic](../../docs/development/postgresql.md#provisioning), never startup DDL.
+PostgreSQL is the sole backend runtime store; the frontend has no database selector.
 
 ## Verification Contract
 

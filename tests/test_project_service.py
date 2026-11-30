@@ -1,5 +1,7 @@
 """Project boundary and CRUD behavior with test-owned storage."""
 
+from tests.transaction_fakes import NoopTransactions
+
 import unittest
 from dataclasses import FrozenInstanceError, replace
 from uuid import UUID
@@ -173,7 +175,7 @@ class ProjectServiceTests(unittest.TestCase):
     def setUp(self):
         self.repository = MemoryProjectRepository()
         repository: ProjectRepository = self.repository
-        self.service = ProjectService(repository)
+        self.service = ProjectService(repository, transactions=NoopTransactions())
         self.input = ProjectCreate(repo_account_uid=UUID(int=2), github_repository_id=101, name="Example", description="", github_repository="owner/repo")
 
     def test_create_from_model_translates_to_domain_storage_and_output(self):
@@ -193,7 +195,7 @@ class ProjectServiceTests(unittest.TestCase):
                 calls.append((args, kwargs))
                 return super().create(*args, **kwargs)
 
-        result = TracingService(self.repository).create(
+        result = TracingService(self.repository, NoopTransactions()).create(
             repo_account_uid=UUID(int=2), github_repository_id=101, name=" Example ", description="", github_repository=" owner/repo "
         )
         self.assertEqual(len(calls), 2)

@@ -189,7 +189,7 @@ class GithubAuthorizationService:
         """Build public status without exposing device credentials or access/refresh tokens.
 
         Remaining lifetime and retry hints are relative seconds. can_save is a state
-        readiness hint, not proof that SQLite or a future protected write will succeed.
+        readiness hint, not proof that database or a future protected write will succeed.
         The caller holds the lock; this function performs no provider/storage I/O.
         """
         return {
@@ -371,7 +371,7 @@ class GithubAuthorizationService:
             ProviderError: Fresh provider evidence could not be obtained.
 
         Busy guards overlapping attempt work. After revalidation, committing prevents
-        Cancel/expiry from promising rollback of vault/SQLite writes. The lock is not
+        Cancel/expiry from promising rollback of vault/database writes. The lock is not
         held over caller persistence; finally releases admission and prunes state.
         """
         with self._lock:
@@ -394,7 +394,7 @@ class GithubAuthorizationService:
                     attempt.candidates.clear()
                     raise FlowError("identity_changed")
                 # This explicit Save has crossed into persistence. Cancellation
-                # cannot promise to undo a vault/SQLite commit already underway.
+                # cannot promise to undo a vault/database commit already underway.
                 attempt.committing = True
             yield VerifiedSelection(attempt.app, user, current, tokens)
         finally:

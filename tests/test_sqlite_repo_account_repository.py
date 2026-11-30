@@ -1,5 +1,7 @@
 """Actual Repo Account persistence through the shared SQLiteAdapter."""
 
+from tests.transaction_fakes import NoopTransactions
+
 import sqlite3
 import unittest
 from contextlib import closing
@@ -63,12 +65,12 @@ class SQLiteRepoAccountTests(unittest.TestCase):
             accounts = RepoAccountDB(adapter)
             accounts.add(self.account)
             project_db = ProjectDB(adapter)
-            project = ProjectService(project_db).create(repo_account_uid=self.account.uid, github_repository_id=101, name="Existing", description="Kept", github_repository="owner/repo")
+            project = ProjectService(project_db, transactions=NoopTransactions()).create(repo_account_uid=self.account.uid, github_repository_id=101, name="Existing", description="Kept", github_repository="owner/repo")
             with adapter.transaction() as connection:
                 before = connection.execute("SELECT sql FROM sqlite_master WHERE name = 'projects'").fetchone()
             RepoAccountDB(adapter)
             self.assertEqual(accounts.list(), (self.account,))
-            self.assertEqual(ProjectService(project_db).get(project.uid), project)
+            self.assertEqual(ProjectService(project_db, transactions=NoopTransactions()).get(project.uid), project)
             with adapter.transaction() as connection:
                 self.assertEqual(connection.execute("SELECT sql FROM sqlite_master WHERE name = 'projects'").fetchone(), before)
 
@@ -76,10 +78,10 @@ class SQLiteRepoAccountTests(unittest.TestCase):
         with TemporaryDirectory() as folder:
             path = Path(folder) / "accounts.sqlite3"
             with closing(SQLiteAdapter(path)) as adapter:
-                service = RepoAccountService(RepoAccountDB(adapter))
+                service = RepoAccountService(RepoAccountDB(adapter), transactions=NoopTransactions())
                 created = service.create(RepoAccountCreate(github_id=123, login="owner", account_type="user"))
             with closing(SQLiteAdapter(path)) as adapter:
-                service = RepoAccountService(RepoAccountDB(adapter, initialize_schema=False))
+                service = RepoAccountService(RepoAccountDB(adapter, initialize_schema=False), transactions=NoopTransactions())
                 self.assertEqual(service.get(created.uid), created)
                 self.assertEqual(service.list(), (created,))
 

@@ -1,5 +1,7 @@
 """Application rules with deterministic provider/clock and test-owned storage."""
 
+from tests.transaction_fakes import MemoryTransactions
+
 import unittest
 from dataclasses import replace
 from uuid import uuid4
@@ -21,8 +23,11 @@ class GithubRegistrationTests(unittest.TestCase):
         self.auth = GithubAuthorizationService(self.provider, self.store, now=self.clock, timer_factory=Timer)
         self.registration = RepoAccountRegistrationService(self.auth, self.store, now=self.clock)
         self.access = AccountAuthorizationService(self.provider, self.store, now=self.clock)
-        self.accounts = RepoAccountService(Accounts())
+        repository = Accounts()
+        self.transactions = MemoryTransactions(repository)
+        self.accounts = RepoAccountService(repository, self.transactions)
         self.bindings = Bindings(self.accounts)
+        self.transactions.repositories = (repository, self.bindings)
 
     def authorized(self):
         attempt = self.auth.start()["attempt_id"]
@@ -32,7 +37,7 @@ class GithubRegistrationTests(unittest.TestCase):
 
     def register(self):
         attempt, candidate = self.authorized()
-        return self.registration.register(attempt, candidate, "Personal", self.accounts, self.bindings)
+        return self.registration.register(attempt, candidate, "Personal", self.accounts, self.bindings, transactions=self.transactions)
 
     def test_affected_fakes_reject_duplicate_local_record_identities(self):
         repository = Accounts()
@@ -110,7 +115,7 @@ class GithubRegistrationTests(unittest.TestCase):
             self.assertEqual(self.auth.cancel(attempt)["status"], "cancelled")
             self.assertIsNone(self.auth._attempts[attempt].tokens)
             with self.assertRaises(FlowError):
-                self.registration.register(attempt, candidate, "", self.accounts, self.bindings)
+                self.registration.register(attempt, candidate, "", self.accounts, self.bindings, transactions=self.transactions)
         self.assertEqual(self.accounts.list(), ())
 
     def test_one_shot_timer_clears_secrets_without_network_polling(self):
@@ -146,7 +151,7 @@ class GithubRegistrationTests(unittest.TestCase):
         refreshed = self.auth.candidates(attempt, refresh=True)
         self.assertNotIn(candidate, [key for key, _ in refreshed])
         with self.assertRaises(FlowError):
-            self.registration.register(attempt, candidate, "", self.accounts, self.bindings)
+            self.registration.register(attempt, candidate, "", self.accounts, self.bindings, transactions=self.transactions)
         self.provider.installations = ()
         self.assertEqual(self.auth.candidates(attempt, refresh=True), ())
         self.assertEqual(self.auth.status(attempt)["installation_url"], "https://github.com/apps/synthetic-lighthouse/installations/new")
@@ -167,7 +172,7 @@ class GithubRegistrationTests(unittest.TestCase):
         old = self.bindings.get(first.account.uid)
         self.provider.installations = (replace(self.provider.installations[0], login="renamed"),)
         attempt, candidate = self.authorized()
-        second = self.registration.register(attempt, candidate, "Different label", self.accounts, self.bindings)
+        second = self.registration.register(attempt, candidate, "Different label", self.accounts, self.bindings, transactions=self.transactions)
         self.assertTrue(second.already_registered)
         self.assertEqual(first.account, second.account)
         current = self.bindings.get(first.account.uid)
@@ -181,17 +186,17 @@ class GithubRegistrationTests(unittest.TestCase):
     def test_lost_response_replay_is_same_result_and_cannot_save_other_candidate(self):
         attempt, candidate = self.authorized()
         other = self.auth.candidates(attempt)[1][0]
-        result = self.registration.register(attempt, candidate, "", self.accounts, self.bindings)
-        self.assertEqual(self.registration.register(attempt, candidate, "changed", self.accounts, self.bindings), result)
+        result = self.registration.register(attempt, candidate, "", self.accounts, self.bindings, transactions=self.transactions)
+        self.assertEqual(self.registration.register(attempt, candidate, "changed", self.accounts, self.bindings, transactions=self.transactions), result)
         with self.assertRaises(FlowError):
-            self.registration.register(attempt, other, "", self.accounts, self.bindings)
+            self.registration.register(attempt, other, "", self.accounts, self.bindings, transactions=self.transactions)
         self.assertEqual(len(self.store.records), 1)
 
     def test_conflicting_stored_type_is_preserved_but_not_reported_as_authorized(self):
         original = self.accounts.create(RepoAccountCreate(github_id=100, login="stored-org", account_type="organization"))
         attempt, candidate = self.authorized()
         with self.assertRaises(FlowError) as error:
-            self.registration.register(attempt, candidate, "", self.accounts, self.bindings)
+            self.registration.register(attempt, candidate, "", self.accounts, self.bindings, transactions=self.transactions)
         self.assertEqual(error.exception.code, "metadata_conflict")
         self.assertEqual(self.accounts.get(original.uid), original)
         self.assertIsNone(self.bindings.get(original.uid))
@@ -202,31 +207,31 @@ class GithubRegistrationTests(unittest.TestCase):
         other, _ = self.authorized()
         for selected_attempt, selected_candidate in ((attempt, "forged"), (other, candidate)):
             with self.assertRaises(FlowError):
-                self.registration.register(selected_attempt, selected_candidate, "", self.accounts, self.bindings)
+                self.registration.register(selected_attempt, selected_candidate, "", self.accounts, self.bindings, transactions=self.transactions)
         self.provider.identity = replace(self.provider.identity, id=999)
-        with self.assertRaises(FlowError): self.registration.register(attempt, candidate, "", self.accounts, self.bindings)
+        with self.assertRaises(FlowError): self.registration.register(attempt, candidate, "", self.accounts, self.bindings, transactions=self.transactions)
         self.assertEqual(self.accounts.list(), ())
         attempt, candidate = self.authorized()
         self.clock.advance(900)
-        with self.assertRaises(FlowError): self.registration.register(attempt, candidate, "", self.accounts, self.bindings)
+        with self.assertRaises(FlowError): self.registration.register(attempt, candidate, "", self.accounts, self.bindings, transactions=self.transactions)
 
     def test_credential_failure_prevents_metadata_creation(self):
         attempt, candidate = self.authorized()
         self.store.fail_put = True
-        with self.assertRaises(CredentialError): self.registration.register(attempt, candidate, "", self.accounts, self.bindings)
+        with self.assertRaises(CredentialError): self.registration.register(attempt, candidate, "", self.accounts, self.bindings, transactions=self.transactions)
         self.assertEqual(self.accounts.list(), ())
         self.assertEqual(self.store.records, {})
 
-    def test_binding_failure_leaves_truthful_metadata_and_retry_reuses_it(self):
+    def test_binding_failure_rolls_back_new_metadata_and_retry_creates_atomically(self):
         attempt, candidate = self.authorized()
         self.bindings.fail_save = True
-        with self.assertRaises(OSError): self.registration.register(attempt, candidate, "", self.accounts, self.bindings)
-        self.assertEqual(len(self.accounts.list()), 1)
+        with self.assertRaises(OSError): self.registration.register(attempt, candidate, "", self.accounts, self.bindings, transactions=self.transactions)
+        self.assertEqual(len(self.accounts.list()), 0)
         self.assertEqual(self.store.records, {})
-        self.assertEqual(self.access.check(self.accounts.list()[0].uid, self.accounts, self.bindings)["state"], "not_checked")
+        self.assertEqual(self.bindings.rows, {})
         self.bindings.fail_save = False
-        result = self.registration.register(attempt, candidate, "", self.accounts, self.bindings)
-        self.assertTrue(result.already_registered)
+        result = self.registration.register(attempt, candidate, "", self.accounts, self.bindings, transactions=self.transactions)
+        self.assertFalse(result.already_registered)
         self.assertEqual(len(self.accounts.list()), 1)
 
     def test_failed_reconnection_preserves_previous_binding_and_secret(self):
@@ -234,14 +239,14 @@ class GithubRegistrationTests(unittest.TestCase):
         previous = self.bindings.get(first.account.uid)
         self.bindings.fail_save = True
         attempt, candidate = self.authorized()
-        with self.assertRaises(OSError): self.registration.register(attempt, candidate, "", self.accounts, self.bindings)
+        with self.assertRaises(OSError): self.registration.register(attempt, candidate, "", self.accounts, self.bindings, transactions=self.transactions)
         self.assertEqual(self.bindings.get(first.account.uid), previous)
         self.assertEqual(list(self.store.records), [previous.credential_key])
 
     def test_lost_binding_ack_is_recovered_by_actual_readback(self):
-        self.bindings.lost_ack = True
+        self.transactions.lose_commit_ack = True
         result = self.register()
-        self.assertEqual(self.access.check(result.account.uid, self.accounts, self.bindings)["state"], "completed")
+        self.assertEqual(self.access.check(result.account.uid, self.accounts, self.bindings, transactions=self.transactions)["state"], "completed")
 
     def test_unknown_binding_outcome_freezes_attempt_and_cannot_share_refresh_pair_with_another_owner(self):
         attempt, candidate = self.authorized()
@@ -250,37 +255,37 @@ class GithubRegistrationTests(unittest.TestCase):
         def unknown_save(binding):
             original_save(binding)
             self.bindings.fail_get = True
-            raise OSError("fixture unknown commit")
+            self.transactions.lose_commit_ack = True
         self.bindings.save = unknown_save
         with self.assertRaises(FlowError) as error:
-            self.registration.register(attempt, candidate, "", self.accounts, self.bindings)
+            self.registration.register(attempt, candidate, "", self.accounts, self.bindings, transactions=self.transactions)
         self.assertEqual(error.exception.code, "registration_uncertain")
         self.bindings.fail_get = False
         self.assertEqual(self.auth.status(attempt)["status"], "failed")
         with self.assertRaises(FlowError):
-            self.registration.register(attempt, other, "", self.accounts, self.bindings)
+            self.registration.register(attempt, other, "", self.accounts, self.bindings, transactions=self.transactions)
         self.assertEqual(len(self.accounts.list()), 1)
         self.assertEqual(len(self.store.records), 1)
 
     def test_missing_revoked_expired_and_unavailable_authorization_states(self):
         result = self.register()
         binding = self.bindings.get(result.account.uid)
-        self.assertEqual(self.access.check(result.account.uid, self.accounts, self.bindings)["state"], "completed")
+        self.assertEqual(self.access.check(result.account.uid, self.accounts, self.bindings, transactions=self.transactions)["state"], "completed")
         self.provider.user_error = ProviderError("unavailable")
-        self.assertEqual(self.access.check(result.account.uid, self.accounts, self.bindings)["state"], "unavailable")
+        self.assertEqual(self.access.check(result.account.uid, self.accounts, self.bindings, transactions=self.transactions)["state"], "unavailable")
         self.provider.user_error = ProviderError("revoked")
-        self.assertEqual(self.access.check(result.account.uid, self.accounts, self.bindings)["state"], "attention")
+        self.assertEqual(self.access.check(result.account.uid, self.accounts, self.bindings, transactions=self.transactions)["state"], "attention")
         self.provider.user_error = None
         self.store.records[binding.credential_key] = replace(self.provider.tokens, refresh_expires_at=self.clock() - 1)
-        self.assertEqual(self.access.check(result.account.uid, self.accounts, self.bindings)["state"], "attention")
+        self.assertEqual(self.access.check(result.account.uid, self.accounts, self.bindings, transactions=self.transactions)["state"], "attention")
         self.store.records.clear()
-        self.assertEqual(self.access.check(result.account.uid, self.accounts, self.bindings)["state"], "attention")
+        self.assertEqual(self.access.check(result.account.uid, self.accounts, self.bindings, transactions=self.transactions)["state"], "attention")
 
     def test_refresh_rotation_is_secured_before_success(self):
         result = self.register()
         binding = self.bindings.get(result.account.uid)
         self.store.records[binding.credential_key] = replace(self.provider.tokens, expires_at=self.clock() - 1)
-        state = self.access.check(result.account.uid, self.accounts, self.bindings)
+        state = self.access.check(result.account.uid, self.accounts, self.bindings, transactions=self.transactions)
         self.assertEqual(state["state"], "completed")
         self.assertEqual(self.provider.refreshes, 1)
         self.assertEqual(self.store.get(binding.credential_key).refresh_token, "fixture-rotated-refresh")
@@ -291,10 +296,10 @@ class GithubRegistrationTests(unittest.TestCase):
         binding = self.bindings.get(result.account.uid)
         self.store.records[binding.credential_key] = replace(self.provider.tokens, expires_at=self.clock() - 1)
         self.store.fail_put = True
-        self.assertEqual(self.access.check(result.account.uid, self.accounts, self.bindings)["state"], "attention")
+        self.assertEqual(self.access.check(result.account.uid, self.accounts, self.bindings, transactions=self.transactions)["state"], "attention")
         self.assertEqual(self.bindings.get(result.account.uid).refresh_state, "attention")
         self.store.fail_put = False
-        self.access.check(result.account.uid, self.accounts, self.bindings)
+        self.access.check(result.account.uid, self.accounts, self.bindings, transactions=self.transactions)
         self.assertEqual(self.provider.refreshes, 1)
 
     def test_refresh_claim_rereads_a_pair_rotated_by_another_process(self):
@@ -311,7 +316,7 @@ class GithubRegistrationTests(unittest.TestCase):
                 self.store.records[key] = replace(self.provider.tokens, refresh_token="fixture-another-process-rotation")
             return value
         self.store.get = racing_get
-        self.assertEqual(self.access.check(result.account.uid, self.accounts, self.bindings)["state"], "completed")
+        self.assertEqual(self.access.check(result.account.uid, self.accounts, self.bindings, transactions=self.transactions)["state"], "completed")
         self.assertEqual(self.provider.refreshes, 0)
         self.assertEqual(self.bindings.get(result.account.uid).refresh_state, "ready")
 
@@ -321,7 +326,7 @@ class GithubRegistrationTests(unittest.TestCase):
         self.store.records[old.credential_key] = replace(self.provider.tokens, expires_at=self.clock() - 1)
         replacement = replace(old, credential_key=str(uuid4()))
         self.provider.on_refresh = lambda: self.bindings.save(replacement)
-        self.assertEqual(self.access.check(result.account.uid, self.accounts, self.bindings)["state"], "attention")
+        self.assertEqual(self.access.check(result.account.uid, self.accounts, self.bindings, transactions=self.transactions)["state"], "attention")
         self.assertEqual(self.bindings.get(result.account.uid), replacement)
         self.assertIsNone(self.store.get(old.credential_key))
 

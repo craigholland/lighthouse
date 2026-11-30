@@ -1,6 +1,6 @@
 # Projects: repository identity and persistence
 
-The Project foundation uses standardized uid records, internal CRUD and SQLite constraints.
+The Project foundation uses standardized uid records, internal CRUD and PostgreSQL constraints.
 The [Add Project frontend](add-project.md) consumes authorized repository discovery,
 fresh eligibility checks and protected registration endpoints from the
 [backend](repository-registration.md). Controlled live acceptance requires Owner
@@ -60,70 +60,32 @@ The existing five-operation, application-owned Protocol stores native values:
 `ProjectAssociationError.project_uid` identifies a rejected reassignment. All are
 domain-owned. Missing update/save/delete uses `ProjectNotFoundError` with the UUID
 as its argument. Duplicate local UUIDs and invalid native numeric IDs raise
-`ValueError`. Other SQLite/operational failures propagate, rather than being
-misclassified as duplicate registration or absence. Targeted dictionary tests
-enforce these same relevant guarantees.
+`ValueError`. Other constraints and operational failures become sanitized
+`PersistenceError`, distinct from conflicts/absence. Targeted dictionary tests
+cover application guarantees; actual PostgreSQL tests prove storage behavior.
 
-ProjectDB uses parameterized SQL, canonical UUID text and exact integers. SQLite
-owns numeric uniqueness; `ON CONFLICT(github_repository_id) DO NOTHING` distinguishes
-that conflict without relabeling other integrity failures. Conditional metadata
-updates match every association field atomically; failed matches distinguish
-absence from reassignment. Each call owns one adapter transaction. Separate service
-read/save calls do not gain a shared transaction. Creation obtains the SQLite
-writer with INSERT before reading schema, avoiding a deferred lock upgrade for
-competing registrations. The supported-schema/trigger guard still runs before
-commit and integrity-error translation; unsupported transactional writes roll back.
+The infrastructure ProjectRepository uses native UUID/BIGINT ORM mappings and
+named-constraint translation. Services receive both repository and transaction
+capability. Create/update/delete scopes are short writes; get/list scopes are
+PostgreSQL READ ONLY. Update joins its read/save calls atomically; the repository
+locks and rereads the row before replacing descriptive fields. Concurrent complete
+replacements serialize with last-writer wins. Global repository uniqueness and
+owner FK are database-enforced; no repository commits the shared transaction.
 
 ## Current schema and foreign keys
 
-```sql
-CREATE TABLE projects (
-    uid TEXT PRIMARY KEY NOT NULL,
-    repo_account_uid TEXT NOT NULL REFERENCES repo_accounts(uid),
-    github_repository_id INTEGER NOT NULL UNIQUE
-        CHECK (typeof(github_repository_id) = 'integer' AND github_repository_id > 0),
-    github_repository TEXT NOT NULL,
-    name TEXT NOT NULL,
-    description TEXT NOT NULL
-);
-```
-
-The additional CHECK enforces positive integer storage even for direct SQL, since
-SQLite INTEGER affinity alone permits fractional/other values. SQLite's integer
-storage is signed 64-bit; models and ProjectDB also reject out-of-range/non-integer
-native inputs before binding. Uniqueness uses numeric identity, never mutable names.
-
-SQLiteAdapter enables and verifies `PRAGMA foreign_keys=ON` while initially in
-autocommit mode, then enters its existing `autocommit=False` transaction model.
-SQLite would ignore that setting inside an already-open transaction. This applies
-to memory, file, existing-only and read-only connections; the latter retain their
-EXCLUSIVE locking safeguard before any database read. Journal mode, transaction
-ownership, same-thread lifetime and strict WAL-read limitations are unchanged.
-Foreign keys also protect existing authorization relationships. No credential
-operations occur in ProjectDB. Account/binding schemas follow the uid standard
-through the deliberate consolidated upgrade below.
-
-ProjectDB can deliberately initialize a missing current Project table only after
-`repo_accounts` exists. It never replaces an existing table. Ordinary operations
-require recognized current DDL, including constraints; missing/obsolete/unknown
-schemas fail explicitly. Recognition normalizes layout/casing outside SQL literals,
-preserving token boundaries and non-ASCII identifier characters, not arbitrary SQL
-equivalence. A differently authored but similar schema requires
-operator investigation, not automatic repair. Ordinary access rejects Project
-triggers, which could otherwise suppress inserts or change failure semantics.
+Alembic revision `20261130_01` creates public.projects with a native UUID primary
+key, indexed UUID owner FK, unique positive BIGINT repository ID and required
+repository/name/description TEXT. All fields are non-null; UUID generation is
+application-owned. [Full schema and lifecycle](postgresql.md#schema-and-mapping)
+also covers RepoAccount and AuthorizationBinding. Domain fields remain unchanged.
 
 ## Explicit database upgrade
 
-The consolidated [operator procedure](database-upgrade.md#operator-procedure) replaces
-Project-only replacement. It supports the complete pre-Add Project, Pass 1 and final
-uid schema graphs, preserves all non-preliminary Projects and existing owner UUIDs,
-and assigns independent binding UUIDs once. It preserves credential namespace,
-references, metadata and refresh state without protected-store operations. Current
-schema execution retains all records/identities without DDL or UUID generation.
-Unknown, mixed or partial schemas stop rather than guessing. Application startup,
-reads, construction and CRUD never migrate data. Live upgrade remains a separate
-Owner operation after reviewed code is merged; implementation verification uses
-isolated temporary databases only.
+Follow [PostgreSQL provisioning](postgresql.md#provisioning), not the retained
+legacy SQLite upgrade module. Alembic alone owns reviewed evolution. No startup
+DDL, SQLite fallback or SQLite data migration is provided. Do not repurpose the
+Owner's existing data/credentials for automated verification.
 
 ## Read-only API compatibility and verification
 
@@ -132,16 +94,16 @@ GET `/api/projects` and `/api/projects/{UUID}` retain paths/methods, 404 absence
 read-only ownership. Output includes owner UUID and repository ID with the existing
 fields. All Project JSON serializes the external repository ID as a canonical
 decimal string, including 9007199254740993 and the signed-64-bit maximum; Python
-and SQLite retain integers. The existing frontend validates/retains all six fields
+and PostgreSQL retain integers. The existing frontend validates/retains all six fields
 without rounding while preserving its visible exploration behavior. The protected
 creation/discovery routes and status codes are documented
 [separately](repository-registration.md#protected-http-contract).
 
-Run the full [verification contract](__ai__.md#verification-contract). Focused tests
-use actual SQLite plus test-owned mocks for validation, immutable associations,
-duplicates, strict IDs, FK enforcement, reopen/read-only/WAL behavior and rollback.
-`tests/test_database_upgrade.py` runs the consolidated upgrade module/flags on
-temporary files, verifies all supported source graphs, binding/owner/Project identity
-preservation, backup/rollback, unknown/dependent-schema rejection, safe repetition
-and no implicit upgrade through ordinary construction/API reads. No live database replacement,
+Run the full [verification contract](__ai__.md#verification-contract). Focused
+actual PostgreSQL tests cover UUID/BIGINT, strict identities, immutable association,
+duplicates/FKs, read-only enforcement, commit/rollback, cleanup and concurrency.
+Alembic tests cover fresh provision, repeat upgrade, downgrade and transactional
+migration failure. Direct SQLite tests remain legacy-only. No live database replacement,
+
+
 GitHub repository requests or protected credential operations belong to these checks.

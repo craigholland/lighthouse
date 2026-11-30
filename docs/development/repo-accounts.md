@@ -22,68 +22,24 @@ None; `list()` returns a tuple. The [GitHub registration workflow](github-author
 now supplies verified installation-owner metadata to this unchanged service.
 There is no manual identity-registration command or unrestricted HTTP write.
 
-RepoAccountDB implements the Protocol through the existing SQLiteAdapter. It
-owns parameterized SQL, canonical UUID text and domain mapping. It adds only:
+The PostgreSQL RepoAccountRepository implements the same native three-operation
+Protocol. RepoAccountService receives the repository and explicit transaction
+capability; create owns a write scope, get/list readonly scopes. Repositories
+flush/map without independently committing. Duplicate local/GitHub identities
+raise ValueError without replacing owner metadata; other operational failures
+use sanitized PersistenceError. Missing records return None and lists are tuples.
 
-```sql
-CREATE TABLE IF NOT EXISTS repo_accounts (
-    uid TEXT PRIMARY KEY NOT NULL,
-    github_id INTEGER NOT NULL UNIQUE,
-    login TEXT NOT NULL,
-    account_type TEXT NOT NULL
-        CHECK (account_type IN ('user', 'organization')),
-    label TEXT NOT NULL DEFAULT ''
-);
-```
-
-Duplicate GitHub IDs (including a changed login for the same ID) and local UUIDs
-raise SQLite integrity errors without replacement. Editing/deleting is not
-implemented. SQLite retains integer IDs exactly in its signed 64-bit range;
-larger Python integers fail storage rather than being rounded. Storage failures
-propagate. Lists return tuples and missing records return None. The shared
-adapter now enables/verifies foreign keys before its normal transaction begins;
-its lifecycle and strict read-only behavior are preserved. [Projects](projects.md)
-reference the existing owner UUID, with many Projects permitted per owner.
+Native UUID and exact signed-64-bit BIGINT persist identities. Checked account
+type and positive external ID, unique GitHub identity and Project/binding foreign
+keys are database-enforced. [Full schema](postgresql.md#schema-and-mapping).
 
 ## Explicit schema provisioning
 
-Viewing Settings never initializes schema. Account reads return a sanitized 503
-until an operator deliberately provisions repo_accounts. A valid empty table
-returns an empty list. Preliminary Project schemas also require the separate
-[backup/replacement procedure](database-upgrade.md#operator-procedure) before current
-Project reads can succeed; account provisioning alone does not convert them.
-
-Stop the local API before provisioning; select the intended existing database
-and retain any operator backup outside the repository. From the root, using the
-isolated Python 3.15+ environment described in the [verification contract](__ai__.md#verification-contract):
-
-```powershell
-$env:LIGHTHOUSE_DATABASE = "<absolute-path-to-existing-SQLite-file>"
-@'
-import os
-from contextlib import closing
-from pathlib import Path
-from src.backend.infrastructure.adapters.sqlite.sqlite_adapter import SQLiteAdapter
-from src.backend.infrastructure.database.repo_account_db import RepoAccountDB
-
-database = Path(os.environ["LIGHTHOUSE_DATABASE"]).resolve(strict=True)
-if not database.is_file():
-    raise ValueError("Select an existing SQLite database file")
-with closing(SQLiteAdapter(database)) as adapter:
-    RepoAccountDB(adapter, initialize_schema=True)
-print("Repo Account schema initialized; no account records inserted.")
-'@ | .\.venv\Scripts\python.exe -
-$provisionExitCode = $LASTEXITCODE
-Remove-Item Env:LIGHTHOUSE_DATABASE
-if ($provisionExitCode -ne 0) { throw "Repo Account schema initialization failed" }
-```
-
-Check that the Python command succeeds before restarting the separately launched
-API. Initialization runs `CREATE TABLE IF NOT EXISTS` inside a transaction. It
-is repeatable, preserves existing records and the `projects` table, and never
-changes journal mode, rebuilds Projects or seeds accounts. This is not a migration
-framework and does not repair an incompatible existing table. Imports and app
-construction perform no provisioning.
+Viewing Settings never initializes schema. Apply reviewed
+[Alembic migrations](postgresql.md#provisioning) to the explicitly configured
+PostgreSQL 17 database. Startup/queries never provision or repair tables. Missing
+or mismatched schema is a sanitized storage failure; a valid empty table returns
+an empty list. No table-by-table SQLite setup or legacy data conversion is active.
 
 ## Read-only HTTP and UI
 
@@ -92,16 +48,16 @@ The metadata query operations are:
 - GET `/api/repo-accounts`: persisted records, or `[]` for a valid empty table.
 - GET `/api/repo-accounts/{repo_account_uid}`: one record by local UUID, or 404.
 
-JSON uses RepoAccountModel, including a numeric `github_id`. Malformed UUIDs
-return 422. Missing files/tables, invalid schema/records and unavailable storage
-return sanitized 503 errors without internal paths or traces. Mutation methods
-remain unavailable (405) on these paths. Verified selection uses a separate
-protected registration endpoint, not a POST of arbitrary identity fields. Each
-query opens, uses and closes its own existing
-read-only database on the same worker thread with schema initialization disabled.
-Project GET paths/methods and strict WAL behavior remain unchanged; their output
-has the approved additive association fields described in [Projects](projects.md); see the
+JSON uses RepoAccountModel, including numeric github_id. Malformed UUIDs return
+422. Unavailable storage, missing tables, invalid records or schema revision
+mismatch produce sanitized 503 errors. Mutation methods remain unavailable (405)
+on these metadata paths. Verified selection uses a separate protected registration
+endpoint. Each synchronous request owns its Session on one worker; the service
+ends its READ ONLY scope and releases the connection before returning. Project
+GET wire/status contracts are unchanged; see the
 [workspace workflow](workspace-ui.md#boundaries-and-lifecycle).
+
+
 
 Settings → Repo Account loads the account list on its first expansion. It caches
 that list for the App lifetime; folding navigation does not refetch it or Projects.
@@ -129,14 +85,12 @@ offer a current authorization check; metadata alone is never a healthy status.
 ## Verification and limits
 
 Use the [existing verification commands](__ai__.md#verification-contract).
-New unittest coverage uses test-owned in-memory storage and real temporary SQLite
-files: strict metadata/domain translation, identities/duplicates, explicit
-repeatable provisioning, existing Projects, reopen, read-only writes and errors.
-HTTP tests cover both new routes, unavailable and invalid states, same-thread
-concurrent request ownership, and byte/sidecar preservation including committed
-WAL data. Frontend tests cover list/detail states, exact large IDs, label fallback,
-navigation, cancellation/retry and disabled form actions. Existing Project tests
-remain part of the complete suites.
+Current tests use test-owned repositories plus actual PostgreSQL/API integration
+for identity, uniqueness, read-only behavior, failed storage, Session lifetime and
+concurrency. Frontend tests retain exact large IDs, label fallback, navigation,
+cancellation/retry and form guards. Direct SQLite tests remain legacy-only.
+
+
 
 The earlier Part 2 native captures below use explicitly labeled synthetic accounts persisted in a
 temporary database, never seeded into an ordinary development database:

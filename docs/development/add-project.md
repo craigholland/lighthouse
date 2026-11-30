@@ -80,7 +80,7 @@ returning to Add Project restores its recovery state.
 This recovery state is process-local, not a durable idempotency ledger. Restart or
 reload loses it; inspect stored Projects/current discovery before deliberately
 saving again. Database uniqueness remains authoritative. No transaction across
-GitHub, the protected credential store and SQLite, or hard server cancellation,
+GitHub, the protected credential store and PostgreSQL, or hard server cancellation,
 is claimed.
 
 ## Ownership and transport
@@ -108,18 +108,19 @@ remain distinct from external numeric identifiers; no legacy identity aliases.
 
 ## Setup and verification
 
-Use the [documented database upgrade](database-upgrade.md#operator-procedure) when
-the selected existing database has an older recognized complete schema. This is a
-deliberate stopped-process, backup-first operation, never application startup.
-Retain the same database path to preserve the protected credential namespace.
-Use the [GitHub setup guide](github-authorization.md) and existing Repo Account
-authorization; do not reconnect or expand installation access unnecessarily.
+Use [PostgreSQL provisioning](postgresql.md#provisioning) for the selected
+PostgreSQL 17 database. Alembic evolves schema explicitly; startup never migrates.
+Configure a stable protected-store namespace independently of DSN/password.
+Follow [GitHub setup](github-authorization.md); do not reconnect or expand
+installation access unnecessarily. No SQLite data migration is part of this pass.
+
+
 
 Follow the [verification contract](__ai__.md#verification-contract). Automated
 fixtures cover account choices, exact large IDs, selection/search/drafts, stale
 responses, cancellation, duplicate/eligibility failures, uncertain acknowledgement
 reconciliation and confirmed creation with failed Workspace refresh. Existing
-backend security/authorization/upgrade tests remain applicable. Native inspection
+backend security/authorization/migration tests remain applicable. Native inspection
 checks keyboard navigation, independent list scrolling, form actions and Workspace
 integration at ordinary and smaller supported sizes.
 

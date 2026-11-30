@@ -38,7 +38,7 @@ Authorization is rechecked after provider work and Project classification,
 including the exact protected token pair, binding uid/reference/state/metadata,
 owner identity and expiry. Repository observation and classification reject
 results beyond their nominal 45-second budgets, including the final response.
-These gates cannot interrupt blocking I/O or make GitHub, vault and SQLite atomic.
+These gates cannot interrupt blocking I/O or make GitHub, vault and PostgreSQL atomic.
 Installation discovery's older between-page timing limit remains; the enclosing
 repository workflow rejects its late success. See the
 [authorization guide](github-authorization.md) for cross-store recovery limits.
@@ -56,16 +56,17 @@ The service rechecks the retained generation immediately before passing one
 `ProjectCreate` to the existing canonical `ProjectService.create()` path. That
 owner generates the Project UUID and persists the native domain object.
 
-The existing global SQLite repository uniqueness constraint is authoritative for
-concurrent duplicate prevention. `ProjectDB.add()` issues INSERT before schema
-reads, serializing competing writers without a deferred read-to-write upgrade.
-It checks supported DDL/absence of Project triggers within the same transaction
-before commit, including integrity-error translation. Unsupported schemas/triggers
-roll back all transactional writes. No blind BUSY retries or generic transaction
-framework is added. A duplicate reports `duplicate_repository`, never replaces
-the winner. A write followed by a lost acknowledgement reports unconfirmed
-creation; no inferred success, automatic retry or idempotency guarantee is claimed.
-Check Projects after storage recovers before deliberately retrying.
+The global PostgreSQL repository uniqueness constraint arbitrates concurrent
+duplicate registration. After provider/protected checks finish outside a database
+transaction, the final scope locks and revalidates current binding/account
+metadata and joins canonical ProjectService.create. Repositories do not commit
+independently. A failure rolls back all database effects. Alembic owns schema;
+startup does not recognize/repair arbitrary legacy DDL. No blind database retry
+or generic transaction framework is added. A duplicate reports duplicate_repository
+without replacing the winner. A lost commit acknowledgement remains unconfirmed;
+check Projects after storage recovers before deliberately retrying.
+
+
 
 ## Protected HTTP contract
 
@@ -89,7 +90,7 @@ Browser protections are not autonomous-agent authentication.
 New repository/owner IDs in selection JSON and repository IDs in **all** Project
 JSON are canonical decimal strings in the inclusive range 1–9223372036854775807.
 Registration rejects JSON numbers, floats, booleans, signs, spaces, leading zeros,
-exponents and overflow. Native Python/domain models and SQLite retain integers.
+exponents and overflow. Native Python/domain models and PostgreSQL retain integers.
 Internal uids/FKs are UUID strings in JSON and native UUIDs in Python. The existing
 Repo Account `github_id` numeric wire contract retains its exact-token frontend
 parser; it is not silently converted through an unsafe JavaScript number.
@@ -117,14 +118,14 @@ the fresh Project-registration service is assembled from those inward owners.
 The [Add Project frontend](add-project.md) consumes these contracts with account/
 repository selection, editable metadata and guarded Save/Cancel/recovery. A selection
 is not durable authorization. Automated/native synthetic tests use isolated stores
-and databases. Live database upgrade, authorization checks and acceptance require
+and databases. Live schema evolution, authorization checks and acceptance require
 explicit Owner authority; each live Save requires Owner selection and approval.
 
 Run the [verification contract](__ai__.md#verification-contract). Deterministic
 provider/store fixtures exercise successful empty results, public/private/archive
 policy, names and stable identities, pagination/caps, malformed or scoped evidence,
 refresh, generation changes, failures and late final results. Actual temporary
-SQLite/API tests verify fresh registration, exact wire IDs, protected endpoints,
-simultaneous duplicate requests, schema-trigger rollback and lost acknowledgements.
+PostgreSQL/API tests verify fresh registration, exact wire IDs, protected endpoints,
+simultaneous duplicate requests, transactional trigger-failure rollback and lost acknowledgements.
 Frontend fixtures retain IDs above 2**53 through the signed-64-bit maximum without
 rounding. They are synthetic evidence, not live GitHub integration proof.

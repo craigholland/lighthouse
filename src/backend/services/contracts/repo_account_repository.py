@@ -10,8 +10,9 @@ class RepoAccountRepository(Protocol):
     """Native metadata storage required by RepoAccountService.
 
     Implementations return domain RepoAccount values and distinguish missing data
-    from failed reads. SQLite supplies local/external identity constraints and
-    per-operation transactions; test-owned storage can be in memory. The contract
+    from failed reads. Storage enforces local/external identity constraints and
+    participates in the explicitly shared application transaction without committing;
+    test-owned storage can be in memory. The contract
     adds no provider lookup, editing, authorization or resource-management API.
     The outer caller owns adapter construction and cleanup.
     """
@@ -22,8 +23,9 @@ class RepoAccountRepository(Protocol):
         Args:
             account: Native repository-owner metadata, never an authorization token.
 
-        SQLite rejects duplicate local or numeric GitHub identities without replacing
-        metadata. Storage-specific failures propagate through the service unchanged.
+        Duplicate local or numeric GitHub identities raise ValueError without
+        replacing metadata. Operational failures use PersistenceError in the selected
+        implementation, distinct from a known identity collision.
         """
         ...
 

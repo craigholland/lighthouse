@@ -1,20 +1,16 @@
-"""Actual local API/database with deterministic GitHub and protected-store fakes."""
+"""Actual PostgreSQL API with deterministic GitHub and protected-store fakes."""
+
+from tests.transaction_fakes import NoopTransactions
 
 import asyncio
 import json
 import unittest
-from contextlib import closing
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 from uuid import UUID
 
 from fastapi.testclient import TestClient
 
-from src.backend.infrastructure.adapters.sqlite.sqlite_adapter import SQLiteAdapter
-from src.backend.infrastructure.database.github_authorization_db import GithubAuthorizationDB
-from src.backend.infrastructure.database.project_db import ProjectDB
-from src.backend.infrastructure.database.repo_account_db import RepoAccountDB
+from sqlalchemy import inspect
 from src.backend.services.api.github_api import GithubRequestBoundary
 from src.backend.services.api.project_api import create_app
 from src.backend.services.github_authorization import GithubAuthorizationService
@@ -22,27 +18,24 @@ from src.backend.services.account_authorization import AccountAuthorizationServi
 from src.backend.services.repository_discovery import RepositoryDiscoveryService
 from src.backend.services.repo_account_registration import RepoAccountRegistrationService
 from src.backend.services.project_service import ProjectService
-from tests.project_fixtures import ACCOUNT_ID, provision_owner
+from tests.project_fixtures import ACCOUNT_ID
+from tests.postgres_fixtures import PostgresTestCase
 from src.backend.services.models.repo_account import RepoAccountModel
 from tests.github_fakes import Clock, Provider, Store, Timer
 
 
-class GithubApiTests(unittest.TestCase):
+class GithubApiTests(PostgresTestCase):
     def setUp(self):
-        self.folder = TemporaryDirectory()
-        self.addCleanup(self.folder.cleanup)
-        self.path = Path(self.folder.name) / "lighthouse.sqlite3"
-        with closing(SQLiteAdapter(self.path)) as adapter:
-            self.preserved_account = RepoAccountModel.model_validate(provision_owner(adapter))
-            self.project = ProjectService(ProjectDB(adapter)).create(repo_account_uid=ACCOUNT_ID, github_repository_id=101, name="Preserved", description="Original", github_repository="example/repo")
-            RepoAccountDB(adapter)
-            GithubAuthorizationDB(adapter)
+        super().setUp()
+        self.preserved_account = RepoAccountModel.model_validate(self.owner())
+        self.project = self.projects.create(repo_account_uid=ACCOUNT_ID, github_repository_id=101,
+            name="Preserved", description="Original", github_repository="example/repo")
         self.clock, self.store = Clock(), Store()
         self.provider = Provider(self.clock)
         self.auth = GithubAuthorizationService(self.provider, self.store, now=self.clock, timer_factory=Timer)
         self.registration = RepoAccountRegistrationService(self.auth, self.store, now=self.clock)
         self.access = AccountAuthorizationService(self.provider, self.store, now=self.clock)
-        self.client = TestClient(create_app(self.path, authorization=self.auth, registration=self.registration, account_authorization=self.access, discovery=RepositoryDiscoveryService(self.access, self.provider, monotonic=self.clock)), base_url="http://127.0.0.1", headers={"Origin": "http://tauri.localhost"})
+        self.client = TestClient(self.app(authorization=self.auth, registration=self.registration, account_authorization=self.access, discovery=RepositoryDiscoveryService(self.access, self.provider, monotonic=self.clock)), base_url="http://127.0.0.1", headers={"Origin": "http://tauri.localhost"})
         self.addCleanup(self.client.close)
         config = self.client.get("/api/github/configuration")
         self.assertEqual(config.status_code, 200)
@@ -67,12 +60,14 @@ class GithubApiTests(unittest.TestCase):
         self.assertEqual((record["github_id"], record["login"], record["label"]), (200, "synthetic-org", "Team"))
         self.assertEqual(self.client.get("/api/repo-accounts").json(), [self.preserved_account.model_dump(mode="json"), record])
         self.assertEqual(self.client.get("/api/projects").json(), [self.project.model_dump(mode="json")])
-        with closing(SQLiteAdapter(self.path, read_only=True)) as adapter:
-            binding = GithubAuthorizationDB(adapter, initialize_schema=False).get(UUID(record["uid"]))
+        with self.resources.transactions.transaction():
+            binding = self.resources.bindings.get(UUID(record["uid"]))
         self.assertEqual((binding.github_user_id, binding.installation_id), (10, 22))
         self.assertEqual(self.store.get(binding.credential_key), self.provider.tokens)
-        self.assertNotIn(b"fixture-access-secret", self.path.read_bytes())
-        self.assertNotIn(b"fixture-refresh-secret", self.path.read_bytes())
+        with self.connection() as connection:
+            rows = repr(connection.exec_driver_sql("SELECT * FROM repo_account_authorizations").fetchall())
+        self.assertNotIn("fixture-access-secret", rows)
+        self.assertNotIn("fixture-refresh-secret", rows)
         self.assertNotIn("fixture-access-secret", response.text)
         self.assertEqual(response.headers["cache-control"], "no-store")
 
@@ -151,10 +146,10 @@ class GithubApiTests(unittest.TestCase):
 
     def test_missing_schemas_or_database_are_never_created_by_registration(self):
         attempt, candidates = self.authorized()
-        self.path.unlink()
+        with self.connection() as connection: connection.exec_driver_sql("DROP TABLE repo_account_authorizations")
         response = self.client.post(f"/api/github/authorizations/{attempt}/registration", json={"candidate_id": candidates[0]["candidate_id"]})
         self.assertEqual(response.status_code, 503)
-        self.assertFalse(self.path.exists())
+        with self.connection() as connection: self.assertNotIn("repo_account_authorizations", inspect(connection).get_table_names())
         self.assertEqual(self.store.records, {})
 
     def test_connection_status_requires_actual_provider_check_and_survives_metadata_reopen(self):

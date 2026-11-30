@@ -1,5 +1,7 @@
 """Repo Account domain/models and real service with test-owned storage."""
 
+from tests.transaction_fakes import NoopTransactions
+
 import unittest
 from dataclasses import FrozenInstanceError, fields
 from uuid import UUID, uuid4
@@ -32,7 +34,7 @@ class RepoAccountServiceTests(unittest.TestCase):
     def setUp(self):
         self.repository = MemoryAccounts()
         repository: RepoAccountRepository = self.repository
-        self.service = RepoAccountService(repository)
+        self.service = RepoAccountService(repository, transactions=NoopTransactions())
         self.values = dict(github_id=123, login="example-owner", account_type="user")
 
     def test_domain_is_frozen_slotted_with_only_approved_fields_and_default(self):

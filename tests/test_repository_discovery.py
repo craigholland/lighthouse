@@ -1,5 +1,7 @@
 """Repository discovery through real services and deterministic provider/HTTP fixtures."""
 
+from tests.transaction_fakes import NoopTransactions
+
 import io
 import unittest
 from dataclasses import FrozenInstanceError, replace
@@ -28,19 +30,19 @@ class RepositoryDiscoveryTests(unittest.TestCase):
         self.clock, self.store = Clock(), Store()
         self.provider = Provider(self.clock)
         self.accounts_repository = Accounts()
-        self.accounts = RepoAccountService(self.accounts_repository)
+        self.accounts = RepoAccountService(self.accounts_repository, transactions=NoopTransactions())
         self.bindings = Bindings(self.accounts)
         attempts = GithubAuthorizationService(self.provider, self.store, now=self.clock, timer_factory=Timer)
         registration = RepoAccountRegistrationService(attempts, self.store, now=self.clock)
         attempt = attempts.start()["attempt_id"]
         self.clock.advance(5)
         attempts.poll(attempt)
-        self.account = registration.register(attempt, attempts.candidates(attempt)[0][0], "", self.accounts, self.bindings).account
+        self.account = registration.register(attempt, attempts.candidates(attempt)[0][0], "", self.accounts, self.bindings, transactions=NoopTransactions()).account
         self.access = AccountAuthorizationService(self.provider, self.store, now=self.clock)
         self.discovery = RepositoryDiscoveryService(self.access, self.provider, monotonic=self.clock)
         self.project_repository = MemoryProjectRepository()
         self.project_repository.accounts = {self.account.uid}
-        self.projects = ProjectService(self.project_repository)
+        self.projects = ProjectService(self.project_repository, transactions=NoopTransactions())
         self.provider.repository_rows = (
             GithubRepository(31, 100, "zeta", "synthetic-user/zeta", "Private", True, False),
             GithubRepository(32, 100, "alpha", "synthetic-user/alpha", "Public", False, False),
@@ -49,7 +51,7 @@ class RepositoryDiscoveryTests(unittest.TestCase):
         )
 
     def discover(self):
-        return self.discovery.discover(self.account.uid, self.accounts, self.bindings, self.projects)
+        return self.discovery.discover(self.account.uid, self.accounts, self.bindings, self.projects, transactions=NoopTransactions())
 
     def test_public_private_archive_filter_and_deterministic_alphabetical_order(self):
         rows = self.discover()
@@ -84,7 +86,7 @@ class RepositoryDiscoveryTests(unittest.TestCase):
 
     def test_missing_account_binding_credential_and_revoked_authorization_do_not_list_repositories(self):
         with self.assertRaises(FlowError) as raised:
-            self.discovery.discover(uuid4(), self.accounts, self.bindings, self.projects)
+            self.discovery.discover(uuid4(), self.accounts, self.bindings, self.projects, transactions=NoopTransactions())
         self.assertEqual(raised.exception.code, "account_not_found")
         binding = self.bindings.rows.pop(self.account.uid)
         with self.assertRaises(FlowError) as raised: self.discover()
