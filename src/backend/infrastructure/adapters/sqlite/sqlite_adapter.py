@@ -8,7 +8,7 @@ from pathlib import Path
 
 
 class SQLiteAdapter:
-    def __init__(self, database: str | PathLike[str], *, read_only: bool = False) -> None:
+    def __init__(self, database: str | PathLike[str], *, read_only: bool = False, existing_only: bool = False) -> None:
         if read_only:
             if str(database) == ":memory:":
                 raise ValueError("Read-only access requires an existing database file")
@@ -23,6 +23,10 @@ class SQLiteAdapter:
             except BaseException:
                 self._connection.close()
                 raise
+        elif existing_only:
+            if str(database) == ":memory:":
+                raise ValueError("Existing-only access requires an existing database file")
+            self._connection = sqlite3.connect(Path(database).resolve().as_uri() + "?mode=rw", uri=True, autocommit=False)
         else:
             self._connection = sqlite3.connect(database, autocommit=False)
         self._transaction_active = False

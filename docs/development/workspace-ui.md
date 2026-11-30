@@ -1,12 +1,15 @@
 # Workspace and Project Explorer
 
-The current UI is read-only. Workspace navigation uses local React state and
+Project exploration and metadata reads are read-only. Workspace navigation uses local React state and
 Project and Repo Account data come from the selected existing SQLite file. Add
 Project and Agent Registry are placeholders. Settings displays persisted Repo
-Account metadata and a GitHub-only Add form, with no authorization or UI saving.
+Account metadata and a GitHub-only device-authorization/registration form.
 Synthetic records belong only to tests and explicitly labeled local previews;
 account fixtures use temporary databases. See the [Repo Account guide](repo-accounts.md)
 for identity, explicit schema provisioning, API behavior and screenshots.
+The [GitHub guide](github-authorization.md) covers App setup, credential protection,
+binding provisioning and live-proof limitations. Registration/check views use
+specific badges; the application is no longer labeled globally read-only.
 
 ## Workspace and Repo Account navigation
 
@@ -30,18 +33,22 @@ numeric GitHub ID have separate roles; the account guide describes the implement
 domain/service/storage/API boundaries.
 
 Add Repo Account occupies the main pane. GitHub is fixed; only an optional local
-display label is editable. Connect GitHub and Save Account are disabled with
-reasons. The form never submits, persists, contacts GitHub or simulates authorization.
+display label is editable. Connect requires operator setup; Save requires verified
+authorization and an explicit eligible owner selection. The backend owns GitHub
+HTTP and credentials. The browser never receives a device/access/refresh token.
 Cancel returns to the overview, discards the draft and restores navigation focus.
 Navigating away also discards the draft; folding the sidebar alone keeps a visible
-form draft. Account authorization and UI registration require separate Owner approval.
+form draft. Candidate-loading failures are not empty installation results. Save
+refreshes the list/selects persisted details; lost acknowledgements recover using
+the same attempt/candidate. Existing metadata is preserved on explicit reconnect.
 
 ## Boundaries and lifecycle
 
 Projects: React → typed HTTP client → FastAPI → unchanged ProjectService → unchanged
 ProjectRepository Protocol → ProjectDB → SQLiteAdapter → SQLite. Repo Account
 reads follow the same path through RepoAccountService/Protocol/DB and the shared
-adapter; the service's create capability is internal and has no HTTP/UI write.
+adapter. The registration service adds verified evidence/protected retention
+before invoking existing internal creation through a separately guarded endpoint.
 
 The API requires `--database`; there is no discovery, default database or mock
 fallback. SQLite `mode=ro` prevents creation/writes; both repositories use
@@ -57,11 +64,14 @@ lock contention. No immutable main-file fallback discards committed WAL content,
 and the application never changes journal mode or checkpoints/converts a database.
 The supported ordinary rollback-journal databases keep normal concurrent reads.
 
-Only GET `/api/projects`, `/api/projects/{UUID}`, `/api/repo-accounts` and
-`/api/repo-accounts/{UUID}` exist. Responses use ProjectModel or RepoAccountModel
+Metadata GET `/api/projects`, `/api/projects/{UUID}`, `/api/repo-accounts` and
+`/api/repo-accounts/{UUID}` return ProjectModel or RepoAccountModel
 JSON. Missing records are 404, malformed UUIDs 422, and unavailable
 or invalid databases/records sanitized 503 errors without paths or traces. An
 initialized table with no rows returns an empty list, distinct from failed storage.
+These safeguards are unchanged. New workflow routes use Origin/session-CSRF,
+bounded JSON and existing-only writable connections with no initialization; see
+the [endpoint/security contract](github-authorization.md#local-api-and-state-ownership).
 
 ## Dependencies and prerequisites
 
@@ -130,7 +140,7 @@ writes remain deferred.
 
 ## Visual references
 
-The current [Repo Account captures](repo-accounts.md#verification-and-limits)
+The earlier Part 2 [Repo Account captures](repo-accounts.md#verification-and-limits)
 show actual persisted synthetic owners, exact numeric IDs, label fallback and
 disabled registration. Native inspection is development-mode Windows evidence.
 

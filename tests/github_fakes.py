@@ -1,0 +1,105 @@
+"""Deterministic, test-owned dependencies; never live GitHub credentials."""
+
+from dataclasses import replace
+from uuid import UUID
+
+from src.backend.services.github_contracts import (
+    CredentialError, DeviceGrant, GithubApp, GithubOwner, GithubTokens, GithubUser,
+)
+
+
+class Clock:
+    def __init__(self): self.value = 100_000.0
+    def __call__(self): return self.value
+    def advance(self, seconds): self.value += seconds
+
+
+class Timer:
+    def __init__(self, interval, function, args=()):
+        self.interval, self.function, self.args, self.daemon = interval, function, args, False
+        self.cancelled = False
+    def start(self): pass
+    def cancel(self): self.cancelled = True
+
+
+class Provider:
+    def __init__(self, clock):
+        self.clock = clock
+        self.app = GithubApp(8, "Iv-fixture", "synthetic-lighthouse")
+        self.identity = GithubUser(10, "synthetic-authorizer")
+        self.installations = (GithubOwner(11, 100, "synthetic-user", "user"), GithubOwner(22, 200, "synthetic-org", "organization"))
+        self.tokens = GithubTokens("fixture-access-secret", "fixture-refresh-secret", clock() + 28_800, clock() + 15_897_600)
+        self.exchanges, self.refreshes, self.users = 0, 0, 0
+        self.exchange_error = None
+        self.user_error = None
+        self.refresh_error = None
+        self.on_user = None
+        self.on_refresh = None
+    def application(self): return self.app
+    def begin(self): return DeviceGrant("fixture-private-device", "ABCD-EFGH", "https://github.com/login/device", 900, 5)
+    def exchange(self, device_code):
+        self.exchanges += 1
+        if self.exchange_error: raise self.exchange_error
+        return self.tokens
+    def user(self, access_token):
+        self.users += 1
+        if self.on_user: self.on_user()
+        if self.user_error: raise self.user_error
+        return self.identity
+    def owners(self, access_token, app_id): return self.installations
+    def refresh(self, refresh_token):
+        self.refreshes += 1
+        if self.on_refresh: self.on_refresh()
+        if self.refresh_error: raise self.refresh_error
+        return replace(self.tokens, access_token="fixture-rotated-access", refresh_token="fixture-rotated-refresh", expires_at=self.clock() + 28_800)
+
+
+class Store:
+    available = True
+    def __init__(self):
+        self.records = {}
+        self.fail_put = self.fail_get = self.fail_delete = False
+    def put(self, key, tokens):
+        if self.fail_put: raise CredentialError("fixture write failure")
+        self.records[key] = tokens
+    def get(self, key):
+        if self.fail_get: raise CredentialError("fixture read failure")
+        return self.records.get(key)
+    def delete(self, key):
+        if self.fail_delete: raise CredentialError("fixture cleanup failure")
+        self.records.pop(key, None)
+
+
+class Accounts:
+    def __init__(self): self.rows = {}
+    def add(self, account):
+        if any(row.github_id == account.github_id for row in self.rows.values()):
+            raise ValueError("duplicate")
+        self.rows[account.id] = account
+    def get(self, account_id): return self.rows.get(account_id)
+    def list(self): return tuple(self.rows.values())
+
+
+class Bindings:
+    def __init__(self):
+        self.rows = {}
+        self.fail_save = self.lost_ack = self.fail_get = False
+    def get(self, account_id):
+        if self.fail_get: raise OSError("fixture binding unavailable")
+        return self.rows.get(account_id)
+    def save(self, binding):
+        if self.fail_save: raise OSError("fixture binding save failed")
+        self.rows[binding.account_id] = binding
+        if self.lost_ack: raise OSError("fixture binding acknowledgement lost")
+    def claim_refresh(self, account_id, key):
+        binding = self.rows.get(account_id)
+        if binding and binding.credential_key == key and binding.refresh_state == "ready":
+            self.rows[account_id] = replace(binding, refresh_state="refreshing")
+            return True
+        return False
+    def finish_refresh(self, account_id, key, *, succeeded):
+        binding = self.rows.get(account_id)
+        if binding and binding.credential_key == key and binding.refresh_state == "refreshing":
+            self.rows[account_id] = replace(binding, refresh_state="ready" if succeeded else "attention")
+            return True
+        return False

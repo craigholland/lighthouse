@@ -17,7 +17,7 @@ export function RepoAccountOverview({ state, retry }: { state: RepoAccountListSt
       <span className="placeholder-icon"><Icon name="projects" /></span>
       <h2 className="text-lg font-medium text-slate-200">{state.accounts.length ? `${state.accounts.length} ${state.accounts.length === 1 ? 'account' : 'accounts'} registered` : 'No accounts registered'}</h2>
       <p className="mt-3 max-w-md text-sm leading-6 text-slate-400">
-        {state.accounts.length ? 'Select a stored account in the Workspace sidebar to view its metadata. A stored record does not establish active GitHub authorization.' : 'Open Add Repo Account in the Workspace sidebar to view the registration form. UI registration and GitHub authorization are not available yet.'}
+        {state.accounts.length ? 'Select a stored account in the Workspace sidebar to view its metadata and check GitHub authorization.' : 'Open Add Repo Account in the Workspace sidebar to authorize GitHub and select one repository-owning account. Operator setup is required.'}
       </p>
     </div>}
   </section>;

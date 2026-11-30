@@ -1,0 +1,150 @@
+"""Verified selection, protected credentials and existing RepoAccountService."""
+
+import threading
+import time
+from dataclasses import dataclass
+from uuid import UUID, uuid4
+
+from .github_authorization import GithubAuthorizationService
+from .github_contracts import AuthorizationBinding, AuthorizationBindingRepository, CredentialError, FlowError, ProviderError
+from .models.repo_account import RepoAccountCreate, RepoAccountModel
+from .repo_account_service import RepoAccountService
+
+
+@dataclass(frozen=True, slots=True)
+class RegistrationResult:
+    account: RepoAccountModel
+    already_registered: bool
+    checked_at: float
+    warning: str = ""
+
+
+class RepoAccountRegistrationService:
+    def __init__(self, authorization: GithubAuthorizationService, *, now=time.time):
+        self.authorization = authorization
+        self._now = now
+        self._checks_lock = threading.Lock()
+        self._checks: set[UUID] = set()
+
+    def register(self, attempt_id: str, candidate_id: str, label: str, accounts: RepoAccountService, bindings: AuthorizationBindingRepository) -> RegistrationResult:
+        saved = self.authorization.saved_result(attempt_id, candidate_id)
+        if saved is not None:
+            return saved
+        with self.authorization.selection(attempt_id, candidate_id) as evidence:
+            key = str(uuid4())
+            store = self.authorization.credentials
+            keep_credential = False
+            try:
+                store.put(key, evidence.tokens)
+                if store.get(key) != evidence.tokens:
+                    raise CredentialError("Protected credential retention could not be confirmed")
+                existing = next((row for row in accounts.list() if row.github_id == evidence.owner.github_id), None)
+                already_registered = existing is not None
+                if existing is None:
+                    model = RepoAccountCreate(github_id=evidence.owner.github_id, login=evidence.owner.login, account_type=evidence.owner.account_type, label=label)
+                    try:
+                        existing = accounts.create(model)
+                    except Exception:
+                        # The UNIQUE constraint remains authoritative. A competing
+                        # insert/uncertain acknowledgement is resolved by reading
+                        # the actual row; unrelated failures still propagate.
+                        existing = next((row for row in accounts.list() if row.github_id == evidence.owner.github_id), None)
+                        if existing is None:
+                            raise
+                        already_registered = True
+                if existing.account_type != evidence.owner.account_type:
+                    raise FlowError("metadata_conflict")
+                previous = bindings.get(existing.id)
+                binding = AuthorizationBinding(existing.id, evidence.user.id, evidence.app.id, evidence.owner.installation_id, evidence.app.client_id, key, self._now())
+                try:
+                    bindings.save(binding)
+                except Exception:
+                    try:
+                        actual = bindings.get(existing.id)
+                    except Exception:
+                        keep_credential = True  # Commit outcome unknown: do not delete a potentially active secret.
+                        self.authorization.uncertain(attempt_id)
+                        raise FlowError("registration_uncertain") from None
+                    if actual != binding:
+                        raise
+                keep_credential = True
+                warning = ""
+                if previous is not None:
+                    try:
+                        store.delete(previous.credential_key)
+                    except CredentialError:
+                        warning = "New authorization was retained, but previous protected credential cleanup requires attention."
+                result = RegistrationResult(existing, already_registered, self._now(), warning)
+                self.authorization.complete(attempt_id, candidate_id, result)
+                return result
+            except Exception:
+                if not keep_credential:
+                    try:
+                        store.delete(key)
+                    except CredentialError:
+                        raise FlowError("credential_cleanup") from None
+                raise
+
+    def check(self, account_id: UUID, accounts: RepoAccountService, bindings: AuthorizationBindingRepository) -> dict:
+        with self._checks_lock:
+            if account_id in self._checks:
+                return {"state": "not_checked", "message": "An authorization check is already running.", "checked_at": None}
+            self._checks.add(account_id)
+        try:
+            return self._check(account_id, accounts, bindings)
+        finally:
+            with self._checks_lock:
+                self._checks.remove(account_id)
+
+    def _check(self, account_id, accounts, bindings) -> dict:
+        account = accounts.get(account_id)
+        if account is None:
+            raise FlowError("account_not_found")
+        binding = bindings.get(account_id)
+        if binding is None:
+            return {"state": "not_checked", "message": "Only account metadata is stored. Connect GitHub to authorize this account.", "checked_at": None}
+        store = self.authorization.credentials
+        try:
+            if not self.authorization.configured or not store.available or binding.refresh_state != "ready":
+                raise FlowError("reconnect")
+            app = self.authorization.provider.application()
+            if app.client_id != binding.client_id or app.id != binding.github_app_id:
+                raise FlowError("reconnect")
+            tokens = store.get(binding.credential_key)
+            if tokens is None or tokens.refresh_expires_at <= self._now():
+                raise FlowError("reconnect")
+            if tokens.expires_at <= self._now() + 30:
+                if not bindings.claim_refresh(account_id, binding.credential_key):
+                    raise FlowError("reconnect")
+                try:
+                    # Another process may have rotated this same ref between our
+                    # first read and claim. Never submit its obsolete refresh pair.
+                    current_tokens = store.get(binding.credential_key)
+                    if current_tokens is None or current_tokens.refresh_expires_at <= self._now():
+                        raise FlowError("reconnect")
+                    if current_tokens.expires_at <= self._now() + 30:
+                        rotated = self.authorization.provider.refresh(current_tokens.refresh_token)
+                        store.put(binding.credential_key, rotated)
+                        if store.get(binding.credential_key) != rotated:
+                            raise CredentialError("Rotated credential retention failed")
+                    else:
+                        rotated = current_tokens
+                    if not bindings.finish_refresh(account_id, binding.credential_key, succeeded=True):
+                        store.delete(binding.credential_key)  # A newer reconnection owns a different ref.
+                        raise FlowError("reconnect")
+                    tokens = rotated
+                except Exception:
+                    bindings.finish_refresh(account_id, binding.credential_key, succeeded=False)
+                    raise
+            user = self.authorization.provider.user(tokens.access_token)
+            owners = self.authorization.provider.owners(tokens.access_token, app.id)
+            current = bindings.get(account_id)
+            if current is None or current.credential_key != binding.credential_key or current.refresh_state != "ready" or user.id != binding.github_user_id or not any(owner.installation_id == binding.installation_id and owner.github_id == account.github_id and owner.account_type == account.account_type for owner in owners):
+                raise FlowError("reconnect")
+            return {"state": "completed", "message": "Authorization completed: GitHub access was checked successfully.", "checked_at": self._now()}
+        except ProviderError as error:
+            if error.kind in ("unavailable", "rate_limited"):
+                return {"state": "unavailable", "message": "GitHub is unavailable or rate limited. Authorization was not confirmed.", "checked_at": None}
+            return {"state": "attention", "message": "Authorization requires attention. Connect GitHub again.", "checked_at": None}
+        except (CredentialError, FlowError):
+            return {"state": "attention", "message": "Authorization requires attention. Check protected storage or connect GitHub again.", "checked_at": None}

@@ -5,6 +5,8 @@ import App from './App';
 import { getProject, listProjects, type Project } from './api/projects';
 import { alpha, beta } from './test/projects';
 import { listRepoAccounts } from './api/repoAccounts';
+import { githubConfiguration } from './api/github';
+import { unconfigured } from './test/github';
 
 vi.mock('./api/projects', async importOriginal => ({
   ...await importOriginal<typeof import('./api/projects')>(), listProjects: vi.fn(), getProject: vi.fn(),
@@ -12,6 +14,7 @@ vi.mock('./api/projects', async importOriginal => ({
 vi.mock('./api/repoAccounts', async importOriginal => ({
   ...await importOriginal<typeof import('./api/repoAccounts')>(), listRepoAccounts: vi.fn(),
 }));
+vi.mock('./api/github', async importOriginal => ({ ...await importOriginal<typeof import('./api/github')>(), githubConfiguration: vi.fn() }));
 
 const list = vi.mocked(listProjects);
 const get = vi.mocked(getProject);
@@ -21,6 +24,7 @@ beforeEach(() => {
   list.mockResolvedValue([alpha, beta]);
   get.mockImplementation(async id => id === alpha.id ? alpha : beta);
   vi.mocked(listRepoAccounts).mockResolvedValue([]);
+  vi.mocked(githubConfiguration).mockResolvedValue(unconfigured);
 });
 afterEach(() => vi.unstubAllGlobals());
 
@@ -185,7 +189,7 @@ describe('Add Repo Account presentation', () => {
     expect(input).toHaveAccessibleDescription(/display label only/);
   });
 
-  it('cannot authorize, submit or save and makes no registration/network calls', async () => {
+  it('cannot authorize or save when GitHub setup is unavailable', async () => {
     const user = userEvent.setup();
     await start();
     const network = vi.fn();
@@ -195,8 +199,8 @@ describe('Add Repo Account presentation', () => {
     const save = screen.getByRole('button', { name: 'Save Account' });
     expect(connect).toBeDisabled();
     expect(save).toBeDisabled();
-    expect(connect).toHaveAccessibleDescription(/unavailable in this milestone/);
-    expect(save).toHaveAccessibleDescription(/nothing entered here is saved/);
+    expect(connect).toHaveAccessibleDescription(/not configured/);
+    expect(save).toHaveAccessibleDescription(/unexpired authorization/);
     await user.click(connect);
     await user.click(save);
     await user.type(screen.getByRole('textbox', { name: /Account label/ }), 'Work{Enter}');

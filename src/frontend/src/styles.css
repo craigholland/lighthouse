@@ -44,6 +44,10 @@
   .account-form-section { @apply border-b border-slate-700/50 py-4 first:pt-0; }
   .provider-value { @apply mt-3 flex items-center justify-between gap-4 rounded-lg border border-slate-700/70 bg-slate-950/20 px-4 py-3; }
   .account-label-input { @apply mt-3 w-full rounded-lg border border-slate-600/80 bg-slate-950/25 px-4 py-3 text-sm text-slate-100 placeholder:text-slate-500; }
+  .authorization-state { @apply mt-5 rounded-lg border border-teal-700/40 bg-teal-500/5 p-4 text-sm leading-6 text-slate-200; }
+  .account-choice { @apply mb-2 flex cursor-pointer items-center gap-3 rounded-lg border border-slate-700 p-3 hover:bg-slate-700/25; }
+  .account-choice input { accent-color: #2dd4bf; }
+  .registration-feedback { @apply mx-auto mb-5 max-w-[1040px] rounded-lg border border-teal-700/40 bg-teal-500/10 p-4 text-sm leading-6 text-teal-200; }
   .disabled-button { @apply rounded-lg border border-slate-700 bg-slate-800/70 px-4 py-2 text-sm text-slate-400; }
   .cancel-button { @apply rounded-lg border border-slate-600/70 px-4 py-2 text-sm text-slate-200 hover:bg-slate-700/35; }
   .workspace-footer { @apply mt-5 flex shrink-0 items-center gap-2 border-t border-slate-800/80 px-6 py-5 text-[10px] text-slate-500; }
@@ -58,6 +62,7 @@
   .state-panel { @apply mx-auto flex min-h-[380px] max-w-2xl flex-col items-center justify-center rounded-xl border border-dashed border-slate-700/70 bg-slate-800/15 px-8 py-12 text-center; }
   .state-icon, .placeholder-icon { @apply mb-5 flex size-12 items-center justify-center rounded-xl border border-slate-700/70 bg-slate-800/60 text-teal-400; }
   .action-button { @apply rounded-lg border border-teal-600/40 bg-teal-500/10 px-5 py-2 text-sm text-teal-200 hover:bg-teal-500/20; }
+  .action-button:disabled { @apply opacity-50; }
   .placeholder-card { @apply relative mt-9 flex min-h-[300px] flex-col items-center justify-center rounded-xl border border-dashed border-slate-700/70 bg-slate-800/20 p-10 text-center; }
   .coming-soon { @apply rounded-full border border-slate-700 bg-slate-800/70 px-3 py-1 text-[9px] font-medium tracking-widest text-slate-500; }
   .placeholder-icon { @apply mb-5 size-14; }

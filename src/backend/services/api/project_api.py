@@ -1,4 +1,4 @@
-"""Read-only HTTP boundary with same-thread, request-scoped SQLite ownership."""
+"""Read-only Project/account queries plus separately guarded GitHub registration."""
 
 import sqlite3
 from collections.abc import Callable
@@ -18,11 +18,13 @@ from ..models.project import ProjectModel
 from ..models.repo_account import RepoAccountModel
 from ..project_service import ProjectService
 from ..repo_account_service import RepoAccountService
+from ..repo_account_registration import RepoAccountRegistrationService
+from .github_api import configure_github
 
 Result = TypeVar("Result")
 
 
-def create_app(database_path: str | Path) -> FastAPI:
+def create_app(database_path: str | Path, *, registration: RepoAccountRegistrationService | None = None) -> FastAPI:
     """Configure an existing database; never open it or initialize it at import."""
     database = Path(database_path).resolve()
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
@@ -33,8 +35,8 @@ def create_app(database_path: str | Path) -> FastAPI:
             "http://127.0.0.1:1420", "http://localhost:1420",
             "http://tauri.localhost", "tauri://localhost",
         ],
-        allow_methods=["GET"],
-        allow_headers=["Accept"],
+        allow_methods=["GET", "POST"],
+        allow_headers=["Accept", "Content-Type", "X-Lighthouse-CSRF"],
     )
 
     def query(operation: Callable[[ProjectService], Result]) -> Result:
@@ -81,4 +83,5 @@ def create_app(database_path: str | Path) -> FastAPI:
             raise HTTPException(404, "Repo Account not found.")
         return account
 
+    configure_github(app, database, registration)
     return app

@@ -15,12 +15,15 @@ outside this boundary.
 
 Provide the read-only Workspace and Project Explorer using React/TypeScript,
 Tailwind CSS 4, Vite and Tauri 2, plus persisted Repo Account list/details and the
-local Add form shell. The accordion sidebar persists during view transitions.
+GitHub authorization/registration form. The accordion sidebar persists during
+view transitions. Projects and metadata reads stay read-only; the global badge
+identifies account registration/check views separately.
 
 ## Architectural Rules
 
 - Use local React state. No router or global state framework is needed.
-- Use only the four Project/Repo Account GET endpoints. Never import Python, access SQLite,
+- Use the four metadata GETs and narrowly defined local GitHub workflow endpoints.
+  Never import Python, access SQLite,
   duplicate business validation, discover databases or supply sample UI records.
 - Render Project text as text, never raw HTML. Build external URLs from an
   HTTPS GitHub prefix and encoded path components. Browser links use
@@ -48,8 +51,16 @@ local Add form shell. The accordion sidebar persists during view transitions.
 - The optional account label is component-local. Cancel or navigation away from
   the form discards it; folding its heading alone preserves the visible draft.
   Form entry focuses the label; Cancel returns focus to Repo Account navigation.
-  Connect GitHub and Save Account are disabled with explanations. Suppress form
-  submission; never manufacture identities, tokens or registered accounts.
+  Connect is disabled until setup is ready; Save requires unexpired authorization
+  and an explicit eligible radio selection. Post only opaque candidate ID/label.
+  Never manufacture identities, credentials or successful authorization.
+- Keep provider tokens/device codes out of browser state and storage. CSRF stays
+  in memory, with exact local origins, no-store requests and bounded operations.
+  Render only official verified GitHub links through the existing opener scope.
+- Poll only during a live pending attempt and stop on cancellation/navigation/
+  expiry. Cancel known/late-returned backend IDs; report unconfirmed cancellation.
+  Distinguish failed candidate loading from an actual empty installation result.
+  Recover a lost completed Save through the same attempt/candidate result.
 - Abort superseded requests and ignore late results. Failed storage is an error,
   never an empty list. Do not show old details under a new Project selection.
 - Tauri owns the window and scoped external-link opening only. No Python startup,
@@ -79,13 +90,17 @@ Node 24.13+; native Windows verification uses Rust 1.93, MSVC and WebView2.
 - `RepoAccountOverview`: ownership terminology and real list/error/empty summary.
 - `RepoAccountDetails`: fresh read-only account detail and metadata/authorization
   distinction; cancellation/retry preserve selection consistency.
-- `RepoAccountForm`: fixed GitHub provider, optional local label, unavailable
-  authorization/saving and Cancel navigation; no network or persistence behavior.
+- `RepoAccountForm`: setup, device code/URL/expiry, bounded poll/cancel, eligible
+  owner selection, explicit Save, duplicate/reconnect and failure recovery.
+- `AuthorizationPanel`: default not-checked status, explicit current check and
+  reconnect navigation. No connection state is inferred from a metadata row.
 - `api/projects.ts`: typed Project JSON, list/get requests and safe error categories.
 - `api/repoAccounts.ts`: typed account list/get/error boundary. HTTP github_id
   stays a JSON integer; the client retains its original token as decimal display
   text to avoid precision loss. Engines without source context accept only safe
   integer values and reject larger IDs visibly; never round an identity.
+- `api/github.ts`: typed local workflow, CSRF/session handling, safe official
+  links, opaque selections and sanitized errors. Reuses exact integer parsing.
 
 ## File Index
 
@@ -93,9 +108,10 @@ Node 24.13+; native Windows verification uses Rust 1.93, MSVC and WebView2.
 | --- | --- |
 | `src/main.tsx`, `src/App.tsx` | React composition and view state. |
 | `src/components/` | Navigation, status panels and vector icons. |
-| `src/views/` | Project/account details, placeholders, account overview/form shell. |
+| `src/views/` | Details, placeholders, account registration and authorization checks. |
 | `src/api/projects.ts` | Typed, read-only HTTP client. |
 | `src/api/repoAccounts.ts` | Read-only account client and exact numeric ID display translation. |
+| `src/api/github.ts` | Protected local GitHub workflow client; no provider credentials. |
 | `src/styles.css` | Tailwind 4 styling and focus rules. |
 | `src/**/*.test.ts*`, `src/test/` | Focused tests and test-owned fixtures. |
 | `vite.config.ts` | Loopback proxy and Vitest configuration. |
@@ -104,10 +120,11 @@ Node 24.13+; native Windows verification uses Rust 1.93, MSVC and WebView2.
 ## Known Gaps / Future-State Notes
 
 Add Project and Agent Registry remain placeholders. Repo Account records are
-persisted and readable, with no GitHub-verified authorization, discovery, editing,
-deletion or UI registration. Its Add form is presentation only. No GitHub API,
-writes, orchestration, tray, installer, sidecar or auto-update is
-implemented. Start Python separately. Default API/Vite ports are 8000/1420;
+persisted and readable. GitHub device authorization/one-owner registration require
+operator App/schema/Windows store setup. A live App/proof has not been configured;
+synthetic-provider checks do not prove it. Repository discovery/Project creation,
+account editing/deletion, orchestration, tray, installers, sidecars and auto-update
+remain unimplemented. Start Python separately. Default API/Vite ports are 8000/1420;
 alternate ports require reconciling proxy, built-client URL, CORS and CSP.
 Native verification is Windows-specific; production deployment is deferred.
 
@@ -118,6 +135,11 @@ The [backend](../backend/__ai__.md) owns Project/account use cases and storage. 
 `/api/repo-accounts` and `/api/repo-accounts/{UUID}` return RepoAccountModel JSON.
 Malformed UUIDs are 422, absent records 404, and invalid/unavailable storage
 sanitized 503 errors. Network/proxy failures remain visible UI errors.
+The [GitHub guide](../../docs/development/github-authorization.md#local-api-and-state-ownership)
+owns exact workflow paths and security: Origin plus process CSRF for mutations,
+trusted protected reads, bounded JSON and no provider secrets. Successful Save
+refreshes the account list and selects returned persisted details. Duplicate Save
+is explicit binding-only reconnection, preserving metadata.
 
 ## Verification Contract
 
@@ -133,3 +155,7 @@ and [local workflow](../../docs/development/workspace-ui.md). Account checks cov
 persisted-shaped lists/detail states, label fallback, exact IDs beyond JavaScript's
 safe range, metadata-only wording and cancellation/retry. Native account fixtures
 must be labeled synthetic and isolated in temporary databases.
+GitHub tests use deterministic provider responses for start/poll/expiry/denial,
+explicit selection, duplicate/no-installation behavior, recovery and no secret
+rendering. Native test providers must be explicitly identified, never enabled by
+a production fake-success switch. Live authorization needs separate Owner approval.

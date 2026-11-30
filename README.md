@@ -5,16 +5,15 @@ between independent AI development agents. Its first desktop UI provides a
 persistent Workspace sidebar, Projects from an existing SQLite database and a
 Project details view. Projects, Agents and Settings form a collapsible Workspace
 accordion. Add Project and Agents remain placeholders; Settings includes a Repo
-Account overview, persisted repository-owner details and a GitHub-only form shell
-with authorization/saving disabled.
+Account overview, persisted repository-owner details and a GitHub device-authorization
+form for explicitly registering one verified installation owner.
 
-The UI and HTTP API are **read-only**. Existing ProjectService CRUD and its domain
-and repository contracts remain intact. No GitHub connection, Agent Registry,
-messaging, Project creation form or automatic orchestration is implemented yet.
-The optional label in Add Repo Account is an unsaved local draft. Cancel discards
-it; no account is discovered, authenticated or registered by this interface.
-Internal RepoAccountService creation and SQLite storage support read-only account
-presentation. Stored records do not establish active GitHub authorization.
+Project exploration and metadata GET routes remain read-only. GitHub registration
+uses separately protected local operations, the existing RepoAccountService and
+SQLite, with tokens retained in Windows Credential Manager. Stored metadata does
+not establish authorization; connection checks are explicit and timestamped.
+Agent Registry, messaging, Project creation and automatic orchestration remain
+unimplemented. Existing domain and Project CRUD contracts are preserved.
 
 ## Run locally
 
@@ -35,6 +34,10 @@ Replace the placeholder with an existing file containing the Project and Repo
 Account schemas. For an existing Project-only database, follow the deliberate,
 repeatable [schema provisioning procedure](docs/development/repo-accounts.md#explicit-schema-provisioning)
 before reading accounts. This adds only the new table, with no seeded records.
+To enable registration, also follow [GitHub App setup and authorization-table
+provisioning](docs/development/github-authorization.md). Without that setup, Projects
+and stored account metadata remain usable and Connect GitHub stays unavailable.
+Lighthouse uses public client ID/slug configuration; no App secret or private key.
 Keep paths and machine configuration outside tracked files. Missing, invalid or
 uninitialized databases produce errors, never empty fallbacks or newly created
 files/schema. The API binds only to `127.0.0.1`.
@@ -68,7 +71,7 @@ merge authority. Directory scaffolding grants no further functionality approval.
 | Path | Responsibility |
 | --- | --- |
 | [src/frontend/](src/frontend/) | React UI/Tauri shell; [contract](src/frontend/__ai__.md). |
-| [src/backend/](src/backend/) | Domain, Project CRUD and Repo Account create/read/storage, read-only FastAPI; [contract](src/backend/__ai__.md). |
+| [src/backend/](src/backend/) | Domain, CRUD/storage, metadata GETs and protected GitHub registration; [contract](src/backend/__ai__.md). |
 | [docs/development/](docs/development/) | Local workflow and [verification contract](docs/development/__ai__.md#verification-contract). |
 | [config/](config/) | Reserved future application configuration. |
 | [tests/](tests/) | Domain, service, real SQLite and API unittest checks. |
@@ -78,6 +81,8 @@ connection/transaction mechanics. Writable callers initialize their own table
 by default. Read-only API requests skip initialization and own their connections
 on one worker thread. [Repo Account guidance](docs/development/repo-accounts.md)
 describes identity, provisioning, endpoints and current limits.
+The [authorization guide](docs/development/github-authorization.md) describes device
+flow, protected credentials, non-secret bindings, recovery and local write security.
 
 No installer, Python sidecar/bundling, auto-update, remote hosting or production
 deployment is included. [_archive/](_archive/) preserves historical material and
