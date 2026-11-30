@@ -46,6 +46,23 @@ Imports should not establish network connections, open a live database, start an
 
 Treat circular imports as a structural warning. Consider moving a shared concept inward, extracting a contract, or splitting responsibility. Type-only imports and postponed annotations can solve genuine typing concerns; local imports must not conceal reversed dependencies.
 
+## Transactions and Session Lifetime
+
+Services consume a narrow application-owned Protocol for transaction boundaries,
+without importing ORM Sessions or Connections. The outer composition boundary
+explicitly supplies the same transaction implementation and session-bound
+repositories for a request/workflow. Infrastructure creates, commits, rolls back
+and closes those resources on their owning worker; do not share mutable Sessions
+across threads or obtain them through hidden global/context-local lookup.
+
+Account deliberately for ORM autobegin. Finish short preliminary read scopes
+before HTTP, vault or other external work, then revalidate within a fresh mutation
+scope. Document nested-scope behavior, rollback after caught inner failures,
+readonly enforcement and uncertain commit acknowledgement. Repositories never
+commit a service's shared operation independently. Integration tests should prove
+atomicity, cleanup, concurrency and external-I/O separation with the actual
+selected database; mocks alone cannot establish these guarantees.
+
 ## State and Error Behavior
 
 Persistent native record identities use `uid: uuid.UUID`, with foreign keys named

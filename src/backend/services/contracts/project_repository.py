@@ -12,9 +12,10 @@ class ProjectRepository(Protocol):
     Implementations store native Project objects, not Pydantic models. Callers
     provide new local identities to add and existing identities to save. A numeric
     GitHub repository belongs to at most one Project, regardless of name or owner.
-    A Project requires an existing Repo Account. Each storage operation is atomic;
-    this Protocol supplies no multi-call atomicity,
-    concurrency control, ordering policy or universal storage-exception class.
+    A Project requires an existing Repo Account. Operations participate in the
+    explicitly shared application transaction without independently committing.
+    The transaction capability supplies multi-call atomicity; this repository
+    supplies no ordering policy or general concurrency/retry framework.
     The composing caller owns implementation setup and resource cleanup.
     """
 
@@ -32,7 +33,8 @@ class ProjectRepository(Protocol):
 
         Enforce numeric repository uniqueness atomically, not only with a preflight
         lookup. Never overwrite collisions. Other operational/storage failures
-        propagate unchanged and must not be reclassified as a business conflict.
+        use the application persistence vocabulary and must not be reclassified as
+        a business conflict.
         """
         ...
 
@@ -69,7 +71,8 @@ class ProjectRepository(Protocol):
             ValueError: Numeric identity violates the same strict integer contract as add.
 
         Check association and write atomically. Reject mismatches without changing
-        descriptive data. Read/save calls are separate; operational failures propagate.
+        descriptive data. Service read/save calls share their explicit transaction;
+        operational failures raise PersistenceError in the selected implementation.
         """
         ...
 

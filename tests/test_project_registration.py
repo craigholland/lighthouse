@@ -1,15 +1,13 @@
-"""Fresh registration policy, actual protected HTTP and competing SQLite writers."""
+"""Fresh registration policy, actual protected HTTP and competing PostgreSQL writers."""
+
+from tests.transaction_fakes import NoopTransactions
 
 import asyncio
 import json
-import sqlite3
 import threading
 import unittest
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import closing
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 from unittest.mock import patch
 from uuid import UUID, uuid4
 
@@ -18,10 +16,9 @@ from pydantic import ValidationError
 
 from src.backend.domain.errors.github import CredentialError, FlowError, ProviderError
 from src.backend.domain.errors.project import DuplicateRepositoryError
-from src.backend.infrastructure.adapters.sqlite.sqlite_adapter import SQLiteAdapter
-from src.backend.infrastructure.database.github_authorization_db import GithubAuthorizationDB
-from src.backend.infrastructure.database.project_db import ProjectDB
-from src.backend.infrastructure.database.repo_account_db import RepoAccountDB
+from sqlalchemy import inspect, text
+from sqlalchemy.exc import OperationalError
+from src.backend.infrastructure.database.repositories.project_repository import ProjectRepository as ProjectDB
 from src.backend.services.account_authorization import AccountAuthorizationService
 from src.backend.services.api.github_api import GithubRequestBoundary
 from src.backend.services.api.project_api import create_app
@@ -35,22 +32,23 @@ from src.backend.services.repo_account_service import RepoAccountService
 from src.backend.services.repository_discovery import RepositoryDiscoveryService
 from tests.github_fakes import Accounts, Bindings, Clock, Provider, Store, Timer
 from tests.test_project_service import MemoryProjectRepository
+from tests.postgres_fixtures import PostgresTestCase
 
 
-def register_account(clock, provider, store, accounts, bindings):
+def register_account(clock, provider, store, accounts, bindings, *, transactions=None):
     attempts = GithubAuthorizationService(provider, store, now=clock, timer_factory=Timer)
     save = RepoAccountRegistrationService(attempts, store, now=clock)
     attempt = attempts.start()["attempt_id"]
     clock.advance(5)
     attempts.poll(attempt)
-    return save.register(attempt, attempts.candidates(attempt)[0][0], "Fixture", accounts, bindings).account
+    return save.register(attempt, attempts.candidates(attempt)[0][0], "Fixture", accounts, bindings, transactions=transactions or NoopTransactions()).account
 
 
 class ProjectRegistrationTests(unittest.TestCase):
     def setUp(self):
         self.clock, self.store = Clock(), Store()
         self.provider = Provider(self.clock)
-        self.accounts = RepoAccountService(Accounts())
+        self.accounts = RepoAccountService(Accounts(), transactions=NoopTransactions())
         self.bindings = Bindings(self.accounts)
         self.account = register_account(self.clock, self.provider, self.store, self.accounts, self.bindings)
         self.access = AccountAuthorizationService(self.provider, self.store, now=self.clock)
@@ -58,14 +56,14 @@ class ProjectRegistrationTests(unittest.TestCase):
         self.registration = ProjectRegistrationService(self.discovery, self.access)
         self.repository = MemoryProjectRepository()
         self.repository.accounts = {self.account.uid}
-        self.projects = ProjectService(self.repository)
+        self.projects = ProjectService(self.repository, transactions=NoopTransactions())
         self.input = ProjectRegistration(repo_account_uid=self.account.uid, github_repository_id=101, name=" My Project ", description=" User text \n")
 
     def save(self):
-        return self.registration.register(self.input, self.accounts, self.bindings, self.projects)
+        return self.registration.register(self.input, self.accounts, self.bindings, self.projects, transactions=NoopTransactions())
 
     def test_canonical_creation_preserves_input_and_uses_fresh_renamed_repository(self):
-        self.discovery.discover(self.account.uid, self.accounts, self.bindings, self.projects)
+        self.discovery.discover(self.account.uid, self.accounts, self.bindings, self.projects, transactions=NoopTransactions())
         self.provider.repository_rows = (replace(self.provider.repository_rows[0], name="renamed", full_name="new-login/renamed"),)
         with patch.object(self.projects, "create", wraps=self.projects.create) as canonical:
             saved = self.save()
@@ -82,7 +80,7 @@ class ProjectRegistrationTests(unittest.TestCase):
 
     def test_selection_is_not_authority_after_archive_removal_or_transfer(self):
         original = self.provider.repository_rows
-        self.discovery.discover(self.account.uid, self.accounts, self.bindings, self.projects)
+        self.discovery.discover(self.account.uid, self.accounts, self.bindings, self.projects, transactions=NoopTransactions())
         for rows, failure, code in (((replace(original[0], archived=True),), FlowError, "repository_archived"), ((), FlowError, "repository_inaccessible"), ((replace(original[0], github_owner_id=200),), ProviderError, "invalid_response")):
             self.provider.repository_rows = rows
             with self.subTest(rows=rows), self.assertRaises(failure) as raised:
@@ -110,8 +108,8 @@ class ProjectRegistrationTests(unittest.TestCase):
 
     def test_final_generation_check_after_observation(self):
         observe = self.discovery.observe
-        def stale(*args):
-            result = observe(*args)
+        def stale(*args, **kwargs):
+            result = observe(*args, **kwargs)
             self.bindings.rows[self.account.uid] = replace(result[0].binding, refresh_state="attention")
             return result
         with patch.object(self.discovery, "observe", side_effect=stale), self.assertRaises(FlowError): self.save()
@@ -136,27 +134,27 @@ class ProjectRegistrationTests(unittest.TestCase):
         with self.assertRaises(CredentialError): self.save()
 
 
-class ProjectRegistrationApiTests(unittest.TestCase):
+class ProjectRegistrationApiTests(PostgresTestCase):
     def setUp(self):
-        self.folder = TemporaryDirectory()
-        self.addCleanup(self.folder.cleanup)
-        self.path = Path(self.folder.name) / "test.sqlite3"
+        super().setUp()
         self.clock, self.store = Clock(), Store()
         self.provider = Provider(self.clock)
-        with closing(SQLiteAdapter(self.path)) as adapter:
-            accounts = RepoAccountService(RepoAccountDB(adapter))
-            bindings = GithubAuthorizationDB(adapter)
-            self.account = register_account(self.clock, self.provider, self.store, accounts, bindings)
-            ProjectDB(adapter)
+        self.account = register_account(self.clock, self.provider, self.store, self.accounts, self.resources.bindings,
+                                        transactions=self.resources.transactions)
         self.auth = GithubAuthorizationService(self.provider, self.store, now=self.clock, timer_factory=Timer)
         self.access = AccountAuthorizationService(self.provider, self.store, now=self.clock)
         self.discovery = RepositoryDiscoveryService(self.access, self.provider, monotonic=self.clock)
-        self.app = create_app(self.path, authorization=self.auth, registration=RepoAccountRegistrationService(self.auth, self.store, now=self.clock), account_authorization=self.access, discovery=self.discovery)
+        self.app = self.app(authorization=self.auth, registration=RepoAccountRegistrationService(self.auth, self.store, now=self.clock), account_authorization=self.access, discovery=self.discovery)
         self.client = TestClient(self.app, base_url="http://127.0.0.1", headers={"Origin": "http://tauri.localhost"})
         self.addCleanup(self.client.close)
         self.client.headers["X-Lighthouse-CSRF"] = self.client.get("/api/github/configuration").json()["csrf_token"]
         self.route = f"/api/repo-accounts/{self.account.uid}/repositories"
         self.body = {"repo_account_uid": str(self.account.uid), "github_repository_id": "101", "name": "Chosen", "description": "Kept verbatim \n"}
+
+    def snapshot(self):
+        with self.connection() as connection:
+            return tuple(tuple(connection.exec_driver_sql(f"SELECT * FROM {table} ORDER BY uid").fetchall())
+                         for table in ("repo_accounts", "repo_account_authorizations", "projects"))
 
     def test_discovery_registration_readback_and_duplicate_response(self):
         response = self.client.post(self.route, json={})
@@ -174,8 +172,8 @@ class ProjectRegistrationApiTests(unittest.TestCase):
         self.assertEqual((selection["already_registered"], selection["project_uid"]), (True, saved["uid"]))
         duplicate = self.client.post("/api/projects", json=self.body)
         self.assertEqual((duplicate.status_code, duplicate.json()["code"]), (409, "duplicate_repository"))
-        with closing(SQLiteAdapter(self.path, read_only=True)) as adapter:
-            stored = ProjectDB(adapter, initialize_schema=False).get(UUID(saved["uid"]))
+        with self.resources.transactions.transaction():
+            stored = self.resources.projects.get(UUID(saved["uid"]))
         self.assertEqual(type(stored.github_repository_id), int)
         for response in (response, duplicate):
             self.assertEqual(response.headers["cache-control"], "no-store")
@@ -189,12 +187,12 @@ class ProjectRegistrationApiTests(unittest.TestCase):
             response = self.client.post("/api/projects", json=self.body | {"github_repository_id": str(external_id)})
             self.assertEqual(response.status_code, 201, response.text)
             self.assertEqual(response.json()["github_repository_id"], str(external_id))
-            with closing(sqlite3.connect(self.path, autocommit=True)) as connection:
-                value = connection.execute("SELECT github_repository_id, typeof(github_repository_id) FROM projects WHERE github_repository_id=?", (external_id,)).fetchone()
-            self.assertEqual(value, (external_id, "integer"))
+            with self.connection() as connection:
+                value = connection.execute(text("SELECT github_repository_id, pg_typeof(github_repository_id)::text FROM projects WHERE github_repository_id=:identity"), {"identity":external_id}).fetchone()
+            self.assertEqual(tuple(value), (external_id, "bigint"))
 
     def test_every_new_endpoint_rejects_untrusted_origin_bad_csrf_and_host_before_io(self):
-        before = self.path.read_bytes()
+        before = self.snapshot()
         for route, body in ((self.route, {}), ("/api/projects", self.body)):
             for headers in ({}, {"Origin": "null"}, {"Origin": "https://evil.example"}, {"Origin": "http://tauri.localhost", "X-Lighthouse-CSRF": "bad"}, {"Sec-Fetch-Site": "same-origin", "X-Lighthouse-CSRF": self.client.headers["X-Lighthouse-CSRF"]}):
                 with TestClient(self.app, base_url="http://127.0.0.1") as client:
@@ -203,7 +201,7 @@ class ProjectRegistrationApiTests(unittest.TestCase):
                     self.assertEqual(response.headers["cache-control"], "no-store")
             self.assertEqual(self.client.post(route, json=body, headers={"Host": "evil.example"}).status_code, 400)
         self.assertEqual(self.provider.repository_calls, [])
-        self.assertEqual(self.path.read_bytes(), before)
+        self.assertEqual(self.snapshot(), before)
 
     def test_invalid_oversize_and_streamed_requests_are_bounded_and_sanitized(self):
         for route in (self.route, "/api/projects"):
@@ -256,15 +254,11 @@ class ProjectRegistrationApiTests(unittest.TestCase):
         self.assertEqual(self.client.post(self.route, json={}).json()["code"], "credential_storage_unavailable")
 
     def test_missing_binding_changed_installation_and_provider_owner_scope(self):
-        with closing(SQLiteAdapter(self.path, existing_only=True)) as adapter:
-            bindings = GithubAuthorizationDB(adapter, initialize_schema=False)
-            binding = bindings.get(self.account.uid)
-            with adapter.transaction() as connection:
-                connection.execute("DELETE FROM repo_account_authorizations")
+        with self.resources.transactions.transaction(): binding = self.resources.bindings.get(self.account.uid)
+        with self.connection() as connection: connection.exec_driver_sql("DELETE FROM repo_account_authorizations")
         response = self.client.post(self.route, json={})
         self.assertEqual((response.status_code, response.json()["code"]), (409, "authorization_missing"))
-        with closing(SQLiteAdapter(self.path, existing_only=True)) as adapter:
-            GithubAuthorizationDB(adapter, initialize_schema=False).save(binding)
+        with self.resources.transactions.transaction(): self.resources.bindings.save(binding)
         self.provider.installations = (replace(self.provider.installations[0], installation_id=999),)
         self.assertEqual(self.client.post(self.route, json={}).json()["code"], "reconnect")
         self.provider.installations = Provider(self.clock).installations
@@ -274,29 +268,40 @@ class ProjectRegistrationApiTests(unittest.TestCase):
 
     def test_database_failure_and_commit_then_raise_never_claim_success_or_retry(self):
         original = ProjectDB.add
+        dialect = self.app.state.database.engine.dialect
+        commit = dialect.do_commit
         calls = []
-        def lost_ack(repository, project):
+        armed = []
+        def flush(repository, project):
             calls.append(project.uid)
             original(repository, project)
-            raise sqlite3.OperationalError("private-machine-path synthetic acknowledgement lost")
-        with patch.object(ProjectDB, "add", lost_ack):
+            armed.append(True)
+        def lost_ack(connection):
+            commit(connection)
+            if armed:
+                armed.clear()
+                raise OperationalError("", {}, RuntimeError("private-machine-path synthetic acknowledgement lost"))
+        with patch.object(ProjectDB, "add", flush), patch.object(dialect, "do_commit", lost_ack):
             response = self.client.post("/api/projects", json=self.body)
         self.assertEqual((response.status_code, response.json()["code"]), (503, "storage_unavailable"))
         self.assertNotIn("private-machine-path", response.text)
         self.assertEqual(len(calls), 1)
         self.assertEqual(len(self.client.get("/api/projects").json()), 1)
-        self.path.unlink()
+        with self.connection() as connection: connection.exec_driver_sql("DROP TABLE repo_accounts CASCADE")
         response = self.client.post(self.route, json={})
         self.assertEqual((response.status_code, response.json()["code"]), (503, "storage_unavailable"))
-        self.assertFalse(self.path.exists())
+        with self.connection() as connection: self.assertNotIn("repo_accounts", inspect(connection).get_table_names())
 
     def test_two_concurrent_requests_commit_only_one_project_and_other_is_duplicate(self):
         barrier = threading.Barrier(2)
         self.provider.on_repositories = lambda: barrier.wait(timeout=10)
         def save():
-            with TestClient(self.app, base_url="http://127.0.0.1", headers=dict(self.client.headers)) as client:
+            client = TestClient(self.app, base_url="http://127.0.0.1", headers=dict(self.client.headers))
+            try:
                 response = client.post("/api/projects", json=self.body)
                 return response.status_code, response.json()
+            finally:
+                client.close()
         with ThreadPoolExecutor(max_workers=2) as pool:
             results = list(pool.map(lambda _: save(), range(2)))
         self.assertEqual(sorted(status for status, _ in results), [201, 409], results)
@@ -307,23 +312,24 @@ class ProjectRegistrationApiTests(unittest.TestCase):
         self.assertEqual(rows, [winner])
         self.assertEqual((rows[0]["repo_account_uid"], rows[0]["github_repository_id"]), (str(self.account.uid), "101"))
 
-    def test_unsupported_trigger_write_rolls_back_before_commit(self):
-        with closing(sqlite3.connect(self.path, autocommit=True)) as connection:
-            connection.execute("CREATE TABLE witness(value TEXT)")
-            connection.execute("CREATE TRIGGER changed AFTER INSERT ON projects BEGIN INSERT INTO witness VALUES ('unexpected'); END")
+    def test_failed_trigger_rolls_back_project_and_database_side_effects(self):
+        with self.connection() as connection:
+            connection.exec_driver_sql("CREATE TABLE witness(value TEXT)")
+            connection.exec_driver_sql("CREATE FUNCTION reject_project() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN INSERT INTO witness VALUES ('unexpected'); RAISE EXCEPTION 'controlled storage failure'; RETURN NEW; END $$")
+            connection.exec_driver_sql("CREATE TRIGGER changed AFTER INSERT ON projects FOR EACH ROW EXECUTE FUNCTION reject_project()")
         response = self.client.post("/api/projects", json=self.body)
         self.assertEqual((response.status_code, response.json()["code"]), (503, "storage_unavailable"))
-        with closing(sqlite3.connect(self.path, autocommit=True)) as connection:
-            self.assertEqual(connection.execute("SELECT count(*) FROM projects").fetchone()[0], 0)
-            self.assertEqual(connection.execute("SELECT count(*) FROM witness").fetchone()[0], 0)
+        with self.connection() as connection:
+            self.assertEqual(connection.scalar(text("SELECT count(*) FROM projects")), 0)
+            self.assertEqual(connection.scalar(text("SELECT count(*) FROM witness")), 0)
 
     def test_metadata_reads_remain_unprotected_nonmodifying_and_general_writes_absent(self):
-        before = self.path.read_bytes()
+        before = self.snapshot()
         with TestClient(self.app, base_url="http://127.0.0.1") as client:
             for route in ("/api/projects", "/api/repo-accounts", f"/api/repo-accounts/{self.account.uid}"):
                 self.assertEqual(client.get(route).status_code, 200)
             self.assertEqual(client.get(self.route).status_code, 403)
             for method in ("PUT", "PATCH", "DELETE"):
                 self.assertEqual(client.request(method, "/api/projects").status_code, 405)
-        self.assertEqual(self.path.read_bytes(), before)
+        self.assertEqual(self.snapshot(), before)
         self.assertEqual(self.provider.repository_calls, [])

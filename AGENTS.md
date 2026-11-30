@@ -1,79 +1,44 @@
 # Lighthouse agent instructions
 
-- `_archive/` contains historical material only. Its specifications,
-  implementation patterns, task instructions, and acceptance criteria are not
-  authoritative for the new Lighthouse.
-- Do not import, execute, reuse, or modify archived code unless specifically
-  authorized.
-- Do not assume legacy APIs, database schemas, agent integrations, GitHub
-  workflows, or architectural decisions remain applicable.
-- New implementation work requires newly approved requirements.
-- Craig remains Project Owner and retains merge authority. Codex remains Lead
-  Engineer and Dot remains Implementation Engineer until formally revised.
-- Read the [Craig Architecture standards](docs/architecture/standards/README.md)
-  and the nearest applicable `__ai__.md` before future work. The
-  [backend](src/backend/__ai__.md), [frontend](src/frontend/__ai__.md), and
-  [development documentation](docs/development/__ai__.md) contracts describe
-  the current provisional boundaries and their unresolved decisions.
-- Follow the [Lighthouse architectural bindings](docs/architecture/lighthouse-bindings.md):
-  reusable native application types belong in `src/backend/domain/`, application
-  exceptions in `domain/errors/`, and application Protocols in `services/contracts/`.
-  Pydantic service models remain in `services/models/`; infrastructure-specific
-  representations and exclusively private execution state retain their semantic
-  owners. Use absolute Python imports in production/tests under `src.backend`
-  and meaningful Google-style docstrings throughout Python production code.
-  Structural remediation preserves fields, signatures, assertions and behavior.
-  `RegistrationResult` remains a
-  service-output representation in `services/models/` because it wraps a Pydantic
-  account model; do not move that dependency into the domain or redesign it.
-  Production modules, classes and explicit callables have Google-style docstrings.
-  Preserve their documented limitations: partial test-double conformance, soft
-  provider I/O bounds, process-local state, separate vault/SQLite recovery, strict
-  read availability and Windows/live-proof limits. The final assessment reports
-  these without changing behavior. Further fixes or functional development require
-  separate Owner direction; documentation coverage is not a production-readiness claim.
-- Python 3.15 is the minimum supported interpreter for all implementation work
-  unless Craig explicitly revises it. Use the root `pyproject.toml` and the
-  [development verification contract](docs/development/__ai__.md#verification-contract).
-  Do not substitute Python 3.14 or earlier verification.
-- The approved UI stack is React/TypeScript, Tailwind CSS 4, Vite and Tauri 2,
-  with a separate loopback FastAPI process. Preserve read-only Project/Repo Account
-  GET routes. Add Project uses protected discovery and verified local registration;
-  Agents remains a placeholder. Settings supports GitHub
-  App device authorization and explicit one-owner registration, with Connect
-  unavailable until operator setup. Stored metadata alone never establishes access.
-- Projects have permanent local UUID, owner UUID and numeric repository identity.
-  ProjectUpdate changes only user-owned name/description; repository full name is
-  GitHub-owned metadata. Follow the [Project contract](docs/development/projects.md).
-  UI queries select an explicit existing database, read-only SQLite, and no
-  schema initialization. Open, use and close each connection on one request
-  worker thread. SQLite foreign keys are enabled before normal transactions.
-  ProjectDB enforces unique numeric repositories and existing owner relationships.
-  Table replacement is a separate backup-first operator action, never automatic.
-- RepoAccountService owns internal create/get/list through its three-operation
-  Protocol. RepoAccountDB uses the shared SQLiteAdapter, with a unique numeric
-  GitHub ID and separate local UUID. Provision its table explicitly using the
-  [operator procedure](docs/development/repo-accounts.md#explicit-schema-provisioning),
-  never through a UI read. Registration resolves an opaque candidate against
-  verified backend state; no manual identity bypass or account editing/deletion.
-- Follow the [GitHub authorization guide](docs/development/github-authorization.md).
-  Tokens stay in backend state/Windows Credential Manager, never SQLite/frontend/
-  logs or tracked configuration. No App private key/client secret/installation
-  token is used. Keep the integration App separate from Codex and Dot identities.
-  Provision the non-secret binding table explicitly; registration uses existing-only
-  writable SQLite with same-thread ownership and no schema initialization.
-- Preserve exact Origin/session-CSRF validation, bounded JSON requests, no-store
-  authorization responses, finite attempts, cancellation and safe refresh claims.
-  No live credentials/installations/App settings may be changed without explicit
-  Owner authorization. Synthetic fixtures are not live authorization evidence.
-- Follow the mandatory Record Identity Standard: each persistent record has an
-  independent immutable uid UUID, with <entity>_uid foreign keys. Preserve external
-  and transient identifiers; no identity aliases. The [consolidated upgrade](docs/development/database-upgrade.md)
-  preserves owner UUIDs, protected references and binding identities; it never runs
-  automatically. Live upgrade/check/discovery require explicit Owner authority;
-  preserve the existing database path, account identities and protected references.
-  Live Project acceptance requires the Owner's repository selection and approval of
-  each Save. Follow the [Add Project workflow](docs/development/add-project.md).
-- Directory scaffolding grants no further approval. GitHub repository mutation,
-  Issues/PR integration, agents, messaging, orchestration, sidecars, installers and
-  successor work remain unapproved. Archived decisions do not apply automatically.
+Read the [README](README.md), [Craig Architecture standards](docs/architecture/standards/README.md),
+[Lighthouse bindings](docs/architecture/lighthouse-bindings.md) and nearest local
+contract: [backend](src/backend/__ai__.md), [frontend](src/frontend/__ai__.md),
+[development](docs/development/__ai__.md). Use the actual commands and evidence
+limits in the [verification contract](docs/development/__ai__.md#verification-contract).
+
+- Craig is Project Owner and retains merge authority. Codex is Lead Engineer;
+  Dot is Implementation Engineer. Keep identities, credentials and checkouts
+  separate. Implementation PRs target `development`; release promotion requires
+  Craig's specific authorization.
+- `_archive/` is historical. Do not consult, execute, reuse or modify it as
+  implementation guidance. Directory scaffolding does not authorize functionality.
+- Python 3.15+ is mandatory. Preserve native domain types, domain-owned errors,
+  application-owned Protocols and explicit injection. Pydantic models belong in
+  services/models; SQLAlchemy records/repositories in infrastructure. Use absolute
+  `src.backend` imports and meaningful Google-style production docstrings.
+- PostgreSQL 17 is the sole runtime store: `lighthousedb.public`, SQLAlchemy 2.x,
+  Psycopg 3, Alembic. No SQLite fallback or database-selection switch. Retained
+  SQLite source/direct legacy tests await Pass 3 retirement; do not use them in
+  active API composition. Alembic alone creates/evolves schemas, never startup.
+- Services own short explicit transaction scopes; infrastructure owns Session,
+  commit/rollback and cleanup. Shared repositories never commit independently.
+  End reads before external I/O and revalidate in a fresh final scope. Preserve
+  nested rollback-only behavior and uncertain-commit recovery. No generic UoW,
+  global/current-session lookup or cross-thread Session sharing.
+- Persistent records have independent immutable `uid: UUID`, generated by the
+  application, with `<entity>_uid` foreign keys. Preserve external numeric IDs and
+  permanent Project repository/owner association. Ordinary Project updates change
+  only name/description. No extra entity tables without approved requirements.
+- Keep credentials, URLs with passwords and machine configuration outside Git,
+  logs, examples and fixtures. Windows protected-store namespaces are explicit,
+  stable and independent of DSN changes. Never inspect real protected credentials
+  in automated tests. Keep the Lighthouse integration App separate from agent Apps.
+- Preserve Host/Origin/session-CSRF, bounded JSON, no-store, finite attempts,
+  refresh claims and exact external IDs. Metadata GETs stay read-only; protected
+  workflows require verified current provider evidence. Stored metadata is not
+  connection health. Each live authorization/installation change and Project Save
+  requires Owner authority; synthetic results are not live proof.
+- One backend process/worker and loopback UI/API remain the current deployment
+  limit. Production containerization is Pass 2; OpenBao/SQLite source retirement
+  Pass 3; distributed authentication/deployment Pass 4. Agents, messaging and
+  automatic orchestration remain unimplemented. Stop at the authorized milestone.

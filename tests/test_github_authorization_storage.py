@@ -1,5 +1,7 @@
 """Actual binding/schema/existing-only SQLite, and fail-closed vault boundaries."""
 
+from tests.transaction_fakes import NoopTransactions
+
 import sqlite3
 import unittest
 from contextlib import closing
@@ -28,7 +30,7 @@ class AuthorizationStorageTests(unittest.TestCase):
             self.assertFalse(path.exists())
             with closing(SQLiteAdapter(path)) as adapter: RepoAccountDB(adapter)
             with closing(SQLiteAdapter(path, existing_only=True)) as adapter:
-                account = RepoAccountService(RepoAccountDB(adapter, initialize_schema=False)).create(RepoAccountCreate(github_id=100, login="fixture", account_type="user"))
+                account = RepoAccountService(RepoAccountDB(adapter, initialize_schema=False), transactions=NoopTransactions()).create(RepoAccountCreate(github_id=100, login="fixture", account_type="user"))
                 self.assertEqual(RepoAccountDB(adapter, initialize_schema=False).get(account.uid).github_id, 100)
             with self.assertRaises(ValueError): SQLiteAdapter(":memory:", existing_only=True)
 
@@ -36,13 +38,13 @@ class AuthorizationStorageTests(unittest.TestCase):
         with TemporaryDirectory() as folder:
             path = Path(folder) / "fixture.sqlite3"
             with closing(SQLiteAdapter(path)) as adapter:
-                account = RepoAccountService(RepoAccountDB(adapter)).create(RepoAccountCreate(github_id=100, login="fixture", account_type="user"))
+                account = RepoAccountService(RepoAccountDB(adapter), transactions=NoopTransactions()).create(RepoAccountCreate(github_id=100, login="fixture", account_type="user"))
                 repo = GithubAuthorizationDB(adapter)
                 binding = AuthorizationBinding(uuid4(), account.uid, 10, 8, 11, "Iv-fixture", str(uuid4()), 100000)
                 repo.save(binding)
                 GithubAuthorizationDB(adapter)
                 self.assertEqual(repo.get(account.uid), binding)
-                self.assertEqual(RepoAccountService(RepoAccountDB(adapter)).get(account.uid), account)
+                self.assertEqual(RepoAccountService(RepoAccountDB(adapter), transactions=NoopTransactions()).get(account.uid), account)
             before = path.read_bytes()
             with closing(SQLiteAdapter(path, read_only=True)) as adapter:
                 repo = GithubAuthorizationDB(adapter, initialize_schema=False)
@@ -55,7 +57,7 @@ class AuthorizationStorageTests(unittest.TestCase):
         with TemporaryDirectory() as folder:
             path = Path(folder) / "fixture.sqlite3"
             with closing(SQLiteAdapter(path)) as adapter:
-                account = RepoAccountService(RepoAccountDB(adapter)).create(RepoAccountCreate(github_id=100, login="fixture", account_type="user"))
+                account = RepoAccountService(RepoAccountDB(adapter), transactions=NoopTransactions()).create(RepoAccountCreate(github_id=100, login="fixture", account_type="user"))
                 repo = GithubAuthorizationDB(adapter)
                 binding = AuthorizationBinding(uuid4(), account.uid, 10, 8, 11, "Iv-fixture", str(uuid4()), 100000)
                 repo.save(binding)
@@ -73,7 +75,7 @@ class AuthorizationStorageTests(unittest.TestCase):
             repo = GithubAuthorizationDB(adapter, initialize_schema=False)
             with self.assertRaises(sqlite3.OperationalError): repo.get(uuid4())
             with self.assertRaises(sqlite3.OperationalError): GithubAuthorizationDB(adapter)
-            account = RepoAccountService(RepoAccountDB(adapter)).create(RepoAccountCreate(github_id=100, login="fixture", account_type="user"))
+            account = RepoAccountService(RepoAccountDB(adapter), transactions=NoopTransactions()).create(RepoAccountCreate(github_id=100, login="fixture", account_type="user"))
             repo = GithubAuthorizationDB(adapter)
             with self.assertRaises(LookupError): repo.save(AuthorizationBinding(uuid4(), uuid4(), 10, 8, 11, "Iv-fixture", str(uuid4()), 100000))
             repo.save(AuthorizationBinding(uuid4(), account.uid, 10, 8, 11, "Iv-fixture", str(uuid4()), 100000))

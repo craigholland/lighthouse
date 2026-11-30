@@ -7,9 +7,6 @@ CSRF is browser protection, not authenticated multi-agent authorization.
 
 import hmac
 import secrets
-import sqlite3
-from contextlib import closing
-from pathlib import Path
 from uuid import UUID
 
 from fastapi import FastAPI
@@ -18,9 +15,8 @@ from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
-from src.backend.infrastructure.adapters.sqlite.sqlite_adapter import SQLiteAdapter
-from src.backend.infrastructure.database.github_authorization_db import GithubAuthorizationDB
-from src.backend.infrastructure.database.repo_account_db import RepoAccountDB
+from src.backend.domain.errors.persistence import PersistenceError
+from src.backend.infrastructure.database.sqlalchemy.session import Database
 from src.backend.services.github_authorization import GithubAuthorizationService
 from src.backend.domain.errors.github import CredentialError, FlowError, ProviderError
 from src.backend.services.repo_account_registration import RepoAccountRegistrationService
@@ -154,12 +150,12 @@ class SelectionRequest(BaseModel):
     label: str = Field(default="", strict=True)
 
 
-def configure_github(app: FastAPI, database: Path, *, authorization: GithubAuthorizationService, registration: RepoAccountRegistrationService, account_authorization: AccountAuthorizationService) -> None:
+def configure_github(app: FastAPI, database: Database, *, authorization: GithubAuthorizationService, registration: RepoAccountRegistrationService, account_authorization: AccountAuthorizationService) -> None:
     """Compose and register local workflow delivery without running authorization.
 
     Args:
         app: Outer FastAPI application receiving middleware and routes.
-        database: Resolved explicit database used by request-scoped storage.
+        database: Explicit PostgreSQL factory; services choose short transaction scopes.
         authorization: Explicit process-local device-attempt service.
         registration: Explicit persistent account Save service.
         account_authorization: Explicit current-access verifier, sharing approved capabilities.
@@ -196,7 +192,7 @@ def configure_github(app: FastAPI, database: Path, *, authorization: GithubAutho
             messages = {
                 "unconfigured": "Configure the Lighthouse GitHub App client ID and slug first.",
                 "credential_store": "Windows protected credential storage is unavailable.",
-                "storage": "Explicitly provision the selected existing Repo Account and authorization tables first.",
+                "storage": "Registration storage is unavailable or its schema is not ready.",
                 "unknown_attempt": "Authorization attempt is unknown or has expired. Connect GitHub again.",
                 "inactive_attempt": "Authorization is cancelled, expired or already consumed.",
                 "invalid_candidate": "Select a current eligible account from this authorization attempt.",
@@ -215,37 +211,40 @@ def configure_github(app: FastAPI, database: Path, *, authorization: GithubAutho
             return JSONResponse({"detail": message}, status_code=503)
         except CredentialError:
             return JSONResponse({"detail": "Protected credential storage failed. No plaintext fallback was used; registration was not confirmed."}, status_code=503)
-        except (sqlite3.Error, ValueError, OSError, LookupError):
-            return JSONResponse({"detail": "Registration storage is unavailable or invalid. Metadata may exist without an authorization binding. Retry safely after checking provisioning."}, status_code=503)
+        except (PersistenceError, ValueError, OSError, LookupError):
+            return JSONResponse({"detail": "Registration storage is unavailable or invalid. Registration was not confirmed; check stored accounts after recovery."}, status_code=503)
 
-    def with_database(operation, *, writable=False):
+    def with_database(operation):
         """Compose request-owned account/binding capabilities on one route worker.
 
         Args:
-            operation: Application call receiving the metadata service and binding port.
-            writable: Open existing-only mode=rw when true, strict mode=ro otherwise.
+            operation: Call receiving account, binding and explicit transaction capabilities.
 
         Returns:
             The operation's result after the connection is closed.
 
-        Initialization is always disabled. Each repository operation owns its SQL
-        transaction; this connection scope adds no multi-call/vault atomicity.
+        No transaction surrounds the yielded workflow. Services choose short phases;
+        account/binding writes share one scope, with protected-store I/O outside it.
         """
-        with closing(SQLiteAdapter(database, read_only=not writable, existing_only=writable)) as adapter:
-            accounts = RepoAccountService(RepoAccountDB(adapter, initialize_schema=False))
-            bindings = GithubAuthorizationDB(adapter, initialize_schema=False)
-            return operation(accounts, bindings)
+        with database.open() as scope:
+            accounts = RepoAccountService(scope.accounts, scope.transactions)
+            return operation(accounts, scope.bindings, scope.transactions)
 
     def ready() -> bool:
-        """Check existing account/binding schemas through strict read-only access.
+        """Check migrated account/binding tables through an explicit short database scope.
 
         Return False for unavailable/invalid storage instead of creating files/tables.
         This is readiness, not a successful protected write or current GitHub check.
         """
+        def inspect(accounts, bindings, transactions):
+            """Read both migrated tables in a short scope without external I/O."""
+            with transactions.transaction():
+                accounts.list()
+                bindings.get(UUID(int=0))
         try:
-            with_database(lambda accounts, bindings: (accounts.list(), bindings.get(UUID(int=0))))
+            with_database(inspect)
             return True
-        except (sqlite3.Error, ValueError, OSError):
+        except (PersistenceError, ValueError, OSError):
             return False
 
     @app.get(BOOTSTRAP)
@@ -297,7 +296,7 @@ def configure_github(app: FastAPI, database: Path, *, authorization: GithubAutho
         to verified attempt state; no browser identity becomes authority.
         """
         rows = authorization.candidates(attempt_id, refresh=refresh)
-        existing = with_database(lambda accounts, bindings: accounts.list())
+        existing = with_database(lambda accounts, bindings, transactions: accounts.list())
         return {"candidates": [{"candidate_id": key, "login": owner.login, "account_type": owner.account_type, "repo_account_uid": next((str(row.uid) for row in existing if row.github_id == owner.github_id), None)} for key, owner in rows]}
 
     @app.get("/api/github/authorizations/{attempt_id}/candidates")
@@ -318,15 +317,15 @@ def configure_github(app: FastAPI, database: Path, *, authorization: GithubAutho
         returns persisted account output, duplicate/reconnect status, warning and a
         point-in-time authorization observation, never provider credentials.
         """
-        def save(accounts, bindings):
+        def save(accounts, bindings, transactions):
             """Translate a confirmed registration result into the public response shape.
 
             The supplied service/port are request-owned. Matching completed attempts can
             recover a lost acknowledgement without performing another registration.
             """
-            result = registration.register(attempt_id, body.candidate_id, body.label, accounts, bindings)
+            result = registration.register(attempt_id, body.candidate_id, body.label, accounts, bindings, transactions=transactions)
             return {"account": result.account.model_dump(mode="json"), "already_registered": result.already_registered, "authorization": {"state": "completed", "message": "Authorization completed: selected account saved with protected credentials.", "checked_at": result.checked_at}, "warning": result.warning}
-        return call(lambda: with_database(save, writable=True))
+        return call(lambda: with_database(save))
 
     @app.post("/api/repo-accounts/{repo_account_uid}/authorization/check")
     def check_authorization(repo_account_uid: UUID, body: EmptyRequest):
@@ -335,4 +334,4 @@ def configure_github(app: FastAPI, database: Path, *, authorization: GithubAutho
         The result distinguishes unchecked/attention/unavailable from a successful
         current observation. A stored account or binding alone never supplies health.
         """
-        return call(lambda: with_database(lambda accounts, bindings: account_authorization.check(repo_account_uid, accounts, bindings), writable=True))
+        return call(lambda: with_database(lambda accounts, bindings, transactions: account_authorization.check(repo_account_uid, accounts, bindings, transactions=transactions)))

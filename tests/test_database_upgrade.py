@@ -1,5 +1,7 @@
 """Real isolated SQLite upgrade tests; no provider or protected-store operations."""
 
+from tests.transaction_fakes import NoopTransactions
+
 import json
 import sqlite3
 import subprocess
@@ -92,14 +94,14 @@ class DatabaseUpgradeTests(unittest.TestCase):
         self.assertEqual(after["rows"]["projects"], before["rows"]["projects"])
         self.assertEqual(receipt["discarded_preliminary_projects"], 0)
         with closing(SQLiteAdapter(self.path)) as adapter:
-            projects = ProjectService(ProjectDB(adapter, initialize_schema=False)).list()
+            projects = ProjectService(ProjectDB(adapter, initialize_schema=False), transactions=NoopTransactions()).list()
             self.assertEqual([project.github_repository_id for project in projects], [9007199254740993, 2**63-1])
             self.assertEqual([str(project.uid) for project in projects], [str(UUID(int=50)), str(UUID(int=51))])
 
     def test_current_repeat_uses_no_ddl_or_uuid_generation_and_preserves_new_project_and_bytes(self):
         upgrade_database(self.path, self.backup)
         with closing(SQLiteAdapter(self.path)) as adapter:
-            created = ProjectService(ProjectDB(adapter, initialize_schema=False)).create(repo_account_uid=self.account_uid, github_repository_id=9007199254740993, github_repository="synthetic-2/new", name="Registered", description="Retain")
+            created = ProjectService(ProjectDB(adapter, initialize_schema=False), transactions=NoopTransactions()).create(repo_account_uid=self.account_uid, github_repository_id=9007199254740993, github_repository="synthetic-2/new", name="Registered", description="Retain")
         before = self.snapshot()
         bytes_before = self.path.read_bytes(), self.path.stat().st_mtime_ns
         second = Path(self.folder.name) / "current-backup.sqlite3"
@@ -110,7 +112,7 @@ class DatabaseUpgradeTests(unittest.TestCase):
         self.assertEqual((self.path.read_bytes(), self.path.stat().st_mtime_ns), bytes_before)
         self.assertEqual(self.snapshot(second), before)
         with closing(SQLiteAdapter(self.path)) as adapter:
-            self.assertEqual(ProjectService(ProjectDB(adapter, initialize_schema=False)).get(created.uid), created)
+            self.assertEqual(ProjectService(ProjectDB(adapter, initialize_schema=False), transactions=NoopTransactions()).get(created.uid), created)
 
     def test_binding_uid_survives_reconnect_claim_refresh_and_late_completion(self):
         upgrade_database(self.path, self.backup)
@@ -233,16 +235,15 @@ class DatabaseUpgradeTests(unittest.TestCase):
             with adapter.transaction() as connection:
                 self.assertEqual(connection.execute("PRAGMA journal_mode").fetchone(), ("wal",))
 
-    def test_normal_startup_repository_construction_and_reads_do_not_upgrade(self):
+    def test_legacy_repository_reads_do_not_upgrade_and_runtime_rejects_sqlite(self):
         before = self.path.read_bytes(), self.path.stat().st_mtime_ns
         with closing(SQLiteAdapter(self.path)) as adapter:
             with self.assertRaises(sqlite3.Error):
                 ProjectDB(adapter)
             with self.assertRaises(sqlite3.Error):
                 RepoAccountDB(adapter, initialize_schema=False).list()
-        with TestClient(create_app(self.path), base_url="http://127.0.0.1") as client:
-            for route in ("/api/projects", "/api/repo-accounts"):
-                self.assertEqual(client.get(route).status_code, 503)
+        with self.assertRaises(ValueError):
+            create_app(self.path)
         self.assertEqual((self.path.read_bytes(), self.path.stat().st_mtime_ns), before)
 
     def test_cli_requires_deliberate_acknowledgement(self):

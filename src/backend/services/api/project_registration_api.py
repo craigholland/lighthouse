@@ -1,8 +1,5 @@
 """Deliver protected repository discovery and freshly verified Project registration."""
 
-import sqlite3
-from contextlib import closing
-from pathlib import Path
 from uuid import UUID
 
 from fastapi import FastAPI
@@ -11,10 +8,8 @@ from pydantic import Field, field_validator
 
 from src.backend.domain.errors.github import CredentialError, FlowError, ProviderError
 from src.backend.domain.errors.project import DuplicateRepositoryError, ProjectRepoAccountNotFoundError
-from src.backend.infrastructure.adapters.sqlite.sqlite_adapter import SQLiteAdapter
-from src.backend.infrastructure.database.github_authorization_db import GithubAuthorizationDB
-from src.backend.infrastructure.database.project_db import ProjectDB
-from src.backend.infrastructure.database.repo_account_db import RepoAccountDB
+from src.backend.domain.errors.persistence import PersistenceError
+from src.backend.infrastructure.database.sqlalchemy.session import Database
 from src.backend.services.api.github_api import EmptyRequest
 from src.backend.services.models.project import ProjectUpdate
 from src.backend.services.models.repository import ProjectRegistration
@@ -43,18 +38,17 @@ class ProjectRegistrationRequest(ProjectUpdate):
         return value
 
 
-def configure_project_registration(app: FastAPI, database: Path, *, discovery: RepositoryDiscoveryService, registration: ProjectRegistrationService) -> None:
+def configure_project_registration(app: FastAPI, database: Database, *, discovery: RepositoryDiscoveryService, registration: ProjectRegistrationService) -> None:
     """Attach routes behind the shared method-aware Origin/CSRF/body boundary.
 
     Args:
         app: Existing outer application with GithubRequestBoundary installed.
-        database: Explicit existing database; never provisioned on requests.
+        database: Explicit PostgreSQL factory, never provisioned on requests.
         discovery: Explicit reusable authorized repository observer.
         registration: Explicit fresh-eligibility registration workflow.
 
-    Each synchronous operation opens/uses/closes one writable existing-only SQLite
-    adapter on its worker because discovery can refresh retained credentials. No
-    connection transaction spans provider calls or the protected credential store.
+    Each synchronous workflow owns its worker-local Session. Services explicitly
+    close preliminary reads before provider/store work, then join final writes.
     """
     def call(operation):
         """Compose request-owned capabilities and translate curated failure vocabulary.
@@ -63,11 +57,10 @@ def configure_project_registration(app: FastAPI, database: Path, *, discovery: R
         success from a matching repository row or automatically repeat the write.
         """
         try:
-            with closing(SQLiteAdapter(database, existing_only=True)) as adapter:
-                accounts = RepoAccountService(RepoAccountDB(adapter, initialize_schema=False))
-                bindings = GithubAuthorizationDB(adapter, initialize_schema=False)
-                projects = ProjectService(ProjectDB(adapter, initialize_schema=False))
-                return operation(accounts, bindings, projects)
+            with database.open() as scope:
+                accounts = RepoAccountService(scope.accounts, scope.transactions)
+                projects = ProjectService(scope.projects, scope.transactions)
+                return operation(accounts, scope.bindings, projects, scope.transactions)
         except DuplicateRepositoryError:
             return JSONResponse({"code": "duplicate_repository", "detail": "This GitHub repository is already registered as a Project."}, status_code=409)
         except ProjectRepoAccountNotFoundError:
@@ -95,16 +88,16 @@ def configure_project_registration(app: FastAPI, database: Path, *, discovery: R
             return JSONResponse({"code": code, "detail": "GitHub repository access could not be confirmed. Try again after the provider recovers."}, status_code=503)
         except CredentialError:
             return JSONResponse({"code": "credential_storage_unavailable", "detail": "Protected credential storage failed. No plaintext fallback was used."}, status_code=503)
-        except (sqlite3.Error, ValueError, OSError, LookupError):
+        except (PersistenceError, ValueError, OSError, LookupError):
             return JSONResponse({"code": "storage_unavailable", "detail": "Project storage is unavailable or invalid. Creation was not confirmed; check Projects after recovery before retrying."}, status_code=503)
 
     @app.post("/api/repo-accounts/{repo_account_uid}/repositories")
     def discover_repositories(repo_account_uid: UUID, body: EmptyRequest):
         """Return complete eligible selections; POST is protected because refresh may write."""
-        return call(lambda accounts, bindings, projects: {"repositories": [row.model_dump(mode="json") for row in discovery.discover(repo_account_uid, accounts, bindings, projects)]})
+        return call(lambda accounts, bindings, projects, transactions: {"repositories": [row.model_dump(mode="json") for row in discovery.discover(repo_account_uid, accounts, bindings, projects, transactions=transactions)]})
 
     @app.post("/api/projects", status_code=201)
     def register_project(body: ProjectRegistrationRequest):
         """Re-fetch current eligibility and return the persisted six-field Project output."""
         project = ProjectRegistration(repo_account_uid=body.repo_account_uid, github_repository_id=int(body.github_repository_id), name=body.name, description=body.description)
-        return call(lambda accounts, bindings, projects: registration.register(project, accounts, bindings, projects).model_dump(mode="json"))
+        return call(lambda accounts, bindings, projects, transactions: registration.register(project, accounts, bindings, projects, transactions=transactions).model_dump(mode="json"))

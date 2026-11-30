@@ -1,7 +1,7 @@
 # Workspace and Project Explorer
 
 Project exploration and metadata reads are read-only. Workspace navigation uses local React state and
-Project and Repo Account data come from the selected existing SQLite file. Add
+Project and Repo Account data come from the explicitly configured PostgreSQL 17 database. Add
 Project uses the [registration workflow](add-project.md); Agent Registry remains
 a placeholder. Settings displays persisted Repo
 Account metadata and a GitHub-only device-authorization/registration form.
@@ -45,47 +45,34 @@ the same attempt/candidate. Existing metadata is preserved on explicit reconnect
 
 ## Boundaries and lifecycle
 
-Projects: React → typed HTTP client → FastAPI → ProjectService →
-ProjectRepository Protocol → ProjectDB → SQLiteAdapter → SQLite. Repo Account
-reads follow the same path through RepoAccountService/Protocol/DB and the shared
-adapter. The registration service adds verified evidence/protected retention
-before invoking existing internal creation through a separately guarded endpoint.
+Projects: React → typed client → FastAPI → ProjectService → ProjectRepository
+Protocol → PostgreSQL repository/SQLAlchemy Session → Psycopg 3 → PostgreSQL 17.
+RepoAccount reads follow the same boundaries. The API composes repositories and
+the explicit transaction capability on each request's worker. Services own short
+scopes; repositories never independently commit. Metadata reads use READ ONLY.
 
-The API requires `--database`; there is no discovery, default database or mock
-fallback. SQLite `mode=ro` prevents creation/writes; both repositories use
-`initialize_schema=False` to prevent schema initialization. Each synchronous route
-opens, uses and closes one adapter within its own worker thread. Existing
-writable Project callers use the revised [Project identity/update contract](projects.md).
-Foreign keys are enabled before entering the normal transaction model; no journal
-change or automatic Project table replacement occurs.
+The backend reads LIGHTHOUSE_DATABASE_URL from private process configuration,
+without file-path selection, database discovery or fallback. Alembic provisions
+schema explicitly; startup never creates/modifies it. Missing/mismatched storage
+returns sanitized 503, missing records 404 and malformed UUID 422. Valid empty
+tables yield empty lists. Sessions close/release connections on success/failure.
+No database transaction spans provider/vault I/O.
 
-Read-only connections also select connection-local EXCLUSIVE locking before the
-first read. Normal WAL reads can create/write `-wal`/`-shm` files despite
-`mode=ro`; this boundary must fail instead of causing those side effects. WAL
-databases can therefore return 503 (observed on Windows SQLite 3.53.4), as can
-lock contention. No immutable main-file fallback discards committed WAL content,
-and the application never changes journal mode or checkpoints/converts a database.
-The supported ordinary rollback-journal databases keep normal concurrent reads.
+GET `/api/projects`, `/api/projects/{UUID}`, `/api/repo-accounts` and
+`/api/repo-accounts/{UUID}` retain their wire contracts. Project output includes
+owner UUID and exact repository ID decimal string. Python/PostgreSQL use native
+UUID/BIGINT. Account github_id keeps its exact numeric-token client parser.
+Protected workflows preserve Origin/session-CSRF, bounded JSON and no-store;
+see the [endpoint/security contract](github-authorization.md#local-api-and-state-ownership).
 
-Metadata GET `/api/projects`, `/api/projects/{UUID}`, `/api/repo-accounts` and
-`/api/repo-accounts/{UUID}` return ProjectModel or RepoAccountModel
-JSON. Missing records are 404, malformed UUIDs 422, and unavailable
-or invalid databases/records sanitized 503 errors without paths or traces. An
-initialized table with no rows returns an empty list, distinct from failed storage.
-Project output includes repo_account_uid and github_repository_id. New external
-IDs use canonical decimal strings through signed-64-bit maximum in JSON; native
-Python and SQLite retain integers. The [Add Project client](add-project.md) keeps
-those strings exact through search, selection, Save and returned models. Preliminary
-Project schemas need explicit [replacement](database-upgrade.md#operator-procedure).
-These read safeguards are unchanged. New workflow routes use Origin/session-CSRF,
-bounded JSON and existing-only writable connections with no initialization; see
-the [endpoint/security contract](github-authorization.md#local-api-and-state-ownership).
+
 
 ## Dependencies and prerequisites
 
 | Component | Selected/installed version |
 | --- | --- |
-| Python / SQLite | 3.15.1 / 3.53.4 |
+| Python / PostgreSQL | 3.15.1 / 17.12 |
+| SQLAlchemy / Alembic / Psycopg | 2.1.9 / 1.20.1 / 3.3.9 |
 | Pydantic / FastAPI / Uvicorn | 2.14.4 / 0.165.0 / 0.55.0 |
 | HTTPX2, tests only | 2.16.2 |
 | Node / npm | 24.13.0 / 11.8.0 |
@@ -112,7 +99,8 @@ requirements and resolution. No dependency grants approval for deferred features
 ## Local workflow and security
 
 Use the [root README](../../README.md#run-locally) commands from their documented
-directories. Start Python separately with the explicit existing database, then
+directories. Provision PostgreSQL with Alembic and start Python separately using private
+LIGHTHOUSE_DATABASE_URL configuration, then
 `npm run tauri -- dev`. Stop both when done. No sidecar, installer, process
 orchestration, background service or startup registration is introduced.
 
@@ -132,19 +120,19 @@ React text; encoded repository path segments cannot select the protocol/host.
 ## Verification and limits
 
 Follow the [verification contract](__ai__.md#verification-contract). Python tests
-exercise the real API/service with temporary SQLite files. Focused UI/client
-tests use controlled fixtures. Native visual verification separately uses
-synthetic Projects actually persisted in a temporary database.
-Regressions cover BLOB/null/invalid stored UUIDs and closed/active WAL databases,
-comparing all database/sidecar bytes. A successful WAL read must include the
-latest committed WAL content; otherwise it must fail honestly without side effects.
+exercise the real API/services with disposable PostgreSQL databases and fake
+provider/store data. Frontend fixtures remain controlled; native verification
+separately uses explicitly labeled synthetic persisted accounts/Projects. Legacy
+SQLite tests/older captures do not establish the current runtime behavior.
+
+
 
 Inspect Project details, placeholders, accordion/form states, selected/focus states and long-list
 scrolling at ordinary desktop sizes. Failed storage must remain an error.
 Record screenshots, actual native startup, exact versions and checked commit in
 the PR, or explicitly state a native prerequisite limitation. Production
-packaging/deployment, Agent Registry, messaging and Project write UI/API remain
-deferred. GitHub account registration/checking requires operator setup; its live
+packaging/deployment, Agent Registry, messaging and general Project editing/deletion remain
+deferred. Protected Add Project is implemented. GitHub account registration/checking requires operator setup; its live
 evidence is separate from these automated checks.
 
 ## Visual references

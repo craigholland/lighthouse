@@ -8,6 +8,7 @@ from src.backend.domain.errors.project import ProjectNotFoundError
 from src.backend.domain.project import Project
 from src.backend.services.models.project import ProjectCreate, ProjectModel, ProjectUpdate
 from src.backend.services.contracts.project_repository import ProjectRepository
+from src.backend.services.contracts.transaction import TransactionManager
 
 
 class ProjectService:
@@ -16,16 +17,19 @@ class ProjectService:
     The repository stores native Project objects; public results are Pydantic
     ProjectModel values. The service generates local UUIDs and translates between
     those representations without selecting infrastructure or verifying GitHub.
-    Repository operations are separate calls, not one service-wide transaction.
+    Each operation owns a short transaction. Explicitly shared nested scopes join
+    a larger application transaction without independently committing it.
     """
 
-    def __init__(self, repository: ProjectRepository) -> None:
+    def __init__(self, repository: ProjectRepository, transactions: TransactionManager) -> None:
         """Retain the consuming storage capability without opening resources.
 
         Args:
             repository: Caller-owned implementation with its own lifecycle/failures.
+            transactions: Explicit boundary sharing the repository's persistence scope.
         """
         self._repository = repository
+        self._transactions = transactions
 
     @overload
     def create(self, project: ProjectCreate) -> ProjectModel:
@@ -74,8 +78,9 @@ class ProjectService:
             description=project.description,
             github_repository=project.github_repository,
         )
-        self._repository.add(domain_project)
-        return ProjectModel.model_validate(domain_project)
+        with self._transactions.transaction():
+            self._repository.add(domain_project)
+            return ProjectModel.model_validate(domain_project)
 
     def get(self, project_uid: UUID) -> ProjectModel | None:
         """Translate a stored domain Project to output, or return None when absent.
@@ -83,8 +88,9 @@ class ProjectService:
         Failed repository reads or invalid stored fields propagate as errors, never
         as a missing Project.
         """
-        project = self._repository.get(project_uid)
-        return None if project is None else ProjectModel.model_validate(project)
+        with self._transactions.transaction(read_only=True):
+            project = self._repository.get(project_uid)
+            return None if project is None else ProjectModel.model_validate(project)
 
     def list(self) -> tuple[ProjectModel, ...]:
         """Translate all stored Projects to an output tuple without imposing ordering.
@@ -92,7 +98,8 @@ class ProjectService:
         An empty tuple is a successful empty read. Repository and model-validation
         errors propagate; filtering and pagination are not implemented.
         """
-        return tuple(ProjectModel.model_validate(project) for project in self._repository.list())
+        with self._transactions.transaction(read_only=True):
+            return tuple(ProjectModel.model_validate(project) for project in self._repository.list())
 
     def update(self, project_uid: UUID, project: ProjectUpdate) -> ProjectModel:
         """Replace name/description while preserving identity and repository association.
@@ -108,20 +115,17 @@ class ProjectService:
             ProjectNotFoundError: The read or subsequent save found no Project.
             TypeError: Input is not the focused ProjectUpdate representation.
 
-        Read and save are separate operations; later storage failures propagate.
+        Read and save share the application's transaction; storage failures roll back.
         """
         if type(project) is not ProjectUpdate:
             raise TypeError("project must be a ProjectUpdate")
-        existing = self._repository.get(project_uid)
-        if existing is None:
-            raise ProjectNotFoundError(project_uid)
-        updated = replace(
-            existing,
-            name=project.name,
-            description=project.description,
-        )
-        self._repository.save(updated)
-        return ProjectModel.model_validate(updated)
+        with self._transactions.transaction():
+            existing = self._repository.get(project_uid)
+            if existing is None:
+                raise ProjectNotFoundError(project_uid)
+            updated = replace(existing, name=project.name, description=project.description)
+            self._repository.save(updated)
+            return ProjectModel.model_validate(updated)
 
     def delete(self, project_uid: UUID) -> None:
         """Delete a Project and return None on success, without relationship cleanup.
@@ -131,5 +135,6 @@ class ProjectService:
 
         Other storage failures propagate rather than becoming missing-record errors.
         """
-        if not self._repository.delete(project_uid):
-            raise ProjectNotFoundError(project_uid)
+        with self._transactions.transaction():
+            if not self._repository.delete(project_uid):
+                raise ProjectNotFoundError(project_uid)

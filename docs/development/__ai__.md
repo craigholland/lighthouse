@@ -2,154 +2,104 @@
 
 ## Last Verified (CI)
 
-No CI workflow/result exists. Record actual local commands, checked commits,
-versions, outcomes and native observations in the PR. Documentation and installed
-tools alone do not establish a running application.
+No CI exists. Record local commands, working directories, exact checked commits,
+versions, results and independent review in the PR. Installed tools are not proof.
 
 ## Scope
 
-`docs/development/`: current development guidance and approved implementation
-boundaries. `_archive/` is historical and non-authoritative.
+Active guides under docs/development, with architecture governed by
+[Craig Architecture](../architecture/standards/README.md) and
+[Lighthouse bindings](../architecture/lighthouse-bindings.md).
 
 ## Purpose
 
-Keep guidance aligned with approved Lighthouse requirements and the active
-[Craig Architecture standards](../architecture/standards/README.md).
+Describe actual setup, behavior and evidence limits without treating future work
+or synthetic verification as approved live deployment.
 
 ## Architectural Rules
 
-Distinguish approved requirements, implementation and deferred functionality.
-Keep dependencies inward and ownership explicit. Contracts describe current
-truth; verification/review history belongs in delivery records. Do not import
-archived decisions, create unauthorized backlogs or begin successor features.
-
-The [Lighthouse architectural bindings](../architecture/lighthouse-bindings.md)
-record native-type/error/Protocol ownership, absolute Python imports and
-Google-style production docstring requirements separately from current gaps.
-Universal requirements live in the standards; exact Lighthouse directories and
-the existing `src.backend` namespace are project bindings. Record identity standardization uses independent uid UUIDs in persistent records,
-consistent foreign keys/models/API consumers and an explicit consolidated database
-upgrade. Permanent repository association and descriptive-only updates remain. The [Project guide](projects.md) owns that contract and operator procedure.
-Backend discovery and fresh protected Project registration are implemented in
-[the backend](repository-registration.md) and consumed by the functional
-[Add Project view](add-project.md). Live database upgrade/check/discovery require
-explicit Owner authority, and each live Save requires Owner repository selection
-and approval. Automated/native synthetic checks use isolated databases and stores.
-Dependency changes and successor functionality remain outside scope.
+PostgreSQL 17 is the sole runtime store. Schema is explicitly provisioned by
+Alembic; no startup DDL, SQLite fallback, file-path selection or legacy migration.
+Services own short explicit transactions; external provider/store work runs between
+database scopes, followed by current-state revalidation. Protected credentials and
+private config stay outside Git/logs/examples. Live acceptance remains separately
+Owner-authorized; tests do not access real protected credentials.
 
 ## Allowed Dependencies
 
-Link to active standards, root guidance and local contracts. This documentation
-introduces no application dependency. Project metadata/lockfiles own approved
-Python, frontend and native dependencies.
+Use existing pip/venv, standard unittest, locked frontend/npm and Cargo facilities.
+No new package manager, CI or production container deployment in Pass 1.
+Disposable Linux/PostgreSQL verification containers are explicitly permitted.
 
 ## Public API / Key Exports
 
-The backend owns domain definitions, Project CRUD, Repo Account create/get/list,
-shared SQLite persistence, four read-only metadata routes and protected local
-GitHub authorization/account registration, repository discovery and verified
-Project creation. The frontend owns
-Workspace presentation, accordion navigation, persisted account list/details,
-the GitHub account form, Add Project workflow and minimal Tauri shell. Their contracts describe
-HTTP/error behavior and lifecycle. Stored metadata is not active authorization;
-verified explicit registration retains credentials in the OS store. General write
-APIs, messaging, registry and production deployment are not implemented.
+These guides document the current native UI, readonly metadata APIs, protected
+GitHub/account/Project workflow and PostgreSQL operator/verification steps.
 
 ## File Index
 
-- [Root README](../../README.md): concise startup and source orientation.
-- [Root instructions](../../AGENTS.md): authority and approved scope.
-- [Architecture bindings](../architecture/lighthouse-bindings.md): Lighthouse
-  paths/namespace, approved standards, observed gaps and remediation pass limits.
-- [Workspace workflow](workspace-ui.md): versions, components, local ports,
-  database configuration, security and native verification limits.
-- [Database upgrade](database-upgrade.md): identity inventory, supported source graphs,
-  backup/rollback, credential-reference preservation and deliberate operator action.
-- [Project guide](projects.md): stable identity, permanent association, service/storage
-  contracts, additive read output and explicit backup/replacement procedure.
-- [Repository registration](repository-registration.md): authorized observation,
-  fresh Save verification, protected endpoint/error contracts and lossless wire IDs.
-- [Add Project](add-project.md): frontend ownership, selection/search/drafts,
-  Save/Cancel, uncertainty and Workspace refresh/recovery.
-- [Repo Account guidance](repo-accounts.md): identity, explicit schema provisioning,
-  read-only account presentation, metadata/authorization distinction and limits.
-- [GitHub authorization](github-authorization.md): manual App setup, device flow,
-  OS credential retention, binding provisioning, protected endpoints and recovery.
-- [Python metadata](../../pyproject.toml) and [development lock](../../requirements-dev.lock):
-  direct Python requirements and reproducible development/test resolution.
+- [PostgreSQL](postgresql.md): schema, transactions, configuration and provisioning.
+- [Workspace](workspace-ui.md): navigation, local processes/security and native limits.
+- [Projects](projects.md): immutable association, validated models and CRUD.
+- [Repo Accounts](repo-accounts.md): owner metadata and query behavior.
+- [GitHub authorization](github-authorization.md): App setup, protected storage,
+  refresh/recovery and local security.
+- [Repository registration](repository-registration.md): discovery/fresh Save and HTTP.
+- [Add Project](add-project.md): frontend admission/drafts/recovery/live acceptance.
+- [Legacy database upgrade](database-upgrade.md): retained source status only.
 
 ## Known Gaps / Future-State Notes
 
-Structural ownership, absolute imports and explicit production docstrings are
-implemented. See the [remaining limits](../architecture/lighthouse-bindings.md#current-implementation-and-remaining-limits):
-soft provider timing/cancellation,
-cross-store/process recovery, strict read availability and platform/production limits. The PR delivery record holds detailed findings and qualitative
-assessment; coverage and passing tests alone do not establish full readiness.
-
-Settings shows persisted Repo Account metadata and a GitHub-only Add form; its
-optional display label is a draft until explicit verified Save. App configuration
-is required per deployment. The Owner confirmed live Repo Account registration
-before Project Pass 1; mocked/native fixtures remain separate evidence. Functional
-Add Project uses the approved backend; live acceptance and each Save remain
-Owner-assisted and recorded in the PR. Agents, account editing/deletion,
-Issues/PRs, messaging, automatic coordination, sidecars, installers, auto-updates
-and production deployment await separate authorization. Native observations are
-Windows-specific; local startup is two explicit processes, not orchestration.
+One backend process/worker and loopback operation; process-local attempts/recovery.
+No hard provider cancellation or database/vault atomicity. Production Compose is
+Pass 2, OpenBao and SQLite source removal Pass 3, distributed deployment Pass 4.
+Existing live results do not prove the new PostgreSQL deployment or future passes.
 
 ## Cross-Folder Contracts
 
-The [backend](../../src/backend/__ai__.md) and
-[frontend](../../src/frontend/__ai__.md) own their source boundaries. The
-[standards index](../architecture/standards/README.md) identifies adopted guidance.
-Metadata GETs cannot modify the selected existing SQLite file. Verified registration
-uses narrowly scoped writable existing-only connections and explicit transactions,
-never automatic schema creation. No provider tokens belong in SQLite or the UI.
+[Backend](../../src/backend/__ai__.md) owns authoritative eligibility, UUIDs,
+transactions and persistence. [Frontend](../../src/frontend/__ai__.md) owns typed
+transport/UI state and exact IDs, retaining current wire behavior. These guides
+must track both; do not retain obsolete SQLite runtime instructions.
 
 ## Verification Contract
 
-Python **3.15+** remains the permanent Owner-approved minimum. If unavailable,
-report the prerequisite; never substitute Python 3.14 results or change globals.
-From the repository root in an isolated environment:
+From repository root, using an isolated environment:
 
 ```powershell
 py -3.15 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements-dev.lock
 .\.venv\Scripts\python.exe -m pip check
-.\.venv\Scripts\python.exe -c "import sys,sqlite3,pydantic,fastapi,uvicorn; print(sys.version); print(sqlite3.sqlite_version,pydantic.__version__,fastapi.__version__,uvicorn.__version__); assert sys.version_info >= (3,15)"
-.\.venv\Scripts\python.exe -W error::ResourceWarning -m unittest discover -s tests -p "test_*.py" -v
-.\.venv\Scripts\python.exe -c "import tomllib; from pathlib import Path; p=tomllib.loads(Path('pyproject.toml').read_text())['project']; assert p['requires-python']=='>=3.15'; print(p)"
+.\.venv\Scripts\python.exe -c "import sys, pydantic, fastapi, sqlalchemy, alembic, psycopg; print(sys.version); print(pydantic.__version__,fastapi.__version__,sqlalchemy.__version__,alembic.__version__,psycopg.__version__); assert sys.version_info >= (3,15)"
+.\.venv\Scripts\python.exe -W error::ResourceWarning -m unittest discover -s tests -v
+git diff --check
 ```
 
-Pydantic 2.14.4 stays pinned; FastAPI/Uvicorn are the new HTTP runtime dependencies
-and HTTPX2 is test-only. Add Project Pass 2 changes identity contracts, explicit
-database upgrade, authorized discovery and protected creation without dependency
-changes. The suite includes domain/mocked-service/SQLite tests
-and actual API/temporary-database integration: missing/invalid files and schema,
-empty data, IDs, readonly writes, no mutation, failure propagation and concurrent
-same-thread open/use/close. It leaves no repository database artifacts.
-WAL regressions compare database and sidecar bytes, including a committed
-uncheckpointed change: return the correct data or a sanitized error, never create
-sidecars or silently read a stale immutable main file. Invalid stored UUID types
-are also exercised through real SQLite and HTTP.
-Repo Account tests add strict input/domain translation, test-owned repository
-interchangeability, real in-memory/file persistence, duplicate GitHub identity
-rejection, exact numeric IDs, explicit repeatable provisioning preserving Projects,
-and read-only account GET/error/concurrency/WAL behavior. Never provision a database
-implicitly while viewing Settings or seed ordinary databases with fake accounts.
-GitHub fixtures additionally cover device issuance/errors, interval/slow_down,
-expiry/cancellation/late results, identity/installations/pagination, forged
-candidates, duplicate/binding-only reconnect, protected storage failures and
-partial-commit/refresh-generation races. API tests verify streamed request bounds,
-Origin/session-CSRF, no secret/error echo and preserved metadata read-only routes.
-Use test-owned stores/providers, never live credentials in automated fixtures.
-Repository fixtures additionally cover complete installation-scoped pagination,
-public/private/archive/owner policy, existing numeric identity across renames,
-final elapsed gates and protected generation changes. Actual temporary SQLite/API
-registration tests cover fresh eligibility, concurrent duplicate requests, rollback
-of unsupported trigger writes, ambiguous committed acknowledgements, protected
-POST routes and exact decimal-string identifiers through signed-64-bit maximum.
+Load `LIGHTHOUSE_TEST_DATABASE_URL` privately before the suite. It must select a
+disposable actual PostgreSQL 17 cluster using Psycopg; its role needs CREATEDB and
+permission to drop its own generated databases. Tests create/migrate/drop only
+generated `lighthouse_test_<uuidhex>` databases. No Owner database or credentials.
+Missing test configuration explicitly skips PostgreSQL tests and **does not**
+satisfy full verification. Record zero skips for complete acceptance.
 
-From `src/frontend/`:
+Coverage includes native domain/model behavior, fake repositories/stores, actual
+PostgreSQL CRUD/UUID/BIGINT/constraints, commit/rollback across repositories,
+nested rollback-only behavior, disabled autobegin/worker affinity, read-only
+enforcement, resource cleanup, concurrency, refresh/reconnect, ambiguous commit,
+Alembic fresh provisioning/downgrade/failure and API/security/wire regression.
+Provider/store probes verify zero checked-out database connections during I/O.
+Direct legacy SQLite tests remain distinct; they are not runtime compatibility.
+
+For actual Linux, build [tests/linux.Dockerfile](../../tests/linux.Dockerfile) with
+a clean context containing requirements-dev.lock, pyproject.toml, alembic.ini,
+migrations, src/backend and tests. Run on a disposable network with PostgreSQL 17,
+injecting `LIGHTHOUSE_TEST_DATABASE_URL` from a protected env file and
+`LIGHTHOUSE_CHECKED_COMMIT` as the exact tested SHA. No secrets in build arguments,
+image layers or tracked files. The image installs the complete lock and runs pip
+check; [verify_linux.py](../../tests/verify_linux.py) requires actual Linux/3.15/PG17,
+runs the complete suite and fails on skips. This test image is not deployment.
+
+From src/frontend:
 
 ```powershell
 npm ci
@@ -158,60 +108,19 @@ npm run build
 npm ls --depth=0
 ```
 
-Build includes `tsc --noEmit`; Vite emits production assets. Vitest/Testing Library
-checks navigation, selection, states, placeholders, keyboard interaction, plain
-untrusted text and safe client/link behavior. Accordion tests additionally cover
-one-or-zero expanded sections, nested visibility and tab order, main-view
-transitions, no unnecessary Project reloads, form entry/Cancel focus, draft
-discard, fixed GitHub provider and disabled Connect/Save when setup is unavailable.
-Account tests cover real-shaped list/detail/loading/empty/error presentation,
-label fallback, exact IDs beyond JavaScript's safe range, metadata-only wording,
-request cancellation/retry and preserved navigation/form restrictions.
-GitHub UI/client tests cover start/code/poll, pending/denied/expired/cancelled,
-explicit candidate selection, saving/duplicates, setup/error/empty distinctions,
-lost-response recovery, connection checks and no provider-secret rendering.
-Project workflow fixtures add account/owner choices, exact IDs above 2**53 through
-signed-64-bit maximum, local search, editable draft preservation and invalidation,
-out-of-order/cancelled reads, paused Save navigation, known/uncertain failure
-recovery, duplicate classification and successful creation with failed list refresh.
-These checks do not prove native
-startup or end-to-end connectivity.
+From src/frontend/src-tauri: `cargo check --locked`. Preserve package/Cargo locks;
+no dependency expansion. Existing full frontend tests cover navigation, exact IDs,
+account/device flow and Project draft/Save/cancel/recovery. Build includes tsc/Vite.
 
-From `src/frontend/src-tauri/`, run `cargo check --locked`. With the separate API
-running against a test-owned database, run `npm run tauri -- dev` from the frontend
-and inspect ordinary desktop sizes, long-list scrolling, focus and supported
-views. For the accordion increment capture initial Projects, Settings with Repo
-Account closed, Repo Account expanded/empty, Add Repo Account form, and Agents
-after leaving Settings. Record screenshots and actual native observations, or explicitly report
-missing MSVC/Rust/WebView2 prerequisites. Do not claim installers were verified.
-For Repo Account inspection use a temporary database with explicitly labeled
-synthetic records, capture actual persisted list/details and unconfigured form,
-and verify metadata reads do not modify database bytes. Registration fixtures may
-write only their temporary database/unique test-owned vault entries; verify
-existing Project/account preservation, restart retention and cleanup. The ordinary preview database must not
-be seeded or provisioned as a side effect of those checks.
+Native Windows: start the PostgreSQL API and Tauri separately using the normal
+8000/1420 configuration. Use an explicitly labeled isolated database with fake
+provider/store data. Verify account and Project views, navigation, protected Add
+Project and visible persisted results. Do not inspect real protected credentials,
+seed the Owner database or change App permissions. Restore any paused ordinary
+runtime and verify its data was not modified. Record actual screenshots/observations
+and limitations. Synthetic connectivity is not live GitHub acceptance.
 
-Use `git diff --check`, `git diff --cached --check`, and committed PR check
-`git diff --check origin/development...HEAD`. Check active Markdown links,
-protected dependency/configuration/frontend blobs and archive tree identity;
-do not consult or run archived content. Confirm clean worktree after commit.
-Standards changes require explicit Owner authorization, as in the Pass 1 assignment.
-Inspect every active Python import and domain dependency, including nested,
-conditional, package and fixture imports. Verify centralized error/Protocol owners,
-no relative imports, cycles or import-time resources, and meaningful Google-style
-production docstrings. Manually assess semantics rather than just coverage.
-Check active Markdown links/anchors and execute operator examples on isolated
-fixtures. Run the consolidated upgrade CLI tests against all three supported temporary
-schema graphs: backup, owner/Project identity and binding metadata preservation,
-one-time binding UUIDs, constraints, rollback and safe repeated current-state use. Actual SQLite checks prove strict IDs, uniqueness, foreign
-keys and permanent ordinary-save associations. Check frontend changes are confined
-to Add Project and necessary existing transport/navigation compatibility; verify
-dependency manifests and the archive tree remain unchanged without reading
-archived content. Run full backend/frontend suites, TypeScript/Vite build, locked
-Cargo and dependency checks. Record commands, versions, exact checked commit,
-independent whole-change review findings and disposition in the PR. Automated and
-synthetic checks use no real credentials. Live stopped-process upgrade, authorization
-checks and discovery require explicit Owner authority; each Project Save requires
-Owner selection/approval. Record actual live observations separately from fixtures.
-There is no CI, configured Python linter/type checker, remote hosting or production
-proof. Keep environment paths, credentials and local configuration outside Git.
+Inspect production AST/imports/docstrings for absolute imports, domain purity,
+service dependency direction and new module cohesion. Check active Markdown links,
+examples, `git diff --check`, changed-file inventory and unchanged `_archive/`.
+Independent review covers the complete final implementation and boundaries.

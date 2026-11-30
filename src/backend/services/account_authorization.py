@@ -13,6 +13,7 @@ from src.backend.domain.github.authorization import VerifiedAccountAccess
 from src.backend.services.contracts.authorization_binding_repository import AuthorizationBindingRepository
 from src.backend.services.contracts.credential_store import CredentialStore
 from src.backend.services.contracts.github_provider import GithubProvider
+from src.backend.services.contracts.transaction import TransactionManager
 from src.backend.services.repo_account_service import RepoAccountService
 
 
@@ -32,13 +33,14 @@ class AccountAuthorizationService:
         self._checks_lock = threading.Lock()
         self._checks: set[UUID] = set()
 
-    def authorize(self, repo_account_uid: UUID, accounts: RepoAccountService, bindings: AuthorizationBindingRepository) -> VerifiedAccountAccess:
+    def authorize(self, repo_account_uid: UUID, accounts: RepoAccountService, bindings: AuthorizationBindingRepository, *, transactions: TransactionManager) -> VerifiedAccountAccess:
         """Establish fresh applicable access, securely refreshing only when permitted.
 
         Args:
             repo_account_uid: Selected registered owner's local UUID.
             accounts: Request-owned account metadata service.
             bindings: Request-owned non-secret binding/refresh capability.
+            transactions: Explicit shared boundary; no provider/store call runs inside it.
 
         Returns:
             Backend-only evidence with the current protected token generation.
@@ -52,12 +54,13 @@ class AccountAuthorizationService:
         preserve existing semantics: a late result never overwrites a reconnect,
         uncertain rotation requires attention, and no blind refresh retry occurs.
         """
-        account = accounts.get(repo_account_uid)
-        if account is None:
-            raise FlowError("account_not_found")
-        binding = bindings.get(repo_account_uid)
-        if binding is None:
-            raise FlowError("authorization_missing")
+        with transactions.transaction():
+            account = accounts.get(repo_account_uid)
+            if account is None:
+                raise FlowError("account_not_found")
+            binding = bindings.get(repo_account_uid)
+            if binding is None:
+                raise FlowError("authorization_missing")
         store, provider = self._credentials, self._provider
         if provider is None:
             raise FlowError("unconfigured")
@@ -72,7 +75,9 @@ class AccountAuthorizationService:
         if tokens is None or tokens.refresh_expires_at <= self._now():
             raise FlowError("reconnect")
         if tokens.expires_at <= self._now() + 30:
-            if not bindings.claim_refresh(repo_account_uid, binding.credential_key):
+            with transactions.transaction():
+                claimed = bindings.claim_refresh(repo_account_uid, binding.credential_key)
+            if not claimed:
                 raise FlowError("reconnect")
             try:
                 current_tokens = store.get(binding.credential_key)
@@ -85,12 +90,15 @@ class AccountAuthorizationService:
                         raise CredentialError("Rotated credential retention failed")
                 else:
                     rotated = current_tokens
-                if not bindings.finish_refresh(repo_account_uid, binding.credential_key, succeeded=True):
+                with transactions.transaction():
+                    finished = bindings.finish_refresh(repo_account_uid, binding.credential_key, succeeded=True)
+                if not finished:
                     store.delete(binding.credential_key)
                     raise FlowError("reconnect")
                 tokens = rotated
             except Exception:
-                bindings.finish_refresh(repo_account_uid, binding.credential_key, succeeded=False)
+                with transactions.transaction():
+                    bindings.finish_refresh(repo_account_uid, binding.credential_key, succeeded=False)
                 raise
         user = provider.user(tokens.access_token)
         owners = provider.owners(tokens.access_token, app.id)
@@ -98,10 +106,10 @@ class AccountAuthorizationService:
         if owner is None or user.id != binding.github_user_id:
             raise FlowError("reconnect")
         access = VerifiedAccountAccess(binding, owner, tokens)
-        self.ensure_current(access, accounts, bindings)
+        self.ensure_current(access, accounts, bindings, transactions=transactions)
         return access
 
-    def ensure_current(self, access: VerifiedAccountAccess, accounts: RepoAccountService, bindings: AuthorizationBindingRepository) -> None:
+    def ensure_current(self, access: VerifiedAccountAccess, accounts: RepoAccountService, bindings: AuthorizationBindingRepository, *, transactions: TransactionManager) -> None:
         """Reject changed binding identity/metadata, protected generation or expired evidence.
 
         Call after provider work and immediately before persistence. This is a local
@@ -112,12 +120,24 @@ class AccountAuthorizationService:
             FlowError: Reconnect, refresh or expiry invalidated the operation's context.
             CredentialError: The exact bound protected entry cannot be read.
         """
-        current = bindings.get(access.binding.repo_account_uid)
-        account = accounts.get(access.binding.repo_account_uid)
-        if account is None or account.github_id != access.owner.github_id or account.account_type != access.owner.account_type or current != access.binding or current.refresh_state != "ready" or access.tokens.expires_at <= self._now() or access.tokens.refresh_expires_at <= self._now() or self._credentials.get(access.binding.credential_key) != access.tokens:
+        self.ensure_database_current(access, accounts, bindings, transactions=transactions)
+        if self._credentials.get(access.binding.credential_key) != access.tokens:
             raise FlowError("reconnect")
 
-    def check(self, repo_account_uid: UUID, accounts: RepoAccountService, bindings: AuthorizationBindingRepository) -> dict:
+    def ensure_database_current(self, access: VerifiedAccountAccess, accounts: RepoAccountService, bindings: AuthorizationBindingRepository, *, transactions: TransactionManager) -> None:
+        """Check only database generation/expiry, joining a final mutation scope if present.
+
+        The binding repository locks existing state until outer exit. Protected
+        readback belongs to ensure_current outside the final write transaction;
+        provider/vault/database operations still cannot be made jointly atomic.
+        """
+        with transactions.transaction():
+            current = bindings.get(access.binding.repo_account_uid)
+            account = accounts.get(access.binding.repo_account_uid)
+            if account is None or account.github_id != access.owner.github_id or account.account_type != access.owner.account_type or current != access.binding or current.refresh_state != "ready" or access.tokens.expires_at <= self._now() or access.tokens.refresh_expires_at <= self._now():
+                raise FlowError("reconnect")
+
+    def check(self, repo_account_uid: UUID, accounts: RepoAccountService, bindings: AuthorizationBindingRepository, *, transactions: TransactionManager) -> dict:
         """Return the existing public check outcomes after current verification.
 
         Missing account propagates; metadata-only is not_checked, provider outages
@@ -131,7 +151,7 @@ class AccountAuthorizationService:
             self._checks.add(repo_account_uid)
         try:
             try:
-                self.authorize(repo_account_uid, accounts, bindings)
+                self.authorize(repo_account_uid, accounts, bindings, transactions=transactions)
                 return {"state": "completed", "message": "Authorization completed: GitHub access was checked successfully.", "checked_at": self._now()}
             except ProviderError as error:
                 if error.kind in ("unavailable", "rate_limited"):

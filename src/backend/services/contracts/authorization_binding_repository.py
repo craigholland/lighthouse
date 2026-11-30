@@ -10,9 +10,10 @@ class AuthorizationBindingRepository(Protocol):
     """Storage for one non-secret authorization association per local account.
 
     Registration consumes this contract alongside protected token storage. SQL
-    operations are individually transactional; there is no joint vault/SQLite
-    transaction. Save may commit before acknowledgement fails, so consumers
-    reconcile actual state. Refresh claims compare account, credential reference
+    operations join the explicitly injected application transaction; repositories
+    never commit that shared scope. There is no joint database/vault transaction.
+    Commit may succeed before acknowledgement fails, so consumers reconcile actual
+    state in a fresh scope. Refresh claims compare account, credential reference
     and state; they are not a lock over every registration/check operation.
     The outer caller owns connection lifetime and deliberate schema provisioning.
     """
@@ -30,7 +31,7 @@ class AuthorizationBindingRepository(Protocol):
         Args:
             binding: Non-secret evidence and reference to an already protected pair.
 
-        The account must exist. A new binding has its own application-generated uid;
+        A missing account raises LookupError. A new binding has its own application-generated uid;
         an existing binding requires that same uid, even on reconnect. A competing
         new identity raises ValueError rather than replacing the stored identity.
         This replaces binding metadata, not account fields or binding uid;

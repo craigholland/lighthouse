@@ -1,5 +1,7 @@
 """Real SQLite checks for the existing Project service and storage contract."""
 
+from tests.transaction_fakes import NoopTransactions
+
 import sqlite3
 import unittest
 from contextlib import closing
@@ -27,7 +29,7 @@ class SQLiteProjectRepositoryTests(unittest.TestCase):
         provision_owner(self.adapter)
         self.repository = ProjectDB(adapter=self.adapter)
         repository: ProjectRepository = self.repository
-        self.service = ProjectService(repository=repository)
+        self.service = ProjectService(repository=repository, transactions=NoopTransactions())
         self.input = ProjectCreate(repo_account_uid=ACCOUNT_ID, github_repository_id=101, name="Example", description="", github_repository="owner/repo")
 
     def test_service_create_and_get_with_domain_storage(self):
@@ -287,12 +289,12 @@ class SQLiteFilePersistenceTests(unittest.TestCase):
             path = Path(directory) / "projects.sqlite3"
             with closing(SQLiteAdapter(path)) as adapter:
                 provision_owner(adapter)
-                service = ProjectService(repository=ProjectDB(adapter=adapter))
+                service = ProjectService(repository=ProjectDB(adapter=adapter), transactions=NoopTransactions())
                 first = service.create(repo_account_uid=ACCOUNT_ID, github_repository_id=200, name="First", description="", github_repository="owner/repo")
                 second = service.create(repo_account_uid=ACCOUNT_ID, github_repository_id=201, name="Second", description="", github_repository="owner/repo")
             with closing(SQLiteAdapter(path)) as adapter:
                 provision_owner(adapter)
-                service = ProjectService(repository=ProjectDB(adapter=adapter))
+                service = ProjectService(repository=ProjectDB(adapter=adapter), transactions=NoopTransactions())
                 self.assertCountEqual(service.list(), (first, second))
                 updated = service.update(first.uid, ProjectUpdate(
                     name="Updated", description="Retained"
@@ -300,7 +302,7 @@ class SQLiteFilePersistenceTests(unittest.TestCase):
                 self.assertIsNone(service.delete(second.uid))
             with closing(SQLiteAdapter(path)) as adapter:
                 provision_owner(adapter)
-                service = ProjectService(repository=ProjectDB(adapter=adapter))
+                service = ProjectService(repository=ProjectDB(adapter=adapter), transactions=NoopTransactions())
                 self.assertEqual(service.get(first.uid), updated)
                 self.assertIsNone(service.get(second.uid))
                 self.assertEqual(service.list(), (updated,))
@@ -310,7 +312,7 @@ class SQLiteFilePersistenceTests(unittest.TestCase):
             path = Path(directory) / "projects.sqlite3"
             with closing(SQLiteAdapter(path)) as writer, closing(SQLiteAdapter(path)) as reader:
                 provision_owner(writer)
-                service = ProjectService(repository=ProjectDB(adapter=writer))
+                service = ProjectService(repository=ProjectDB(adapter=writer), transactions=NoopTransactions())
                 original = service.create(repo_account_uid=ACCOUNT_ID, github_repository_id=202, name="Original", description="", github_repository="owner/repo")
                 with writer.transaction() as connection:
                     connection.execute("PRAGMA busy_timeout = 0")

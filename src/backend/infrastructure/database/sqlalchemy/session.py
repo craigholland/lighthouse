@@ -1,0 +1,69 @@
+"""Compose request-owned PostgreSQL repositories and explicit transaction capability."""
+
+from contextlib import contextmanager
+from dataclasses import dataclass
+from pathlib import Path
+
+from alembic.config import Config
+from alembic.script import ScriptDirectory
+from sqlalchemy import text
+from sqlalchemy.orm import Session, sessionmaker
+
+from src.backend.domain.errors.persistence import PersistenceError
+from src.backend.infrastructure.database.repositories.authorization_binding_repository import AuthorizationBindingRepository
+from src.backend.infrastructure.database.repositories.project_repository import ProjectRepository
+from src.backend.infrastructure.database.repositories.repo_account_repository import RepoAccountRepository
+from src.backend.infrastructure.database.sqlalchemy.engine import build_engine
+from src.backend.infrastructure.database.sqlalchemy.transaction import SessionTransactions
+
+
+@dataclass(frozen=True, slots=True)
+class RepositoryScope:
+    """Outer-boundary wiring; concrete types never enter application signatures."""
+
+    transactions: SessionTransactions
+    projects: ProjectRepository
+    accounts: RepoAccountRepository
+    bindings: AuthorizationBindingRepository
+
+
+class Database:
+    """Own a lazy engine and create one explicitly wired Session per workflow.
+
+    Construction reads migration metadata but opens no database connection. Alembic
+    alone creates schemas. Each open checks PostgreSQL major/schema revision in a
+    short transaction before delivering capabilities; unavailable schema is failure.
+    """
+
+    def __init__(self, database_url: str):
+        """Configure a PostgreSQL engine and factory without connecting or provisioning."""
+        self.engine = build_engine(database_url)
+        self._sessions = sessionmaker(bind=self.engine, autobegin=False, expire_on_commit=False)
+        root = Path(__file__).resolve().parents[5]
+        config = Config(str(root / "alembic.ini"))
+        self._revision = ScriptDirectory.from_config(config).get_current_head()
+
+    @contextmanager
+    def open(self):
+        """Yield worker-local capabilities after validating the existing migrated database.
+
+        No transaction spans the yielded workflow itself. Services explicitly enter
+        short scopes and therefore release connections before external operations.
+        Request cleanup also closes the Session if service logic fails unexpectedly.
+        """
+        session: Session = self._sessions()
+        transactions = SessionTransactions(session)
+        try:
+            with transactions.transaction(read_only=True):
+                if int(session.scalar(text("SHOW server_version_num"))) // 10000 != 17:
+                    raise PersistenceError()
+                revisions = tuple(session.scalars(text("SELECT version_num FROM public.alembic_version")))
+                if revisions != (self._revision,):
+                    raise PersistenceError()
+            yield RepositoryScope(transactions, ProjectRepository(session), RepoAccountRepository(session), AuthorizationBindingRepository(session))
+        finally:
+            transactions.close()
+
+    def dispose(self) -> None:
+        """Release pooled connections at application shutdown; no schema/data changes."""
+        self.engine.dispose()

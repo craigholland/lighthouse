@@ -62,6 +62,28 @@ Consolidate application-defined capability contracts in an application-owned con
 
 Contracts must communicate expected behavior, results, failure semantics and guarantees, not merely signatures. Consolidation does not justify additional contracts or speculative abstraction layers.
 
+## Persistence and Transaction Ownership
+
+Application services decide which repository operations must succeed together and
+where each transaction begins and ends. Infrastructure owns connection/session
+creation, commit, rollback and cleanup. Keep native domain values independent of
+persistence frameworks and translate mapped records before returning inward.
+
+When multiple repositories must participate atomically, supply a minimal,
+application-owned transaction capability explicitly. Document nesting, failure,
+concurrency and uncertain commit outcomes. Repositories participate without
+independently committing shared work. Do not introduce a generic Unit of Work,
+hidden current-session lookup or context-local service locator merely for wiring.
+
+Keep transactions short. Complete preliminary reads before provider, vault or
+other external I/O; use a fresh final transaction and revalidate relevant state
+before mutation. An implicitly started read transaction is still a transaction.
+End its scope and release resources before waiting externally. A failed commit
+acknowledgement does not prove rollback: reconcile known state before retrying
+or deleting external resources. Database and external-store atomicity are separate
+guarantees. Concrete engines, libraries, schemas and migration tools belong in
+project bindings rather than this reusable standard.
+
 ## Imports and Code Documentation
 
 Python production code and tests use absolute imports, never leading-dot relative imports. Preserve the project's declared package namespace. An import-style rule does not require packaging changes, package installation or path workarounds.

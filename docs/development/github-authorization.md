@@ -32,8 +32,9 @@ change permissions, or require an App private key or client secret.
    $env:LIGHTHOUSE_GITHUB_APP_SLUG = "<app-slug>"
    ```
 
-5. Provision the selected existing database deliberately using the procedure
-   below. Start the Python API and Tauri with the [normal local commands](../../README.md#run-locally).
+5. Provision the selected PostgreSQL database using the Alembic procedure
+   below. Set a stable private `LIGHTHOUSE_CREDENTIAL_NAMESPACE` separately from
+   the database URL/password; retain it across database endpoint/password changes. Start the Python API and Tauri with the [normal local commands](../../README.md#run-locally).
    Run the backend as the Windows user whose Credential Manager will own the
    credentials. There is no plaintext fallback or alternate-platform store yet.
 6. In Add Repo Account, click Connect GitHub and complete the displayed code at
@@ -58,41 +59,14 @@ synthetic-provider tests into live evidence or authorize further credential exer
 
 ## Explicit authorization schema provisioning
 
-This adds one narrow infrastructure-owned table alongside `repo_accounts`.
-First follow [Part 2 provisioning](repo-accounts.md#explicit-schema-provisioning)
-if the account table is absent. Stop the local API and retain any operator backup
-outside Git before deliberately selecting an existing file. From the root:
+Alembic [provisioning](postgresql.md#provisioning) creates the three approved
+application tables together. Do not initialize individual tables from API/service
+code. Startup, reads and registration never run migrations or fall back to SQLite.
+Each request owns an explicit Session and short service transaction scopes.
+Database reads finish before GitHub/protected-store I/O; final mutations revalidate
+current state. Read-only metadata endpoints remain PostgreSQL READ ONLY.
 
-```powershell
-$env:LIGHTHOUSE_DATABASE = "<absolute-path-to-existing-SQLite-file>"
-@'
-import os
-from contextlib import closing
-from pathlib import Path
-from src.backend.infrastructure.adapters.sqlite.sqlite_adapter import SQLiteAdapter
-from src.backend.infrastructure.database.github_authorization_db import GithubAuthorizationDB
 
-database = Path(os.environ["LIGHTHOUSE_DATABASE"]).resolve(strict=True)
-if not database.is_file():
-    raise ValueError("Select an existing SQLite database file")
-with closing(SQLiteAdapter(database, existing_only=True)) as adapter:
-    GithubAuthorizationDB(adapter, initialize_schema=True)
-print("Authorization association schema initialized; no accounts or credentials created.")
-'@ | .\.venv\Scripts\python.exe -
-$provisionExitCode = $LASTEXITCODE
-Remove-Item Env:LIGHTHOUSE_DATABASE
-if ($provisionExitCode -ne 0) { throw "Authorization schema initialization failed" }
-```
-
-For an older complete schema graph, use the [consolidated upgrade](database-upgrade.md)
-instead; current-table provisioning is not a migration. The repeatable CREATE TABLE
-does not rebuild Projects, rewrite account metadata,
-change journal mode or seed data. It requires the existing account table and
-does not repair an incompatible schema. API startup, reads and registration do
-not initialize tables. Registration uses the shared SQLiteAdapter's opt-in
-`existing_only=True` writable `mode=rw` connection; a missing file cannot be
-silently created. Existing read-only routes retain `mode=ro`, disabled schema
-initialization and same-thread open/use/close.
 
 `repo_account_authorizations` contains:
 
@@ -103,27 +77,27 @@ initialization and same-thread open/use/close.
 | `github_user_id` | Verified authorizing user's stable numeric ID. |
 | `github_app_id`, `client_id` | Verified App identity; client ID is public. |
 | `installation_id` | Verified installation permitting owner access. |
-| `credential_key` | Opaque UUID reference within this database's protected-store namespace. |
+| `credential_key` | Opaque UUID reference within the explicitly configured protected-store namespace. |
 | `authorized_at` | Time the registration evidence was checked; not permanent connection health. |
 | `refresh_state` | `ready`, `refreshing`, or `attention`; coordinates safe token rotation. |
 
-No device code, access token or refresh token is stored in SQLite, RepoAccount
+No device code, access token or refresh token is stored in PostgreSQL, RepoAccount
 metadata or public Pydantic/API responses. Backend-only native authorization
 values in `domain/github/authorization.py` carry temporary/protected credentials;
 their secret fields retain `repr=False` and must never be logged or exposed through
 generic serialization. Local record identities use uid UUIDs and repo_account_uid
 relationships; externally assigned provider identities retain their semantic names.
-The shared SQLiteAdapter now enables/verifies foreign keys before transactions,
-including this existing binding relationship; see [Project persistence](projects.md#current-schema-and-foreign-keys).
+PostgreSQL enforces the existing binding/owner foreign key; see [Project persistence](projects.md#current-schema-and-foreign-keys).
 
 ## Credential retention, rotation and recovery
 
 The small Windows adapter calls Credential Manager's generic credential API
 through standard-library ctypes. It accesses only Lighthouse targets containing
-a hash of the selected database namespace plus a validated opaque UUID. It does
+a hash of the explicitly configured stable namespace plus a validated opaque UUID. It does
 not enumerate or reuse unrelated credentials. Entries persist under the current
-Windows user using the OS-protected store. Moving a database or changing Windows
-profiles may require reconnection; SQLite alone does not carry credentials.
+Windows user using the OS-protected store. Changing the database endpoint/password does not change that namespace. Changing
+namespace or Windows profile may require reconnection; database rows do not carry
+credentials. No protected entry or namespace is migrated automatically.
 
 Save checks fresh user and installation evidence, writes a new credential entry
 and verifies readback before using RepoAccountService to create/reuse metadata
@@ -131,15 +105,17 @@ and commit the binding. Duplicate GitHub IDs never overwrite metadata. On
 reconnection, a fresh credential reference is committed before the old entry is
 deleted. Cleanup failure is reported explicitly; the new binding remains valid.
 
-If metadata was written but the association failed, the record remains metadata
-only and is never presented as authorized. A verified retry safely reuses it.
-Binding acknowledgement failures are reconciled by actual readback. If that
-outcome is unknown, credentials are retained safely and the attempt is closed;
-it cannot bind the same token pair to another owner. Use the stored-account view
-and a fresh authorization to recover. Cleanup failures or interrupted operations
-may leave an unused Lighthouse credential entry; inspect only the relevant
-Lighthouse namespace in Windows Credential Manager before removing an obsolete
-entry. No automated broad credential deletion or remote revocation is claimed.
+New metadata and binding now commit atomically. An intermediate failure rolls
+back both; reconnect keeps existing account fields and binding uid. Protected
+retention precedes the database transaction. Binding commit acknowledgement
+failures are reconciled by exact reference readback in a fresh scope before
+declaring success or deleting the new key. If unreadable/unknown, retain the entry
+and freeze the attempt; it cannot bind the same pair to another owner. Only after
+confirmed commit may an obsolete reference be deleted. Cleanup failure is reported.
+No database/vault atomic commit, broad credential deletion or remote revocation
+is claimed. Use a fresh authorization after an unresolved attempt.
+
+
 
 Stored rows default to **Authorization not checked**. Check authorization makes
 a current provider check, verifying App/client, authorizing user, installation
@@ -207,15 +183,14 @@ socket timeouts, response/page caps and nominal 45-second elapsed budgets.
 Installation discovery retains its older before-page checks; repository discovery
 additionally checks after the final response and complete application classification.
 These cannot interrupt blocking I/O or establish hard execution deadlines.
-Metadata, bindings and protected tokens
-persist independently across restart; they have no joint atomic commit or automatic
-crash reconciliation. In-flight attempts, replay results and CSRF are process-local
+Metadata and binding commit together. Protected tokens persist separately; there
+is no joint database/vault atomic commit or automatic crash reconciliation. In-flight attempts, replay results and CSRF are process-local
 and provide no restart/multi-worker continuity. Stronger timing, durable coordination
 or automatic recovery needs separately authorized work.
 
 GitHub HTTP/translation and protected storage live in infrastructure. Narrow
 ports and registration policy live with services; FastAPI composes request-owned
-SQLite and translates transport. No generic OAuth, identity or credential framework
+PostgreSQL capabilities and translates transport. No generic OAuth, identity or credential framework
 is introduced. HTTP calls use fixed HTTPS hosts, no redirects, bounded response
 size/time, paginated installations and explicit rate-limit backoff. Candidate
 owners come only from accessible installations for the verified App; foreign or
@@ -229,7 +204,7 @@ documents observation/Save operations and lossless external-ID transport.
 
 Run the [full existing verification contract](__ai__.md#verification-contract).
 Automated tests use deterministic provider/clock fixtures, test-owned credential
-stores and real temporary SQLite/API integration. They cover device errors,
+stores and real disposable PostgreSQL/API integration. They cover device errors,
 interval/expiry/cancellation, discovery pagination, identity consistency, forged
 or expired candidates, duplicate/reconnection policy, partial writes/unknown
 acknowledgements, rotation races, protected endpoint security and existing Project
@@ -242,7 +217,7 @@ database and unique test-owned vault entries, clean up those entries, and restor
 the ordinary preview. It is not live GitHub authorization evidence. Production
 code provides no fake-success mode. No CI or installer proof is claimed.
 
-### Native Windows fixture observations
+### Earlier native Windows fixture observations
 
 The screenshots below were captured from the real Tauri/WebView2 window at
 1280 by 800 content size. Its title explicitly identifies a **SYNTHETIC GitHub
