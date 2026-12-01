@@ -18,9 +18,12 @@ Follow the [Docker operator guide](docs/development/docker.md) and
 [OpenBao guide](docs/development/openbao.md) for local db, migrate, backend and
 openbao. Backend publication remains 127.0.0.1:8000. The
 [Caddy LAN candidate](docs/development/caddy.md) adds certificate-authenticated,
-health-only HTTPS; **LAN activation awaits concrete host configuration and actual
-second-machine acceptance**. Craig approved a separate ingress bridge after
-internal-only networking proved unable to publish ports on Docker Engine 29.
+health-only HTTPS. Owner-applied host configuration and a real Windows client
+have passed health, route, direct-port, revocation and Caddy restart checks.
+**Distributed acceptance remains incomplete**; see the
+[remaining gates](docs/development/caddy-pass4-verification.md#remaining-operational-acceptance).
+Craig approved a separate ingress bridge after internal-only networking proved
+unable to publish ports on Docker Engine 29. Machine bindings and PKI stay private.
 The native desktop uses that same backend. OpenBao is persistent single-node Raft,
 manual Shamir unseal and internal verified TLS, without high availability.
 

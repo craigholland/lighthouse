@@ -89,9 +89,12 @@ GET /health/live and GET /health/ready, stripping caller headers. Uvicorn does n
 trust forwarding headers. Machine transport certificates confer no Agent or Role
 identity. Native UI/CSRF/CSP and loopback backend publication remain unchanged.
 On Engine 29, internal-only Caddy cannot publish a host listener. The Owner
-approved a separate Caddy-only ingress bridge. Concrete host/address/source scope
-and second-machine acceptance remain pending. Distributed readiness is not established by these
-disposable Linux/PG/vault/Caddy test facilities.
+approved a separate Caddy-only ingress bridge. The approved private host/client
+binding now has physical Windows-client health, route, direct-port, revocation
+and Caddy restart evidence. That does not complete distributed or Owner-vault
+acceptance; see the [current gates](../development/caddy-pass4-verification.md).
+Machine settings and PKI remain outside tracked files. Disposable Linux/PG/vault
+tests and the Owner's ordinary desktop preview remain distinct environments.
 
 ## Verification
 

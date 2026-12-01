@@ -4,8 +4,10 @@
 
 Pass 4 supplies the standard Caddy image/configuration, restricted health proxy,
 manual PKI procedures and disposable integration tests. **It is not yet an
-accepted distributed deployment.** No real machine certificates have been issued,
-host networking changed or second-machine acceptance completed.
+accepted distributed deployment.** The Owner has applied the approved host setup,
+issued separate server/client CAs and enrolled one real Windows client. Physical
+health, route, direct-port, missing-certificate and revocation/Caddy-restart checks
+are recorded in the [acceptance evidence](caddy-pass4-verification.md).
 
 There is a verified conflict in the requested topology: on Docker Engine 29,
 publishing a container attached only to an `internal: true` network creates no
@@ -18,17 +20,23 @@ joined only by Caddy, in addition to its internal `proxy` network. Backend retai
 `proxy/database/secrets/outbound`; Caddy would still have no database, vault or
 backend-outbound membership. An ordinary ingress bridge also supplies routing
 capability: it is not an enforced no-egress network. This exception is implemented
-in Compose. Do not use host networking, wildcard binds,
-portproxy, firewall/iptables changes or by making the storage networks external.
+in Compose. Do not use host networking, wildcard binds, portproxy,
+container-driven firewall/iptables workarounds or external storage networks to
+repair the Docker topology. Owner-approved manual host firewall setup is separate.
 
-Further gates: Owner selects the KEVEN LAN IPv4 address, DNS name, HTTPS port
-and permitted source IPs; Owner applies/reviews host networking
-and firewall changes; actual remote acceptance, native desktop regression and
-host/WSL restart recovery are recorded. None is implied by merging this code.
-The selected second machine is **DESKTOP-J7TMJP7, Windows 10**. The Owner explicitly
-deferred address/hostname/source-scope discussion; no LAN activation is authorized
-by the topology decision alone. Final Owner OpenBao initialization remains
-separately gated by reviewed Shamir
+The Owner selected the explicit server IPv4, private DNS name, TCP port and one
+permitted client IPv4, then applied Private-profile Windows/Hyper-V rules and WSL
+mirrored networking. The addresses remain DHCP assignments: the Starlink router
+does not supply reservations. Check both actual addresses before each start/test;
+stop and obtain a reviewed binding/firewall/hosts update if either changes. No
+address discovery, wildcard fallback or router change is authorized. Bindings,
+certificate material and operator receipts remain outside Git.
+
+Remaining physical invalid-client coverage, actual unauthorized-source firewall enforcement and
+host/WSL restart recovery still have explicit evidence gates. A phone-side browser
+permission error is not firewall evidence. The Windows native regression and
+disposable storage tests are distinct from final Owner activation. Final Owner
+OpenBao initialization remains separately gated by reviewed Shamir
 threshold/custody approval; see [OpenBao](openbao.md).
 
 ## Image, process and network boundaries
@@ -48,7 +56,7 @@ revocation, route/log, network and native regression evidence.
 
 | Service | Networks | Host publication |
 | --- | --- | --- |
-| Caddy | `proxy` (internal), `ingress` (ordinary bridge) | One explicit Owner-selected private address/TCP port; live target pending |
+| Caddy | `proxy` (internal), `ingress` (ordinary bridge) | One explicit private address/TCP port from the approved external binding |
 | Backend | `proxy`, `database`, `secrets`, `outbound` | `127.0.0.1:8000` only |
 | Migrate | `database` | None |
 | PostgreSQL | `database`, internal | None |
@@ -103,7 +111,12 @@ and a client issuing CA for individually enrolled machines. Never trust a public
 client CA or reuse the OpenBao issuer as client identity authority. CA signing
 keys stay encrypted/offline under Owner custody, outside containers, images,
 Git, logs and application storage. Back them up separately with protected custody.
-Only public CA certificates are distributed. No PKI API/automatic enrollment exists.
+Only public CA certificates are distributed. The accepted Windows enrollment
+uses purpose-constrained public server/client roots in CurrentUser, not
+LocalMachine. Normal `certreq -accept -user` associates the signed leaf with its
+existing nonexportable CNG key; the issuer must be trusted for normal acceptance.
+Never force acceptance of an untrusted issuer or export the key for a tool.
+No PKI API/automatic enrollment exists.
 
 The client CA must have critical CA basicConstraints and keyCertSign/cRLSign.
 Client leaves must be CA:false, digitalSignature, clientAuth, current/finite
@@ -269,7 +282,10 @@ Copy [.env.example](../../.env.example) privately. Required new fields are the
 versioned Caddy image, explicit private bind address, approved LAN name/port,
 server cert/key paths, public client-CA path and stable public leaf directory.
 Blank address/name are intentional: there is no wildcard/default LAN binding.
-Use a static/reserved approved address; no automatic address discovery or fallback.
+Use the Owner-approved addressing policy. This host retains DHCP because the
+router lacks reservations. Manually verify server and client addresses before
+starting; changed assignments require a reviewed update to all corresponding
+bindings, firewall scopes and client name mappings. No automatic discovery or fallback.
 The internal upstream defaults to `backend:8000` only.
 
 ```sh
@@ -288,14 +304,11 @@ inspect `docker port`, the actual Engine listener and actual LAN accessibility.
 Only Caddy may have the new LAN publication. A localhost/container success is not
 remote evidence. Keep backend 127.0.0.1:8000 and DB/Bao unpublished.
 
-KEVEN was observed with Windows 11 Pro build 26200, WSL2 Ubuntu 22.04 NAT,
-Docker Engine 29.0.0/Compose 2.40.3 and a **Public** Wi-Fi profile. The observed
-address is not an approved deployment target. In WSL NAT, binding a Windows LAN
-address from inside the Engine is not sufficient to establish a Windows listener.
-Owner must choose/review a supported exposure arrangement; mirrored networking
-is a possible host-level proposal requiring separate approval, compatibility
-testing and WSL restart. It is not applied by this repository. No `netsh portproxy`,
-adapter/profile change, `.wslconfig`, router or firewall mutation is automated.
+The accepted host setup uses Windows 11 Pro build 26200, WSL2 Ubuntu 22.04 mirrored
+networking, Docker Engine 29.0.0/Compose 2.40.3 and a **Private** home Wi-Fi profile.
+The Owner applied reviewed private host instructions, preserving existing WSL
+resource settings and the prior configuration for rollback. The repository does
+not apply these changes. No `netsh portproxy`, router change or startup task is used.
 
 For an approved **Private** interface, the Owner's narrowly scoped rule should
 allow inbound TCP to the chosen local IPv4/8443 only from the approved client
@@ -317,7 +330,7 @@ Get-NetFirewallRule -Name 'Lighthouse-LAN-mTLS' | Get-NetFirewallAddressFilter
 ```
 
 For a separately approved mirrored WSL configuration, review effective Hyper-V
-firewall state too; Windows Firewall alone may not suffice. A scoped proposal is:
+firewall state too; Windows Firewall alone may not suffice. A scoped allow rule is:
 
 ```powershell
 Get-NetFirewallHyperVVMSetting -Name '{40E0AC32-46A5-438A-A0B2-2B479E8F2E90}'
@@ -329,17 +342,30 @@ New-NetFirewallHyperVRule -Name 'Lighthouse-LAN-mTLS' -DisplayName 'Lighthouse L
 Get-NetFirewallHyperVRule -Name 'Lighthouse-LAN-mTLS' | Format-List
 ```
 
-Owner verifies effective profiles/rules and an unauthorized-source rejection.
-Rollback removes only the specifically created rules by their exact names, and
-stops Caddy; do not change default firewall actions or disable the firewall.
-After checking the selected rules are the ones created for this deployment:
+An allow rule alone does not narrow an existing Hyper-V default Allow policy.
+On the accepted host the Owner retained those global defaults and added priority-0
+blocks scoped to the selected IPv4/TCP port: the complement of the permitted IPv4
+source, and all non-Private profiles. The server has no IPv6 publication. Review
+the effective rule priorities and actual packets; host loopback exemptions are
+not an unauthorized physical-client test. Do not broaden defaults or disable a
+firewall to obtain connectivity.
+
+Owner verifies effective profiles/rules and an actual unauthorized-source rejection.
+For rollback, stop Caddy first. Follow the privately reviewed host rollback to
+restore the saved WSL configuration before removing its compensating port blocks;
+restore the previous profile only when the original interface/network still match.
+Remove only the deployment's verified rules by exact name. After those checks,
+the rule-removal portion is:
 
 ```powershell
 Remove-NetFirewallRule -Name 'Lighthouse-LAN-mTLS'
 Remove-NetFirewallHyperVRule -Name 'Lighthouse-LAN-mTLS'
+Remove-NetFirewallHyperVRule -Name 'Lighthouse-LAN-mTLS-BlockOtherSources'
+Remove-NetFirewallHyperVRule -Name 'Lighthouse-LAN-mTLS-BlockNonPrivate'
 ```
 
-These are unapplied templates until actual target/profile/source review.
+These are templates, not authorization to change another host. The accepted
+host's exact values, prior state, applied rules and rollback remain private.
 
 ## Logging, restart and recovery
 

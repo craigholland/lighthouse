@@ -9,9 +9,10 @@ use restricted OpenBao; sealed/unavailable vaults leave metadata/DB readiness us
 The [Pass 4 Caddy candidate](caddy.md) adds a fifth service with a health-only
 mTLS listener, private file-based PKI and public leaf allowlist. **Read that guide
 before running the full stack:** Craig approved a separate ingress bridge after
-the internal-only Caddy shape could not publish ingress on Engine 29. Concrete
-host/address/source scope and second-machine acceptance remain pending; no LAN
-activation is claimed.
+the internal-only Caddy shape could not publish ingress on Engine 29. The approved
+private binding now has physical Windows-client health/route/direct-port,
+revocation and Caddy restart evidence. Distributed and final Owner activation
+remain incomplete; see the [current gates](caddy-pass4-verification.md).
 The new private configuration fields are required even when resolving Compose
 for another service. Native backend publication remains 127.0.0.1:8000.
 
@@ -157,10 +158,11 @@ Backend port publication is only `127.0.0.1:8000`. It explicitly binds 0.0.0.0:8
 **inside** its container; native CLI remains 127.0.0.1 by default. PostgreSQL has no
 host publication, only internal Docker DNS `db`. Migration and database share an
 internal network. Backend also has an outbound bridge for normal host publication
-and provider egress. The separate Caddy candidate requests one explicit private
-LAN HTTPS publication through its separate approved ingress bridge. Actual LAN
-activation awaits [host gates](caddy.md#deployment-status-and-owner-gates). Agents and
-desktop use application interfaces, never database credentials/connections.
+and provider egress. The separate Caddy candidate uses one explicit private
+LAN HTTPS publication through its approved ingress bridge and external Owner
+binding. [Operational gates](caddy.md#deployment-status-and-owner-gates) still apply.
+The desktop uses application interfaces, never direct database connections.
+Agent interfaces remain unimplemented.
 
 GET `/health/live` reports process responsiveness without database/provider/vault
 access. GET `/health/ready` checks PostgreSQL 17 plus exact Alembic head in a short
@@ -247,7 +249,8 @@ alone is not deployment proof. Use isolated project/volume/data and fake provide
 fixtures where appropriate; never seed the Owner database or use real protected
 credentials in tests. OpenBao is implemented; Owner initialization/live acceptance
 remain pending. [Pass 4 evidence](caddy-pass4-verification.md) distinguishes the
-tested health proxy from missing concrete host configuration/distributed acceptance.
+isolated proxy/storage tests from physical-client results and remaining distributed
+acceptance. Machine bindings and PKI are not committed with this guide.
 
 References: [Compose secrets](https://docs.docker.com/reference/compose-file/container-spec/#secrets),
 [Compose merge rules](https://docs.docker.com/reference/compose-file/merge/),

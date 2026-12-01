@@ -12,14 +12,16 @@ Craig approved a **separate Caddy ingress bridge** on 2026-11-30 after actual
 Engine 29 internal-only publication failed. Compose now retains the internal
 backend/Caddy proxy network and adds Caddy-only ingress. This is an explicit
 exception to the original internal-only membership, not an enforced egress deny.
-Craig selected **DESKTOP-J7TMJP7 / Windows 10**, and explicitly deferred discussion
-of LAN addresses/hostnames and source-IP/CIDR scope. Host changes were not made.
+Craig selected a real Windows 10 client, then approved the concrete private
+server/client binding and manual host changes. The original isolated results and
+subsequent physical acceptance are distinguished below; machine configuration,
+certificate files/fingerprints and operator receipts remain private.
 
 **Status: implementation candidate, distributed acceptance incomplete.** The PR
 records the exact final checked/reviewed SHA and full modified-file inventory.
 This document does not embed its own commit hash or claim a self-verifying receipt.
 
-## Environment and commands
+## Initial isolated environment and commands
 
 KEVEN: Windows 11 Pro build 26200, WSL2 Ubuntu 22.04 in NAT mode, Docker Engine
 29.0.0, Compose 2.40.3. Wi-Fi was Public; no profile/address/firewall/WSL/router,
@@ -149,19 +151,61 @@ DB readiness stayed 200 while `/health/credentials` returned 503. Manual
 shares 1/2/3 were required again; protected-pair readback then succeeded. No
 persistent volume was destroyed, database reset or vault reinitialized.
 
+## Physical acceptance on 2026-12-01
+
+The Owner applied the reviewed Private-profile Windows/Hyper-V rules and WSL
+mirrored mode, preserving existing resource settings and rollback state. The
+original Hyper-V global defaults remain unchanged. Additional port-scoped blocks
+exclude other IPv4 sources and non-Private profiles. Addresses remain DHCP under
+the approved manual-check policy; no reservation, static assignment, router
+change, portproxy or autostart task was introduced.
+
+The Owner issued separate purpose-constrained server/client CAs using encrypted
+RSA-3072 signing keys outside Docker. Public roots and the client leaf were
+returned by copy/paste; the Windows client key remained nonexportable in its
+CurrentUser CNG provider. Normal certificate acceptance, matching-key signature
+verification and nonexport policy checks succeeded. Encrypted CA-key copies were
+byte-verified in protected Windows custody outside the WSL VHD; this is still the
+same physical host, not an off-machine disaster backup.
+
+The same isolated Compose project/data/images were used with the approved LAN
+binding and actual Owner PKI. Its backend stayed on test-only loopback 8001 to
+preserve the ordinary preview on 8000. This exception is not a change to the
+production 8000 contract. The verification vault is currently sealed; process/DB
+health succeeds while credential readiness is unavailable. This is not the final
+Owner vault or a live GitHub credential acceptance run.
+
+| Physical check | Result and evidence boundary |
+| --- | --- |
+| Valid Windows client | Normal server trust/name checks and an explicitly selected real client certificate succeeded over TLS 1.2; both bare health GETs returned 200/no-store. Independent Caddy records matched the actual permitted source and full client-leaf fingerprint. |
+| Restricted requests | Credentials, Projects API, queried health, POST health and HEAD health returned 404/no-store. Caddy recorded five `[rejected]` paths without raw target/headers; all seven initial records matched the same client. Remaining named routes are covered by actual isolated proxy tests, not yet an exhaustive physical route matrix. |
+| Direct ports | The real client reached only Caddy's selected port; backend 8000, test backend 8001, PostgreSQL 5432 and Bao 8200/8201 were unreachable under bounded TCP probes. |
+| Missing client certificate | An empty manual certificate collection produced `WebException: SecureChannelFailure`, with no HTTP response, timeout or reported trust failure. No Caddy HTTP access record was admitted. The prior valid-client result and unchanged deployment corroborate rejection; INFO logs do not expose a specific TLS alert/rejection trace. |
+| Untrusted physical-client attempt | A temporary self-signed clientAuth candidate failed with SecureChannelFailure before HTTP. The Owner reported exact certificate/key cleanup and unchanged CurrentUser Root. The real certificate reached both health GETs before and after; four independent Caddy records matched only that permitted real identity. Schannel may withhold an unacceptable issuer, so this does not independently isolate Caddy's CA-validation failure. |
+| Real-leaf revocation | The one real public client leaf was moved outside the stable mounted allowlist directory. Validation and forced reload succeeded without restarting Caddy. The same pinned certificate then failed a fresh client connection with SecureChannelFailure; no HTTP was admitted during revocation. |
+| Restoration and Caddy restart | The same public leaf was restored, validated and force-reloaded; Caddy was restarted. The client then reached both health GETs with 200/no-store. Independent records matched its source/fingerprint and new TLS 1.2 handshakes; the backend's start time was unchanged. This proves restoration, not issuance of a replacement certificate. |
+| WSL restart | WSL stopped completely, then the same stack recovered with the existing configuration, images and volumes. Three synthetic table row-count/UUID digests matched; prior access-log records remained. Mirrored mode, the WSL configuration hash and server IPv4 were unchanged. Local process/DB health returned 200, credential readiness 503 with the existing initialized vault still sealed, and ordinary preview metadata remained 200. The physical client then reached both health GETs with 200/no-store; two server records independently matched its permitted source/fingerprint and fresh TLS 1.2 handshakes. This does not prove final Owner vault recovery or a Windows reboot. |
+| Reverse network isolation after restart | PostgreSQL and Bao each reached the backend on their existing network as a TCP/tool positive control, then failed TCP to both Caddy's proxy and ingress addresses. No extra tools were installed. The earlier actual Caddy-to-storage rejection remains separately recorded. |
+| Log privacy | Initial seven and post-restart two records contained the intended safe paths/fingerprint; raw request headers/target/Host/full TLS and response headers were absent. No successful session resumption was observed. |
+| Other-source firewall test | A phone on a different home-LAN IPv4 initially encountered `ERR_LOCAL_NETWORK_PERMISSION_MISSING`; subsequent Chrome and Samsung Internet attempts also failed, with Chrome showing `ERR_CONNECTION_ABORTED`. Screenshots show Wi-Fi active and airplane mode on. The failures do not identify the host firewall as the rejection layer, so firewall-specific acceptance remains inconclusive. |
+
+The real revocation run had one enrolled physical client. Separate-client
+continuity, replacement leaves, expired/wrong-usage and independently untrusted
+chains were verified against actual Caddy in the isolated suite; they were not
+all independently reproduced by the physical Windows client. Do not merge these
+different evidence levels into a claim that every live acceptance case passed.
+
 ## Remaining operational acceptance
 
 The following are **not performed and not implied by this PR**:
 
-- Final approved KEVEN LAN name/address, port and DESKTOP-J7TMJP7 source-IP scope.
-- Owner-applied Windows/Hyper-V firewall, any necessary WSL exposure changes and
-  actual allowed-source/unauthorized-source verification. Current WSL is NAT.
-- Real Owner server/client CA custody and actual Windows-10 client-side key/CSR
-  enrollment. Test CAs/central synthetic keys are not live credentials.
-- Actual second-machine positive/negative mTLS, leaf revocation/replacement,
-  exact routes and rejection of direct backend/PG/Bao access.
-- Actual Windows-host/WSL restart with retained final custody, manual vault
-  unseal, desktop recovery and repeated second-machine checks.
+- Actual unauthorized-source firewall verification that identifies the rejection
+  layer; phone permission errors and generic connection failures do not do so.
+- Remaining physical invalid-certificate/route cases and separate-client
+  continuity, with the isolated-suite evidence clearly identified as such.
+- Full Windows reboot, final Owner custody/manual vault unseal and desktop
+  credential recovery remain distinct from the tested WSL/sealed-vault health
+  recovery and physical client reconnection.
 - Final Owner OpenBao initialization/custody acceptance and live GitHub regression
   against that deployment. Synthetic provider/security tests prove no live grant.
 

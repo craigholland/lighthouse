@@ -59,10 +59,11 @@ One backend process/worker and loopback operation; process-local attempts/recove
 No hard provider cancellation or database/vault atomicity. Local Compose is
 implemented, including GitHub-specific OpenBao retention. Sealed/unavailable vaults
 leave metadata usable. The health-only mTLS Caddy candidate is implemented for
-internal/loopback testing. The Owner approved a separate ingress bridge because
-Engine 29 cannot publish an internal-only container. Concrete host/address/source
-scope and second-machine acceptance remain pending. Machine certificates do not
-establish Agent identity or messaging.
+internal/loopback and Owner-approved physical-client testing. The Owner approved a
+separate ingress bridge because Engine 29 cannot publish an internal-only container.
+Private host configuration and physical health/route/direct-port/revocation/Caddy
+restart evidence are recorded; distributed acceptance remains incomplete. Machine
+certificates do not establish Agent identity or messaging.
 Existing live results do not prove the new PostgreSQL deployment or future passes.
 
 ## Cross-Folder Contracts

@@ -123,8 +123,10 @@ transaction, distributed idempotency, agent authentication, registry, messaging 
 automatic handoffs. Local Docker/Compose and centralized protected retention are
 implemented; sealed vaults leave metadata/database readiness usable. Distributed
 readiness remains gated: Caddy uses its internal proxy plus the Owner-approved
-separate ingress bridge; concrete host/address/source scope and second-machine
-acceptance are pending. No remote metadata/credential API or machine-to-Agent identity mapping.
+separate ingress bridge. The approved external host/client binding has physical
+health/route/direct-port/revocation and Caddy restart evidence, with remaining
+[acceptance gates](../../docs/development/caddy-pass4-verification.md). No remote
+metadata/credential API or machine-to-Agent identity mapping.
 See [Caddy operations](../../docs/development/caddy.md). No legacy data migration is provided.
 Unmerged implementation is not authority to replace the Owner's live app/data.
 

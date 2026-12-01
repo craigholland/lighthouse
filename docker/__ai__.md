@@ -41,7 +41,8 @@ native Tauri, separate private bootstrap files and named DB/Raft/audit storage.
 - Caddy/backend alone join the dedicated internal proxy network. Caddy alone also
   joins an ordinary ingress bridge (Owner-approved exception: Engine 29 does not
   publish internal-only containers). Caddy has no storage/backend-outbound membership. No
-  host firewall/profile/WSL/router mutations. Native backend publication stays
+  container-driven host firewall/profile/WSL/router mutations. Owner-approved
+  manual host setup is separate from deployment. Native backend publication stays
   127.0.0.1:8000; machine certificates grant no application identities.
 
 ## Allowed Dependencies
@@ -72,9 +73,10 @@ defines configuration, permissions, image updates and operational commands.
 ## Known Gaps / Future-State Notes
 
 OpenBao is implemented with manual Shamir custody and restricted AppRole/TLS.
-Owner initialization/live acceptance require explicit custody approval. Live LAN
-ingress awaits concrete Owner host/address/source scope and second-machine acceptance;
-see [Caddy operations](../docs/development/caddy.md). No Windows/WSL autostart or
+Owner initialization/live acceptance require explicit custody approval. The private
+Owner-approved LAN binding has partial physical-client acceptance; remaining gates
+are recorded in [Caddy evidence](../docs/development/caddy-pass4-verification.md).
+See [Caddy operations](../docs/development/caddy.md). No Windows/WSL autostart or
 legacy data migration. No Agent authentication or communication is implemented.
 
 ## Cross-Folder Contracts
