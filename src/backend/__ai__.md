@@ -8,8 +8,8 @@ PR; follow the [verification contract](../../docs/development/__ai__.md#verifica
 ## Scope
 
 `src/backend/`: native domain, application models/contracts/services, API composition,
-PostgreSQL infrastructure, GitHub provider and Windows credential adapter. SQLite
-implementations remain only for direct legacy tests pending Pass 3 retirement.
+PostgreSQL infrastructure, GitHub provider and GitHub-specific OpenBao adapter.
+Legacy persistence and platform credential implementations are retired.
 
 ## Purpose
 
@@ -41,8 +41,8 @@ authorization freshness and safe uncertain-outcome recovery.
   association is permanent; normal updates only replace name/description.
 - Preserve local Host/Origin/session-CSRF, bounded JSON, no-store and curated errors.
   Tokens never enter SQL/public models/frontend/logs. Real protected credentials
-  are never accessed by automated tests. Public App config and stable credential
-  namespace are externally configured, separately from DSN/password.
+  are never accessed by automated tests. Public App config and protected AppRole/TLS
+  files are externally configured, separately from DSN/password.
 
 ## Allowed Dependencies
 
@@ -51,8 +51,9 @@ SQLAlchemy 2.1.9, Alembic 1.20.1, Psycopg/binary 3.3.9; HTTPX2 2.16.2 for tests.
 Root pyproject/locks own the resolution. requirements-runtime.lock is the exact
 20-package Linux production closure; requirements-dev.lock adds the same approved
 test packages and Windows tzdata, with no independently resolved versions. No manager/build framework is introduced.
-Domain imports none of these libraries. Native Windows keeps Credential Manager;
-Linux verification injects test-only stores. No OpenBao implementation yet.
+Domain imports none of these libraries. The OpenBao adapter uses standard-library
+verified HTTPS; no new runtime dependency. Native and container composition use
+the same adapter, with test-owned fakes and actual disposable TLS vault tests.
 
 ## Public API / Key Exports
 
@@ -75,7 +76,7 @@ Linux verification injects test-only stores. No OpenBao implementation yet.
 - Infrastructure `RuntimeSettings.from_environment()` centralizes explicit
   configuration. Native database URL or structured target/password-file input,
   safe representations/errors, loopback bind default and bounded file reads.
-- `api.project_api.create_app(database_url=None, *, settings=None, credential_namespace=None, ...)`
+- `api.project_api.create_app(database_url=None, *, settings=None, ...)`
   creates lazy database configuration and explicit workflow wiring. Sync requests
   create/use/close Sessions on their worker; lifespan disposes the engine.
 - GET `/api/projects`, `/api/projects/{uid}`, `/api/repo-accounts`,
@@ -85,6 +86,9 @@ Linux verification injects test-only stores. No OpenBao implementation yet.
   [authorization](../../docs/development/github-authorization.md#local-api-and-state-ownership)
   and [registration](../../docs/development/repository-registration.md#protected-http-contract) guides.
   No general update/delete HTTP API, manual identity bypass or new permission scopes.
+- GET `/health/credentials` is separately probed, sanitized authenticated-store readiness,
+  not GitHub authorization. Probes run after admitted synchronous route validation
+  and before database access; status/cancel/metadata remain local.
 - GET `/health/live` is process-only; `/health/ready` checks PostgreSQL 17/exact
   Alembic head in a readonly scope. Both are no-store and expose no internal errors;
   neither establishes GitHub credential readiness.
@@ -105,8 +109,7 @@ Linux verification injects test-only stores. No OpenBao implementation yet.
 | `infrastructure/database/models/` | Infrastructure-only declarative records. |
 | `infrastructure/database/repositories/` | PostgreSQL SQL/mapping/constraint translation, no autonomous commits. |
 | `infrastructure/database/sqlalchemy/` | Base/naming, lazy engine, Sessions and concrete transactions. |
-| `infrastructure/adapters/github/` | Existing provider and Windows protected-store implementations. |
-| `infrastructure/database/*_db.py`, schema/upgrade modules and adapters/sqlite | Retained legacy source; not runtime wiring. |
+| `infrastructure/adapters/github/` | GitHub provider and narrow OpenBao KV-v2/AppRole protected store, bounded private HTTPS helper. |
 | `../../migrations/` | Alembic schema history and explicit external configuration. |
 
 ## Known Gaps / Future-State Notes
@@ -114,9 +117,9 @@ Linux verification injects test-only stores. No OpenBao implementation yet.
 Single owner, one backend process/worker, loopback API. Process-local attempts,
 CSRF/recovery and soft provider timing bounds remain. No joint database/vault
 transaction, distributed idempotency, agent authentication, registry, messaging or
-automatic handoffs. Local Docker/Compose is implemented; Linux protected credential
-operations fail explicitly while metadata stays available. OpenBao/SQLite source
-retirement is Pass 3; distributed readiness Pass 4. No data migration from SQLite.
+automatic handoffs. Local Docker/Compose and centralized protected retention are
+implemented; sealed vaults leave metadata/database readiness usable. Distributed
+readiness remains Pass 4. No legacy data migration is provided.
 Unmerged implementation is not authority to replace the Owner's live app/data.
 
 ## Cross-Folder Contracts
@@ -132,5 +135,5 @@ own schema, not UI reads or service construction.
 Use [development verification](../../docs/development/__ai__.md#verification-contract).
 Actual disposable PostgreSQL tests prove storage/API/transaction behavior; provider
 and credential fixtures assert no checked-out database connection during I/O.
-Retained SQLite tests establish only legacy behavior. Record Windows and actual
+Actual TLS OpenBao tests establish retention/policy/renewal and PG workflow separation. Record Windows and actual
 Linux separately; synthetic native connectivity is not live GitHub acceptance.

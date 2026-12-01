@@ -7,4 +7,5 @@ COPY pyproject.toml alembic.ini ./
 COPY migrations ./migrations
 COPY src/backend ./src/backend
 COPY tests ./tests
+COPY docker/openbao ./docker/openbao
 CMD ["python", "-W", "error::ResourceWarning", "-m", "tests.verify_linux"]

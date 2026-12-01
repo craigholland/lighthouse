@@ -1,4 +1,4 @@
-"""Create isolated PostgreSQL databases through Alembic, never SQLite stand-ins."""
+"""Create isolated PostgreSQL databases through Alembic on the actual runtime engine."""
 
 from contextlib import contextmanager
 import os

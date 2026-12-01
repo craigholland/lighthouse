@@ -104,7 +104,7 @@ directories. Provision PostgreSQL with Alembic and start Python separately using
 LIGHTHOUSE_DATABASE_URL configuration, then
 `npm run tauri -- dev`. Alternatively start the [Compose API](docker.md), then
 the same native Tauri command. Use one backend on port 8000. Linux metadata is
-functional while protected GitHub operations report unavailable until Pass 3.
+functional while a sealed/unavailable OpenBao vault disables protected operations.
 Stop the chosen runtime when done. No sidecar, installer or Windows startup task
 is introduced.
 

@@ -88,7 +88,7 @@ Use the [existing verification commands](__ai__.md#verification-contract).
 Current tests use test-owned repositories plus actual PostgreSQL/API integration
 for identity, uniqueness, read-only behavior, failed storage, Session lifetime and
 concurrency. Frontend tests retain exact large IDs, label fallback, navigation,
-cancellation/retry and form guards. Direct SQLite tests remain legacy-only.
+cancellation/retry and form guards. Legacy direct tests are retired; real PG coverage remains.
 
 
 

@@ -82,8 +82,8 @@ also covers RepoAccount and AuthorizationBinding. Domain fields remain unchanged
 
 ## Explicit database upgrade
 
-Follow [PostgreSQL provisioning](postgresql.md#provisioning), not the retained
-legacy SQLite upgrade module. Alembic alone owns reviewed evolution. No startup
+Follow [PostgreSQL provisioning](postgresql.md#provisioning); the legacy upgrade
+module has been removed. Alembic alone owns reviewed evolution. No startup
 DDL, SQLite fallback or SQLite data migration is provided. Do not repurpose the
 Owner's existing data/credentials for automated verification.
 
@@ -103,7 +103,7 @@ Run the full [verification contract](__ai__.md#verification-contract). Focused
 actual PostgreSQL tests cover UUID/BIGINT, strict identities, immutable association,
 duplicates/FKs, read-only enforcement, commit/rollback, cleanup and concurrency.
 Alembic tests cover fresh provision, repeat upgrade, downgrade and transactional
-migration failure. Direct SQLite tests remain legacy-only. No live database replacement,
+migration failure. Legacy direct tests are retired; real PG coverage remains. No live database replacement,
 
 
 GitHub repository requests or protected credential operations belong to these checks.

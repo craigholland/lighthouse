@@ -38,7 +38,7 @@ class ProjectRegistrationRequest(ProjectUpdate):
         return value
 
 
-def configure_project_registration(app: FastAPI, database: Database, *, discovery: RepositoryDiscoveryService, registration: ProjectRegistrationService) -> None:
+def configure_project_registration(app: FastAPI, database: Database, *, discovery: RepositoryDiscoveryService, registration: ProjectRegistrationService, credential_probe=None) -> None:
     """Attach routes behind the shared method-aware Origin/CSRF/body boundary.
 
     Args:
@@ -46,6 +46,7 @@ def configure_project_registration(app: FastAPI, database: Database, *, discover
         database: Explicit PostgreSQL factory, never provisioned on requests.
         discovery: Explicit reusable authorized repository observer.
         registration: Explicit fresh-eligibility registration workflow.
+        credential_probe: Optional bounded readiness refresh before opening storage.
 
     Each synchronous workflow owns its worker-local Session. Services explicitly
     close preliminary reads before provider/store work, then join final writes.
@@ -57,6 +58,8 @@ def configure_project_registration(app: FastAPI, database: Database, *, discover
         success from a matching repository row or automatically repeat the write.
         """
         try:
+            if credential_probe:
+                credential_probe()
             with database.open() as scope:
                 accounts = RepoAccountService(scope.accounts, scope.transactions)
                 projects = ProjectService(scope.projects, scope.transactions)

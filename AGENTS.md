@@ -17,9 +17,8 @@ limits in the [verification contract](docs/development/__ai__.md#verification-co
   services/models; SQLAlchemy records/repositories in infrastructure. Use absolute
   `src.backend` imports and meaningful Google-style production docstrings.
 - PostgreSQL 17 is the sole runtime store: `lighthousedb.public`, SQLAlchemy 2.x,
-  Psycopg 3, Alembic. No SQLite fallback or database-selection switch. Retained
-  SQLite source/direct legacy tests await Pass 3 retirement; do not use them in
-  active API composition. Alembic alone creates/evolves schemas, never startup.
+  Psycopg 3, Alembic. No alternate store or database-selection switch. Alembic
+  alone creates/evolves schemas, never startup. Legacy persistence is retired.
 - Services own short explicit transaction scopes; infrastructure owns Session,
   commit/rollback and cleanup. Shared repositories never commit independently.
   End reads before external I/O and revalidate in a fresh final scope. Preserve
@@ -30,8 +29,9 @@ limits in the [verification contract](docs/development/__ai__.md#verification-co
   permanent Project repository/owner association. Ordinary Project updates change
   only name/description. No extra entity tables without approved requirements.
 - Keep credentials, URLs with passwords and machine configuration outside Git,
-  logs, examples and fixtures. Windows protected-store namespaces are explicit,
-  stable and independent of DSN changes. Never inspect real protected credentials
+  logs, examples and fixtures. OpenBao retains GitHub pairs behind the
+  unchanged CredentialStore Protocol. Manual Shamir unseal and least-privilege
+  AppRole/TLS are mandatory; no plaintext or platform-store fallback. Never inspect real protected credentials
   in automated tests. Keep the Lighthouse integration App separate from agent Apps.
 - Preserve Host/Origin/session-CSRF, bounded JSON, no-store, finite attempts,
   refresh claims and exact external IDs. Metadata GETs stay read-only; protected
@@ -39,8 +39,8 @@ limits in the [verification contract](docs/development/__ai__.md#verification-co
   connection health. Each live authorization/installation change and Project Save
   requires Owner authority; synthetic results are not live proof.
 - One backend process/worker and loopback UI/API remain the current deployment
-  limit. Local Compose uses db/migrate/backend with private file secrets, separate
-  migration/runtime roles and loopback-only API publication. Follow the
-  [Docker guide](docs/development/docker.md). OpenBao/SQLite source retirement is
-  Pass 3; distributed authentication/deployment Pass 4. Agents, messaging and
+  limit. Local Compose uses db/migrate/backend/openbao with private file secrets, separate
+  database/secrets/outbound networks and loopback-only API publication. Follow the
+  [Docker guide](docs/development/docker.md) and [vault guide](docs/development/openbao.md).
+  Distributed authentication/deployment remains Pass 4. Agents, messaging and
   automatic orchestration remain unimplemented. Stop at the authorized milestone.

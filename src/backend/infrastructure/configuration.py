@@ -1,7 +1,7 @@
 """Resolve explicit native/container settings at the outer composition boundary.
 
-Only database passwords may come from local mounted files. This is deployment
-bootstrap configuration, not an application credential store or secret service.
+Database and vault bootstrap files are operator-owned configuration. GitHub token
+pairs are retained only by the separately injected protected CredentialStore.
 """
 
 from collections.abc import Mapping
@@ -11,6 +11,16 @@ from pathlib import Path
 
 from sqlalchemy.engine import URL, make_url
 from sqlalchemy.exc import ArgumentError
+
+
+@dataclass(frozen=True, slots=True)
+class OpenBaoSettings:
+    """Locate verified TLS and AppRole files without loading identity material."""
+
+    address: str = ""
+    ca_certificate_file: str = field(default="", repr=False)
+    role_id_file: str = field(default="", repr=False)
+    secret_id_file: str = field(default="", repr=False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -27,9 +37,9 @@ class RuntimeSettings:
     api_port: int = 8000
     github_client_id: str = ""
     github_app_slug: str = ""
-    credential_namespace: str = ""
     environment_name: str = "local"
     log_level: str = "info"
+    openbao: OpenBaoSettings = field(default_factory=OpenBaoSettings, repr=False)
 
     @classmethod
     def from_environment(cls, *, database_url: str | URL | None = None,
@@ -57,9 +67,14 @@ class RuntimeSettings:
                     or level not in ("critical", "error", "warning", "info", "debug")
                     or name not in ("local", "development", "deployment", "test")):
                 raise ValueError
-            return cls(url, host, port, source.get("LIGHTHOUSE_GITHUB_APP_CLIENT_ID", ""),
-                       source.get("LIGHTHOUSE_GITHUB_APP_SLUG", ""),
-                       source.get("LIGHTHOUSE_CREDENTIAL_NAMESPACE", ""), name, level)
+            return cls(database_url=url, api_host=host, api_port=port,
+                       github_client_id=source.get("LIGHTHOUSE_GITHUB_APP_CLIENT_ID", ""),
+                       github_app_slug=source.get("LIGHTHOUSE_GITHUB_APP_SLUG", ""),
+                       environment_name=name, log_level=level,
+                       openbao=OpenBaoSettings(source.get("LIGHTHOUSE_OPENBAO_ADDRESS", ""),
+                           source.get("LIGHTHOUSE_OPENBAO_CA_FILE", ""),
+                           source.get("LIGHTHOUSE_OPENBAO_ROLE_ID_FILE", ""),
+                           source.get("LIGHTHOUSE_OPENBAO_SECRET_ID_FILE", "")))
         except (ValueError, TypeError, OSError, UnicodeError, ArgumentError):
             raise ValueError("Lighthouse runtime configuration is missing or invalid") from None
 
