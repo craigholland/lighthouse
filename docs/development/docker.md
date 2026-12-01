@@ -6,6 +6,18 @@ through the authoritative root `compose.yaml`. Tauri remains native Windows.
 uses versioned built images, with no source bind mounts. GitHub credential operations
 use restricted OpenBao; sealed/unavailable vaults leave metadata/DB readiness usable.
 
+The [Pass 4 Caddy candidate](caddy.md) adds a fifth service with a health-only
+mTLS listener, private file-based PKI and public leaf allowlist. **Read that guide
+before running the full stack:** Craig approved a separate ingress bridge after
+the internal-only Caddy shape could not publish ingress on Engine 29. The approved
+private binding now has physical Windows-client health/route/direct-port,
+revocation and restart evidence. The permanent Owner vault and native GitHub/
+account/Project workflow passed restart verification; see the
+[acceptance evidence and limits](caddy-pass4-verification.md). Final operational
+acceptance remains Craig's.
+The new private configuration fields are required even when resolving Compose
+for another service. Native backend publication remains 127.0.0.1:8000.
+
 ## Prerequisites
 
 Use Linux Docker Engine with the Compose plugin, named volumes and Linux container
@@ -18,8 +30,9 @@ Run Docker commands from repository root **inside the Linux Engine environment**
 On KEVEN, first enter `wsl -d Ubuntu-22.04` and change to the intended checkout.
 Verify `docker version`, `docker compose version` and available storage. Keep a WSL
 session open while using this host: systemd services alone do not keep WSL alive.
-No Windows startup task, security-setting change, LAN listener or host installation
-is provided by this increment. Request Owner direction for missing host components.
+No Windows startup task, host security-setting change or host installation is
+provided. The Caddy LAN publication remains gated as described above. Request
+Owner direction for missing host components.
 
 ## Private bootstrap configuration
 
@@ -74,13 +87,15 @@ Malformed/oversized/unreadable configuration fails without echoing secret/path i
 
 ## Images and start
 
-Build the three tags selected in the private configuration. Example tags below match
+Build the four tags selected in the private configuration. Example tags below match
 the illustrative env file; choose immutable version tags for actual deployment:
 
 ```sh
 docker build -f docker/backend/Dockerfile -t lighthouse-backend:0.1.0-openbao-pass3 .
 docker build -f docker/postgres/Dockerfile -t lighthouse-postgres:17.12-pass3 .
 docker build -f docker/openbao/Dockerfile -t lighthouse-openbao:2.7.3-pass3 .
+docker build -f docker/caddy/Dockerfile -t lighthouse-caddy:2.11.9-pass4 .
+# Full-stack start waits for the Caddy topology/host gates in caddy.md.
 docker compose --env-file "$LIGHTHOUSE_COMPOSE_ENV" up -d --wait
 ```
 
@@ -141,12 +156,15 @@ PostgreSQL major or mismatched revision.
 
 ## Networking, health and credentials
 
-Only backend port `127.0.0.1:8000` is published. It explicitly binds 0.0.0.0:8000
+Backend port publication is only `127.0.0.1:8000`. It explicitly binds 0.0.0.0:8000
 **inside** its container; native CLI remains 127.0.0.1 by default. PostgreSQL has no
 host publication, only internal Docker DNS `db`. Migration and database share an
 internal network. Backend also has an outbound bridge for normal host publication
-and eventual provider egress; no extra inbound/LAN ports are exposed. Agents and
-desktop use application interfaces, never database credentials/connections.
+and provider egress. The separate Caddy candidate uses one explicit private
+LAN HTTPS publication through its approved ingress bridge and external Owner
+binding. [Operational gates](caddy.md#deployment-status-and-owner-gates) still apply.
+The desktop uses application interfaces, never direct database connections.
+Agent interfaces remain unimplemented.
 
 GET `/health/live` reports process responsiveness without database/provider/vault
 access. GET `/health/ready` checks PostgreSQL 17 plus exact Alembic head in a short
@@ -167,8 +185,8 @@ vault/DB port is published. Backend has both internal networks, migrate only DB.
 Backend startup/readiness never waits for unseal. `/health/credentials` is separate
 from process/DB readiness and never claims current GitHub access. Include the
 versioned OpenBao build (`docker build -f docker/openbao/Dockerfile -t "$LIGHTHOUSE_OPENBAO_IMAGE" .`)
-with the existing DB/backend builds. compose.dev.yaml builds all three images.
-`up` never initializes/unseals the vault. `down` retains PG, Raft and audit volumes;
+with the existing DB/backend builds. compose.dev.yaml builds all four images.
+`up` never initializes/unseals the vault. `down` retains PG, Raft, audit and Caddy log volumes;
 volume deletion remains destructive. No source mount exists in base deployment.
 
 ## Development
@@ -177,9 +195,10 @@ volume deletion remains destructive. No source mount exists in base deployment.
 docker compose --env-file "$LIGHTHOUSE_COMPOSE_ENV" -f compose.yaml -f compose.dev.yaml up -d --build --wait
 ```
 
-The overlay builds all three images, sets development environment and mounts backend
+The overlay builds all four images, sets development environment and mounts backend
 source/migrations/config readonly. It reuses the base graph, roles and PostgreSQL.
-It installs no debugger/reloader dependency; restart backend after source edits.
+It also mounts the reviewed Caddyfile readonly. It installs no debugger/reloader
+dependency; restart backend after source edits.
 Changing migrations requires the explicit reviewed migration/start sequence.
 To return to deployment, use the base file alone and recreate affected services;
 inspect mount configuration before declaring deployment evidence.
@@ -230,8 +249,10 @@ healthy/readiness states, persistent UUIDs after down/recreation/image replaceme
 dev bind behavior and actual native metadata/error navigation. config validation
 alone is not deployment proof. Use isolated project/volume/data and fake provider
 fixtures where appropriate; never seed the Owner database or use real protected
-credentials in tests. OpenBao is implemented; Owner initialization/live acceptance remain pending;
-LAN/authentication/distributed readiness are Pass 4.
+credentials in tests. [Pass 4 evidence](caddy-pass4-verification.md) distinguishes
+isolated proxy/storage tests from physical-client results and the separately
+Owner-assisted permanent vault/native GitHub verification. Machine bindings and
+PKI are not committed with this guide.
 
 References: [Compose secrets](https://docs.docker.com/reference/compose-file/container-spec/#secrets),
 [Compose merge rules](https://docs.docker.com/reference/compose-file/merge/),

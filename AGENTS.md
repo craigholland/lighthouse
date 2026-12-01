@@ -42,5 +42,14 @@ limits in the [verification contract](docs/development/__ai__.md#verification-co
   limit. Local Compose uses db/migrate/backend/openbao with private file secrets, separate
   database/secrets/outbound networks and loopback-only API publication. Follow the
   [Docker guide](docs/development/docker.md) and [vault guide](docs/development/openbao.md).
-  Distributed authentication/deployment remains Pass 4. Agents, messaging and
-  automatic orchestration remain unimplemented. Stop at the authorized milestone.
+  The [Caddy candidate](docs/development/caddy.md) exposes only two bare health
+  GETs after client-CA and explicit-leaf verification. It retains the mandated
+  internal proxy network plus the Owner-approved separate Caddy ingress bridge.
+  Concrete LAN addressing/source scope and host changes require Owner authority;
+  the approved private binding has physical-client and permanent-stack recovery
+  evidence. Follow the [evidence and limits](docs/development/caddy-pass4-verification.md).
+  Native Tauri remains loopback, without client certificates. Machine mTLS is
+  not Agent authentication. The permanent vault and native GitHub workflow have
+  passed restart verification; Craig retains final operational acceptance.
+  Agents, messaging and automatic orchestration remain unimplemented.
+  Stop at the authorized milestone.

@@ -118,6 +118,9 @@ evidence is Windows-specific. Start the API separately (native Python or the loc
 remain 8000/1420. Protected GitHub operations use OpenBao; while sealed they fail safely;
 metadata/Add Project navigation retain their existing transport and security.
 Alternate ports require matching proxy/built URL, CORS/Origin and CSP.
+The Caddy LAN candidate is health-only and is not a frontend transport. Tauri
+continues to use 127.0.0.1:8000 without machine certificates or CSP/Origin changes;
+no remote desktop administration or Agent identity is introduced.
 
 ## Cross-Folder Contracts
 

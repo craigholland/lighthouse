@@ -4,6 +4,12 @@ x-development-build: &development-build
   dockerfile: docker/backend/Dockerfile
 
 services:
+  caddy:
+    build:
+      context: .
+      dockerfile: docker/caddy/Dockerfile
+    volumes:
+      - ./docker/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
   openbao:
     build:
       context: .

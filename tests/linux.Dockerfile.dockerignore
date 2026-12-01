@@ -14,6 +14,8 @@
 !docker/
 !docker/openbao/
 !docker/openbao/**
+!docker/caddy/
+!docker/caddy/**
 **/__pycache__/
 **/*.py[cod]
 **/.env*
@@ -21,6 +23,14 @@
 **/credentials/
 **/*.pem
 **/*.key
+**/*.crt
+**/*.cer
+**/*.csr
+**/*.der
+**/*.p7b
+**/*.p7c
+**/*.p12
+**/*.pfx
 **/.local/
 **/*.local.*
 **/private/

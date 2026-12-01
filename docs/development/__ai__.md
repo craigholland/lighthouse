@@ -50,14 +50,22 @@ GitHub/account/Project workflow and PostgreSQL operator/verification steps.
 - [Add Project](add-project.md): frontend admission/drafts/recovery/live acceptance.
 - [Clean provisioning](database-upgrade.md): no legacy migration.
 - [OpenBao](openbao.md): TLS, restricted authentication, manual custody and coordinated recovery.
+- [Caddy](caddy.md): health-only mTLS candidate, manual leaf custody/revocation and gated host ingress.
+- [Pass 4 evidence](caddy-pass4-verification.md): isolated, physical-client and permanent-deployment results and limits.
 
 ## Known Gaps / Future-State Notes
 
 One backend process/worker and loopback operation; process-local attempts/recovery.
 No hard provider cancellation or database/vault atomicity. Local Compose is
 implemented, including GitHub-specific OpenBao retention. Sealed/unavailable vaults
-leave metadata usable. Distributed deployment remains Pass 4.
-Existing live results do not prove the new PostgreSQL deployment or future passes.
+leave metadata usable. The health-only mTLS Caddy candidate is implemented for
+internal/loopback and Owner-approved physical-client testing. The Owner approved a
+separate ingress bridge because Engine 29 cannot publish an internal-only container.
+Private host configuration, physical health/route/direct-port/revocation and restart
+evidence are recorded. The permanent PostgreSQL/OpenBao deployment and native
+GitHub/account/Project workflow passed restart verification. Final operational
+acceptance remains Craig's. Machine certificates do not establish Agent identity
+or messaging, and these results do not prove future functional capabilities.
 
 ## Cross-Folder Contracts
 
@@ -142,3 +150,11 @@ Inspect production AST/imports/docstrings for absolute imports, domain purity,
 service dependency direction and new module cohesion. Check active Markdown links,
 examples, `git diff --check`, changed-file inventory and unchanged `_archive/`.
 Independent review covers the complete final implementation and boundaries.
+
+Pass 4 additionally runs `python -m unittest tests.caddy.deployment_checks -v`
+and the separate actual-Caddy `tests.caddy.proxy_checks` suite with explicit
+disposable PKI/observer configuration. Preserve all existing backend/storage and
+frontend tests. See [Caddy operations](caddy.md#verification-boundaries) for setup,
+manual reload/revocation, log-canary and actual remote/restart acceptance boundaries.
+Container/loopback success cannot substitute for a second independently networked
+machine, host firewall enforcement, actual native GUI or host/WSL restart proof.

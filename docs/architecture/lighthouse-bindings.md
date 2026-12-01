@@ -81,8 +81,22 @@ OpenBao uses single-node Raft, manual Shamir sealing, separate data/audit volume
 an internal TLS network distinct from the database network. Backend starts sealed;
 `/health/credentials` is separate from DB readiness. No automatic unseal or fallback.
 Legacy persistence/source/direct tests are retired; no data migration is provided.
-Distributed authentication/operational readiness belongs to Pass 4. Disposable
-Linux/PG/vault verification containers are test facilities, not deployment.
+The [Pass 4 Caddy candidate](../development/caddy.md) adds a separate internal
+proxy network joined only by backend/Caddy. Caddy is not on DB/secrets/backend
+outbound networks and receives no application credentials. It requires both
+client-CA validation and full-leaf enrollment, then admits only bare exact
+GET /health/live and GET /health/ready, stripping caller headers. Uvicorn does not
+trust forwarding headers. Machine transport certificates confer no Agent or Role
+identity. Native UI/CSRF/CSP and loopback backend publication remain unchanged.
+On Engine 29, internal-only Caddy cannot publish a host listener. The Owner
+approved a separate Caddy-only ingress bridge. The approved private host/client
+binding has physical Windows-client health, route, direct-port, revocation and
+restart evidence. The separate permanent Owner vault and native GitHub/account/
+Project workflow have also passed restart verification; see the
+[evidence and limits](../development/caddy-pass4-verification.md). Craig retains
+final operational acceptance.
+Machine settings and PKI remain outside tracked files. Disposable Linux/PG/vault
+tests and the Owner's ordinary desktop preview remain distinct environments.
 
 ## Verification
 

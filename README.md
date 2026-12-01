@@ -15,14 +15,23 @@ GitHub/account/Project workflows. Tokens stay outside the database and frontend.
 ## Run locally
 
 Follow the [Docker operator guide](docs/development/docker.md) and
-[OpenBao guide](docs/development/openbao.md) for the four-service local deployment:
-db, migrate, backend and openbao. Only the backend is published at 127.0.0.1:8000.
+[OpenBao guide](docs/development/openbao.md) for local db, migrate, backend and
+openbao. Backend publication remains 127.0.0.1:8000. The
+[Caddy LAN candidate](docs/development/caddy.md) adds certificate-authenticated,
+health-only HTTPS. Owner-applied host configuration and a real Windows client
+have passed health, route, direct-port, revocation and restart checks. The permanent
+vault and native GitHub/account/Project workflow have also passed restart recovery.
+See the [acceptance evidence and limits](docs/development/caddy-pass4-verification.md);
+Craig retains final operational acceptance and merge authority.
+Craig approved a separate ingress bridge after internal-only networking proved
+unable to publish ports on Docker Engine 29. Machine bindings and PKI stay private.
 The native desktop uses that same backend. OpenBao is persistent single-node Raft,
 manual Shamir unseal and internal verified TLS, without high availability.
 
-**Final Owner vault initialization remains pending review, explicit threshold
-approval and secure recovery-material custody. Proposed: 3-of-5.** The backend
-starts sealed; Project/Repo Account metadata and DB readiness remain available.
+**The permanent Owner vault uses approved 3-of-5 Shamir shares with paper custody.**
+Craig initialized it privately, verified recovery, and reported revocation of both
+temporary root tokens. After a vault restart, manual unseal is still required;
+Project/Repo Account metadata and DB readiness remain available while sealed.
 
 Native Python uses the same centralized credential adapter, with protected CA and
 AppRole files. There is no platform-store fallback. If developing Python natively,
@@ -77,5 +86,8 @@ pins the existing dependency closure; OpenBao uses standard-library HTTPS.
 `/health/live`, `/health/ready` and `/health/credentials` separately report process,
 PG/head and protected-store capability; none proves current GitHub authorization.
 Legacy persistence/platform-store implementations and direct tests are retired.
-No legacy data migration is provided. Distributed deployment remains Pass 4.
+No legacy data migration is provided. Pass 4 has
+[isolated, physical-client and permanent-deployment verification](docs/development/caddy-pass4-verification.md),
+with their evidence limits recorded separately. No Agent identity or messaging
+is supplied by machine certificates.
 [_archive/](_archive/) is historical and must not be consulted for implementation.

@@ -31,7 +31,7 @@ def main() -> None:
     except ValueError:
         parser.error("Lighthouse runtime configuration is missing or invalid")
     uvicorn.run(application, host=args.host or settings.api_host, port=port,
-                workers=1, access_log=False, log_level=settings.log_level)
+                workers=1, access_log=False, proxy_headers=False, log_level=settings.log_level)
 
 
 if __name__ == "__main__":

@@ -74,6 +74,7 @@ class RuntimeConfigurationTests(unittest.TestCase):
         self.assertEqual(run.call_args.kwargs['host'],'127.0.0.1')
         self.assertEqual(run.call_args.kwargs['workers'],1)
         self.assertFalse(run.call_args.kwargs['access_log'])
+        self.assertFalse(run.call_args.kwargs['proxy_headers'])
         self.assertEqual(factory.call_args.kwargs['settings'].database_url.database,'lighthousedb')
 
     def test_cli_honors_explicit_container_bind_and_port(self):
