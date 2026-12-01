@@ -121,11 +121,11 @@ Single owner, one backend process/worker, loopback API. Process-local attempts,
 CSRF/recovery and soft provider timing bounds remain. No joint database/vault
 transaction, distributed idempotency, agent authentication, registry, messaging or
 automatic handoffs. Local Docker/Compose and centralized protected retention are
-implemented; sealed vaults leave metadata/database readiness usable. Distributed
-readiness remains gated: Caddy uses its internal proxy plus the Owner-approved
-separate ingress bridge. The approved external host/client binding has physical
-health/route/direct-port/revocation and Caddy restart evidence, with remaining
-[acceptance gates](../../docs/development/caddy-pass4-verification.md). No remote
+implemented; sealed vaults leave metadata/database readiness usable. Caddy uses
+its internal proxy plus the Owner-approved separate ingress bridge. The approved
+external host/client binding and permanent vault/native GitHub workflow have
+physical and restart [verification evidence](../../docs/development/caddy-pass4-verification.md),
+with final operational acceptance reserved to Craig. No remote
 metadata/credential API or machine-to-Agent identity mapping.
 See [Caddy operations](../../docs/development/caddy.md). No legacy data migration is provided.
 Unmerged implementation is not authority to replace the Owner's live app/data.

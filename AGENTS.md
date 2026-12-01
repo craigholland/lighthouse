@@ -46,9 +46,10 @@ limits in the [verification contract](docs/development/__ai__.md#verification-co
   GETs after client-CA and explicit-leaf verification. It retains the mandated
   internal proxy network plus the Owner-approved separate Caddy ingress bridge.
   Concrete LAN addressing/source scope and host changes require Owner authority;
-  the approved private binding has partial physical-client acceptance. Follow the
-  [evidence and remaining gates](docs/development/caddy-pass4-verification.md).
+  the approved private binding has physical-client and permanent-stack recovery
+  evidence. Follow the [evidence and limits](docs/development/caddy-pass4-verification.md).
   Native Tauri remains loopback, without client certificates. Machine mTLS is
-  not Agent authentication. Actual distributed acceptance remains pending.
+  not Agent authentication. The permanent vault and native GitHub workflow have
+  passed restart verification; Craig retains final operational acceptance.
   Agents, messaging and automatic orchestration remain unimplemented.
   Stop at the authorized milestone.

@@ -3,11 +3,12 @@
 ## Deployment status and Owner gates
 
 Pass 4 supplies the standard Caddy image/configuration, restricted health proxy,
-manual PKI procedures and disposable integration tests. **It is not yet an
-accepted distributed deployment.** The Owner has applied the approved host setup,
+manual PKI procedures and disposable integration tests. The Owner applied the approved host setup,
 issued separate server/client CAs and enrolled one real Windows client. Physical
-health, route, direct-port, missing-certificate and revocation/Caddy-restart checks
-are recorded in the [acceptance evidence](caddy-pass4-verification.md).
+health, route, direct-port, missing-certificate and revocation/restart checks,
+plus permanent vault/native GitHub recovery, are recorded in the
+[acceptance evidence](caddy-pass4-verification.md). Craig retains final operational
+acceptance and merge authority.
 
 There is a verified conflict in the requested topology: on Docker Engine 29,
 publishing a container attached only to an `internal: true` network creates no
@@ -32,12 +33,13 @@ stop and obtain a reviewed binding/firewall/hosts update if either changes. No
 address discovery, wildcard fallback or router change is authorized. Bindings,
 certificate material and operator receipts remain outside Git.
 
-Remaining physical invalid-client coverage, actual unauthorized-source firewall enforcement and
-host/WSL restart recovery still have explicit evidence gates. A phone-side browser
-permission error is not firewall evidence. The Windows native regression and
-disposable storage tests are distinct from final Owner activation. Final Owner
-OpenBao initialization remains separately gated by reviewed Shamir
-threshold/custody approval; see [OpenBao](openbao.md).
+Physical and isolated invalid-client coverage have different limits, documented
+in the evidence. A filtered phone trace established Windows virtual-switch drops,
+without attribution to a named firewall rule. Windows/WSL restart observations
+and the permanent-stack restart are recorded separately. The permanent Owner
+vault was initialized privately with the approved 3-of-5 paper custody; see
+[OpenBao](openbao.md). Do not infer Agent identity or future application access
+from these health-only results.
 
 ## Image, process and network boundaries
 

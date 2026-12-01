@@ -11,8 +11,10 @@ mTLS listener, private file-based PKI and public leaf allowlist. **Read that gui
 before running the full stack:** Craig approved a separate ingress bridge after
 the internal-only Caddy shape could not publish ingress on Engine 29. The approved
 private binding now has physical Windows-client health/route/direct-port,
-revocation and Caddy restart evidence. Distributed and final Owner activation
-remain incomplete; see the [current gates](caddy-pass4-verification.md).
+revocation and restart evidence. The permanent Owner vault and native GitHub/
+account/Project workflow passed restart verification; see the
+[acceptance evidence and limits](caddy-pass4-verification.md). Final operational
+acceptance remains Craig's.
 The new private configuration fields are required even when resolving Compose
 for another service. Native backend publication remains 127.0.0.1:8000.
 
@@ -247,10 +249,10 @@ healthy/readiness states, persistent UUIDs after down/recreation/image replaceme
 dev bind behavior and actual native metadata/error navigation. config validation
 alone is not deployment proof. Use isolated project/volume/data and fake provider
 fixtures where appropriate; never seed the Owner database or use real protected
-credentials in tests. OpenBao is implemented; Owner initialization/live acceptance
-remain pending. [Pass 4 evidence](caddy-pass4-verification.md) distinguishes the
-isolated proxy/storage tests from physical-client results and remaining distributed
-acceptance. Machine bindings and PKI are not committed with this guide.
+credentials in tests. [Pass 4 evidence](caddy-pass4-verification.md) distinguishes
+isolated proxy/storage tests from physical-client results and the separately
+Owner-assisted permanent vault/native GitHub verification. Machine bindings and
+PKI are not committed with this guide.
 
 References: [Compose secrets](https://docs.docker.com/reference/compose-file/container-spec/#secrets),
 [Compose merge rules](https://docs.docker.com/reference/compose-file/merge/),

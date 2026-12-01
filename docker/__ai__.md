@@ -73,8 +73,9 @@ defines configuration, permissions, image updates and operational commands.
 ## Known Gaps / Future-State Notes
 
 OpenBao is implemented with manual Shamir custody and restricted AppRole/TLS.
-Owner initialization/live acceptance require explicit custody approval. The private
-Owner-approved LAN binding has partial physical-client acceptance; remaining gates
+The permanent Owner vault was initialized under approved paper custody and manual
+unseal; native GitHub/account/Project and physical LAN checks passed restart
+verification. Final operational acceptance remains Craig's; evidence and limits
 are recorded in [Caddy evidence](../docs/development/caddy-pass4-verification.md).
 See [Caddy operations](../docs/development/caddy.md). No Windows/WSL autostart or
 legacy data migration. No Agent authentication or communication is implemented.

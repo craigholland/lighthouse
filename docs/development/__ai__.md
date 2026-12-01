@@ -51,7 +51,7 @@ GitHub/account/Project workflow and PostgreSQL operator/verification steps.
 - [Clean provisioning](database-upgrade.md): no legacy migration.
 - [OpenBao](openbao.md): TLS, restricted authentication, manual custody and coordinated recovery.
 - [Caddy](caddy.md): health-only mTLS candidate, manual leaf custody/revocation and gated host ingress.
-- [Pass 4 evidence](caddy-pass4-verification.md): actual internal results and missing distributed acceptance.
+- [Pass 4 evidence](caddy-pass4-verification.md): isolated, physical-client and permanent-deployment results and limits.
 
 ## Known Gaps / Future-State Notes
 
@@ -61,10 +61,11 @@ implemented, including GitHub-specific OpenBao retention. Sealed/unavailable vau
 leave metadata usable. The health-only mTLS Caddy candidate is implemented for
 internal/loopback and Owner-approved physical-client testing. The Owner approved a
 separate ingress bridge because Engine 29 cannot publish an internal-only container.
-Private host configuration and physical health/route/direct-port/revocation/Caddy
-restart evidence are recorded; distributed acceptance remains incomplete. Machine
-certificates do not establish Agent identity or messaging.
-Existing live results do not prove the new PostgreSQL deployment or future passes.
+Private host configuration, physical health/route/direct-port/revocation and restart
+evidence are recorded. The permanent PostgreSQL/OpenBao deployment and native
+GitHub/account/Project workflow passed restart verification. Final operational
+acceptance remains Craig's. Machine certificates do not establish Agent identity
+or messaging, and these results do not prove future functional capabilities.
 
 ## Cross-Folder Contracts
 

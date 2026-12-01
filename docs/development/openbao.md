@@ -72,9 +72,13 @@ old trust. A simple restart may retain an old file bind. Protect/retire old keys
 
 ## Owner approval and custody
 
-**Craig approved 3-of-5 Shamir shares with paper custody on 2026-12-01.
-Final persistent Owner initialization remains pending separate deployment
-preparation, independent review and secure material receipt.**
+**Craig approved and privately initialized the permanent 3-of-5 Shamir vault with
+paper custody on 2026-12-01.** All five recorded shares were exercised across
+separate unseals. Recovery and the initial coordinated backup were checked;
+Craig reported revoking both temporary roots and closing their private consoles.
+The backend recovered protected-store capability after manual unseal, and the
+native app checked its saved GitHub authorization after a full stack restart.
+See the [evidence and backup limits](caddy-pass4-verification.md#permanent-owner-vault-and-native-acceptance).
 Disposable tests use the same threshold. It tolerates two lost shares but needs three
 to unseal/recover. Use separate protected custody locations; five files on one disk
 do not provide loss tolerance. Store the recovery password separately from quorum
@@ -268,8 +272,12 @@ Backup integrity is not recoverability until the separate restore resolves refer
 
 ## Acceptance boundary
 
-Implementation uses disposable volumes/databases and synthetic tokens only. Final
-Owner threshold/custody approval, persistent initialization, fresh live GitHub grant,
-account/Project Save and restart acceptance remain explicit Owner actions. See the
+Automated implementation tests use disposable volumes/databases and synthetic
+tokens only. Separate Owner-assisted verification covers permanent initialization,
+paper custody, manual unseal/recovery, a fresh live GitHub grant, account/Project
+Save and restart recovery. Real protected values were not inspected by tests or
+assistant tools; the normal native authorization/discovery actions verified access.
+Craig retains final operational acceptance. See the
 [verification contract](__ai__.md#verification-contract) and PR for actual evidence.
-No LAN, HA, auto-unseal, agent auth, generic secret API or Pass 4 implementation.
+OpenBao itself has no LAN publication, HA, auto-unseal, Agent authentication or
+generic secret API. The separate [Caddy](caddy.md) listener exposes health only.

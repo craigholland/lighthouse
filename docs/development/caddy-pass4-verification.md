@@ -1,4 +1,4 @@
-# Pass 4 verification and remaining acceptance
+# Pass 4 verification and acceptance evidence
 
 ## Scope and baseline
 
@@ -17,8 +17,9 @@ server/client binding and manual host changes. The original isolated results and
 subsequent physical acceptance are distinguished below; machine configuration,
 certificate files/fingerprints and operator receipts remain private.
 
-**Status: implementation candidate, distributed acceptance incomplete.** The PR
-records the exact final checked/reviewed SHA and full modified-file inventory.
+**Status: technical acceptance checks passed; final Owner acceptance and merge
+remain Craig's.** The PR records the exact final checked/reviewed SHA and full
+modified-file inventory.
 This document does not embed its own commit hash or claim a self-verifying receipt.
 
 ## Initial isolated environment and commands
@@ -168,12 +169,13 @@ verification and nonexport policy checks succeeded. Encrypted CA-key copies were
 byte-verified in protected Windows custody outside the WSL VHD; this is still the
 same physical host, not an off-machine disaster backup.
 
-The same isolated Compose project/data/images were used with the approved LAN
-binding and actual Owner PKI. Its backend stayed on test-only loopback 8001 to
+The initial physical checks used the isolated Compose project/data/images with
+the approved LAN binding and actual Owner PKI. Its backend stayed on test-only loopback 8001 to
 preserve the ordinary preview on 8000. This exception is not a change to the
-production 8000 contract. The verification vault is currently sealed; process/DB
-health succeeds while credential readiness is unavailable. This is not the final
-Owner vault or a live GitHub credential acceptance run.
+production 8000 contract. That verification vault was left sealed; process/DB
+health succeeded while credential readiness was unavailable. Those initial checks
+did not exercise the final Owner vault or a live GitHub grant. The permanent
+deployment and its separate acceptance are recorded below.
 
 | Physical check | Result and evidence boundary |
 | --- | --- |
@@ -207,25 +209,75 @@ chains were verified against actual Caddy in the isolated suite; they were not
 all independently reproduced by the physical Windows client. Do not merge these
 different evidence levels into a claim that every live acceptance case passed.
 
+## Permanent Owner vault and native acceptance
+
+A separate permanent Compose project uses its own PostgreSQL, Raft, audit and
+Caddy-log volumes. It retains the reviewed images/configuration and approved
+host/PKI binding. The test Caddy was stopped before permanent cutover; its
+containers/data were retained. No database reset, vault reinitialization or
+volume deletion occurred. Caddy's actual sandbox, mounts, networks, publication
+and bidirectional storage isolation were independently checked at cutover.
+
+Craig privately initialized the approved 3-of-5 Shamir vault and reported secure
+receipt of its paper records. The approved custody plan distributes shares across
+three secure locations, at most two per location; Codex did not inspect those
+physical locations. The
+private console uses logging disabled and hidden share/password prompts; shares,
+root tokens, recovery password and actual AppRole values were never returned to
+assistant tools. Separate unseals exercised all five recorded shares. Restricted
+bootstrap and password-plus-quorum recovery succeeded. Craig reported revocation
+of the initial and recovered temporary roots and closing each console; the
+operator container was independently confirmed absent. This is an Owner receipt
+of revocation, not a claim that Codex inspected the revoked token values.
+
+An initial coordinated PostgreSQL dump and Raft snapshot were made with the
+backend stopped, before the real GitHub/account/Project registration. Checksums,
+protected file metadata, full pg_restore decoding, snapshot gzip/tar structure and
+embedded data hashes passed; truncated in-memory copies were rejected. This
+initial backup therefore **does not cover the subsequently saved live records**.
+It remains local to KEVEN; the PostgreSQL custom dump is not additionally
+encrypted. No off-machine custody or restore of these exact Owner backup files
+was performed. Prior restore evidence uses separate disposable synthetic data.
+These are explicit backup limitations, not an additional claim of disaster recovery.
+Follow the [coordinated backup procedure](openbao.md#coordinated-backup-and-restore)
+for subsequent protected backups of the current deployment.
+
+| Permanent deployment check | Actual result / evidence limit |
+| --- | --- |
+| Physical route matrix | The real Windows client reached bare GET live/ready with 200/no-store; eleven other requests returned 404/no-store: credentials, Projects, Repo Accounts, authorizations root, authorization UUID and registration subroute, unknown path, queried health, POST Projects, POST health and HEAD health. Caddy independently recorded two admitted paths and eleven `[rejected]` entries for the permitted source/leaf. |
+| Direct ports and absent certificate | Only the approved HTTPS port was reachable; backend 8000, prior test backend 8001, PostgreSQL 5432 and Bao 8200/8201 were unreachable. Empty client-certificate selection failed with SecureChannelFailure before HTTP. |
+| Denied upstream boundary | Physical evidence is Caddy's static-denial branch marker plus the validated immutable route configuration. Backend access logging is intentionally disabled; no physical backend-log count is claimed. Actual isolated observer tests separately proved zero rejected upstream admission. |
+| Log privacy | All thirteen physical records omitted raw request target/headers/Host/full TLS and response headers. Safe paths or the denied marker and client fingerprint remained. TLS 1.2 fresh handshakes were observed, without successful resumption. |
+| Native application | Current source was rebuilt with `cargo build --locked --offline` using the existing private target cache. The native Tauri shell uses candidate Vite at loopback 1420 and the permanent backend at loopback 8000, without client certificates. |
+| Fresh live registration | Craig completed GitHub device authorization, saved the Personal Repo Account and registered `craigholland/lighthouse` himself. The separate integration App retained Metadata read-only and the Owner-approved installation availability; Codex made no permission or installation change. |
+| Full permanent stack stop/start | Caddy, backend, Bao and PostgreSQL were stopped and restarted with normal migration ordering. All four container IDs, images and named volumes remained unchanged. The Project/account metadata and all three application-table row-count/UUID digests matched before and after. |
+| Sealed native recovery | After a full UI reload during outage, the app displayed Unable to load projects and Retry. After startup, Retry restored the saved Project and its original account association while Bao remained sealed. Process/DB health and metadata were 200/no-store; credential health was 503/no-store. |
+| Manual unseal and GitHub recovery | Craig privately unsealed the existing vault and closed the console. All three local health endpoints became 200/no-store. Native Check authorization then reported GitHub access checked successfully; fresh repository discovery succeeded and marked Lighthouse Already registered. No reconnect, additional Save or direct inspection of real protected values was used. Saved metadata and record UUID digests remained unchanged. |
+| Final physical reconnect | After this permanent-stack restart, Craig reported both health GETs returned 200. Two new independent Caddy records matched the enrolled source/leaf, both exact paths and fresh TLS 1.2 handshakes after the new Caddy start time. The short final report did not separately repeat no-store; the earlier complete physical matrix and unchanged response configuration cover that observation. |
+
+The earlier actual Windows reboot also recovered the retained test stack, images,
+volumes, synthetic row-count/UUID digests, mirrored networking and scoped firewall
+configuration. That host reboot preceded permanent provisioning. WSL restart,
+Windows reboot and the later permanent-stack restart are different observations;
+no full Windows reboot with the new live records is claimed.
+
 ## Remaining operational acceptance
 
-The following are **not performed and not implied by this PR**:
+The technical checks above are complete. Craig retains final operational
+acceptance and merge authority. Independent review covers the complete final
+implementation and the final documentation/evidence delta; exact checked heads
+and dispositions are recorded in the PR.
 
-- Attribution of the observed other-source VFP drops to a named firewall rule.
-  The capture establishes host packet-copy drops, with the limits stated above;
-  it does not establish that the source-block rule caused each connection failure.
-- The remaining named physical route cases. Certificate-matrix, replacement and
-  separate-client continuity evidence comes from actual isolated Caddy tests;
-  the narrower physical-client results above do not reproduce every such case.
-- Final Owner custody/manual vault unseal and desktop credential recovery remain
-  distinct from the tested WSL/sealed-vault health recovery and physical client
-  reconnection. A full Windows reboot was not tested; the brief's host/WSL restart
-  coverage is the actual WSL restart, not an additional claimed Windows result.
-- Final Owner OpenBao initialization/custody acceptance and live GitHub regression
-  against that deployment. Synthetic provider/security tests prove no live grant.
+The following limits remain explicit rather than being described as passed:
 
-Independent review covers the complete final code, configuration, tests and
-operator boundaries; its exact head/disposition is recorded in the PR. The PR
-remains draft until the applicable distributed acceptance gates are resolved.
-Craig retains merge and operational acceptance authority. Stop at this milestone;
-no successor agent/communication work is authorized.
+- The phone trace does not attribute each connection failure to a named firewall
+  rule; it establishes the observed Windows VFP packet-copy drops.
+- Full invalid-certificate/replacement and separate-client continuity coverage
+  uses actual isolated Caddy tests, beyond the one enrolled physical client.
+- Backup integrity checks do not establish off-machine recoverability or restore
+  of the exact Owner backup set, and the initial set predates the live records.
+- No successful TLS session resumption was demonstrated, and no Agent identity,
+  remote application API, messaging or automatic handoff was implemented.
+
+Machine bindings, private keys, credentials and detailed operator receipts remain
+outside Git. Stop at this milestone; no successor functionality is authorized.

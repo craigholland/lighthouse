@@ -90,9 +90,11 @@ trust forwarding headers. Machine transport certificates confer no Agent or Role
 identity. Native UI/CSRF/CSP and loopback backend publication remain unchanged.
 On Engine 29, internal-only Caddy cannot publish a host listener. The Owner
 approved a separate Caddy-only ingress bridge. The approved private host/client
-binding now has physical Windows-client health, route, direct-port, revocation
-and Caddy restart evidence. That does not complete distributed or Owner-vault
-acceptance; see the [current gates](../development/caddy-pass4-verification.md).
+binding has physical Windows-client health, route, direct-port, revocation and
+restart evidence. The separate permanent Owner vault and native GitHub/account/
+Project workflow have also passed restart verification; see the
+[evidence and limits](../development/caddy-pass4-verification.md). Craig retains
+final operational acceptance.
 Machine settings and PKI remain outside tracked files. Disposable Linux/PG/vault
 tests and the Owner's ordinary desktop preview remain distinct environments.
 
