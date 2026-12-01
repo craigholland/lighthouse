@@ -59,7 +59,7 @@ class DatabaseHealthTests(PostgresTestCase):
             headers={'X-Lighthouse-CSRF':config['csrf_token']};probes.clear()
             self.assertEqual(client.post('/api/github/authorizations',json={'extra':'invalid'},headers=headers).status_code,422)
             self.assertEqual(client.post('/api/github/authorizations',json={}).status_code,403)
-            self.assertEqual(client.get('/api/github/authorizations/absent').status_code,410)
+            self.assertEqual(client.get('/api/github/authorizations/absent',headers=headers).status_code,410)
             self.assertEqual(client.post('/api/github/authorizations/absent/cancel',json={},headers=headers).status_code,410)
             self.assertEqual(probes,[])
             self.assertEqual(client.post('/api/github/authorizations',json={},headers=headers).status_code,409)
