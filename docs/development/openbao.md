@@ -72,9 +72,10 @@ old trust. A simple restart may retain an old file bind. Protect/retire old keys
 
 ## Owner approval and custody
 
-**Proposed only: 3-of-5 Shamir shares. Final persistent Owner initialization is
-pending independent review, explicit threshold approval and secure material receipt.**
-Disposable tests use that candidate. It tolerates two lost shares but needs three
+**Craig approved 3-of-5 Shamir shares with paper custody on 2026-12-01.
+Final persistent Owner initialization remains pending separate deployment
+preparation, independent review and secure material receipt.**
+Disposable tests use the same threshold. It tolerates two lost shares but needs three
 to unseal/recover. Use separate protected custody locations; five files on one disk
 do not provide loss tolerance. Store the recovery password separately from quorum
 shares. Owner selects locations and verifies retrieval. Loss of quorum makes even
@@ -96,11 +97,13 @@ docker run --rm -it --log-driver none --read-only --cap-drop ALL --cap-add CHOWN
   --mount "type=bind,src=$LIGHTHOUSE_OPENBAO_CA_FILE,dst=/ca.crt,readonly" \
   --mount "type=bind,src=$LIGHTHOUSE_BACKEND_IDENTITY_DIRECTORY,dst=/bootstrap" \
   --mount "type=bind,src=$LIGHTHOUSE_BACKUP_DIRECTORY,dst=/backups" \
-  --entrypoint python "$LIGHTHOUSE_IMAGE" /ops/operator.py \
+  --entrypoint python "$LIGHTHOUSE_IMAGE" -I /ops/operator.py \
   --ca-file /ca.crt --identity-directory /bootstrap --shares 5 --threshold 3
 ```
 
 Supply explicit Owner-approved numbers only after approval. The short-lived operator
+uses Python isolated mode (`-I`) so its `operator.py` filename cannot shadow the
+standard-library `operator` module during startup. The operator
 uses uid0 with only CAP_CHOWN to set protected bootstrap ownership; backend/vault
 remain nonroot with all capabilities dropped. Operator destination directories must
 be physically root-owned0700 (`sudo chown 0:0` on those two selected directories,
@@ -116,7 +119,9 @@ New approved empty deployment sequence:
    privileged work blocked until `confirm-custody`. Nothing unseals automatically.
 2. `unseal`: submit one share through the hidden prompt. Repeat manually with distinct
    shares until unsealed. No shares are retained by the console after submission.
-3. `bootstrap`: KV-v2 `lighthouse`, max_versions 1, restricted AppRole/policies and one
+3. Stop the backend before `bootstrap` or `rotate-identity` replaces its two identity
+   files; leave it stopped until both are written. `bootstrap`: KV-v2 `lighthouse`,
+   max_versions 1, restricted AppRole/policies and one
    native OpenBao `lighthouse-operator` userpass recovery identity. Choose/retain its
    recovery password separately. This is no Lighthouse human-account model.
 4. Recreate backend to bind identity files. Check process/DB/credential capability;

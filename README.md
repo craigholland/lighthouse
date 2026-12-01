@@ -27,8 +27,8 @@ unable to publish ports on Docker Engine 29. Machine bindings and PKI stay priva
 The native desktop uses that same backend. OpenBao is persistent single-node Raft,
 manual Shamir unseal and internal verified TLS, without high availability.
 
-**Final Owner vault initialization remains pending review, explicit threshold
-approval and secure recovery-material custody. Proposed: 3-of-5.** The backend
+**Craig approved 3-of-5 Shamir shares with paper custody. Final Owner vault
+initialization still awaits deployment preparation, review and secure receipt.** The backend
 starts sealed; Project/Repo Account metadata and DB readiness remain available.
 
 Native Python uses the same centralized credential adapter, with protected CA and
