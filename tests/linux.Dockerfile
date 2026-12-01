@@ -8,4 +8,5 @@ COPY migrations ./migrations
 COPY src/backend ./src/backend
 COPY tests ./tests
 COPY docker/openbao ./docker/openbao
+COPY docker/caddy ./docker/caddy
 CMD ["python", "-W", "error::ResourceWarning", "-m", "tests.verify_linux"]

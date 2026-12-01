@@ -7,7 +7,8 @@ evidence in the PR; config validation alone is not execution proof.
 
 ## Scope
 
-Production images, narrow PostgreSQL initialization and manual OpenBao operations.
+Production images, narrow PostgreSQL initialization, manual OpenBao operations
+and the gated Caddy health-only LAN candidate.
 Root compose.yaml owns topology; compose.dev.yaml owns development additions.
 
 ## Purpose
@@ -33,10 +34,20 @@ native Tauri, separate private bootstrap files and named DB/Raft/audit storage.
   Shamir, restricted AppRole and independent audit volume. No root/share backend mount.
 - Owner initialization waits for reviewed custody/threshold approval. Operator console
   runs in private TTY with logging none, never unattended or inside backend.
+- Caddy 10002:10002 receives only server chain/key, public client CA and readonly
+  public leaf allowlist. Never CA signing keys, client private keys or DB/Bao
+  credentials. CA validation AND full-leaf verification are mandatory. Exact bare
+  health GETs only; all caller/identity headers removed, private filtered logs.
+- Caddy/backend alone join the dedicated internal proxy network. Caddy alone also
+  joins an ordinary ingress bridge (Owner-approved exception: Engine 29 does not
+  publish internal-only containers). Caddy has no storage/backend-outbound membership. No
+  host firewall/profile/WSL/router mutations. Native backend publication stays
+  127.0.0.1:8000; machine certificates grant no application identities.
 
 ## Allowed Dependencies
 
-Pinned Python 3.15.1, PostgreSQL 17.12 and official MPL-2.0 OpenBao 2.7.3. Existing pip,
+Pinned Python 3.15.1, PostgreSQL 17.12, official MPL-2.0 OpenBao 2.7.3 and official
+standard Apache-2.0 Caddy 2.11.9. Existing pip,
 Docker Engine and Compose plugin; no new manager, CI, packages or supervisor.
 
 ## Public API / Key Exports
@@ -55,12 +66,16 @@ defines configuration, permissions, image updates and operational commands.
 | postgres/Dockerfile | Pinned PostgreSQL plus packaged one-time hook. |
 | openbao/ | Pinned Raft/TLS image, narrow policies and manual operator console. |
 | postgres/initialize-roles.sh | Atomic role/bootstrap permissions, protected file reads and completion marker. |
+| caddy/Dockerfile, caddy/Caddyfile | Pinned standard binary, nonroot TLS/leaf verification, exact health admission and safe logging. |
+| caddy/check_deployment.py | Readonly resolved-Compose preflight; diagnoses internal-only publication and accidental exposure. |
 
 ## Known Gaps / Future-State Notes
 
 OpenBao is implemented with manual Shamir custody and restricted AppRole/TLS.
-Owner initialization/live acceptance require explicit custody approval. LAN/authenticated
-distributed readiness remains Pass 4. No Windows/WSL autostart or legacy data migration.
+Owner initialization/live acceptance require explicit custody approval. Live LAN
+ingress awaits concrete Owner host/address/source scope and second-machine acceptance;
+see [Caddy operations](../docs/development/caddy.md). No Windows/WSL autostart or
+legacy data migration. No Agent authentication or communication is implemented.
 
 ## Cross-Folder Contracts
 

@@ -1,0 +1,97 @@
+{
+	admin unix//run/caddy/admin.sock
+	persist_config off
+	auto_https off
+	ocsp_stapling off
+	grace_period 5s
+	servers {
+		protocols h1 h2
+		timeouts {
+			read_header 5s
+			read_body 5s
+			write 30s
+			idle 30s
+		}
+		max_header_size 16KB
+	}
+	log default {
+		format filter {
+			wrap json
+			fields {
+				request>headers delete
+				request>uri delete
+				request>host delete
+				request>tls delete
+				resp_headers delete
+			}
+		}
+	}
+}
+
+https://{$LIGHTHOUSE_LAN_HOST}:{$LIGHTHOUSE_LAN_HTTPS_PORT:8443} {
+	tls {$LIGHTHOUSE_CADDY_CERTIFICATE:/run/secrets/lan_certificate} {$LIGHTHOUSE_CADDY_KEY:/run/secrets/lan_private_key} {
+		protocols tls1.2
+		client_auth {
+			mode require_and_verify
+			trust_pool file {$LIGHTHOUSE_CADDY_CLIENT_CA:/run/secrets/lan_client_ca}
+			verifier leaf {
+				folder {$LIGHTHOUSE_CADDY_ALLOWED_CLIENTS:/run/lighthouse/clients}
+			}
+		}
+	}
+	log {
+		output file /var/log/caddy/access.json {
+			mode 0600
+			roll_size 10MiB
+			roll_keep 5
+			roll_keep_for 720h
+		}
+		format filter {
+			wrap json
+			fields {
+				request>headers delete
+				request>uri delete
+				request>host delete
+				request>tls delete
+				resp_headers delete
+			}
+		}
+	}
+	log_append machine_certificate_sha256 {http.request.tls.client.fingerprint}
+	log_append tls_resumed {http.request.tls.resumed}
+	log_append tls_version {http.request.tls.version}
+	header {
+		Cache-Control no-store
+		X-Content-Type-Options nosniff
+		-Server
+	}
+
+	# Path matchers normalize/case-fold. Compare the untouched request target instead.
+	@health expression `{http.request.method} == "GET" && {http.request.orig_uri} in ["/health/live", "/health/ready"]`
+	handle @health {
+		log_append path {http.request.orig_uri}
+		request_body {
+			max_size 4KB
+		}
+		reverse_proxy {$LIGHTHOUSE_CADDY_BACKEND:backend:8000} {
+			# Health requires no caller headers, identity, browser session or forwarding.
+			header_up -*
+			header_up Host 127.0.0.1
+			transport http {
+				dial_timeout 3s
+				response_header_timeout 20s
+				read_timeout 20s
+				write_timeout 5s
+			}
+		}
+	}
+	handle {
+		# Never retain arbitrary denied paths/query data in access logs.
+		log_append path [rejected]
+		respond "Not found." 404
+	}
+	handle_errors {
+		header Cache-Control no-store
+		respond "Request unavailable." {err.status_code}
+	}
+}

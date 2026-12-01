@@ -30,6 +30,12 @@ secrets/
 private/
 *.pem
 *.key
+*.crt
+*.cer
+*.csr
+*.der
+*.p7b
+*.p7c
 *.p12
 *.pfx
 *.db

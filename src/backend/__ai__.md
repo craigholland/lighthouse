@@ -94,7 +94,10 @@ the same adapter, with test-owned fakes and actual disposable TLS vault tests.
   neither establishes GitHub credential readiness.
 - CLI resolves RuntimeSettings once, accepts `--port` and a narrow `--host`
   override, with native loopback default. Containers explicitly select 0.0.0.0;
-  Compose publishes only 127.0.0.1. One Uvicorn worker, no access/SQL parameter logs.
+  Compose publishes backend only on 127.0.0.1. One Uvicorn worker, no access/SQL
+  parameter logs. Proxy-header processing is explicitly disabled regardless of
+  ambient forwarding settings. Caddy strips caller headers, sets local Host and
+  admits only the two safe health GETs; local Host/Origin/CSRF rules are unchanged.
   `--database` file selection is removed; no database is discovered or provisioned.
 
 ## File Index
@@ -119,7 +122,10 @@ CSRF/recovery and soft provider timing bounds remain. No joint database/vault
 transaction, distributed idempotency, agent authentication, registry, messaging or
 automatic handoffs. Local Docker/Compose and centralized protected retention are
 implemented; sealed vaults leave metadata/database readiness usable. Distributed
-readiness remains Pass 4. No legacy data migration is provided.
+readiness remains gated: Caddy uses its internal proxy plus the Owner-approved
+separate ingress bridge; concrete host/address/source scope and second-machine
+acceptance are pending. No remote metadata/credential API or machine-to-Agent identity mapping.
+See [Caddy operations](../../docs/development/caddy.md). No legacy data migration is provided.
 Unmerged implementation is not authority to replace the Owner's live app/data.
 
 ## Cross-Folder Contracts
