@@ -89,7 +89,7 @@ shares/root/passwords into chat, Issues, argv, environment, images or documentat
 From repo root, with public settings/private path variables selected, start:
 
 ```sh
-docker run --rm -it --log-driver none --read-only --cap-drop ALL \
+docker run --rm -it --log-driver none --read-only --cap-drop ALL --cap-add CHOWN \
   --security-opt no-new-privileges --user 0:0 \
   --network "${LIGHTHOUSE_COMPOSE_PROJECT}_secrets" \
   --mount "type=bind,src=$PWD/docker/openbao,dst=/ops,readonly" \
@@ -101,7 +101,10 @@ docker run --rm -it --log-driver none --read-only --cap-drop ALL \
 ```
 
 Supply explicit Owner-approved numbers only after approval. The short-lived operator
-uses uid0 solely to set protected bootstrap ownership; backend/vault remain nonroot.
+uses uid0 with only CAP_CHOWN to set protected bootstrap ownership; backend/vault
+remain nonroot with all capabilities dropped. Operator destination directories must
+be physically root-owned0700 (`sudo chown 0:0` on those two selected directories,
+then `sudo chmod 700`), so traversal requires no DAC_OVERRIDE capability.
 No Docker socket, DB secrets, CA key, root/share files are mounted. Host bootstrap
 and backup directories must already be private 0700. Console requires a TTY, no
 unattended init/unseal, disables redirects/proxies and holds authorization in memory.
@@ -166,12 +169,13 @@ responses are errors, including deleted/destroyed version shapes.
 
 Normal rotation: stop backend, recover temporary root, retain the previous nonsecret
 SecretID accessor, run `rotate-identity`, recreate backend and verify new login.
-Destroy previous SecretID by accessor using the maintenance identity at
-`auth/approle/role/lighthouse-backend/secret-id-accessor/destroy`; do not put its value
-in shell arguments. File replacement is not revocation. Existing issued tokens remain
+Run console `revoke-secret-id-accessor`, enter the previous nonsecret accessor and
+confirm REVOKE; never supply the SecretID value. File replacement is not revocation.
+Existing issued tokens remain
 valid until expiry, bounded by 1h. Revoke maintenance root after verification.
-Emergency compromise: stop backend; maintenance root disables `approle/` auth mount,
-revoking its tokens/identities, then bootstrap the one AppRole again with fresh files.
+Emergency compromise: stop backend; run `disable-approle` with temporary maintenance
+root and confirm DISABLE. This disables `approle/`, revoking its tokens/identities;
+then `bootstrap` the one AppRole again with fresh files and recreate backend.
 KV entries and DB references remain independent. Verify old identity rejected/new
 identity usable. Deleting a role or SecretID alone does not revoke issued tokens.
 
@@ -198,7 +202,8 @@ The [declarative file device](https://openbao.org/docs/configuration/audit/) pre
 sensitive-field HMAC, log_raw=false, independent protected volume, no stdout sink.
 Audit metadata is itself sensitive. Check capacity before maintenance/daily during
 use; proposed protected retention 30days, subject to disk/Owner needs. No automatic
-rotation is built in: quiesce backend, rename current protected log, SIGHUP vault to
+rotation is built in: quiesce backend, use controlled Docker exec as vault uid100/gid1000
+to rename the current protected log, then SIGHUP vault to
 reopen, confirm new0600 file and successful synthetic request, archive/prune securely.
 Never disable audit to bypass failure. A full/unwritable sole audit device fails vault
 requests closed while metadata/DB readiness remain usable. Failure may follow a
@@ -213,6 +218,11 @@ snapshot can delete a reference needed by the DB dump. Use backup directory 0700
 files 0600, protected encryption/off-host custody. Record UTC window, exact images,
 commit/Alembic revision, artifact sizes/SHA256 and role configuration. Shares and
 recovery password are stored separately; no secret values in manifests.
+
+Run the following backup block in a controlled **root operator shell** (for example,
+`sudo -i`). Reselect absolute configuration and backup path variables in that shell;
+do not rely on inherited environment. Root-owned0700 backup redirection requires
+that authority. Do not broaden directory permissions.
 
 ```sh
 docker compose --env-file "$LIGHTHOUSE_COMPOSE_ENV" stop backend

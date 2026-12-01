@@ -9,6 +9,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import Mock, patch
 import urllib.request
+from uuid import uuid4
 
 spec=importlib.util.spec_from_file_location('lighthouse_bao_operator',Path(__file__).resolve().parents[1]/'docker/openbao/operator.py')
 module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
@@ -84,3 +85,22 @@ class OperatorTests(unittest.TestCase):
     def test_restore_refuses_the_ordinary_vault_origin_before_reading_backup(self):
         self.operator.require_root=Mock()
         with self.assertRaises(ValueError):self.operator.restore_snapshot('synthetic-missing-backup')
+
+    def test_secret_id_revocation_requires_explicit_valid_accessor_and_confirmation(self):
+        self.operator.require_root=Mock();self.operator.call=Mock()
+        with patch('builtins.input',return_value='../invalid'):
+            with self.assertRaises(ValueError):self.operator.revoke_secret_id_accessor()
+        self.operator.call.assert_not_called()
+        accessor=str(uuid4())
+        with patch('builtins.input',side_effect=[accessor,'no']):self.operator.revoke_secret_id_accessor()
+        self.operator.call.assert_not_called()
+        with patch('builtins.input',side_effect=[accessor,'REVOKE']),contextlib.redirect_stdout(io.StringIO()):self.operator.revoke_secret_id_accessor()
+        self.operator.call.assert_called_once_with('POST','auth/approle/role/lighthouse-backend/secret-id-accessor/destroy',{'secret_id_accessor':accessor})
+
+    def test_emergency_auth_mount_disable_requires_root_and_explicit_confirmation(self):
+        self.operator.require_root=Mock();self.operator.call=Mock()
+        with patch('builtins.input',return_value='no'):self.operator.disable_approle()
+        self.operator.call.assert_not_called()
+        with patch('builtins.input',return_value='DISABLE'),contextlib.redirect_stdout(io.StringIO()):self.operator.disable_approle()
+        self.operator.require_root.assert_called()
+        self.operator.call.assert_called_once_with('DELETE','sys/auth/approle')

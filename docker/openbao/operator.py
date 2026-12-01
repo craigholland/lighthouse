@@ -19,6 +19,7 @@ import tempfile
 import time
 import urllib.error
 import urllib.request
+from uuid import UUID
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -183,6 +184,24 @@ class Operator:
         self.recovery = result['data']
         print('Recovery started; submit shares individually within the operator token lifetime.')
 
+    def revoke_secret_id_accessor(self):
+        """Revoke one explicitly confirmed SecretID by its nonsecret accessor."""
+        self.require_root()
+        accessor = input('Previous SecretID accessor (not the SecretID value): ').strip()
+        if str(UUID(accessor)) != accessor:
+            raise ValueError('Invalid accessor')
+        if input('Revoke that SecretID? Type REVOKE: ') == 'REVOKE':
+            self.call('POST', 'auth/approle/role/lighthouse-backend/secret-id-accessor/destroy',
+                      {'secret_id_accessor': accessor})
+            print('SecretID revocation acknowledged. Previously issued tokens have their own lifecycle.')
+
+    def disable_approle(self):
+        """Disable the sole application auth mount and revoke its issued tokens."""
+        self.require_root()
+        if input('Backend stopped? Disable AppRole and revoke its tokens? Type DISABLE: ') == 'DISABLE':
+            self.call('DELETE', 'sys/auth/approle')
+            print('AppRole disabled. Bootstrap fresh identity files before resuming backend.')
+
     def recovery_login(self):
         """Refresh the restricted operator token without losing retained attempt progress."""
         password = getpass.getpass('Operator recovery password: ')
@@ -305,7 +324,7 @@ def main():
     if not sys.stdin.isatty() or not sys.stdout.isatty():
         parser.error('A private interactive terminal with container logging disabled is required')
     operator = Operator(args.address, args.ca_file, args.identity_directory)
-    print('Commands: initialize, confirm-custody, unseal, root, bootstrap, rotate-identity, recovery-login, recovery-status, recovery-cancel, recovery-start, recovery-share, revoke-root, snapshot PATH, restore-snapshot PATH, quit')
+    print('Commands: initialize, confirm-custody, unseal, root, bootstrap, rotate-identity, revoke-secret-id-accessor, disable-approle, recovery-login, recovery-status, recovery-cancel, recovery-start, recovery-share, revoke-root, snapshot PATH, restore-snapshot PATH, quit')
     while True:
         try:
             command = input('OpenBao operator> ').strip()
@@ -327,7 +346,7 @@ def main():
                 operator.call('POST', 'auth/token/revoke-self', {})
                 operator.token = ''
                 print('Temporary root revoked. Delete its temporary protected custody copy.')
-            elif command in ('confirm-custody', 'unseal', 'bootstrap', 'rotate-identity', 'recovery-login', 'recovery-status', 'recovery-cancel', 'recovery-start', 'recovery-share'):
+            elif command in ('confirm-custody', 'unseal', 'bootstrap', 'rotate-identity', 'revoke-secret-id-accessor', 'disable-approle', 'recovery-login', 'recovery-status', 'recovery-cancel', 'recovery-start', 'recovery-share'):
                 getattr(operator, command.replace('-', '_'))()
             elif command.startswith('snapshot '):
                 operator.snapshot(command.removeprefix('snapshot '))

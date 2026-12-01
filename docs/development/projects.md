@@ -82,8 +82,8 @@ also covers RepoAccount and AuthorizationBinding. Domain fields remain unchanged
 
 ## Explicit database upgrade
 
-Follow [PostgreSQL provisioning](postgresql.md#provisioning), not the retained
-retired legacy upgrade module. Alembic alone owns reviewed evolution. No startup
+Follow [PostgreSQL provisioning](postgresql.md#provisioning); the legacy upgrade
+module has been removed. Alembic alone owns reviewed evolution. No startup
 DDL, SQLite fallback or SQLite data migration is provided. Do not repurpose the
 Owner's existing data/credentials for automated verification.
 
