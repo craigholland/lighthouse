@@ -270,6 +270,33 @@ pairs **and exact expiries** privately. Verify missing-reference handling and ac
 Project metadata. Revoke root; verify sealed restart/manual unseal/backend recovery.
 Backup integrity is not recoverability until the separate restore resolves references.
 
+### Current-data backup on 2026-12-01
+
+After PR 66 merged at `18178afd8d00eda43237860e8d2c09b31fb587a7`, a new
+coordinated local backup was taken with the permanent backend stopped. Unlike
+the initial empty-data set, this set follows the saved Repo Account, authorization
+binding and Lighthouse Project. All three application-table data sections are in
+the PostgreSQL archive; the schema revision and count/UUID digests matched the
+quiesced source. No real credential entry was inspected.
+
+The 9,236-byte PostgreSQL custom archive passed its original SHA256, table-of-
+contents comparison and full `pg_restore --file=/dev/null` decoding. The
+31,257-byte Raft snapshot passed gzip CRC/EOF, exact member/size and embedded
+data-hash checks; deliberately truncated in-memory copies were rejected. Directory
+mode 0700 and artifact mode 0600, root ownership, passed. Detailed hashes and
+operator receipts remain private, with the backup payloads outside Git.
+
+Craig reported revoking the recovered temporary root and closing the private
+console. The operator container was independently confirmed absent; the same
+backend container resumed. All three health endpoints and both metadata lists
+returned 200/no-store, with saved Account/Project metadata unchanged. Root
+revocation is an Owner receipt, not direct inspection of the token by Codex.
+
+This is local backup integrity evidence: no restore of this exact set,
+sealed-checksum opening, additional
+PostgreSQL archive encryption or off-machine custody is claimed. The encrypted
+vault snapshot still requires the retained source unseal quorum for recovery.
+
 ## Acceptance boundary
 
 Automated implementation tests use disposable volumes/databases and synthetic

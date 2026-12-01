@@ -242,6 +242,12 @@ These are explicit backup limitations, not an additional claim of disaster recov
 Follow the [coordinated backup procedure](openbao.md#coordinated-backup-and-restore)
 for subsequent protected backups of the current deployment.
 
+A subsequent [current-data backup](openbao.md#current-data-backup-on-2026-12-01)
+was created after PR 66 merged, with the permanent backend quiesced. It includes
+the saved Account, authorization binding and Project state; both artifacts passed
+integrity checks. It remains a protected local backup with the same explicit
+no-restore/off-machine-custody limits. The initial set is retained unchanged.
+
 | Permanent deployment check | Actual result / evidence limit |
 | --- | --- |
 | Physical route matrix | The real Windows client reached bare GET live/ready with 200/no-store; eleven other requests returned 404/no-store: credentials, Projects, Repo Accounts, authorizations root, authorization UUID and registration subroute, unknown path, queried health, POST Projects, POST health and HEAD health. Caddy independently recorded two admitted paths and eleven `[rejected]` entries for the permitted source/leaf. |
@@ -275,7 +281,8 @@ The following limits remain explicit rather than being described as passed:
 - Full invalid-certificate/replacement and separate-client continuity coverage
   uses actual isolated Caddy tests, beyond the one enrolled physical client.
 - Backup integrity checks do not establish off-machine recoverability or restore
-  of the exact Owner backup set, and the initial set predates the live records.
+  of either exact Owner backup set. The initial set predates the live records;
+  the subsequent verified current-data set follows their registration.
 - No successful TLS session resumption was demonstrated, and no Agent identity,
   remote application API, messaging or automatic handoff was implemented.
 
