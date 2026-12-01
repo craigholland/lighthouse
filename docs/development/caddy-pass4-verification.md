@@ -187,7 +187,19 @@ Owner vault or a live GitHub credential acceptance run.
 | WSL restart | WSL stopped completely, then the same stack recovered with the existing configuration, images and volumes. Three synthetic table row-count/UUID digests matched; prior access-log records remained. Mirrored mode, the WSL configuration hash and server IPv4 were unchanged. Local process/DB health returned 200, credential readiness 503 with the existing initialized vault still sealed, and ordinary preview metadata remained 200. The physical client then reached both health GETs with 200/no-store; two server records independently matched its permitted source/fingerprint and fresh TLS 1.2 handshakes. This does not prove final Owner vault recovery or a Windows reboot. |
 | Reverse network isolation after restart | PostgreSQL and Bao each reached the backend on their existing network as a TCP/tool positive control, then failed TCP to both Caddy's proxy and ingress addresses. No extra tools were installed. The earlier actual Caddy-to-storage rejection remains separately recorded. |
 | Log privacy | Initial seven and post-restart two records contained the intended safe paths/fingerprint; raw request headers/target/Host/full TLS and response headers were absent. No successful session resumption was observed. |
-| Other-source firewall test | A phone on a different home-LAN IPv4 initially encountered `ERR_LOCAL_NETWORK_PERMISSION_MISSING`; subsequent Chrome and Samsung Internet attempts also failed, with Chrome showing `ERR_CONNECTION_ABORTED`. Screenshots show Wi-Fi active and airplane mode on. The failures do not identify the host firewall as the rejection layer, so firewall-specific acceptance remains inconclusive. |
+| Other-source packet trace | The phone's browser attempts failed. A subsequent Owner-run, 45-second Packet Monitor capture selected only its IPv4 TCP SYN traffic on the approved HTTPS port. It recorded seven matching packet-copy drops at component 200. The saved component inventory maps that component to `VFP Extension` / `vfpext.sys` on `FSE Switch`, distinct from the inventory group named `WSL (Hyper-V firewall)`. These are Windows virtual-switch filtering drops before TLS, not merely a browser permission error. The reason is only `Invalid Packet`; the trace does not identify the named firewall rule or prove that these copies account for every failed connection. Capture stopped, its sole monitoring filter was removed, and no firewall policy changed. |
+
+The trace contains 213 events, including seven drop events, with no reported event
+loss. Only 40 bytes per packet were retained. That prefix cannot establish a TCP
+checksum failure; `Invalid Packet` is not a diagnosis of malformed phone traffic.
+The saved VFP counters are aggregates, not counts of the captured phone attempts.
+Do not sum repeated component entries or equate them with the seven trace drops.
+The configured source-scoped rules, failed phone connections and successful
+permitted client are consistent with the intended isolation. Attribution to a
+particular firewall rule remains unproved. Microsoft documents Packet Monitor's
+[component/drop reporting](https://learn.microsoft.com/en-us/windows-server/networking/technologies/pktmon/pktmon)
+and VFP's role in
+[virtual-network policy](https://learn.microsoft.com/en-us/virtualization/windowscontainers/container-networking/architecture).
 
 The real revocation run had one enrolled physical client. Separate-client
 continuity, replacement leaves, expired/wrong-usage and independently untrusted
@@ -199,13 +211,16 @@ different evidence levels into a claim that every live acceptance case passed.
 
 The following are **not performed and not implied by this PR**:
 
-- Actual unauthorized-source firewall verification that identifies the rejection
-  layer; phone permission errors and generic connection failures do not do so.
-- Remaining physical invalid-certificate/route cases and separate-client
-  continuity, with the isolated-suite evidence clearly identified as such.
-- Full Windows reboot, final Owner custody/manual vault unseal and desktop
-  credential recovery remain distinct from the tested WSL/sealed-vault health
-  recovery and physical client reconnection.
+- Attribution of the observed other-source VFP drops to a named firewall rule.
+  The capture establishes host packet-copy drops, with the limits stated above;
+  it does not establish that the source-block rule caused each connection failure.
+- The remaining named physical route cases. Certificate-matrix, replacement and
+  separate-client continuity evidence comes from actual isolated Caddy tests;
+  the narrower physical-client results above do not reproduce every such case.
+- Final Owner custody/manual vault unseal and desktop credential recovery remain
+  distinct from the tested WSL/sealed-vault health recovery and physical client
+  reconnection. A full Windows reboot was not tested; the brief's host/WSL restart
+  coverage is the actual WSL restart, not an additional claimed Windows result.
 - Final Owner OpenBao initialization/custody acceptance and live GitHub regression
   against that deployment. Synthetic provider/security tests prove no live grant.
 
