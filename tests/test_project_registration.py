@@ -18,7 +18,7 @@ from src.backend.domain.errors.github import CredentialError, FlowError, Provide
 from src.backend.domain.errors.project import DuplicateRepositoryError
 from sqlalchemy import inspect, text
 from sqlalchemy.exc import OperationalError
-from src.backend.infrastructure.database.repositories.project_repository import ProjectRepository as ProjectDB
+from src.backend.infrastructure.database.repositories.project_repository import ProjectRepository as PostgresProjectRepository
 from src.backend.services.account_authorization import AccountAuthorizationService
 from src.backend.services.api.github_api import GithubRequestBoundary
 from src.backend.services.api.project_api import create_app
@@ -267,7 +267,7 @@ class ProjectRegistrationApiTests(PostgresTestCase):
         self.assertEqual((response.status_code, response.json()["code"]), (503, "provider_invalid_response"))
 
     def test_database_failure_and_commit_then_raise_never_claim_success_or_retry(self):
-        original = ProjectDB.add
+        original = PostgresProjectRepository.add
         dialect = self.app.state.database.engine.dialect
         commit = dialect.do_commit
         calls = []
@@ -281,7 +281,7 @@ class ProjectRegistrationApiTests(PostgresTestCase):
             if armed:
                 armed.clear()
                 raise OperationalError("", {}, RuntimeError("private-machine-path synthetic acknowledgement lost"))
-        with patch.object(ProjectDB, "add", flush), patch.object(dialect, "do_commit", lost_ack):
+        with patch.object(PostgresProjectRepository, "add", flush), patch.object(dialect, "do_commit", lost_ack):
             response = self.client.post("/api/projects", json=self.body)
         self.assertEqual((response.status_code, response.json()["code"]), (503, "storage_unavailable"))
         self.assertNotIn("private-machine-path", response.text)

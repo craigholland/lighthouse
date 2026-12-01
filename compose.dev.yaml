@@ -4,6 +4,10 @@ x-development-build: &development-build
   dockerfile: docker/backend/Dockerfile
 
 services:
+  openbao:
+    build:
+      context: .
+      dockerfile: docker/openbao/Dockerfile
   db:
     build:
       context: .

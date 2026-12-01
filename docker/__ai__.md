@@ -7,13 +7,13 @@ evidence in the PR; config validation alone is not execution proof.
 
 ## Scope
 
-Production image construction and the narrow PostgreSQL initialization hook.
+Production images, narrow PostgreSQL initialization and manual OpenBao operations.
 Root compose.yaml owns topology; compose.dev.yaml owns development additions.
 
 ## Purpose
 
-Run local PostgreSQL 17, one-shot Alembic and one backend worker while preserving
-native Tauri, private file-backed database credentials and named database storage.
+Run local PG17, one-shot Alembic, one backend worker and OpenBao while preserving
+native Tauri, separate private bootstrap files and named DB/Raft/audit storage.
 
 ## Architectural Rules
 
@@ -28,17 +28,23 @@ native Tauri, private file-backed database credentials and named database storag
   or logs. Actual Linux host ownership/mode must support file-backed secrets.
 - Health waits for bootstrap completion and final TCP PostgreSQL readiness;
   migration success gates backend startup. No repair/reset fallback.
-- Database is internal-only; API publication is 127.0.0.1:8000. One worker.
+- Database and vault have separate internal networks; no published storage ports.
+  API publication is 127.0.0.1:8000, one worker. Vault uses verified TLS/manual
+  Shamir, restricted AppRole and independent audit volume. No root/share backend mount.
+- Owner initialization waits for reviewed custody/threshold approval. Operator console
+  runs in private TTY with logging none, never unattended or inside backend.
 
 ## Allowed Dependencies
 
-Pinned Python 3.15.1 slim-bookworm and PostgreSQL 17.12 bookworm. Existing pip,
+Pinned Python 3.15.1, PostgreSQL 17.12 and official MPL-2.0 OpenBao 2.7.3. Existing pip,
 Docker Engine and Compose plugin; no new manager, CI, packages or supervisor.
 
 ## Public API / Key Exports
 
 backend/Dockerfile builds the application/migrator image. postgres/Dockerfile
-packages initialize-roles.sh. The [operator guide](../docs/development/docker.md)
+packages initialize-roles.sh. openbao/Dockerfile pins official MPL-2.0
+OpenBao 2.7.3; HCL selects persistent single-node Raft/TLS and a protected audit device.
+The operator console is manual-only and is never mounted in the backend. The [operator guide](../docs/development/docker.md)
 defines configuration, permissions, image updates and operational commands.
 
 ## File Index
@@ -47,13 +53,14 @@ defines configuration, permissions, image updates and operational commands.
 | --- | --- |
 | backend/Dockerfile | Locked runtime dependency closure, app/migration source and uid/gid 10001. |
 | postgres/Dockerfile | Pinned PostgreSQL plus packaged one-time hook. |
+| openbao/ | Pinned Raft/TLS image, narrow policies and manual operator console. |
 | postgres/initialize-roles.sh | Atomic role/bootstrap permissions, protected file reads and completion marker. |
 
 ## Known Gaps / Future-State Notes
 
-OpenBao and live container GitHub authorization await Pass 3. Linux has no
-compatible protected store/fallback. LAN/authenticated distributed readiness is
-Pass 4. No Windows/WSL autostart installation, data migration or SQLite retirement.
+OpenBao is implemented with manual Shamir custody and restricted AppRole/TLS.
+Owner initialization/live acceptance require explicit custody approval. LAN/authenticated
+distributed readiness remains Pass 4. No Windows/WSL autostart or legacy data migration.
 
 ## Cross-Folder Contracts
 

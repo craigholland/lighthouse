@@ -13,6 +13,8 @@
 !docker/backend/Dockerfile
 !docker/postgres/
 !docker/postgres/**
+!docker/openbao/
+!docker/openbao/**
 **/__pycache__/
 **/*.py[cod]
 **/.env*

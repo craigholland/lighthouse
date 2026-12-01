@@ -11,6 +11,9 @@
 !src/backend/**
 !tests/
 !tests/**
+!docker/
+!docker/openbao/
+!docker/openbao/**
 **/__pycache__/
 **/*.py[cod]
 **/.env*

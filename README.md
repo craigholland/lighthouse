@@ -14,39 +14,31 @@ GitHub/account/Project workflows. Tokens stay outside the database and frontend.
 
 ## Run locally
 
-For coordinated local Docker Engine deployment, follow the
-[Docker operator guide](docs/development/docker.md): versioned backend/PostgreSQL
-images, private file secrets, named storage, healthy-db → Alembic → backend startup.
-Only the backend is published at 127.0.0.1:8000. Use compose.dev.yaml explicitly
-for source-mounted development. GitHub credential operations in the Linux backend
-remain unavailable until Pass 3; metadata works independently.
+Follow the [Docker operator guide](docs/development/docker.md) and
+[OpenBao guide](docs/development/openbao.md) for the four-service local deployment:
+db, migrate, backend and openbao. Only the backend is published at 127.0.0.1:8000.
+The native desktop uses that same backend. OpenBao is persistent single-node Raft,
+manual Shamir unseal and internal verified TLS, without high availability.
 
-The alternative native Windows backend retains Windows Credential Manager. Start
-only one backend on port 8000. From the repository root, create its isolated Python environment:
+**Final Owner vault initialization remains pending review, explicit threshold
+approval and secure recovery-material custody. Proposed: 3-of-5.** The backend
+starts sealed; Project/Repo Account metadata and DB readiness remain available.
+
+Native Python uses the same centralized credential adapter, with protected CA and
+AppRole files. There is no platform-store fallback. If developing Python natively,
+prepare an isolated environment and provision PostgreSQL separately:
 
 ```powershell
 py -3.15 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements-dev.lock
-```
-
-An operator must separately provision PostgreSQL 17 database `lighthousedb` and
-load `LIGHTHOUSE_DATABASE_URL` into protected process configuration. Use the
-`postgresql+psycopg` URL scheme. Never commit or print a real URL/password.
-Follow [PostgreSQL provisioning](docs/development/postgresql.md#provisioning)
-to apply the reviewed schema before starting the API:
-
-```powershell
 .\.venv\Scripts\python.exe -m alembic upgrade head
 .\.venv\Scripts\python.exe -m src.backend.services.api --port 8000
 ```
 
-Startup does not create databases/tables, migrate or fall back to SQLite. Missing
-storage or a mismatched schema revision produces a visible storage failure.
-Use one API process/worker, bound to `127.0.0.1`. For GitHub registration, follow
-[App setup](docs/development/github-authorization.md#operator-setup), including a
-stable private `LIGHTHOUSE_CREDENTIAL_NAMESPACE` independent of the database URL.
-The Windows Credential Manager implementation is retained for native Windows;
-Linux tests use test-owned stores. OpenBao is deferred to Pass 3.
+Load the database URL and TLS/AppRole file locations from protected operator
+configuration first. Do not publish the vault to connect a second native backend.
+See [provisioning](docs/development/postgresql.md#provisioning). Startup never
+creates tables or selects another engine. Run one backend process/worker.
 
 In another terminal, from `src/frontend/`:
 
@@ -71,7 +63,7 @@ local contract. PRs target `development`; Craig retains merge authority.
 | [src/backend/](src/backend/) | Native domain, application services/contracts/models, outer API composition and infrastructure; [contract](src/backend/__ai__.md). |
 | [src/frontend/](src/frontend/) | React UI and Tauri shell; [contract](src/frontend/__ai__.md). |
 | [migrations/](migrations/) | Reviewed Alembic schema history. |
-| [tests/](tests/) | Domain/service fakes, actual PostgreSQL/API integration and retained legacy SQLite tests. |
+| [tests/](tests/) | Domain/service fakes, actual PostgreSQL/API integration and actual TLS OpenBao tests. |
 | [docs/development/](docs/development/) | Operator/developer guides and [verification contract](docs/development/__ai__.md#verification-contract). |
 
 Services own short explicit transactions. Repositories share an injected Session
@@ -80,11 +72,10 @@ final writes revalidate current metadata. Account creation and binding save comm
 together; database/vault writes remain separate with guarded uncertain-outcome
 recovery. Provider calls do not have hard end-to-end cancellation guarantees.
 
-PostgreSQL persistence and local Docker/Compose deployment are implemented.
-requirements-runtime.lock pins the production dependency closure; requirements-dev.lock
-adds the approved test dependencies. Health endpoints distinguish process liveness
-from database/head readiness, without claiming GitHub credential health.
-Credential replacement/SQLite source retirement belong to Pass 3, and distributed
-authentication/deployment to Pass 4. Existing SQLite sources remain only for direct
-legacy tests, without an active runtime selection. No legacy data migration is
-provided. [_archive/](_archive/) is historical and is not implementation guidance.
+PostgreSQL/OpenBao and local Docker/Compose are implemented. The runtime lock
+pins the existing dependency closure; OpenBao uses standard-library HTTPS.
+`/health/live`, `/health/ready` and `/health/credentials` separately report process,
+PG/head and protected-store capability; none proves current GitHub authorization.
+Legacy persistence/platform-store implementations and direct tests are retired.
+No legacy data migration is provided. Distributed deployment remains Pass 4.
+[_archive/](_archive/) is historical and must not be consulted for implementation.

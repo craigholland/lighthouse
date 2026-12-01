@@ -150,7 +150,7 @@ class SelectionRequest(BaseModel):
     label: str = Field(default="", strict=True)
 
 
-def configure_github(app: FastAPI, database: Database, *, authorization: GithubAuthorizationService, registration: RepoAccountRegistrationService, account_authorization: AccountAuthorizationService) -> None:
+def configure_github(app: FastAPI, database: Database, *, authorization: GithubAuthorizationService, registration: RepoAccountRegistrationService, account_authorization: AccountAuthorizationService, credential_probe=None) -> None:
     """Compose and register local workflow delivery without running authorization.
 
     Args:
@@ -159,6 +159,7 @@ def configure_github(app: FastAPI, database: Database, *, authorization: GithubA
         authorization: Explicit process-local device-attempt service.
         registration: Explicit persistent account Save service.
         account_authorization: Explicit current-access verifier, sharing approved capabilities.
+        credential_probe: Optional bounded outer readiness refresh, before database access.
 
     A random CSRF capability and attempts are process-local. Provider/store
     construction accesses no entry or provider; schema readiness is checked only
@@ -177,7 +178,7 @@ def configure_github(app: FastAPI, database: Database, *, authorization: GithubA
             return JSONResponse({"detail": "Invalid registration request."}, status_code=422)
         return await request_validation_exception_handler(request, error)
 
-    def call(operation):
+    def call(operation, *, probe_credentials=True):
         """Translate classified flow/provider/vault/storage failures into curated HTTP JSON.
 
         FlowError storage maps to 503, account_not_found to 404, unknown/inactive
@@ -187,11 +188,13 @@ def configure_github(app: FastAPI, database: Database, *, authorization: GithubA
         programming error or report success after an uncertain persistence outcome.
         """
         try:
+            if probe_credentials and credential_probe:
+                credential_probe()
             return operation()
         except FlowError as error:
             messages = {
                 "unconfigured": "Configure the Lighthouse GitHub App client ID and slug first.",
-                "credential_store": "Windows protected credential storage is unavailable.",
+                "credential_store": "Protected credential storage is unavailable.",
                 "storage": "Registration storage is unavailable or its schema is not ready.",
                 "unknown_attempt": "Authorization attempt is unknown or has expired. Connect GitHub again.",
                 "inactive_attempt": "Authorization is cancelled, expired or already consumed.",
@@ -251,12 +254,14 @@ def configure_github(app: FastAPI, database: Database, *, authorization: GithubA
     def configuration():
         """Return public readiness and process CSRF to an admitted local browser.
 
-        App configuration, schema readability and native store availability gate start;
+        App configuration, schema readability and protected store availability gate start;
         they do not establish live provider compatibility or credential writeability.
         """
+        if credential_probe:
+            credential_probe()
         storage = ready()
         configured, protected = authorization.configured, authorization.protected_storage_available
-        message = "Ready to connect GitHub." if configured and protected and storage else "Configure LIGHTHOUSE_GITHUB_APP_CLIENT_ID and LIGHTHOUSE_GITHUB_APP_SLUG, provision the selected database, and use Windows protected credential storage."
+        message = "Ready to connect GitHub." if configured and protected and storage else "Configure the Lighthouse GitHub App, provision PostgreSQL, and unseal and authenticate protected credential storage."
         return {"configured": configured, "can_start": configured and protected and storage, "message": message, "csrf_token": csrf}
 
     @app.post("/api/github/authorizations")
@@ -272,7 +277,7 @@ def configure_github(app: FastAPI, database: Database, *, authorization: GithubA
     @app.get("/api/github/authorizations/{attempt_id}")
     def authorization_status(attempt_id: str):
         """Return a retained public attempt snapshot without exchanging tokens or checking provider health."""
-        return call(lambda: authorization.status(attempt_id))
+        return call(lambda: authorization.status(attempt_id), probe_credentials=False)
 
     @app.post("/api/github/authorizations/{attempt_id}/poll")
     def poll_authorization(attempt_id: str, body: EmptyRequest):
@@ -286,7 +291,7 @@ def configure_github(app: FastAPI, database: Database, *, authorization: GithubA
         An admitted persistence commit cannot be undone here. Cancellation clears local
         secrets but does not stop an already executing provider call or revoke a grant.
         """
-        return call(lambda: authorization.cancel(attempt_id))
+        return call(lambda: authorization.cancel(attempt_id), probe_credentials=False)
 
     def candidates(attempt_id, refresh=False):
         """Translate current/refreshed backend candidates and annotate already-stored owners.
@@ -302,7 +307,7 @@ def configure_github(app: FastAPI, database: Database, *, authorization: GithubA
     @app.get("/api/github/authorizations/{attempt_id}/candidates")
     def eligible_accounts(attempt_id: str):
         """Return the current verified candidate generation without a new provider discovery."""
-        return call(lambda: candidates(attempt_id))
+        return call(lambda: candidates(attempt_id), probe_credentials=False)
 
     @app.post("/api/github/authorizations/{attempt_id}/candidates/refresh")
     def refresh_candidates(attempt_id: str, body: EmptyRequest):

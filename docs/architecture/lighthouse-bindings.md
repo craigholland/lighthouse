@@ -55,14 +55,15 @@ not imply multi-tenancy or implemented Agent registration/assignments/messaging.
 Use one backend process/worker; process-local device/CSRF/recovery state is not
 distributed idempotency. Multiple workers remain deferred.
 
-Windows native execution retains Windows Credential Manager, with an explicit
-stable namespace independent of the database URL. Linux compatibility tests inject
-test-owned provider/store implementations; they do not prove container credential
-support. Tokens never enter SQL, frontend state, logs or tracked configuration.
+Native and container execution use the same GitHub-specific OpenBao KV-v2 adapter.
+The existing CredentialStore Protocol and caller UUIDs are preserved. Backend AppRole
+files are separate from DSN configuration; short renewable tokens remain in memory.
+TLS verifies the internal service certificate. Tokens never enter SQL, frontend
+state, logs or tracked configuration.
 Provider operations have soft elapsed gates, not hard cancellation. PostgreSQL and
 the protected store do not share an atomic transaction.
 
-Local Docker Engine/Compose deployment uses db/migrate/backend, with the native
+Local Docker Engine/Compose deployment uses db/migrate/backend/openbao, with the native
 desktop outside Docker. Root compose.yaml references versioned built images;
 compose.dev.yaml alone adds source mounts/builds. PostgreSQL named storage is
 project-scoped, not checkout-backed. File-backed secrets are supplied privately to
@@ -74,12 +75,14 @@ Backend runs non-root with one worker, 0.0.0.0 inside the container and only
 127.0.0.1:8000 published. Database is internal-only. Native defaults remain loopback.
 Liveness is process-only; readiness checks PostgreSQL/head, not protected GitHub
 capability. Infrastructure RuntimeSettings owns explicit native/structured-file
-database configuration, public App/namespace, bind/port, environment and logging.
-See [operations and evidence limits](../development/docker.md). OpenBao and SQLite source retirement
-belong to Pass 3. Distributed authentication/operational readiness belongs to Pass 4.
-Disposable Linux/PG verification containers are test facilities, not deployment.
-Existing SQLite sources and direct legacy tests remain, disconnected from active
-API/CLI wiring. No SQLite data migration or protected-reference migration is provided.
+database configuration, public App/vault file locations, bind/port, environment and logging.
+See [Docker operations](../development/docker.md) and [OpenBao operations](../development/openbao.md).
+OpenBao uses single-node Raft, manual Shamir sealing, separate data/audit volumes and
+an internal TLS network distinct from the database network. Backend starts sealed;
+`/health/credentials` is separate from DB readiness. No automatic unseal or fallback.
+Legacy persistence/source/direct tests are retired; no data migration is provided.
+Distributed authentication/operational readiness belongs to Pass 4. Disposable
+Linux/PG/vault verification containers are test facilities, not deployment.
 
 ## Verification
 

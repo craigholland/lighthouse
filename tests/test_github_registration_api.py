@@ -18,7 +18,6 @@ from src.backend.services.account_authorization import AccountAuthorizationServi
 from src.backend.services.repository_discovery import RepositoryDiscoveryService
 from src.backend.services.repo_account_registration import RepoAccountRegistrationService
 from src.backend.services.project_service import ProjectService
-from tests.project_fixtures import ACCOUNT_ID
 from tests.postgres_fixtures import PostgresTestCase
 from src.backend.services.models.repo_account import RepoAccountModel
 from tests.github_fakes import Clock, Provider, Store, Timer
@@ -28,7 +27,7 @@ class GithubApiTests(PostgresTestCase):
     def setUp(self):
         super().setUp()
         self.preserved_account = RepoAccountModel.model_validate(self.owner())
-        self.project = self.projects.create(repo_account_uid=ACCOUNT_ID, github_repository_id=101,
+        self.project = self.projects.create(repo_account_uid=UUID(int=2), github_repository_id=101,
             name="Preserved", description="Original", github_repository="example/repo")
         self.clock, self.store = Clock(), Store()
         self.provider = Provider(self.clock)

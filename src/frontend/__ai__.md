@@ -115,7 +115,7 @@ work. Recovery/CSRF/attempts are process-local, not durable idempotency or agent
 authentication. Agent Registry, editing/deletion/reassignment, messaging,
 orchestration, tray, installers, sidecars and auto-update remain absent. Native
 evidence is Windows-specific. Start the API separately (native Python or the local Compose backend); ports
-remain 8000/1420. Linux protected GitHub operations remain unavailable until Pass 3;
+remain 8000/1420. Protected GitHub operations use OpenBao; while sealed they fail safely;
 metadata/Add Project navigation retain their existing transport and security.
 Alternate ports require matching proxy/built URL, CORS/Origin and CSP.
 

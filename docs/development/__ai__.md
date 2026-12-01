@@ -48,14 +48,15 @@ GitHub/account/Project workflow and PostgreSQL operator/verification steps.
   refresh/recovery and local security.
 - [Repository registration](repository-registration.md): discovery/fresh Save and HTTP.
 - [Add Project](add-project.md): frontend admission/drafts/recovery/live acceptance.
-- [Legacy database upgrade](database-upgrade.md): retained source status only.
+- [Clean provisioning](database-upgrade.md): no legacy migration.
+- [OpenBao](openbao.md): TLS, restricted authentication, manual custody and coordinated recovery.
 
 ## Known Gaps / Future-State Notes
 
 One backend process/worker and loopback operation; process-local attempts/recovery.
 No hard provider cancellation or database/vault atomicity. Local Compose is
-implemented; protected GitHub operations remain unavailable in Linux. OpenBao and
-SQLite source removal are Pass 3, distributed deployment Pass 4.
+implemented, including GitHub-specific OpenBao retention. Sealed/unavailable vaults
+leave metadata usable. Distributed deployment remains Pass 4.
 Existing live results do not prove the new PostgreSQL deployment or future passes.
 
 ## Cross-Folder Contracts
@@ -91,7 +92,13 @@ nested rollback-only behavior, disabled autobegin/worker affinity, read-only
 enforcement, resource cleanup, concurrency, refresh/reconnect, ambiguous commit,
 Alembic fresh provisioning/downgrade/failure and API/security/wire regression.
 Provider/store probes verify zero checked-out database connections during I/O.
-Direct legacy SQLite tests remain distinct; they are not runtime compatibility.
+Direct legacy tests are retired; meaningful storage/workflow coverage uses PG.
+Configure `LIGHTHOUSE_TEST_OPENBAO_ADDRESS`, `LIGHTHOUSE_TEST_OPENBAO_CA_FILE`,
+`LIGHTHOUSE_TEST_OPENBAO_ROLE_ID_FILE`, `LIGHTHOUSE_TEST_OPENBAO_SECRET_ID_FILE`
+only for a disposable initialized/unsealed TLS vault with the reviewed policy.
+Actual vault tests cover conformance, permissions, renewal, auth failure and
+real-vault/PG workflows, asserting zero checked-out connections during HTTPS.
+Missing vault config skips tests and does not satisfy complete verification.
 
 For actual Linux, build [tests/linux.Dockerfile](../../tests/linux.Dockerfile) with
 a clean context containing requirements-runtime.lock, requirements-dev.lock, pyproject.toml, alembic.ini,
@@ -126,7 +133,7 @@ Native Windows: start the PostgreSQL API (native or Compose) and Tauri separatel
 8000/1420 configuration. Use an explicitly labeled isolated database with fake
 provider/store data. Verify account and Project views, navigation, Add Project loading and visible
 backend failure handling. Container credential operations must fail safely in
-Pass 2; synthetic provider fixtures never establish live authorization. Do not inspect real protected credentials,
+a sealed/unavailable vault; synthetic provider fixtures never establish live authorization. Do not inspect real protected credentials,
 seed the Owner database or change App permissions. Restore any paused ordinary
 runtime and verify its data was not modified. Record actual screenshots/observations
 and limitations. Synthetic connectivity is not live GitHub acceptance.

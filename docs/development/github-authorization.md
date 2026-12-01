@@ -32,14 +32,10 @@ change permissions, or require an App private key or client secret.
    $env:LIGHTHOUSE_GITHUB_APP_SLUG = "<app-slug>"
    ```
 
-5. Provision the selected PostgreSQL database using the Alembic procedure
-   below. Set a stable private `LIGHTHOUSE_CREDENTIAL_NAMESPACE` separately from
-   the database URL/password; retain it across database endpoint/password changes. Start the Python API and Tauri with the [normal local commands](../../README.md#run-locally).
-   Run the backend as the Windows user whose Credential Manager will own the
-   credentials. There is no plaintext fallback or alternate-platform store yet. The Linux
-Compose backend therefore reports protected credential operations unavailable
-while metadata and database readiness continue to work; live container GitHub
-authorization waits for OpenBao in Pass 3.
+5. Provision PostgreSQL through Alembic and follow [OpenBao operations](openbao.md)
+   for manual unseal, restricted AppRole and protected TLS/identity files. Native
+   and container composition use the same GitHub-specific CredentialStore adapter.
+   Metadata/DB readiness work sealed; protected operations fail without fallback.
 6. In Add Repo Account, click Connect GitHub and complete the displayed code at
    `https://github.com/login/device` in the system browser. Lighthouse verifies
    the actual GitHub user, then paginates accessible App installations.
@@ -94,13 +90,10 @@ PostgreSQL enforces the existing binding/owner foreign key; see [Project persist
 
 ## Credential retention, rotation and recovery
 
-The small Windows adapter calls Credential Manager's generic credential API
-through standard-library ctypes. It accesses only Lighthouse targets containing
-a hash of the explicitly configured stable namespace plus a validated opaque UUID. It does
-not enumerate or reuse unrelated credentials. Entries persist under the current
-Windows user using the OS-protected store. Changing the database endpoint/password does not change that namespace. Changing
-namespace or Windows profile may require reconnection; database rows do not carry
-credentials. No protected entry or namespace is migrated automatically.
+The GitHub-specific OpenBao adapter validates caller UUIDs and stores only the
+access/refresh pair and expiries in KV-v2. PostgreSQL contains references, not tokens.
+Restricted AppRole cannot enumerate entries or administer the vault. Permanent
+metadata deletion removes all versions. See [policy/lifecycle](openbao.md).
 
 Save checks fresh user and installation evidence, writes a new credential entry
 and verifies readback before using RepoAccountService to create/reuse metadata
@@ -220,7 +213,10 @@ database and unique test-owned vault entries, clean up those entries, and restor
 the ordinary preview. It is not live GitHub authorization evidence. Production
 code provides no fake-success mode. No CI or installer proof is claimed.
 
-### Earlier native Windows fixture observations
+### Retired implementation: earlier native Windows fixture observations
+
+These captures concern the retired SQLite/Windows-store implementation and do not
+prove current PG/OpenBao behavior. No old runtime/migration is supported.
 
 The screenshots below were captured from the real Tauri/WebView2 window at
 1280 by 800 content size. Its title explicitly identifies a **SYNTHETIC GitHub

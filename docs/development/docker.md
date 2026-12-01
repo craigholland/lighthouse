@@ -1,10 +1,10 @@
 # Local Docker deployment
 
-Lighthouse runs PostgreSQL 17, a one-shot Alembic migrator and one backend worker
+Lighthouse runs PostgreSQL 17, OpenBao, a one-shot Alembic migrator and one backend worker
 through the authoritative root `compose.yaml`. Tauri remains native Windows.
 `compose.dev.yaml` adds development builds/read-only source mounts. Base deployment
 uses versioned built images, with no source bind mounts. GitHub credential operations
-remain unavailable in Linux until Pass 3; metadata and database readiness work.
+use restricted OpenBao; sealed/unavailable vaults leave metadata/DB readiness usable.
 
 ## Prerequisites
 
@@ -61,7 +61,7 @@ The protected owner-only parent directory plus physical 999:10001/0440 files let
 the required containers read them without world readability or host group changes.
 Verify ownership/readability on the chosen Linux host. Never place files under a
 Windows checkout or print their contents. Keep their backups protected separately
-from database backups. OpenBao replaces this temporary bootstrap mechanism in Pass 3.
+from database backups. These bootstrap files remain operator-managed; OpenBao stores GitHub token pairs.
 
 The database gets all three files for initialization. Migrate receives only its
 password; backend only the runtime password. Backend/migrate have no admin secret.
@@ -74,13 +74,14 @@ Malformed/oversized/unreadable configuration fails without echoing secret/path i
 
 ## Images and start
 
-Build the two tags selected in the private configuration. Example tags below match
+Build the three tags selected in the private configuration. Example tags below match
 the illustrative env file; choose immutable version tags for actual deployment:
 
 ```sh
-docker build -f docker/backend/Dockerfile -t lighthouse-backend:0.1.0-postgresql-pass2 .
-docker build -f docker/postgres/Dockerfile -t lighthouse-postgres:17.12-pass2 .
-docker compose --env-file "$LIGHTHOUSE_COMPOSE_ENV" up -d --build --wait
+docker build -f docker/backend/Dockerfile -t lighthouse-backend:0.1.0-openbao-pass3 .
+docker build -f docker/postgres/Dockerfile -t lighthouse-postgres:17.12-pass3 .
+docker build -f docker/openbao/Dockerfile -t lighthouse-openbao:2.7.3-pass3 .
+docker compose --env-file "$LIGHTHOUSE_COMPOSE_ENV" up -d --wait
 ```
 
 The base file references built images, so `--build` does not build them implicitly.
@@ -155,14 +156,20 @@ The internal health probe has a 3s HTTP bound (Docker timeout 5s), every 10s,
 HTTP cancellation is not hard server-work cancellation. Graceful shutdown disposes
 the engine; stop grace is 30s. There is one Uvicorn worker.
 
-Public App ID/slug, stable credential namespace, environment name and log level are
-explicit settings. SQL parameters/URLs are not logged. Native Windows continues
-using its existing WindowsCredentialStore. Linux starts without calling Windows
-APIs, has no compatible protected store and no plaintext/fake production fallback.
-Metadata stays functional; configuration reports can_start=false and protected
-device start returns the existing 409 credential_store. No real GitHub authorization or
-live Project registration is part of Pass 2. Tauri/Vite clients still target API loopback 8000;
-Origin/Host/CSRF, no-store and exact identifier contracts are preserved.
+Public App ID/slug, environment and log level are public inputs; password files
+are private. Database bootstrap configuration stays outside the application vault.
+OpenBao 2.7.3 now supplies the same GitHub CredentialStore for native/container code.
+Follow the [vault operator guide](openbao.md) for TLS files, manual custody/unseal,
+AppRole, independent audit storage, rotation and coordinated backup/restore.
+
+OpenBao's dedicated internal secrets network is separate from DB/outbound; no
+vault/DB port is published. Backend has both internal networks, migrate only DB.
+Backend startup/readiness never waits for unseal. `/health/credentials` is separate
+from process/DB readiness and never claims current GitHub access. Include the
+versioned OpenBao build (`docker build -f docker/openbao/Dockerfile -t "$LIGHTHOUSE_OPENBAO_IMAGE" .`)
+with the existing DB/backend builds. compose.dev.yaml builds all three images.
+`up` never initializes/unseals the vault. `down` retains PG, Raft and audit volumes;
+volume deletion remains destructive. No source mount exists in base deployment.
 
 ## Development
 
@@ -170,7 +177,7 @@ Origin/Host/CSRF, no-store and exact identifier contracts are preserved.
 docker compose --env-file "$LIGHTHOUSE_COMPOSE_ENV" -f compose.yaml -f compose.dev.yaml up -d --build --wait
 ```
 
-The overlay builds both images, sets development environment and mounts backend
+The overlay builds all three images, sets development environment and mounts backend
 source/migrations/config readonly. It reuses the base graph, roles and PostgreSQL.
 It installs no debugger/reloader dependency; restart backend after source edits.
 Changing migrations requires the explicit reviewed migration/start sequence.
@@ -193,7 +200,7 @@ docker compose --env-file "$LIGHTHOUSE_COMPOSE_ENV" down
 docker compose --env-file "$LIGHTHOUSE_COMPOSE_ENV" up -d --wait
 ```
 
-`down` preserves the named database volume. Container restart/recreation, backend
+`down` preserves the named PG, Raft and audit volumes. Container restart/recreation, backend
 rebuild/replacement and ordinary down/up preserve its data. Inspect selected
 configuration with `config --quiet` / `config --services` and `ps -a`; inspect image
 IDs and mounts without printing secrets. After an image update, build its new tags
@@ -202,16 +209,18 @@ Use `docker inspect` State.Health for actual readiness, not just running state.
 
 Database unavailability makes readiness/metadata fail safely. Migration failure
 requires inspection and a reviewed fix before another normal up; do not skip it.
-Backend startup failure is visible in status/logs. unless-stopped restarts db/backend
+Backend startup failure is visible in status/logs. unless-stopped restarts db/backend/openbao
 when the Engine is running; it does not repair schema or rerun migrations on every
 Engine restart. Compose dependency ordering applies to Compose up, not Docker's
 restart-policy recovery. Preflight/head checks remain authoritative. After host/WSL
 restart, start the existing Engine environment and run normal up/health verification.
 
 **Destructive action:** `docker compose --env-file "$LIGHTHOUSE_COMPOSE_ENV" down -v`
-deletes Compose-managed named volumes and their database contents. It is never
+deletes Compose-managed named volumes and their database/vault/audit contents. It is never
 ordinary cleanup. Use only for explicitly authorized disposal of a clearly identified
 test deployment or separately approved data destruction, with appropriate backups.
+
+After any vault restart, manually unseal; Compose never supplies shares.
 
 ## Verification limits
 
@@ -221,7 +230,7 @@ healthy/readiness states, persistent UUIDs after down/recreation/image replaceme
 dev bind behavior and actual native metadata/error navigation. config validation
 alone is not deployment proof. Use isolated project/volume/data and fake provider
 fixtures where appropriate; never seed the Owner database or use real protected
-credentials in tests. OpenBao and live container GitHub acceptance are Pass 3;
+credentials in tests. OpenBao is implemented; Owner initialization/live acceptance remain pending;
 LAN/authentication/distributed readiness are Pass 4.
 
 References: [Compose secrets](https://docs.docker.com/reference/compose-file/container-spec/#secrets),

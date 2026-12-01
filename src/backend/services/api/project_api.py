@@ -25,7 +25,7 @@ from src.backend.services.repo_account_registration import RepoAccountRegistrati
 from src.backend.services.account_authorization import AccountAuthorizationService
 from src.backend.services.github_authorization import GithubAuthorizationService
 from src.backend.infrastructure.adapters.github.github_authorization import GithubAuthorization
-from src.backend.infrastructure.adapters.github.windows_credentials import WindowsCredentialStore
+from src.backend.infrastructure.adapters.github.openbao_credentials import OpenBaoCredentialStore
 from src.backend.services.api.github_api import configure_github
 from src.backend.services.api.project_registration_api import configure_project_registration
 from src.backend.services.project_registration import ProjectRegistrationService
@@ -34,13 +34,12 @@ from src.backend.services.repository_discovery import RepositoryDiscoveryService
 Result = TypeVar("Result")
 
 
-def create_app(database_url: str | None = None, *, settings: RuntimeSettings | None = None, credential_namespace: str | None = None, authorization: GithubAuthorizationService | None = None, registration: RepoAccountRegistrationService | None = None, account_authorization: AccountAuthorizationService | None = None, discovery: RepositoryDiscoveryService | None = None) -> FastAPI:
+def create_app(database_url: str | None = None, *, settings: RuntimeSettings | None = None, authorization: GithubAuthorizationService | None = None, registration: RepoAccountRegistrationService | None = None, account_authorization: AccountAuthorizationService | None = None, discovery: RepositoryDiscoveryService | None = None) -> FastAPI:
     """Compose a loopback PostgreSQL API without connecting or provisioning schemas.
 
     Args:
         database_url: Explicit PostgreSQL/Psycopg URL, never used as a vault namespace.
         settings: Outer-boundary configuration; environment is resolved once if absent.
-        credential_namespace: Stable explicit Windows-store namespace for this deployment.
         authorization: Explicit device-attempt workflow for an injected test graph.
         registration: Explicit persistent Save workflow for that same graph.
         account_authorization: Explicit current-verification workflow for that graph.
@@ -59,6 +58,7 @@ def create_app(database_url: str | None = None, *, settings: RuntimeSettings | N
         raise ValueError("Supply settings or a database URL, not both")
     settings = settings or RuntimeSettings.from_environment(database_url=database_url)
     database = Database(settings.database_url)
+    credential_probe = None
     if authorization is None and registration is None and account_authorization is None and discovery is None:
         provider = None
         client_id, slug = settings.github_client_id, settings.github_app_slug
@@ -67,11 +67,8 @@ def create_app(database_url: str | None = None, *, settings: RuntimeSettings | N
                 provider = GithubAuthorization(client_id, slug)
             except ValueError:
                 pass
-        namespace = credential_namespace or settings.credential_namespace
-        if provider is not None and not namespace:
-            database.dispose()
-            raise ValueError("Configure LIGHTHOUSE_CREDENTIAL_NAMESPACE separately from the database URL")
-        credentials = WindowsCredentialStore(namespace or "unconfigured")
+        credentials = OpenBaoCredentialStore(settings.openbao)
+        credential_probe = credentials.refresh_availability
         authorization = GithubAuthorizationService(provider, credentials)
         registration = RepoAccountRegistrationService(authorization, credentials)
         account_authorization = AccountAuthorizationService(provider, credentials)
@@ -89,6 +86,22 @@ def create_app(database_url: str | None = None, *, settings: RuntimeSettings | N
 
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     app.state.database = database
+
+    @app.get("/health/credentials")
+    def credential_readiness(response: Response):
+        """Report protected-store capability independently of DB/GitHub health.
+
+        The bounded synchronous probe runs on this route's worker without a DB
+        connection. No identity, paths, policy, stored values or provider claims
+        are returned. Metadata and process/database readiness are unaffected.
+        """
+        response.headers["Cache-Control"] = "no-store"
+        if credential_probe:
+            credential_probe()
+        if not authorization.protected_storage_available:
+            raise HTTPException(503, "Protected credential capability is unavailable",
+                                headers={"Cache-Control": "no-store"})
+        return {"status": "available"}
 
     @app.get("/health/live")
     def liveness(response: Response):
@@ -185,6 +198,6 @@ def create_app(database_url: str | None = None, *, settings: RuntimeSettings | N
             raise HTTPException(404, "Repo Account not found.")
         return account
 
-    configure_github(app, database, authorization=authorization, registration=registration, account_authorization=account_authorization)
-    configure_project_registration(app, database, discovery=discovery, registration=ProjectRegistrationService(discovery, account_authorization))
+    configure_github(app, database, authorization=authorization, registration=registration, account_authorization=account_authorization, credential_probe=credential_probe)
+    configure_project_registration(app, database, discovery=discovery, registration=ProjectRegistrationService(discovery, account_authorization), credential_probe=credential_probe)
     return app

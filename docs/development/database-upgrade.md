@@ -1,15 +1,15 @@
-# Retained legacy SQLite upgrade source
+# Clean persistence provisioning
 
-## Operator procedure
+PostgreSQL 17 is the sole runtime store. Follow [provisioning](postgresql.md#provisioning)
+or [Compose startup](docker.md). Alembic alone owns schema evolution; API startup
+and repository construction perform no DDL.
 
-The active runtime now uses [PostgreSQL 17 and Alembic](postgresql.md#provisioning).
-There is no supported SQLite runtime selection or SQLite-to-PostgreSQL data
-migration. Provision a fresh explicitly selected PostgreSQL database; startup
-never upgrades either storage implementation.
+SQLite source, direct legacy tests and schema-upgrade commands are retired.
+There is no SQLite-to-PostgreSQL migration, fallback or compatibility mode. The
+Owner authorized discarding existing test data, not deleting an unverified
+runtime or inspecting real protected credentials.
 
-The existing SQLite adapter, record repositories, schema recognizers and
-`upgrade_database.py` remain only to preserve direct legacy source/tests until
-the separately authorized Pass 3 retirement. Their historical file upgrade path
-is not a current application setup procedure. Do not run it against Owner data
-as part of this increment. Existing databases and protected credentials are not
-reused or modified by PostgreSQL verification.
+Use fresh explicitly named PG storage, protected role files and reviewed migrations.
+Initialize [OpenBao](openbao.md) separately only after Owner approval/custody, then
+register accounts/projects fresh with Owner-performed live authorization and Save.
+Recovery requires a coordinated PG dump/Raft snapshot pair; never copy live storage.

@@ -17,6 +17,35 @@ x-database-target: &database-target
   LIGHTHOUSE_LOG_LEVEL: ${LIGHTHOUSE_LOG_LEVEL:-info}
 
 services:
+  openbao:
+    image: ${LIGHTHOUSE_OPENBAO_IMAGE:?Set a versioned built OpenBao image}
+    restart: unless-stopped
+    init: true
+    read_only: true
+    tmpfs: ["/tmp:rw,noexec,nosuid,size=16m"]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 512m
+    memswap_limit: 512m
+    cpus: 1.0
+    pids_limit: 128
+    environment:
+      BAO_ADDR: https://openbao:8200
+      BAO_CACERT: /run/secrets/bao_ca
+    secrets: [bao_certificate, bao_private_key, bao_ca]
+    volumes:
+      - bao_data:/openbao/file
+      - bao_audit:/openbao/logs
+    networks: [secrets]
+    healthcheck:
+      # Sealed/uninitialized is reachable, not credential readiness (status exit 2).
+      test: [CMD-SHELL, 'bao status >/dev/null 2>&1; result=$$?; test "$$result" = 0 -o "$$result" = 2']
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    stop_grace_period: 30s
+
   db:
     image: ${LIGHTHOUSE_POSTGRES_IMAGE:?Set a versioned built PostgreSQL 17 image}
     restart: unless-stopped
@@ -66,9 +95,13 @@ services:
       LIGHTHOUSE_API_PORT: "8000"
       LIGHTHOUSE_GITHUB_APP_CLIENT_ID: ${LIGHTHOUSE_GITHUB_APP_CLIENT_ID:-}
       LIGHTHOUSE_GITHUB_APP_SLUG: ${LIGHTHOUSE_GITHUB_APP_SLUG:-}
-      LIGHTHOUSE_CREDENTIAL_NAMESPACE: ${LIGHTHOUSE_CREDENTIAL_NAMESPACE:-}
-    secrets: [runtime_password]
-    networks: [database, outbound]
+      LIGHTHOUSE_OPENBAO_ADDRESS: https://openbao:8200
+      LIGHTHOUSE_OPENBAO_CA_FILE: /run/secrets/bao_ca
+      LIGHTHOUSE_OPENBAO_ROLE_ID_FILE: /run/secrets/bao_role_id
+      LIGHTHOUSE_OPENBAO_SECRET_ID_FILE: /run/secrets/bao_secret_id
+    secrets: [runtime_password, bao_ca, bao_role_id, bao_secret_id]
+    networks: [database, secrets, outbound]
+    dns_opt: ["timeout:1", "attempts:2"]
     ports:
       - "127.0.0.1:8000:8000"
     healthcheck:
@@ -83,10 +116,16 @@ networks:
   database:
     internal: true
   outbound: {}
+  secrets:
+    internal: true
 
 volumes:
   pgdata:
     name: ${LIGHTHOUSE_COMPOSE_PROJECT:-lighthouse}_pgdata
+  bao_data:
+    name: ${LIGHTHOUSE_COMPOSE_PROJECT:-lighthouse}_bao_data
+  bao_audit:
+    name: ${LIGHTHOUSE_COMPOSE_PROJECT:-lighthouse}_bao_audit
 
 secrets:
   admin_password:
@@ -95,3 +134,13 @@ secrets:
     file: ${LIGHTHOUSE_DB_MIGRATE_PASSWORD_FILE:?Set a private migration secret file}
   runtime_password:
     file: ${LIGHTHOUSE_DB_RUNTIME_PASSWORD_FILE:?Set a private runtime secret file}
+  bao_ca:
+    file: ${LIGHTHOUSE_OPENBAO_CA_FILE:?Set the private deployment CA certificate path}
+  bao_certificate:
+    file: ${LIGHTHOUSE_OPENBAO_CERTIFICATE_FILE:?Set the vault server certificate path}
+  bao_private_key:
+    file: ${LIGHTHOUSE_OPENBAO_PRIVATE_KEY_FILE:?Set the protected vault TLS key path}
+  bao_role_id:
+    file: ${LIGHTHOUSE_OPENBAO_ROLE_ID_FILE:?Set the backend RoleID file path}
+  bao_secret_id:
+    file: ${LIGHTHOUSE_OPENBAO_SECRET_ID_FILE:?Set the protected backend SecretID file path}

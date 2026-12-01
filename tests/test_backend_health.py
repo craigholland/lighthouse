@@ -1,7 +1,7 @@
 """Verify process liveness, database readiness and unavailable protected capability."""
 
 import unittest
-from unittest.mock import patch, PropertyMock
+from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 from sqlalchemy import text
@@ -37,6 +37,34 @@ class LivenessTests(unittest.TestCase):
 
 
 class DatabaseHealthTests(PostgresTestCase):
+    def test_vault_probe_runs_after_admission_and_before_db_but_not_metadata_or_local_status(self):
+        from tests.github_fakes import Clock,Provider,Store
+        store=Store();store.available=False;probes=[]
+        def probe():
+            self.assertEqual(application.state.database.engine.pool.checkedout(),0)
+            probes.append(True)
+        store.refresh_availability=probe
+        settings=RuntimeSettings.from_environment(database_url=self.url,environment={
+            'LIGHTHOUSE_GITHUB_APP_CLIENT_ID':'Iv-synthetic','LIGHTHOUSE_GITHUB_APP_SLUG':'synthetic'})
+        with patch('src.backend.services.api.project_api.OpenBaoCredentialStore',return_value=store),\
+             patch('src.backend.services.api.project_api.GithubAuthorization',return_value=Provider(Clock())):
+            application=create_app(settings=settings)
+        with TestClient(application,base_url='http://127.0.0.1',headers={'Origin':'http://tauri.localhost'}) as client:
+            self.assertEqual(client.get('/api/projects').status_code,200)
+            self.assertEqual(client.get('/api/repo-accounts').status_code,200)
+            self.assertEqual(client.get('/api/github/configuration',headers={'Host':'hostile.invalid'}).status_code,400)
+            self.assertEqual(client.get('/api/github/configuration',headers={'Origin':'https://hostile.invalid'}).status_code,403)
+            self.assertEqual(probes,[])
+            config=client.get('/api/github/configuration').json();self.assertEqual(len(probes),1)
+            headers={'X-Lighthouse-CSRF':config['csrf_token']};probes.clear()
+            self.assertEqual(client.post('/api/github/authorizations',json={'extra':'invalid'},headers=headers).status_code,422)
+            self.assertEqual(client.post('/api/github/authorizations',json={}).status_code,403)
+            self.assertEqual(client.get('/api/github/authorizations/absent').status_code,410)
+            self.assertEqual(client.post('/api/github/authorizations/absent/cancel',json={},headers=headers).status_code,410)
+            self.assertEqual(probes,[])
+            self.assertEqual(client.post('/api/github/authorizations',json={},headers=headers).status_code,409)
+            self.assertEqual(len(probes),1)
+
     def test_readiness_checks_head_and_releases_connections_without_mutating_data(self):
         application=self.app()
         with TestClient(application,base_url='http://127.0.0.1') as client:
@@ -50,15 +78,12 @@ class DatabaseHealthTests(PostgresTestCase):
         with self.connection() as connection:
             self.assertEqual(connection.scalar(text('SELECT count(*) FROM projects')),0)
 
-    def test_unavailable_native_store_blocks_protected_operation_before_any_provider_call(self):
+    def test_unconfigured_vault_blocks_protected_operation_before_any_provider_call(self):
         from src.backend.infrastructure.adapters.github.github_authorization import GithubAuthorization
-        from src.backend.infrastructure.adapters.github.windows_credentials import WindowsCredentialStore
         settings=RuntimeSettings.from_environment(database_url=self.url,environment={
             'LIGHTHOUSE_GITHUB_APP_CLIENT_ID':'Iv-public-fixture',
-            'LIGHTHOUSE_GITHUB_APP_SLUG':'synthetic-lighthouse',
-            'LIGHTHOUSE_CREDENTIAL_NAMESPACE':'synthetic-test'})
-        with patch.object(WindowsCredentialStore,'available',new_callable=PropertyMock,return_value=False),\
-             patch.object(GithubAuthorization,'application',side_effect=AssertionError('No live provider calls')),\
+            'LIGHTHOUSE_GITHUB_APP_SLUG':'synthetic-lighthouse'})
+        with patch.object(GithubAuthorization,'application',side_effect=AssertionError('No live provider calls')),\
              TestClient(create_app(settings=settings),base_url='http://127.0.0.1',
                         headers={'Origin':'http://tauri.localhost'}) as client:
             configuration=client.get('/api/github/configuration').json()
@@ -71,3 +96,4 @@ class DatabaseHealthTests(PostgresTestCase):
             self.assertEqual(client.get('/api/projects').json(),[])
             self.assertEqual(client.get('/api/repo-accounts').json(),[])
             self.assertEqual(client.get('/health/ready').status_code,200)
+            self.assertEqual(client.get('/health/credentials').status_code,503)

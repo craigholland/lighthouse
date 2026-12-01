@@ -146,9 +146,8 @@ Native synthetic verification proves desktop/backend connectivity without a real
 GitHub grant or real protected credential access. Existing live acceptance is not
 automatically acceptance of the new deployment.
 
-Windows Credential Manager remains selected natively, using a stable externally
-configured namespace separate from DSN/password. Linux tests use fake stores.
-Local [Compose containers/migration ordering](docker.md) are implemented.
-OpenBao/SQLite source removal is
-Pass 3; authenticated distributed deployment Pass 4. Retained SQLite source and
-direct tests are not available through current API/CLI wiring.
+Native and container credential composition uses [OpenBao](openbao.md), independently
+from database readiness. Actual disposable TLS vault/PG workflow tests complement
+fakes. Local [Compose startup](docker.md) and coordinated [backup/restore](openbao.md#coordinated-backup-and-restore)
+are implemented. Legacy source/direct tests are retired, without legacy data migration.
+Authenticated distributed deployment remains Pass 4.
