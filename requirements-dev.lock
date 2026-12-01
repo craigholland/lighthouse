@@ -1,0 +1,6 @@
+# Complete development/test set; all approved Pass 1 versions are preserved.
+-r requirements-runtime.lock
+httpcore2==2.16.2
+httpx2==2.16.2
+truststore==0.10.5
+tzdata==2026.6; sys_platform == "win32"

@@ -1,0 +1,140 @@
+"""Coordinate Project CRUD through service models, domain values and an injected port."""
+
+from dataclasses import replace
+from typing import overload
+from uuid import UUID, uuid4
+
+from src.backend.domain.errors.project import ProjectNotFoundError
+from src.backend.domain.project import Project
+from src.backend.services.models.project import ProjectCreate, ProjectModel, ProjectUpdate
+from src.backend.services.contracts.project_repository import ProjectRepository
+from src.backend.services.contracts.transaction import TransactionManager
+
+
+class ProjectService:
+    """Own creation, reads, descriptive replacement and internal Project deletion.
+
+    The repository stores native Project objects; public results are Pydantic
+    ProjectModel values. The service generates local UUIDs and translates between
+    those representations without selecting infrastructure or verifying GitHub.
+    Each operation owns a short transaction. Explicitly shared nested scopes join
+    a larger application transaction without independently committing it.
+    """
+
+    def __init__(self, repository: ProjectRepository, transactions: TransactionManager) -> None:
+        """Retain the consuming storage capability without opening resources.
+
+        Args:
+            repository: Caller-owned implementation with its own lifecycle/failures.
+            transactions: Explicit boundary sharing the repository's persistence scope.
+        """
+        self._repository = repository
+        self._transactions = transactions
+
+    @overload
+    def create(self, project: ProjectCreate) -> ProjectModel:
+        """Create from the canonical validated input representation and return service output."""
+        ...
+
+    @overload
+    def create(
+        self, *, repo_account_uid: UUID, github_repository_id: int,
+        github_repository: str, name: str, description: str
+    ) -> ProjectModel:
+        """Build the canonical input from complete keyword fields, then delegate creation."""
+        ...
+
+    def create(
+        self, project: ProjectCreate | None = None, **fields: object
+    ) -> ProjectModel:
+        """Create one native Project and return its validated output representation.
+
+        Args:
+            project: Canonical ProjectCreate input, exclusive of individual fields.
+            **fields: Complete creation fields used to construct ProjectCreate.
+
+        Returns:
+            ProjectModel with one newly generated local UUID.
+
+        Raises:
+            TypeError: An input object is invalid or mixed with individual fields.
+            ValidationError: Individual fields fail ProjectCreate validation.
+
+        Field-based calls delegate to this same model path. The repository receives
+        one domain object; storage failures propagate without a retry/fallback.
+        """
+        if project is None:
+            return self.create(ProjectCreate(**fields))
+        if fields:
+            raise TypeError("provide either ProjectCreate or individual fields")
+        if not isinstance(project, ProjectCreate):
+            raise TypeError("project must be a ProjectCreate")
+
+        domain_project = Project(
+            uid=uuid4(),
+            repo_account_uid=project.repo_account_uid,
+            github_repository_id=project.github_repository_id,
+            name=project.name,
+            description=project.description,
+            github_repository=project.github_repository,
+        )
+        with self._transactions.transaction():
+            self._repository.add(domain_project)
+            return ProjectModel.model_validate(domain_project)
+
+    def get(self, project_uid: UUID) -> ProjectModel | None:
+        """Translate a stored domain Project to output, or return None when absent.
+
+        Failed repository reads or invalid stored fields propagate as errors, never
+        as a missing Project.
+        """
+        with self._transactions.transaction(read_only=True):
+            project = self._repository.get(project_uid)
+            return None if project is None else ProjectModel.model_validate(project)
+
+    def list(self) -> tuple[ProjectModel, ...]:
+        """Translate all stored Projects to an output tuple without imposing ordering.
+
+        An empty tuple is a successful empty read. Repository and model-validation
+        errors propagate; filtering and pagination are not implemented.
+        """
+        with self._transactions.transaction(read_only=True):
+            return tuple(ProjectModel.model_validate(project) for project in self._repository.list())
+
+    def update(self, project_uid: UUID, project: ProjectUpdate) -> ProjectModel:
+        """Replace name/description while preserving identity and repository association.
+
+        Args:
+            project_uid: Existing Project identity.
+            project: Complete descriptive replacement, not creation or a partial patch.
+
+        Returns:
+            The updated ProjectModel; the original immutable domain value is untouched.
+
+        Raises:
+            ProjectNotFoundError: The read or subsequent save found no Project.
+            TypeError: Input is not the focused ProjectUpdate representation.
+
+        Read and save share the application's transaction; storage failures roll back.
+        """
+        if type(project) is not ProjectUpdate:
+            raise TypeError("project must be a ProjectUpdate")
+        with self._transactions.transaction():
+            existing = self._repository.get(project_uid)
+            if existing is None:
+                raise ProjectNotFoundError(project_uid)
+            updated = replace(existing, name=project.name, description=project.description)
+            self._repository.save(updated)
+            return ProjectModel.model_validate(updated)
+
+    def delete(self, project_uid: UUID) -> None:
+        """Delete a Project and return None on success, without relationship cleanup.
+
+        Raises:
+            ProjectNotFoundError: The repository reports that no Project was deleted.
+
+        Other storage failures propagate rather than becoming missing-record errors.
+        """
+        with self._transactions.transaction():
+            if not self._repository.delete(project_uid):
+                raise ProjectNotFoundError(project_uid)

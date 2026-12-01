@@ -15,6 +15,7 @@ dist/
 venv/
 .env
 .env.*
+!.env.example
 .local/
 *.local.toml
 *.local.json
@@ -29,8 +30,27 @@ secrets/
 private/
 *.pem
 *.key
+*.crt
+*.cer
+*.csr
+*.der
+*.p7b
+*.p7c
 *.p12
 *.pfx
 *.db
 *.sqlite
 *.sqlite3
+*.dump
+*.backup
+*.bak
+backups/
+
+# Frontend and native build output
+node_modules/
+target/
+*.tsbuildinfo
+src/frontend/src-tauri/gen/
+src/frontend/src-tauri/icons/*
+!src/frontend/src-tauri/icons/icon.ico
+!src/frontend/src-tauri/icons/icon.png

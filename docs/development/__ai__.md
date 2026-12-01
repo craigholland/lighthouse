@@ -2,78 +2,159 @@
 
 ## Last Verified (CI)
 
-No CI workflow or result exists for the new implementation. Documentation and
-directory scaffolding do not establish running application capabilities.
+No CI exists. Record local commands, working directories, exact checked commits,
+versions, results and independent review in the PR. Installed tools are not proof.
 
 ## Scope
 
-`docs/development/`: new Lighthouse development guidance, approved decisions,
-and implementation documentation. `_archive/` is historical and outside this
-contract's authority.
+Active guides under docs/development, with architecture governed by
+[Craig Architecture](../architecture/standards/README.md) and
+[Lighthouse bindings](../architecture/lighthouse-bindings.md).
 
 ## Purpose
 
-Keep current development guidance grounded in approved requirements and the
-[Craig Architecture standards](../architecture/standards/README.md).
+Describe actual setup, behavior and evidence limits without treating future work
+or synthetic verification as approved live deployment.
 
 ## Architectural Rules
 
-Distinguish an approved requirement, a provisional folder boundary, a proposal,
-and implemented behavior. Record verification only for actual checks and their
-identified state. Guidance must preserve inward dependency direction, explicit
-contract ownership, and Craig's scope/merge authority. Do not carry forward
-archived Lighthouse decisions as new requirements or create an implementation
-backlog without an authorized assignment.
+PostgreSQL 17 is the sole runtime store. Schema is explicitly provisioned by
+Alembic; no startup DDL, SQLite fallback, file-path selection or legacy migration.
+Services own short explicit transactions; external provider/store work runs between
+database scopes, followed by current-state revalidation. Protected credentials and
+private config stay outside Git/logs/examples. Live acceptance remains separately
+Owner-authorized; tests do not access real protected credentials.
 
 ## Allowed Dependencies
 
-Link to the active standards, approved task sources, root guidance, and relevant
-local contracts. Historical references grant no implementation authority. This
-documentation depends on no application runtime or toolchain.
+Use existing pip/venv, standard unittest, locked frontend/npm and Cargo facilities.
+No new package manager or CI. Local production-oriented Docker images and Compose
+are implemented; keep development source mounts in the explicit override. Test
+containers use isolated project/volume/data, never the Owner deployment.
 
 ## Public API / Key Exports
 
-**Not yet defined.** There is no application API, messaging protocol, schema,
-runtime verification suite, or implementation plan in this footprint.
+These guides document the current native UI, readonly metadata APIs, protected
+GitHub/account/Project workflow and PostgreSQL operator/verification steps.
 
 ## File Index
 
-- `__ai__.md`: development-documentation ownership and current verification scope.
-- [Root README](../../README.md): project identity and source organization.
-- [Root instructions](../../AGENTS.md): contributor authority and orientation.
+- [Docker operations](docker.md): images, private bootstrap, roles, Compose and persistence.
+- [PostgreSQL](postgresql.md): schema, transactions, configuration and provisioning.
+- [Workspace](workspace-ui.md): navigation, local processes/security and native limits.
+- [Projects](projects.md): immutable association, validated models and CRUD.
+- [Repo Accounts](repo-accounts.md): owner metadata and query behavior.
+- [GitHub authorization](github-authorization.md): App setup, protected storage,
+  refresh/recovery and local security.
+- [Repository registration](repository-registration.md): discovery/fresh Save and HTTP.
+- [Add Project](add-project.md): frontend admission/drafts/recovery/live acceptance.
+- [Clean provisioning](database-upgrade.md): no legacy migration.
+- [OpenBao](openbao.md): TLS, restricted authentication, manual custody and coordinated recovery.
+- [Caddy](caddy.md): health-only mTLS candidate, manual leaf custody/revocation and gated host ingress.
+- [Pass 4 evidence](caddy-pass4-verification.md): isolated, physical-client and permanent-deployment results and limits.
 
 ## Known Gaps / Future-State Notes
 
-New application requirements and implementation decisions are **not yet defined**.
-The API boundary, database/SQLite ownership split, integrations, runtime,
-configuration formats, and application verification await later approved work.
+One backend process/worker and loopback operation; process-local attempts/recovery.
+No hard provider cancellation or database/vault atomicity. Local Compose is
+implemented, including GitHub-specific OpenBao retention. Sealed/unavailable vaults
+leave metadata usable. The health-only mTLS Caddy candidate is implemented for
+internal/loopback and Owner-approved physical-client testing. The Owner approved a
+separate ingress bridge because Engine 29 cannot publish an internal-only container.
+Private host configuration, physical health/route/direct-port/revocation and restart
+evidence are recorded. The permanent PostgreSQL/OpenBao deployment and native
+GitHub/account/Project workflow passed restart verification. Final operational
+acceptance remains Craig's. Machine certificates do not establish Agent identity
+or messaging, and these results do not prove future functional capabilities.
 
 ## Cross-Folder Contracts
 
-[Backend](../../src/backend/__ai__.md) and [frontend](../../src/frontend/__ai__.md)
-contracts govern their own provisional source boundaries. The
-[standards index](../architecture/standards/README.md) identifies the adopted
-standards and the sole project-specific link adaptation.
+[Backend](../../src/backend/__ai__.md) owns authoritative eligibility, UUIDs,
+transactions and persistence. [Frontend](../../src/frontend/__ai__.md) owns typed
+transport/UI state and exact IDs, retaining current wire behavior. These guides
+must track both; do not retain obsolete SQLite runtime instructions.
 
 ## Verification Contract
 
-For documentation/scaffolding changes, run from the repository root:
+From repository root, using an isolated environment:
 
 ```powershell
+py -3.15 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements-dev.lock
+.\.venv\Scripts\python.exe -m pip check
+.\.venv\Scripts\python.exe -c "import sys, pydantic, fastapi, sqlalchemy, alembic, psycopg; print(sys.version); print(pydantic.__version__,fastapi.__version__,sqlalchemy.__version__,alembic.__version__,psycopg.__version__); assert sys.version_info >= (3,15)"
+.\.venv\Scripts\python.exe -W error::ResourceWarning -m unittest discover -s tests -v
 git diff --check
-git diff --cached --check
 ```
 
-For a committed task PR, also run:
+Load `LIGHTHOUSE_TEST_DATABASE_URL` privately before the suite. It must select a
+disposable actual PostgreSQL 17 cluster using Psycopg; its role needs CREATEDB and
+permission to drop its own generated databases. Tests create/migrate/drop only
+generated `lighthouse_test_<uuidhex>` databases. No Owner database or credentials.
+Missing test configuration explicitly skips PostgreSQL tests and **does not**
+satisfy full verification. Record zero skips for complete acceptance.
+
+Coverage includes native domain/model behavior, fake repositories/stores, actual
+PostgreSQL CRUD/UUID/BIGINT/constraints, commit/rollback across repositories,
+nested rollback-only behavior, disabled autobegin/worker affinity, read-only
+enforcement, resource cleanup, concurrency, refresh/reconnect, ambiguous commit,
+Alembic fresh provisioning/downgrade/failure and API/security/wire regression.
+Provider/store probes verify zero checked-out database connections during I/O.
+Direct legacy tests are retired; meaningful storage/workflow coverage uses PG.
+Configure `LIGHTHOUSE_TEST_OPENBAO_ADDRESS`, `LIGHTHOUSE_TEST_OPENBAO_CA_FILE`,
+`LIGHTHOUSE_TEST_OPENBAO_ROLE_ID_FILE`, `LIGHTHOUSE_TEST_OPENBAO_SECRET_ID_FILE`
+only for a disposable initialized/unsealed TLS vault with the reviewed policy.
+Actual vault tests cover conformance, permissions, renewal, auth failure and
+real-vault/PG workflows, asserting zero checked-out connections during HTTPS.
+Missing vault config skips tests and does not satisfy complete verification.
+
+For actual Linux, build [tests/linux.Dockerfile](../../tests/linux.Dockerfile) with
+a clean context containing requirements-runtime.lock, requirements-dev.lock, pyproject.toml, alembic.ini,
+migrations, src/backend and tests. Run on a disposable network with PostgreSQL 17,
+injecting `LIGHTHOUSE_TEST_DATABASE_URL` from a protected env file and
+`LIGHTHOUSE_CHECKED_COMMIT` as the exact tested SHA. No secrets in build arguments,
+image layers or tracked files. The image installs the complete lock and runs pip
+check; [verify_linux.py](../../tests/verify_linux.py) requires actual Linux/3.15/PG17,
+runs the complete suite and fails on skips. This test image is not deployment.
+
+From src/frontend:
 
 ```powershell
-git diff --check origin/development...HEAD
+npm ci
+npm test
+npm run build
+npm ls --depth=0
 ```
 
-Check internal links in active Markdown documents, requested tracked directory
-paths, standards against their pinned sources and documented adaptations, and
-archive-tree identity against the task baseline. Confirm a clean working tree
-after commit. These are documentation/preservation checks, not application tests
-or CI evidence. Future application commands, dependencies, and their scope are
-**not yet defined**; do not install a toolchain or execute archived code to fill
-that gap.
+From src/frontend/src-tauri: `cargo check --locked`. Preserve package/Cargo locks;
+no dependency expansion. Existing full frontend tests cover navigation, exact IDs,
+account/device flow and Project draft/Save/cancel/recovery. Build includes tsc/Vite.
+
+Pass 2 deployment verification additionally requires actual build/start, healthy
+database → successful migration → backend ordering, intentional migration failure
+blocking startup, non-root/single-worker/role/network/secret checks, data survival
+after down/container recreation/image replacement, dev source mounts and base
+deployment without them. Inspect logs for secret leakage including a controlled
+failure after bootstrap reads its test passwords. See [commands](docker.md).
+
+Native Windows: start the PostgreSQL API (native or Compose) and Tauri separately using the normal
+8000/1420 configuration. Use an explicitly labeled isolated database with fake
+provider/store data. Verify account and Project views, navigation, Add Project loading and visible
+backend failure handling. Container credential operations must fail safely in
+a sealed/unavailable vault; synthetic provider fixtures never establish live authorization. Do not inspect real protected credentials,
+seed the Owner database or change App permissions. Restore any paused ordinary
+runtime and verify its data was not modified. Record actual screenshots/observations
+and limitations. Synthetic connectivity is not live GitHub acceptance.
+
+Inspect production AST/imports/docstrings for absolute imports, domain purity,
+service dependency direction and new module cohesion. Check active Markdown links,
+examples, `git diff --check`, changed-file inventory and unchanged `_archive/`.
+Independent review covers the complete final implementation and boundaries.
+
+Pass 4 additionally runs `python -m unittest tests.caddy.deployment_checks -v`
+and the separate actual-Caddy `tests.caddy.proxy_checks` suite with explicit
+disposable PKI/observer configuration. Preserve all existing backend/storage and
+frontend tests. See [Caddy operations](caddy.md#verification-boundaries) for setup,
+manual reload/revocation, log-canary and actual remote/restart acceptance boundaries.
+Container/loopback success cannot substitute for a second independently networked
+machine, host firewall enforcement, actual native GUI or host/WSL restart proof.

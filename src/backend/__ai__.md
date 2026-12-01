@@ -2,76 +2,146 @@
 
 ## Last Verified (CI)
 
-No CI workflow or result exists for the new implementation. This tree contains
-architectural guidance and directory markers, not implemented functionality.
+No CI is configured. Local commands and exact checked-head results belong in the
+PR; follow the [verification contract](../../docs/development/__ai__.md#verification-contract).
 
 ## Scope
 
-`src/backend/` and its domain, services, and infrastructure subdirectories.
-Frontend presentation and historical `_archive/` material are outside this scope.
+`src/backend/`: native domain, application models/contracts/services, API composition,
+PostgreSQL infrastructure, GitHub provider and GitHub-specific OpenBao adapter.
+Legacy persistence and platform credential implementations are retired.
 
 ## Purpose
 
-Reserve clear responsibility boundaries for future approved backend work under
-[Craig Architecture](../../docs/architecture/standards/README.md).
+Serve one owner's Workspace metadata and protected GitHub Repo Account / Project
+registration. Preserve immutable identity and associations, exact provider IDs,
+authorization freshness and safe uncertain-outcome recovery.
 
 ## Architectural Rules
 
-- Stable domain objects, invariants, and business rules belong in `domain/`.
-  Domain rules must remain independent of services, infrastructure, databases,
-  providers, API transports, and presentation technologies.
-- Application services coordinate use cases and use explicitly owned contracts
-  defined with their inner consumers. Concrete adapters implement those contracts
-  and translate external representations at the infrastructure boundary.
-- Keep framework-specific wiring and operational details at outer boundaries.
-  The reserved `services/api/` path does not select a transport, framework,
-  endpoint, or process model.
-- `infrastructure/database/` and `infrastructure/adapters/sqlite/` are reserved
-  locations. Their division of responsibilities is not yet defined; do not
-  introduce duplicate persistence abstractions to populate them.
-- Empty directories authorize no implementation. Contracts and functionality
-  require separately approved requirements before they are defined.
+- Follow [Craig Architecture](../../docs/architecture/standards/README.md) and
+  [Lighthouse bindings](../../docs/architecture/lighthouse-bindings.md).
+- Domain values/errors have no framework or infrastructure dependencies. Service
+  Protocols live in contracts; Pydantic models in models. Use absolute imports and
+  meaningful Google-style docstrings for modules/classes/all explicit callables.
+- Services receive repositories and the transaction capability explicitly. The
+  API is the outer wiring boundary; no concrete storage dependencies in services.
+- Services own transaction boundaries. Infrastructure shares one injected Session
+  across repositories, with autobegin disabled, worker affinity and explicit
+  commit/rollback/close. Nested joins do not commit; inner failure marks rollback-only.
+  Read scopes are PostgreSQL READ ONLY; writes cannot join them.
+- End preliminary database reads before provider/store calls. Fresh final scopes
+  revalidate metadata. Never hold a database transaction during external I/O.
+- Account plus new binding is atomic. Protected storage is separate; unknown
+  commit recovery retains the key and prevents blind reposting. Refresh CAS claims
+  commit before rotation; reconnect preserves account and binding identity.
+- PostgreSQL 17 only, `lighthousedb.public`; Alembic is sole schema authority.
+  Import/construction/startup/access do no DDL. No SQLite switch/fallback.
+- UUID keys are application-generated and immutable. Project owner/repository
+  association is permanent; normal updates only replace name/description.
+- Preserve local Host/Origin/session-CSRF, bounded JSON, no-store and curated errors.
+  Tokens never enter SQL/public models/frontend/logs. Real protected credentials
+  are never accessed by automated tests. Public App config and protected AppRole/TLS
+  files are externally configured, separately from DSN/password.
 
 ## Allowed Dependencies
 
-No runtime dependencies are defined or installed by this footprint. Future
-source dependencies must point inward. Domain rules must not import provider
-SDKs, database/ORM types, transport models, frontend code, or archived code.
-Application services must not depend on concrete infrastructure adapters.
+Python >=3.15, Pydantic 2.14.4, FastAPI 0.165.0, Uvicorn 0.55.0,
+SQLAlchemy 2.1.9, Alembic 1.20.1, Psycopg/binary 3.3.9; HTTPX2 2.16.2 for tests.
+Root pyproject/locks own the resolution. requirements-runtime.lock is the exact
+20-package Linux production closure; requirements-dev.lock adds the same approved
+test packages and Windows tzdata, with no independently resolved versions. No manager/build framework is introduced.
+Domain imports none of these libraries. The OpenBao adapter uses standard-library
+verified HTTPS; no new runtime dependency. Native and container composition use
+the same adapter, with test-owned fakes and actual disposable TLS vault tests.
 
 ## Public API / Key Exports
 
-**Not yet defined.** No domain objects, services, interfaces, exports, API
-endpoints, database schemas, or adapters are implemented.
+- Native Project, RepoAccount, Agent, ProjectRole and permission definitions remain
+  unchanged. Authorization values are backend-only; protected fields stay redacted.
+- `ProjectService(repository, transactions)`: create with model or full keyword
+  fields through one canonical path; get/list; immutable descriptive update; delete.
+- `RepoAccountService(repository, transactions)`: create/get/list owner metadata.
+  Stored metadata establishes no provider access or connection health.
+- `TransactionManager.transaction(read_only=False)`: application-owned context boundary,
+  no ORM/Connection exposed; outer scope commits/rolls back and nested scopes join.
+- Repository Protocols consume/return native values. Known identity/missing/association
+  failures retain their specific errors; operational failures use sanitized
+  `PersistenceError`. See [detailed guarantees](../../docs/development/postgresql.md#failure-and-concurrency-semantics).
+- GithubAuthorizationService owns finite device attempts/candidates; registration
+  owns explicit owner Save/protected retention/recovery. AccountAuthorizationService
+  owns retained-access verification/refresh and database-only final checks.
+- RepositoryDiscoveryService owns current owner-scoped repository observations;
+  ProjectRegistrationService freshly verifies each Save and joins canonical creation.
+- Infrastructure `RuntimeSettings.from_environment()` centralizes explicit
+  configuration. Native database URL or structured target/password-file input,
+  safe representations/errors, loopback bind default and bounded file reads.
+- `api.project_api.create_app(database_url=None, *, settings=None, ...)`
+  creates lazy database configuration and explicit workflow wiring. Sync requests
+  create/use/close Sessions on their worker; lifespan disposes the engine.
+- GET `/api/projects`, `/api/projects/{uid}`, `/api/repo-accounts`,
+  `/api/repo-accounts/{uid}` remain readonly, with 404 absence, 422 invalid UUID,
+  503 unavailable/invalid storage, no-store. Valid empty data is not failed storage.
+- Existing protected GitHub/discovery/Project POST contracts remain in the
+  [authorization](../../docs/development/github-authorization.md#local-api-and-state-ownership)
+  and [registration](../../docs/development/repository-registration.md#protected-http-contract) guides.
+  No general update/delete HTTP API, manual identity bypass or new permission scopes.
+- GET `/health/credentials` is separately probed, sanitized authenticated-store readiness,
+  not GitHub authorization. Probes run after admitted synchronous route validation
+  and before database access; status/cancel/metadata remain local.
+- GET `/health/live` is process-only; `/health/ready` checks PostgreSQL 17/exact
+  Alembic head in a readonly scope. Both are no-store and expose no internal errors;
+  neither establishes GitHub credential readiness.
+- CLI resolves RuntimeSettings once, accepts `--port` and a narrow `--host`
+  override, with native loopback default. Containers explicitly select 0.0.0.0;
+  Compose publishes backend only on 127.0.0.1. One Uvicorn worker, no access/SQL
+  parameter logs. Proxy-header processing is explicitly disabled regardless of
+  ambient forwarding settings. Caddy strips caller headers, sets local Host and
+  admits only the two safe health GETs; local Host/Origin/CSRF rules are unchanged.
+  `--database` file selection is removed; no database is discovered or provisioned.
 
 ## File Index
 
-| Path | Reserved responsibility |
+| Path | Responsibility |
 | --- | --- |
-| `domain/` | Domain objects, invariants, and business rules. |
-| `services/` | Application services and use-case coordination. |
-| `services/api/` | API service boundary; exact interface not yet defined. |
-| `infrastructure/database/` | Database infrastructure; ownership split not yet defined. |
-| `infrastructure/adapters/codex/` | Future Codex integration. |
-| `infrastructure/adapters/github/` | Future GitHub integration. |
-| `infrastructure/adapters/sqlite/` | Future SQLite-specific adapter. |
+| `domain/`, `domain/github/`, `domain/errors/` | Native values/identities/permissions and application failure vocabulary. |
+| `services/contracts/`, `services/models/` | Inward-owned capabilities and validated application representations. |
+| `services/*service.py`, authorization/registration/discovery modules | CRUD and short multi-phase use-case sequencing. |
+| `services/api/` | HTTP translation, protected boundary and explicit graph wiring. |
+| `infrastructure/configuration.py`, `container_health.py` | Outer settings/secret-file bootstrap and bounded local readiness probe. |
+| `infrastructure/database/models/` | Infrastructure-only declarative records. |
+| `infrastructure/database/repositories/` | PostgreSQL SQL/mapping/constraint translation, no autonomous commits. |
+| `infrastructure/database/sqlalchemy/` | Base/naming, lazy engine, Sessions and concrete transactions. |
+| `infrastructure/adapters/github/` | GitHub provider and narrow OpenBao KV-v2/AppRole protected store, bounded private HTTPS helper. |
+| `../../migrations/` | Alembic schema history and explicit external configuration. |
 
 ## Known Gaps / Future-State Notes
 
-Domain requirements, application behavior, runtime/tooling, public contracts,
-API interface, configuration, and integrations are **not yet defined**. The
-database/SQLite responsibility split awaits approved database requirements.
+Single owner, one backend process/worker, loopback API. Process-local attempts,
+CSRF/recovery and soft provider timing bounds remain. No joint database/vault
+transaction, distributed idempotency, agent authentication, registry, messaging or
+automatic handoffs. Local Docker/Compose and centralized protected retention are
+implemented; sealed vaults leave metadata/database readiness usable. Caddy uses
+its internal proxy plus the Owner-approved separate ingress bridge. The approved
+external host/client binding and permanent vault/native GitHub workflow have
+physical and restart [verification evidence](../../docs/development/caddy-pass4-verification.md),
+with final operational acceptance reserved to Craig. No remote
+metadata/credential API or machine-to-Agent identity mapping.
+See [Caddy operations](../../docs/development/caddy.md). No legacy data migration is provided.
+Unmerged implementation is not authority to replace the Owner's live app/data.
 
 ## Cross-Folder Contracts
 
-The [frontend](../frontend/__ai__.md) owns presentation; no frontend/backend
-communication contract is defined. [Development guidance](../../docs/development/__ai__.md)
-records approved work and applicable verification. `config/` and `tests/` are
-reserved for future approved configuration and tests, not current capabilities.
+The [frontend](../frontend/__ai__.md) receives existing wire models/statuses and
+keeps exact numeric identities; it never talks directly to SQL/GitHub. Models use
+native UUID/int internally; new repository IDs use decimal-string JSON. RepoAccount
+github_id keeps its exact numeric-token wire contract. [Migrations](../../migrations/)
+own schema, not UI reads or service construction.
 
 ## Verification Contract
 
-For this documentation/scaffolding scope, use the
-[development verification guidance](../../docs/development/__ai__.md#verification-contract).
-Application checks and their commands are **not yet defined**. Do not execute
-archived code or its tests to verify this tree.
+Use [development verification](../../docs/development/__ai__.md#verification-contract).
+Actual disposable PostgreSQL tests prove storage/API/transaction behavior; provider
+and credential fixtures assert no checked-out database connection during I/O.
+Actual TLS OpenBao tests establish retention/policy/renewal and PG workflow separation. Record Windows and actual
+Linux separately; synthetic native connectivity is not live GitHub acceptance.

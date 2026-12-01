@@ -1,0 +1,199 @@
+name: ${LIGHTHOUSE_COMPOSE_PROJECT:-lighthouse}
+
+x-application: &application
+  image: ${LIGHTHOUSE_IMAGE:?Set a versioned built Lighthouse image}
+  init: true
+  read_only: true
+  tmpfs:
+    - /tmp:rw,noexec,nosuid,size=64m
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  networks: [database]
+
+x-database-target: &database-target
+  LIGHTHOUSE_DATABASE_HOST: db
+  LIGHTHOUSE_DATABASE_PORT: "5432"
+  LIGHTHOUSE_ENVIRONMENT: deployment
+  LIGHTHOUSE_LOG_LEVEL: ${LIGHTHOUSE_LOG_LEVEL:-info}
+
+services:
+  caddy:
+    image: ${LIGHTHOUSE_CADDY_IMAGE:?Set a versioned built standard Caddy image}
+    restart: unless-stopped
+    init: true
+    read_only: true
+    tmpfs:
+      - /run/caddy:rw,noexec,nosuid,size=1m,uid=10002,gid=10002,mode=0700
+      - /data:rw,noexec,nosuid,size=8m,uid=10002,gid=10002,mode=0700
+      - /config:rw,noexec,nosuid,size=1m,uid=10002,gid=10002,mode=0700
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 256m
+    memswap_limit: 256m
+    cpus: 1.0
+    pids_limit: 128
+    environment:
+      LIGHTHOUSE_LAN_HOST: ${LIGHTHOUSE_LAN_HOST:?Set the approved LAN DNS name or IP}
+      LIGHTHOUSE_LAN_HTTPS_PORT: ${LIGHTHOUSE_LAN_HTTPS_PORT:-8443}
+      LIGHTHOUSE_CADDY_BACKEND: ${LIGHTHOUSE_CADDY_BACKEND:-backend:8000}
+    secrets: [lan_certificate, lan_private_key, lan_client_ca]
+    volumes:
+      - type: bind
+        source: ${LIGHTHOUSE_ALLOWED_CLIENTS_DIRECTORY:?Set the approved public leaf directory}
+        target: /run/lighthouse/clients
+        read_only: true
+        bind:
+          create_host_path: false
+      - caddy_logs:/var/log/caddy
+    # Owner-approved ingress exception: internal-only bridges do not publish ports.
+    networks: [proxy, ingress]
+    ports:
+      - target: ${LIGHTHOUSE_LAN_HTTPS_PORT:-8443}
+        published: "${LIGHTHOUSE_LAN_HTTPS_PORT:-8443}"
+        host_ip: ${LIGHTHOUSE_LAN_BIND_ADDRESS:?Set the explicit approved private LAN address}
+        protocol: tcp
+    logging:
+      driver: local
+      options:
+        max-size: 10m
+        max-file: "5"
+    stop_grace_period: 10s
+
+  openbao:
+    image: ${LIGHTHOUSE_OPENBAO_IMAGE:?Set a versioned built OpenBao image}
+    restart: unless-stopped
+    init: true
+    read_only: true
+    tmpfs: ["/tmp:rw,noexec,nosuid,size=16m"]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 512m
+    memswap_limit: 512m
+    cpus: 1.0
+    pids_limit: 128
+    environment:
+      BAO_ADDR: https://openbao:8200
+      BAO_CACERT: /run/secrets/bao_ca
+    secrets: [bao_certificate, bao_private_key, bao_ca]
+    volumes:
+      - bao_data:/openbao/file
+      - bao_audit:/openbao/logs
+    networks: [secrets]
+    healthcheck:
+      # Sealed/uninitialized is reachable, not credential readiness (status exit 2).
+      test: [CMD-SHELL, 'bao status >/dev/null 2>&1; result=$$?; test "$$result" = 0 -o "$$result" = 2']
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    stop_grace_period: 30s
+
+  db:
+    image: ${LIGHTHOUSE_POSTGRES_IMAGE:?Set a versioned built PostgreSQL 17 image}
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_DB: lighthousedb
+      POSTGRES_PASSWORD_FILE: /run/secrets/admin_password
+      POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256
+    secrets: [admin_password, migrate_password, runtime_password]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    networks: [database]
+    healthcheck:
+      test: [CMD-SHELL, 'test -f "$$PGDATA/.lighthouse-roles-ready" && pg_isready -h 127.0.0.1 -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 15s
+
+  migrate:
+    <<: *application
+    restart: "no"
+    command: [python, -m, alembic, upgrade, head]
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      <<: *database-target
+      LIGHTHOUSE_DATABASE_USER: lighthouse_migrate
+      LIGHTHOUSE_DATABASE_PASSWORD_FILE: /run/secrets/migrate_password
+    secrets: [migrate_password]
+
+  backend:
+    <<: *application
+    restart: unless-stopped
+    command: [python, -m, src.backend.services.api]
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      <<: *database-target
+      LIGHTHOUSE_DATABASE_USER: lighthouse_runtime
+      LIGHTHOUSE_DATABASE_PASSWORD_FILE: /run/secrets/runtime_password
+      LIGHTHOUSE_API_HOST: 0.0.0.0
+      LIGHTHOUSE_API_PORT: "8000"
+      LIGHTHOUSE_GITHUB_APP_CLIENT_ID: ${LIGHTHOUSE_GITHUB_APP_CLIENT_ID:-}
+      LIGHTHOUSE_GITHUB_APP_SLUG: ${LIGHTHOUSE_GITHUB_APP_SLUG:-}
+      LIGHTHOUSE_OPENBAO_ADDRESS: https://openbao:8200
+      LIGHTHOUSE_OPENBAO_CA_FILE: /run/secrets/bao_ca
+      LIGHTHOUSE_OPENBAO_ROLE_ID_FILE: /run/secrets/bao_role_id
+      LIGHTHOUSE_OPENBAO_SECRET_ID_FILE: /run/secrets/bao_secret_id
+    secrets: [runtime_password, bao_ca, bao_role_id, bao_secret_id]
+    networks: [database, secrets, outbound, proxy]
+    dns_opt: ["timeout:1", "attempts:2"]
+    ports:
+      - "127.0.0.1:8000:8000"
+    healthcheck:
+      test: [CMD, python, -m, src.backend.infrastructure.container_health]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    stop_grace_period: 30s
+
+networks:
+  database:
+    internal: true
+  outbound: {}
+  secrets:
+    internal: true
+  proxy:
+    internal: true
+  ingress: {}
+
+volumes:
+  pgdata:
+    name: ${LIGHTHOUSE_COMPOSE_PROJECT:-lighthouse}_pgdata
+  bao_data:
+    name: ${LIGHTHOUSE_COMPOSE_PROJECT:-lighthouse}_bao_data
+  bao_audit:
+    name: ${LIGHTHOUSE_COMPOSE_PROJECT:-lighthouse}_bao_audit
+  caddy_logs:
+    name: ${LIGHTHOUSE_COMPOSE_PROJECT:-lighthouse}_caddy_logs
+
+secrets:
+  admin_password:
+    file: ${LIGHTHOUSE_DB_ADMIN_PASSWORD_FILE:?Set a private admin secret file}
+  migrate_password:
+    file: ${LIGHTHOUSE_DB_MIGRATE_PASSWORD_FILE:?Set a private migration secret file}
+  runtime_password:
+    file: ${LIGHTHOUSE_DB_RUNTIME_PASSWORD_FILE:?Set a private runtime secret file}
+  bao_ca:
+    file: ${LIGHTHOUSE_OPENBAO_CA_FILE:?Set the private deployment CA certificate path}
+  bao_certificate:
+    file: ${LIGHTHOUSE_OPENBAO_CERTIFICATE_FILE:?Set the vault server certificate path}
+  bao_private_key:
+    file: ${LIGHTHOUSE_OPENBAO_PRIVATE_KEY_FILE:?Set the protected vault TLS key path}
+  bao_role_id:
+    file: ${LIGHTHOUSE_OPENBAO_ROLE_ID_FILE:?Set the backend RoleID file path}
+  bao_secret_id:
+    file: ${LIGHTHOUSE_OPENBAO_SECRET_ID_FILE:?Set the protected backend SecretID file path}
+  lan_certificate:
+    file: ${LIGHTHOUSE_LAN_CERTIFICATE_FILE:?Set the LAN server certificate path}
+  lan_private_key:
+    file: ${LIGHTHOUSE_LAN_PRIVATE_KEY_FILE:?Set the protected LAN server key path}
+  lan_client_ca:
+    file: ${LIGHTHOUSE_CLIENT_CA_FILE:?Set the public client issuing CA path}

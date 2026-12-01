@@ -1,0 +1,109 @@
+# Lighthouse architectural bindings
+
+These bindings apply [Craig Architecture](standards/README.md) to Lighthouse.
+Reusable standards define ownership and transaction principles; the technologies,
+paths and current implementation below are project-specific.
+
+## Required placement and conventions
+
+| Concern | Lighthouse binding |
+| --- | --- |
+| Python | 3.15+, absolute `src.backend` imports, meaningful Google-style production docstrings; no installation/PYTHONPATH workaround. |
+| Native application values | Cohesive modules in `src/backend/domain/`; no persistence, Pydantic or transport dependencies. |
+| Application errors | `domain/errors/`; `PersistenceError` is the single sanitized operational storage error, with an uncertain-outcome flag. |
+| Application Protocols | `services/contracts/`, documenting behavior and failures. Explicit constructor/function injection. |
+| Service input/output | Frozen validated Pydantic models in `services/models/`, translated explicitly to/from native values. |
+| Persistent identities | Independent immutable `uid: UUID`, application `uuid4()`, PostgreSQL native UUID; `<entity>_uid` FKs. External provider IDs remain signed-64-bit native integers/BIGINT. |
+| Runtime persistence | PostgreSQL 17, database `lighthousedb`, schema `public`, SQLAlchemy 2.x hybrid ORM/Core and Psycopg 3 only. No database selection or SQLite fallback. |
+| Schema ownership | Version-controlled Alembic revisions, explicitly invoked. Application import/startup/construction/access never creates schema. |
+| ORM records | `infrastructure/database/models/`; ProjectRecord, RepoAccountRecord, AuthorizationBindingRecord only. No ORM output across the infrastructure boundary. |
+| Concrete repositories | `infrastructure/database/repositories/`, sharing an explicitly injected Session. SQL/constraint translation/domain mapping, no independent commits. |
+| Engine/lifecycle | `infrastructure/database/sqlalchemy/`, lazy engine, finite pool/connect/query/lock waits, health checks, request-worker Session and shutdown disposal. |
+| Transactions | Application `TransactionManager.transaction(read_only=False)` Protocol. Services own boundaries; infrastructure owns mechanics. Nested scopes join; caught inner failures make the outer scope rollback-only. |
+
+## Current persistence implementation
+
+The [PostgreSQL guide](../development/postgresql.md) records final schema,
+constraint names, errors, provisioning and transaction behavior. Initial revision
+`20261130_01` creates `public.repo_accounts`, `public.repo_account_authorizations`
+and `public.projects`. `public.alembic_version` is Alembic bookkeeping, not a
+domain entity. Metadata uses the default schema with the connection search path
+pinned to `public`; migrations explicitly target `public`. No Agent/Role/Message
+tables, composite keys, auto-increment keys or database-generated UUIDs.
+
+One workflow/request owns a Session on one worker. Autobegin is disabled. A
+short preflight verifies PostgreSQL major 17 and the exact current revision.
+It ends before capabilities are yielded. Metadata GET service scopes issue
+`SET TRANSACTION READ ONLY`. Every outer scope commits/rolls back and closes the
+Session, releasing its connection; a later phase obtains fresh database state.
+Writes cannot nest in a read-only scope. There are no savepoints or generic/implicit
+transaction retries; registration has one explicit bounded database-only admission retry.
+
+Repo Account registration retains protected tokens outside a transaction, then
+atomically saves a new account and binding. Failures reconcile after rollback in
+a fresh scope. Only confirmed unreferenced keys are deleted; unknown outcomes
+retain the key and freeze the attempt. Reconnect preserves account fields and
+binding uid; refresh commits its CAS claim before rotation and cannot overwrite
+a newer reference. Project registration performs provider/protected checks outside
+the final scope, then locks and revalidates binding/account metadata before the
+canonical create path. No database transaction spans provider or vault I/O.
+
+## Platform and pass boundaries
+
+Lighthouse has one human owner and globally scoped Agent definitions. This does
+not imply multi-tenancy or implemented Agent registration/assignments/messaging.
+Use one backend process/worker; process-local device/CSRF/recovery state is not
+distributed idempotency. Multiple workers remain deferred.
+
+Native and container execution use the same GitHub-specific OpenBao KV-v2 adapter.
+The existing CredentialStore Protocol and caller UUIDs are preserved. Backend AppRole
+files are separate from DSN configuration; short renewable tokens remain in memory.
+TLS verifies the internal service certificate. Tokens never enter SQL, frontend
+state, logs or tracked configuration.
+Provider operations have soft elapsed gates, not hard cancellation. PostgreSQL and
+the protected store do not share an atomic transaction.
+
+Local Docker Engine/Compose deployment uses db/migrate/backend/openbao, with the native
+desktop outside Docker. Root compose.yaml references versioned built images;
+compose.dev.yaml alone adds source mounts/builds. PostgreSQL named storage is
+project-scoped, not checkout-backed. File-backed secrets are supplied privately to
+only the services needing them. Bootstrap admin, nonsuperuser migration and
+restricted runtime roles are separated. Revision 20261130_02 grants runtime CRUD
+on the three application tables and SELECT only on Alembic bookkeeping. Backend
+startup follows healthy database and successful migration. No startup DDL.
+Backend runs non-root with one worker, 0.0.0.0 inside the container and only
+127.0.0.1:8000 published. Database is internal-only. Native defaults remain loopback.
+Liveness is process-only; readiness checks PostgreSQL/head, not protected GitHub
+capability. Infrastructure RuntimeSettings owns explicit native/structured-file
+database configuration, public App/vault file locations, bind/port, environment and logging.
+See [Docker operations](../development/docker.md) and [OpenBao operations](../development/openbao.md).
+OpenBao uses single-node Raft, manual Shamir sealing, separate data/audit volumes and
+an internal TLS network distinct from the database network. Backend starts sealed;
+`/health/credentials` is separate from DB readiness. No automatic unseal or fallback.
+Legacy persistence/source/direct tests are retired; no data migration is provided.
+The [Pass 4 Caddy candidate](../development/caddy.md) adds a separate internal
+proxy network joined only by backend/Caddy. Caddy is not on DB/secrets/backend
+outbound networks and receives no application credentials. It requires both
+client-CA validation and full-leaf enrollment, then admits only bare exact
+GET /health/live and GET /health/ready, stripping caller headers. Uvicorn does not
+trust forwarding headers. Machine transport certificates confer no Agent or Role
+identity. Native UI/CSRF/CSP and loopback backend publication remain unchanged.
+On Engine 29, internal-only Caddy cannot publish a host listener. The Owner
+approved a separate Caddy-only ingress bridge. The approved private host/client
+binding has physical Windows-client health, route, direct-port, revocation and
+restart evidence. The separate permanent Owner vault and native GitHub/account/
+Project workflow have also passed restart verification; see the
+[evidence and limits](../development/caddy-pass4-verification.md). Craig retains
+final operational acceptance.
+Machine settings and PKI remain outside tracked files. Disposable Linux/PG/vault
+tests and the Owner's ordinary desktop preview remain distinct environments.
+
+## Verification
+
+Follow the [verification contract](../development/__ai__.md#verification-contract).
+Actual PostgreSQL tests verify migrations, native identities/constraints,
+multi-repository commit/rollback, nested failure, session cleanup, external-I/O
+separation, refresh/reconnect and competing connections/requests. Test-owned fakes
+cover application sequencing without claiming database concurrency proof.
+Actual Windows and Linux dependency/test evidence, frontend/build/native checks,
+the checked commit and independent review disposition belong in the PR.

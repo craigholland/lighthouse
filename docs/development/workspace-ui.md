@@ -1,0 +1,171 @@
+# Workspace and Project Explorer
+
+Project exploration and metadata reads are read-only. Workspace navigation uses local React state and
+Project and Repo Account data come from the explicitly configured PostgreSQL 17 database. Add
+Project uses the [registration workflow](add-project.md); Agent Registry remains
+a placeholder. Settings displays persisted Repo
+Account metadata and a GitHub-only device-authorization/registration form.
+Synthetic records belong only to tests and explicitly labeled local previews;
+account fixtures use temporary databases. See the [Repo Account guide](repo-accounts.md)
+for identity, explicit schema provisioning, API behavior and screenshots.
+The [GitHub guide](github-authorization.md) covers App setup, credential protection,
+binding provisioning and live-proof limitations. Registration/check views use
+specific badges; the application is no longer labeled globally read-only.
+
+## Workspace and Repo Account navigation
+
+Initially Projects is expanded and the existing first-Project selection applies.
+Only one top-level section can be open, or all may be closed. Opening a different
+section navigates to its overview. Closing/reopening the current section preserves
+the main view and does not reload Projects. The Project list scrolls independently.
+
+Settings reveals Repo Account, whose expansion is independent and remembered.
+Collapsed parents hide every nested control from display and keyboard focus.
+Repo Account loads persisted records on first expansion, displaying a label or
+login fallback and Add Repo Account. Loading, valid empty data and failures are
+distinct; failures offer Retry. Account rows scroll independently and selecting
+one fetches its current details. No names derive from Project repository strings.
+
+A Repo Account means a GitHub individual/organization that owns repositories,
+which may differ from the authorizing person. Stable numeric GitHub IDs identify
+external accounts; mutable logins and optional labels are presentation metadata.
+Stored metadata does not establish active GitHub authorization. Local UUID and
+numeric GitHub ID have separate roles; the account guide describes the implemented
+domain/service/storage/API boundaries.
+
+Add Repo Account occupies the main pane. GitHub is fixed; only an optional local
+display label is editable. Connect requires operator setup; Save requires verified
+authorization and an explicit eligible owner selection. The backend owns GitHub
+HTTP and credentials. The browser never receives a device/access/refresh token.
+Cancel returns to the overview, discards the draft and restores navigation focus.
+Navigating away also discards the draft; folding the sidebar alone keeps a visible
+form draft. Candidate-loading failures are not empty installation results. Save
+refreshes the list/selects persisted details; lost acknowledgements recover using
+the same attempt/candidate. Existing metadata is preserved on explicit reconnect.
+
+## Boundaries and lifecycle
+
+Projects: React → typed client → FastAPI → ProjectService → ProjectRepository
+Protocol → PostgreSQL repository/SQLAlchemy Session → Psycopg 3 → PostgreSQL 17.
+RepoAccount reads follow the same boundaries. The API composes repositories and
+the explicit transaction capability on each request's worker. Services own short
+scopes; repositories never independently commit. Metadata reads use READ ONLY.
+
+The backend reads LIGHTHOUSE_DATABASE_URL from private process configuration,
+without file-path selection, database discovery or fallback. Alembic provisions
+schema explicitly; startup never creates/modifies it. Missing/mismatched storage
+returns sanitized 503, missing records 404 and malformed UUID 422. Valid empty
+tables yield empty lists. Sessions close/release connections on success/failure.
+No database transaction spans provider/vault I/O.
+
+GET `/api/projects`, `/api/projects/{UUID}`, `/api/repo-accounts` and
+`/api/repo-accounts/{UUID}` retain their wire contracts. Project output includes
+owner UUID and exact repository ID decimal string. Python/PostgreSQL use native
+UUID/BIGINT. Account github_id keeps its exact numeric-token client parser.
+Protected workflows preserve Origin/session-CSRF, bounded JSON and no-store;
+see the [endpoint/security contract](github-authorization.md#local-api-and-state-ownership).
+
+
+
+## Dependencies and prerequisites
+
+| Component | Selected/installed version |
+| --- | --- |
+| Python / PostgreSQL | 3.15.1 / 17.12 |
+| SQLAlchemy / Alembic / Psycopg | 2.1.9 / 1.20.1 / 3.3.9 |
+| Pydantic / FastAPI / Uvicorn | 2.14.4 / 0.165.0 / 0.55.0 |
+| HTTPX2, tests only | 2.16.2 |
+| Node / npm | 24.13.0 / 11.8.0 |
+| React / ReactDOM | 19.3.1 |
+| TypeScript / Vite / React plugin | 7.0.2 / 8.4.0 / 6.3.0 |
+| Tailwind / styling plugin | 4.3.5 |
+| Tauri Rust core / CLI / JS API | 2.13.0 |
+| Tauri opener Rust/JS plugin | 2.7.3 |
+| Rust | 1.93.0, Windows MSVC |
+| Vitest / jsdom | 5.1.2 / 29.1.1 |
+| Testing Library React / user-event / jest-dom | 16.3.3 / 14.6.13 / 8.0.0 |
+
+Windows needs MSVC C++ Build Tools, a Windows SDK and WebView2. The PR records
+actual native observations and the checked commit; installed tools alone do not
+prove startup. The frontend requires Node 24.13+; jsdom 29 supports that installed
+version, while current newer jsdom releases need newer Node.
+
+Direct Python dependencies live in pyproject.toml; requirements-runtime.lock
+pins the Linux production closure, and requirements-dev.lock adds the approved
+test packages and Windows marker using pip, without a new manager/build backend.
+Refresh only in a clean isolated environment after updating direct requirements.
+Frontend package.json, package-lock.json and src-tauri/Cargo.lock own their direct
+requirements and resolution. No dependency grants approval for deferred features.
+
+## Local workflow and security
+
+Use the [root README](../../README.md#run-locally) commands from their documented
+directories. Provision PostgreSQL with Alembic and start Python separately using private
+LIGHTHOUSE_DATABASE_URL configuration, then
+`npm run tauri -- dev`. Alternatively start the [Compose API](docker.md), then
+the same native Tauri command. Use one backend on port 8000. Linux metadata is
+functional while a sealed/unavailable OpenBao vault disables protected operations.
+Stop the chosen runtime when done. No sidecar, installer or Windows startup task
+is introduced.
+
+Vite dev/preview proxy `/api` to `http://127.0.0.1:8000`. Built desktop assets use
+that same absolute API address. The backend CLI accepts `--port`, default 8000;
+other ports require updating vite.config.ts, src/api/projects.ts and Tauri CSP.
+Changing Vite's port also requires matching the FastAPI origin allowlist and
+Tauri dev URL. No automatic port fallback or remote endpoint exists.
+
+CSP remains enabled with same-origin scripts, no objects/frames and specific
+loopback API/IPC connections, plus Vite's development websocket. The main-window
+capability allows only HTTPS GitHub URLs through the opener plugin; no shell or
+filesystem permission is granted. FastAPI allows explicit local hosts and
+Vite/Tauri origins, without credentials or CORS wildcards. Project text is plain
+React text; encoded repository path segments cannot select the protocol/host.
+
+## Verification and limits
+
+Follow the [verification contract](__ai__.md#verification-contract). Python tests
+exercise the real API/services with disposable PostgreSQL databases and fake
+provider/store data. Frontend fixtures remain controlled; native verification
+separately uses explicitly labeled synthetic persisted accounts/Projects. Legacy
+SQLite tests/older captures do not establish the current runtime behavior.
+
+
+
+Inspect Project details, placeholders, accordion/form states, selected/focus states and long-list
+scrolling at ordinary desktop sizes. Failed storage must remain an error.
+Record screenshots, actual native startup, exact versions and checked commit in
+the PR, or explicitly state a native prerequisite limitation. Production
+packaging/deployment, Agent Registry, messaging and general Project editing/deletion remain
+deferred. Protected Add Project is implemented. GitHub account registration/checking requires operator setup; its live
+evidence is separate from these automated checks.
+
+## Visual references
+
+The earlier Part 2 [Repo Account captures](repo-accounts.md#verification-and-limits)
+show actual persisted synthetic owners, exact numeric IDs, label fallback and
+disabled registration. Native inspection is development-mode Windows evidence.
+
+The earlier accordion/form captures below use 33 synthetic Projects stored in a temporary
+database, and no registered Repo Accounts. Label text shown in the form is an
+unsaved draft; Connect/Save are disabled. The temporary fixture was removed
+after verification and the existing local three-project preview was restored
+without modifying its database. The smaller window uses a private runtime size
+override; startup configuration remains unchanged.
+
+- [Initial Projects expanded](images/accordion-projects.jpg).
+- [Settings expanded, Repo Account collapsed](images/accordion-settings-closed.jpg).
+- [Repo Account expanded with truthful empty state](images/accordion-repo-account.jpg).
+- [Add Repo Account form and disabled actions](images/accordion-add-repo-account.jpg).
+- [Agents expanded after leaving Settings](images/accordion-agents.jpg).
+- [Independent long Project list scrolling](images/accordion-long-projects.jpg).
+- [1000 × 680 form, keyboard-scrolled to the actions](images/accordion-form-small.jpg).
+
+The initial Project Explorer captures below use synthetic records persisted in a temporary test
+database, not registered production projects. The Project content was unchanged
+while navigating. The smaller-window check used a private Tauri window-size
+override; committed startup defaults remain 1280 × 800.
+
+- [Project details, 1280 × 800 content](images/workspace-project.jpg).
+- [Long-list navigation and visible keyboard focus](images/workspace-navigation.jpg).
+- [Project details, 1000 × 680 content](images/workspace-project-small.jpg).
+- [Actual backend stopped: visible error and Retry](images/workspace-backend-unavailable.jpg).
