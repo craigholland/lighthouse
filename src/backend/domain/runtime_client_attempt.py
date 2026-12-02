@@ -17,6 +17,7 @@ class RuntimeAttemptPhase(StrEnum):
     CREATE_UNCERTAIN = "create_uncertain"
     SESSION_CONFIRMED = "session_confirmed"
     REPLACEMENT_PREPARED = "replacement_prepared"
+    REPLACEMENT_PROPOSAL_UNCERTAIN = "replacement_proposal_uncertain"
     REPLACEMENT_AWAITING_OWNER = "replacement_awaiting_owner"
     REPLACEMENT_UNCERTAIN = "replacement_uncertain"
     EXPIRED = "expired"

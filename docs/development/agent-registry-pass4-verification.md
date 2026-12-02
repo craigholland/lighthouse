@@ -127,3 +127,16 @@ This is custody/transport and legacy wire evidence, not the assembled
 protected Runtime lifecycle. Journal-driven enrollment/Session recovery,
 interruption tests, native observer, presence and remaining acceptance cases
 remain pending. No actual Agent host, model or G2/G3 action ran.
+
+## Journal-first Session sequencing checkpoint
+
+`build/dot-pass4-venv/Scripts/python.exe -W error -m unittest
+tests.test_runtime_client_sessions -v`: four synthetic I/O tests passed.
+They assert the operation is saved before issuance, an uncertain signed write
+is persisted before transmission, recovery leaves the original mutation count
+unchanged, and a stale challenge or absent journal does not authorize a write.
+Replacement waits for backend-confirmed Owner authority and preserves the old
+execution until the exact replacement is confirmed. These are app-client state
+tests, not actual Wire + Windows journal lifecycle acceptance. Bound Sessions
+hold until the matching signed backend extension exists. Enrollment and
+assembled Runtime custody/recovery remain pending.
