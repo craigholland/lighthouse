@@ -1,14 +1,19 @@
 # Pass 3 Technical Design and Security Decision Brief
 
-Status: **Proposed; awaiting Craig's approval.** Date: 2026-12-02.
+Status: **Conservative Owner recovery policy approved by Craig on 2026-12-02;
+acceptance refinements incorporated. Implementation gate closed, ready for
+Craig's explicit release of the final documentation commit.**
+Date: 2026-12-02.
 Author: Codex, Lead Engineer. Dot owns implementation and Codex its independent review.
 
 The [Owner handoff](agent-registry-pass3-handoff.md) authorizes investigation and
 design. Its Stage 1 says: **"Stop after producing this brief. Do not modify
 application code or migrations until Craig approves the technical design."** No application
 code, migration, production credential, enrollment or live deployment is authorized
-by this document. Craig's approval releases the bounded implementation below;
-production provisioning and activation remain separately authorized operations.
+by this document. The approved recovery decision is recorded in Section 9.
+Craig has requested these refinements before separately releasing implementation;
+the policy approval does not release that gate. Production provisioning and
+activation remain separately authorized operations.
 
 ## 1. Baseline and decisions for approval
 
@@ -27,8 +32,8 @@ record actual source findings, probes and inherited acceptance limits.
 | Libraries | Add `http-message-signatures==3.0.0` and its `http-sf==1.5.0` dependency; retain the existing `cryptography==50.0.2` and other pins. No framework or dependency manager. |
 | Execution separation | A client-generated 256-bit execution secret, combined with Runtime signatures. Lighthouse retains only its SHA-256 verifier. The client knows it before Session creation, so a lost response needs no server-side plaintext escrow. |
 | Sessions | One active Session per Runtime, a 60-second lease, no renewal in Pass 3. Explicit Owner approval of an exact replacement proposal; no implicit takeover. |
-| Proxy boundary | Preserve Owner HTTPS on 8000. Add internal-only Runtime HTTPS on 8001 requiring the exact pinned Caddy client leaf through TLS verification. Two listeners in one backend process; no additional published backend port. |
-| Restore | Reuse the existing protected Owner control and authority epoch. Preserve a protected public trust inventory before replacing a database, then retire all pre-recovery Runtime credentials and reconcile lifecycle before reopening. No second recovery credential or independently advancing Runtime epoch. |
+| Proxy boundary | Preserve Owner HTTPS on 8000. Add internal-only Runtime HTTPS on 8001 requiring the exact pinned Caddy client leaf through TLS verification. Two listeners in one backend process; no additional published backend port. A loopback-only Caddy binding supports KEVEN-local Runtimes without widening LAN firewall scope. |
+| Owner recovery — approved decision | Every exceptional Owner recovery advancing the protected epoch retires all previously issued Runtime authentication keys and Machine certificates, invalidates Runtime Sessions/outstanding enrollment, and requires explicit reactivation, new Machine certificates and fresh Runtime enrollment, even without database restoration. Routine login/logout/fresh verification do not trigger this. Reuse protected control/epoch and public recovery inventory; no second recovery credential or Runtime epoch. |
 | Delivery | One Dot feature branch/PR to `development`, with internal dependency-ordered slices and source review. No production enrollment, Connector, heartbeat, assignment or messaging work. |
 
 Approval includes the concrete policies, routes, custody levels, persistence and
@@ -130,6 +135,14 @@ Do not add a cross-platform keyring library or implement untestable macOS hardwa
 support merely to populate a platform matrix. Implement Windows and Linux test
 signing paths now; preserve a documented native signer contract for future consumers.
 
+### 3.3 Pass 4 client contract
+
+The [provider-independent Runtime client contract](agent-registry-runtime-client-contract.md)
+defines signing, Machine TLS transport, challenge/proposal handling, Session
+creation/replacement and lost-response recovery. Pass 3 supplies the backend and
+test harness conformance evidence. Pass 4 consumes this boundary; no production
+Codex/Dot adapter, Connector lifecycle or provider SDK is implemented in Pass 3.
+
 ## 4. Enrollment and one-time presentation
 
 1. Owner registers the Agent, pending Runtime and intended current Machine
@@ -183,6 +196,90 @@ state, expire any past-lease active row, reject a different live execution, adva
 the Runtime's counter and create one 60-second Session with audit/result atomically.
 An execution verifier cannot be reused by a different authentication operation.
 
+### Session challenge and proposal contract
+
+The client creates its operation UID and execution secret **before** requesting a
+Session challenge. The challenge request sends the execution verifier, purpose,
+Runtime/key/association/certificate identifiers and operation UID over Machine
+mTLS. It never sends the plaintext execution secret in the body. Issuance may
+record a bounded **unproven operation proposal**, but creates no RuntimeSession,
+reserves no active Session slot, advances no fence and proves no Runtime identity.
+Use a 15-minute proposal deadline; individual challenges remain at most 60 seconds.
+
+After obtaining the existing installation/Registry locks, the server samples fresh
+PostgreSQL time and supplies these exact typed values in the no-store response:
+
+| Response field | Meaning |
+| --- | --- |
+| `challenge_uid`, `nonce`, `issued_at`, `expires_at` | Durable one-use challenge, server nonce and server-provided signing times; no client-clock inference. |
+| `purpose`, `operation_uid`, `runtime_uid`, `authentication_key_uid`, `machine_certificate_uid`, `association_uid`, `audience` | Exact operation and authority binding. |
+| `expected_session_uid` | UID of the persisted active-slot Session observed under serialization, or explicit null if none; an expired-but-not-yet-closed slot is still identified. |
+| `expected_session_lease_expires_at` | That row's observed lease deadline, or explicit null. The final transaction evaluates its current expiry again; this observation is not a promise of continued validity or a lease-version CAS. |
+| `expected_fence` | Current effective Runtime fence `{authority_epoch, counter}` under the same serialization. |
+| `proposed_session_uid` | Server application-generated UUIDv4 for the proposed new Session, allocated before signing and persisted in the operation proposal. It is not an existing or authoritative Session. |
+| `proposed_fence` | Exactly `{authority_epoch: expected_fence.authority_epoch, counter: expected_fence.counter + 1}` for creation/replacement. |
+
+First issuance stores the immutable proposal tuple and execution verifier in the
+durable authentication operation. Further challenges for that operation preserve
+its proposed Session UUID and expected/proposed fences; they cannot silently rebase
+a stale proposal. The client validates the response against its intended operation,
+then echoes these exact proposal values in the signed request body. Content-Digest
+and the required RFC signature cover them, including explicit nulls. The nonce and
+signing times also bind through Signature-Input. Do not allocate the Session UUID
+only after verification or ask the client to guess the next fence.
+
+In the final serialized PostgreSQL transaction:
+
+1. Re-read the durable operation/challenge and current installation, Runtime,
+   originating key, Machine/certificate and association; obtain fresh database time
+   **after all relevant lock waits**. Revalidate the verified proof binding,
+   execution verifier, epoch,
+   challenge/proposal deadlines and any replacement approval against current state.
+2. Match the signed proposal tuple exactly to the stored tuple. Require the
+   current Runtime fence and active-slot Session UID to equal the expected
+   values; evaluate the actual current lease with fresh time. A fence change,
+   different Session/association/key, expired challenge or
+   revoked authority rejects the proposal; never recompute and accept a different
+   proposed fence or Session UUID on the client's behalf.
+3. For creation require no currently valid Session; an identified expired slot
+   may be closed. For replacement require the exact expected old Session and fresh
+   Owner approval of this proposal, including proposed Session UID/fence.
+4. Conditionally advance the counter from the expected value to the proposed
+   value, consume the challenge, close the old slot as appropriate, insert the
+   proposed Session and record outcome/audit atomically. Expiry plus creation in
+   this one transition uses one counter advance. A prior separately committed
+   invalidation changes the expected fence and makes this proposal stale.
+
+The observed lease field is signed context, not an immutable comparison against
+later heartbeat updates when Pass 4 exists. Creation must still have no valid
+current lease; replacement must still target the same Session/fence and approved
+proposal. This preserves final authority checks without invalidating an otherwise
+valid replacement solely because its old Session renewed normally.
+
+A stale proposal returns a sanitized conflict with no new Session or fence advance;
+make its terminal failure and challenge invalidation durable before claiming it
+cannot commit later. A still-uncertain outcome stays held. The failed proof cannot
+be replayed to activate later. Reconcile the operation
+before preparing a new operation UID. An already committed operation requires
+authenticated result recovery, never another creation. Replacement re-proposal
+after a source-state change requires new explicit Owner approval.
+
+`session-replacement-proposal` challenges first authenticate the new execution's
+non-authoritative proposal. After Owner approval, `session-replace` challenges
+retain **that same tuple**, with a new nonce bounded by approval/proposal expiry.
+For `operation-recovery`, the response instead supplies original
+`result_session_uid`, `result_fence` and original lease deadline, plus a separate
+current-fence observation. `proposed_session_uid` and `proposed_fence` are null:
+recovery cannot propose a new Session or advance authority. Session inspection
+likewise supplies the current Session/fence to sign without an increment.
+
+Acceptance must inspect the actual pre-signing challenge, race two proposals,
+cross a deadline while waiting for locks, change the current fence/key/association,
+and drop a committed response. Verify exact echoing, safe stale rejection, one
+Session/one counter advance, and original-result recovery without lease extension.
+
+### Lost-response recovery
+
 A recovery call supplies a fresh operation-recovery challenge, a new valid Runtime
 signature and the original execution secret. It may return the same committed
 Session UID, original fence and original expiry; it never extends that expiry.
@@ -204,7 +301,8 @@ client journal; a restart must not silently impersonate an earlier execution.
    and execution verifier. This records a non-authoritative proposal; the old
    Session remains active. Ordinary `mode=create` still rejects a second Session.
 2. Owner reviews Runtime, key, Machine/certificate, association, old Session and
-   exact proposal UID. Fresh verification authorizes that proposal for two minutes,
+   exact proposal UID/new Session UUID/expected and proposed fences. Fresh
+   verification authorizes that proposal for two minutes,
    binding the current Owner Session and epoch. No new Owner bearer goes to Runtime.
 3. The intended execution proves the same key and secret with a fresh challenge.
    Final activation checks the approving Owner Session is still current and the
@@ -295,7 +393,8 @@ table and safe health routes. Proxy-header processing/access logs remain disable
 on both. No route application may be accidentally mounted on the other listener.
 Caddy uses verified backend TLS and its distinct client certificate for upstream
 health as well. No host mapping for 8001; existing networks and 8443 source scope
-remain. No network, firewall, router, VPN or live certificate changes in this pass.
+remain. KEVEN-local Runtime connectivity uses the loopback Caddy path below. No
+live network, firewall, router, VPN or certificate changes are authorized.
 
 Caddy strips all caller headers, then reconstructs only Host `127.0.0.1`, derived
 `Lighthouse-Machine-Certificate`, and the reviewed input fields `Signature`,
@@ -305,6 +404,45 @@ Preserve body bytes. The verifier derives the external URL from the operator-bou
 HTTPS origin plus the admitted raw target, never upstream Host or forwarding headers.
 Reject ambiguous/multiple protected field values before trusting their meaning;
 test HTTP/1.1 and HTTP/2 reconstruction against the library's field handling.
+
+### KEVEN self-hosted Runtime ingress
+
+The planned deployment adds a **Caddy-only** IPv4 loopback publication on
+`127.0.0.1:<configured-Caddy-port>`, mapped to the same Caddy TLS listener and exact
+route table as LAN ingress. Keep the existing explicit LAN binding/source rules.
+This adds no published backend port, wildcard bind, Windows account/session,
+firewall exemption or widened LAN allow rule. Implementation must verify the
+actual Docker/WSL mirrored topology; configuration alone is insufficient proof.
+
+The Windows Runtime client retains the configured Lighthouse HTTPS origin for
+request authority, SNI, certificate-name validation and signed target. A fixed
+operator-owned local connection binding dials that origin through the loopback
+Caddy publication. It must not replace the TLS hostname with an unapproved
+localhost name, change global DNS/hosts settings, disable server validation or
+follow redirects to a backend. The binding permits only the configured origin
+and loopback Caddy endpoint, not caller-selected destinations. .NET's
+[SocketsHttpHandler](https://learn.microsoft.com/en-us/dotnet/api/system.net.http.socketshttphandler?view=net-10.0)
+exposes connection selection and TLS options; actual combined behavior remains an
+implementation acceptance obligation.
+
+At the first Windows feasibility checkpoint, a test Runtime running on KEVEN in
+Craig's ordinary Windows account must use its disposable non-exportable CNG
+Runtime signing key and a distinct non-exportable Windows certificate-store
+Machine TLS key through Schannel, demonstrating combined transport and signature
+verification over Caddy. Once enrollment/Session slices exist, the assembled
+acceptance must also prove enrollment, Session creation, signed inspection and
+lost-response recovery over **that same Caddy path**, with no direct backend
+requests. The early capability check cannot substitute for those real operations.
+Use an isolated candidate stack and test-owned PKI; do not alter the running stack,
+enroll an actual Agent or install production credentials.
+
+Record actual connection destination, verified TLS name, Caddy-derived public
+Machine fingerprint and authenticated proxy witness without secrets. Compare
+host firewall/source scope before/after, prove missing/wrong Machine certificate
+and signature failure, and show the internal backend port remains unpublished.
+If this path fails without a firewall change, retain the failure and stop that
+checkpoint for diagnosis; do not widen rules or substitute a backend connection.
+The earlier separate CNG and Linux proxy probes do not satisfy this acceptance.
 
 ### Exact LAN admission
 
@@ -426,7 +564,7 @@ capability rather than growing RegistryService into all authentication machinery
 | `machine_certificates` | Independent UID, Machine, fingerprint, serial/issuer, validity, epoch, registered/active/revoked state and admission/revocation observations. Unique fingerprint; never repurpose a certificate for another Machine. |
 | `enrollment_authorizations` | Exact Runtime/Machine/association/operation/purpose/epoch; verifier, expiry and one-way consumption/revocation. One use enforced by conditional update/constraints. |
 | `runtime_authentication_challenges` | Independent UID, bound purpose/operation/key/certificate/association/epoch, nonce verifier, issued/expiry/consumed outcome. Unique nonce verifier and terminal one-use transition. |
-| `runtime_authentication_operations` | Independent client application-generated operation UID, immutable binding/original challenge, execution verifier when applicable, approving Owner authority for replacement, state, resulting Session/fence and finite recovery deadline. No generic job engine. |
+| `runtime_authentication_operations` | Independent client application-generated operation UID, immutable binding/original challenge, execution verifier, unproven/verified proposal with proposed Session UID and expected/proposed fence/slot, approving Owner authority for replacement, outcome/result and finite proposal/recovery deadlines. A proposal grants no authority. No generic job engine. |
 | `runtime_sessions` | Independent UID, exact Runtime/Machine/association/certificate/key, epoch/counter, execution verifier reference, created/lease/state/termination. One active row per Runtime on stable state; no time-dependent index. |
 | `runtime_key_transitions` | Independent UID, kind/source/destination/candidate/proof/authorization/expiry/reason and immutable terminal outcome. At most one unfinished transition per Runtime. |
 | `runtime_credential_retirements` | Independent UID, credential kind/public fingerprint, source inventory/epoch and reason. Permanent uniqueness/deny tombstones for credentials known outside a restored backup. No private key or reusable secret. |
@@ -466,6 +604,24 @@ not substitutes for these events.
 
 ## 9. Restoration and current revocation information
 
+### Explicitly approved Owner decision — exceptional recovery
+
+**Craig approved this policy on 2026-12-02:** every exceptional Owner recovery
+that advances the protected Owner authority epoch retires **all previously issued
+Runtime authentication keys and Machine certificates**, including inactive or
+candidate credentials, invalidates all existing Runtime Sessions and outstanding
+enrollment authorizations, and requires explicit Owner reactivation, new Machine
+certificates and fresh Runtime enrollment. Previously revoked credentials remain
+revoked and historical records are retained.
+
+**This applies even without PostgreSQL restoration.** Routine Owner login, logout
+and fresh verification do not trigger the policy. This is an approved architectural
+decision, not an implementation preference or merely a restore-test option. It
+does not authorize production provisioning, a live recovery or any operational
+change; the overall implementation gate still requires Craig's separate release.
+
+### Recovery and restoration mechanics
+
 An epoch alone invalidates old Sessions but cannot reconstruct a revoked public
 key/certificate absent from a historical backup. Add a **public trust inventory**
 to the existing private operator workflow; it is evidence under the same protected
@@ -502,16 +658,21 @@ operator account or independently controlled recovery system.
    recovery cutoff), with new serial/key and explicit Owner/Caddy admission.
    Earlier certificates cannot bypass a missing historical revocation by registering
    again. A normal restart, with unchanged matching ready epoch, does none of this.
-6. The same trust retirement/inventory capture applies when private Owner recovery
-   advances the epoch without a restore. This conservative policy requires
-   re-establishing Runtime/Machine credentials after exceptional Owner recovery;
-   routine login/logout/fresh verification does not advance that epoch.
+6. Without restoration, private RECOVER uses its existing pending guard and scoped
+   operator capability to fence authority and capture inventory before advancing
+   the epoch. Bind that inventory to the protected **recovery operation UID**;
+   no restore intent or database replacement is required. The same retirement,
+   Session/enrollment invalidation, audit and explicit re-establishment occur
+   before matching external ready state can reopen participation.
 
 The inventory file has a strict versioned public schema, installation/source epoch/
-restore intent binding and digest, with a 4 MiB/16,384-entry upper bound. Both native
+authority-transition binding and digest, with a 4 MiB/16,384-entry upper bound.
+Bind the protected recovery operation, and the exact restore intent additionally
+when restoration is involved; do not require a nonexistent restore intent for
+recovery without a restore. Both native
 transport and backend export must enforce that bound without partial export. The protected operator
 checks it against the exact fenced receipt; recovery validates it against the
-existing protected restore intent and records its digest in the durable recovery
+protected recovery/restore binding and records its digest in the durable recovery
 receipt. Changes to that adapter, private operator and receipt are one slice; no
 ordinary HTTP caller may replace the inventory or claim reconciliation completed.
 The private operator combines the scoped database export with public allowlist
@@ -530,7 +691,9 @@ its Caddy leaf removal is pending; it must never regain Runtime participation.
 
 ## 10. Implementation sequence, review and acceptance
 
-Dot may implement only after Craig approves this brief. Use one feature branch
+The Owner-approved policy and requested acceptance refinements are incorporated;
+**implementation is not released**. Dot may implement only after Craig explicitly
+releases the final documentation revision and Issue #73 gate. Use one feature branch
 `dot/agent-registry-pass3` and one coherent PR against `development`; import these
 design/handoff documents at their reviewed documentation SHA. Update actual
 backend/frontend/Docker contracts and operator/Caddy/Registry docs with behavior,
@@ -538,7 +701,7 @@ not placeholders. Preserve the specification and archive.
 
 | Order | Dot implementation boundary | Codex checkpoint |
 | --- | --- | --- |
-| 1 | Protocol models/adapters and Windows/Linux test harness; internal mTLS listener composition, exact routes and isolated PKI tests | Verify actual signing, pinning, URL/header fidelity, startup/shutdown and Windows non-exportable Machine TLS transport before building on them |
+| 1 | Protocol models/adapters and provider-independent client test harness; internal mTLS listener composition, Caddy loopback binding, exact routes and isolated PKI tests | Verify actual KEVEN-local CNG signing plus Schannel/certificate-store Machine TLS through Caddy without firewall widening, pinning, URL/header fidelity and bounded startup/shutdown before building on them |
 | 2 | Domain, repositories, Alembic after actual head, narrow grants and current-authority/fence capability | Inspect SQL constraints/lock order/UID preservation, audit rollback and post-lock time checks |
 | 3 | One-use enrollment, activation, Session create/replacement, bounded recovery and native one-time credential presentation | Independently race real PG connections and drop commit acknowledgements; inspect code, not just passing tests |
 | 4 | Key transitions, Machine certificates, existing Registry lifecycle invalidation and protected restore inventory/reconciliation | Verify no bypass through old association APIs and first-request/after-restart/after-reconciliation stale-credential denial |
@@ -558,6 +721,16 @@ acknowledgements and preserved history. Restore an actual historical PG backup
 after later revocations; reject old keys/Sessions/enrollment/certificates before
 reconciliation, after a new backend start during recovery and after reconciliation.
 Include the post-backup credential missing from the backup but present in inventory.
+Also perform exceptional Owner recovery **without any restoration**: all prior
+active/candidate Runtime keys and Machine certificates, Sessions and outstanding
+enrollment/transition authorizations must be denied through first request/restart
+and after recovery completion. Only explicit reactivation, new certificates and
+fresh enrollment restore participation. Conversely test that ordinary login,
+logout and fresh verification do not advance the epoch or retire Runtime trust.
+Verify the Section 5 challenge tuples and stale-proposal races, the Section 6
+KEVEN-local Caddy path, and the documented client contract. A second-machine test
+or two separate signing/TLS unit probes cannot substitute for the combined
+KEVEN self-hosted Windows path.
 
 On Windows verify a disposable per-Runtime CNG key, failed private export, actual
 signing and backend verification, deletion, and a non-exportable Machine-key TLS

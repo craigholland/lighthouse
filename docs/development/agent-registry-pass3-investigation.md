@@ -200,7 +200,35 @@ new capability probes do not retroactively supply full independent Pass 1 securi
 approval or production acceptance. Carry those limits into Pass 3's final evidence.
 
 No production enrollment, Runtime trust, Agent availability or Pass 3 completion
-is claimed. Craig must approve the proposed design before Dot implements it.
-Documentation verification resolved 103 relative Markdown targets in the five
-changed/new files; staged Git whitespace checks passed. Application source,
+is claimed. Initial documentation commit
+`23523eba050cae0817b3d62dc164eff2abe928be` resolved 103 relative Markdown targets
+in its five changed/new files; staged Git whitespace checks passed. Application source,
 migrations, Docker/dependency configuration and the archive are unchanged.
+
+## Owner-approved policy and requested refinements — 2026-12-02
+
+Craig explicitly approved conservative exceptional Owner recovery even without a
+database restore: an advance of the protected Owner epoch retires all previously
+issued Runtime keys and Machine certificates, invalidates Sessions and outstanding
+enrollment and requires explicit reactivation, new Machine certificates and fresh
+enrollment. Routine login/logout/fresh verification do not trigger that policy.
+The [design brief](agent-registry-pass3-design.md#explicitly-approved-owner-decision--exceptional-recovery)
+records it as approved. This approval does not release the implementation gate.
+
+The design now also specifies the pre-signing Session UUID/expected and proposed
+fence tuple, final serialized stale-proposal rejection, a KEVEN-local Caddy loopback
+path without wider firewall rules, and a
+[provider-independent client contract](agent-registry-runtime-client-contract.md)
+for Pass 4. The candidate destination remains in the durable migration transition;
+preparation does not open another RuntimeMachineAssociation.
+
+This refinement is documentation only. A metadata inspection of the existing
+Windows System.Net.Http 10.0 API confirmed the presence of SocketsHttpHandler's
+ConnectCallback and SslOptions properties. That is not a Schannel connection test.
+No new CNG key, certificate-store entry, service, network binding, firewall rule,
+application code or migration was created or changed. No production or disposable
+Runtime enrollment, new PostgreSQL race or combined KEVEN ingress acceptance ran
+in this documentation increment. The previous standalone capability results retain
+their original scope; the new acceptance requirements remain to be demonstrated
+after Craig releases implementation. Final documentation/GitHub checks belong to
+the exact refinement commit recorded in Issue #73.

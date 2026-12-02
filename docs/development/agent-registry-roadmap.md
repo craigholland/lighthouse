@@ -7,8 +7,11 @@ Pass 2 is independently reviewed and merged through
 `dfa83675b26e55c3177b4ef3c4b164f1782395f6`.
 Craig's [Pass 3 handoff](agent-registry-pass3-handoff.md) authorizes investigation
 and technical design only. The [Pass 3 brief](agent-registry-pass3-design.md)
-and [source/capability evidence](agent-registry-pass3-investigation.md) await his
-approval before Dot implements. Passes 4–5 remain sequencing guidance.
+records his approved conservative Owner recovery policy. The requested KEVEN-local,
+Session challenge and [Runtime client contract](agent-registry-runtime-client-contract.md)
+refinements are incorporated; the implementation gate awaits his explicit release
+of the final documentation commit. [Source/capability evidence](agent-registry-pass3-investigation.md)
+remains separate from acceptance. Passes 4–5 remain sequencing guidance.
 
 Original investigation: 2026-12-01. Status updated: 2026-12-02.
 Lead Engineer: Codex. Implementation Engineer: Dot.

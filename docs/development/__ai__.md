@@ -61,7 +61,10 @@ GitHub/account/Project workflow and PostgreSQL operator/verification steps.
   Pass 2 is merged. The [Pass 3 handoff](agent-registry-pass3-handoff.md),
   [proposed security design](agent-registry-pass3-design.md) and
   [investigation/evidence](agent-registry-pass3-investigation.md) cover design only;
-  Craig's design approval is required before implementation.
+  its conservative Owner recovery policy is approved and the refinements are
+  incorporated, but Craig's explicit implementation-gate release is still required.
+  The [Runtime client contract](agent-registry-runtime-client-contract.md) defines
+  the provider-independent boundary for the Pass 3 harness and future Pass 4 adapters.
 
 ## Known Gaps / Future-State Notes
 
