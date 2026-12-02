@@ -32,11 +32,19 @@ class OwnerSecurityRepository:
         The shared row lock conflicts with an installation transition's UPDATE.
         Callers may not use the locking option in a read-only transaction.
         """
+        return self._read(shared=lock_for_admission, exclusive=False)
+
+    def read_for_transition(self) -> InstallationSecurity | None:
+        """Take the exclusive installation lock before a security transition."""
+        return self._read(shared=False, exclusive=True)
+
+    def _read(self, *, shared: bool, exclusive: bool) -> InstallationSecurity | None:
+        """Map the guard and actual database identity under its requested lock."""
         with operation(self._session):
             table = InstallationSecurityRecord
             query = select(table.uid, table.owner_uid, table.authority_epoch, table.mode)
-            if lock_for_admission:
-                query = query.with_for_update(read=True)
+            if shared or exclusive:
+                query = query.with_for_update(read=shared)
             row = self._session.execute(query).one_or_none()
             if row is None:
                 return None

@@ -89,7 +89,7 @@ class PostgresPersistenceTests(PostgresTestCase):
             inspector = inspect(connection)
             entities = {
                 "repo_accounts", "repo_account_authorizations", "projects",
-                "owners", "installation_security", "audit_events",
+                "owners", "installation_security", "audit_events", "owner_sessions",
             }
             self.assertEqual(set(inspector.get_table_names(schema="public")),
                              entities | {"alembic_version"})

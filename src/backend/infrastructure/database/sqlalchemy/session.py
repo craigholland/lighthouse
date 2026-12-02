@@ -14,6 +14,7 @@ from src.backend.domain.errors.persistence import PersistenceError
 from src.backend.infrastructure.database.repositories.authorization_binding_repository import AuthorizationBindingRepository
 from src.backend.infrastructure.database.repositories.owner_audit_repository import OwnerAuditRepository
 from src.backend.infrastructure.database.repositories.owner_security_repository import OwnerSecurityRepository
+from src.backend.infrastructure.database.repositories.owner_session_repository import OwnerSessionRepository
 from src.backend.infrastructure.database.repositories.project_repository import ProjectRepository
 from src.backend.infrastructure.database.repositories.repo_account_repository import RepoAccountRepository
 from src.backend.infrastructure.database.sqlalchemy.engine import build_engine
@@ -30,6 +31,7 @@ class RepositoryScope:
     bindings: AuthorizationBindingRepository
     owner_security: OwnerSecurityRepository
     owner_audit: OwnerAuditRepository
+    owner_sessions: OwnerSessionRepository
 
 
 class Database:
@@ -68,7 +70,7 @@ class Database:
             yield RepositoryScope(
                 transactions, ProjectRepository(session), RepoAccountRepository(session),
                 AuthorizationBindingRepository(session), OwnerSecurityRepository(session),
-                OwnerAuditRepository(session),
+                OwnerAuditRepository(session), OwnerSessionRepository(session),
             )
         finally:
             transactions.close()

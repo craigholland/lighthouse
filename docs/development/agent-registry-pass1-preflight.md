@@ -237,3 +237,23 @@ deployment tests outside this harness), zero failures or errors. The first
 regression run exposed the expected-table inventory assertion and a DSN fixture
 without a synthetic password; both were corrected before the final run.
 The populated upgrade case preserves the existing identifiers and fields.
+
+## Owner Session implementation checkpoint
+
+The `20261202_02` migration adds digest-only Session storage with a partial
+unique index allowing one unrevoked Session per Owner. The runtime role can
+update the activity and revocation clocks but not identity or verifier. The
+Owner Session service reads external control state before opening its SQL
+scope, then checks installation binding and fresh database time. Read-only
+validation does not extend idle expiry. Explicit keep-alive moves only the idle
+clock; logout and its audit event share a transaction. Session admission for a
+final write can hold the installation and Session row locks in the caller's
+transaction. No HTTP route enables this service yet, and no actual bearer or
+credential was issued.
+
+The same disposable Linux/PG17 suite ran 256 tests: 247 passed, nine skipped,
+zero failures or errors. The new cases checked absolute and idle boundaries,
+epoch and revocation denial, replacement with the actual runtime role, explicit
+idle updates, no checked-out connection during control read, and audited
+logout. It did not perform Windows Hello, final application integration or
+protected restore acceptance.

@@ -15,3 +15,7 @@ class OwnerSecurityStore(Protocol):
     def read(self, *, lock_for_admission: bool = False) -> InstallationSecurity | None:
         """Read guard state, optionally holding a shared lock until transaction end."""
         ...
+
+    def read_for_transition(self) -> InstallationSecurity | None:
+        """Hold the exclusive installation guard while replacing authority."""
+        ...
