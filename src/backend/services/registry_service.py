@@ -120,6 +120,9 @@ class RegistryService:
             with self._transactions.transaction():
                 fence.require_final(control)
                 self._repo.serialize()
+                # The same Owner locks are already held. Recheck their time-bound
+                # authority after potentially waiting for Registry serialization.
+                fence.require_final(control)
                 result = _view(model, action())
                 fence.record_success(result.uid)
                 return result

@@ -152,7 +152,7 @@ class RegistryServiceTests(unittest.TestCase):
                 call()
             self.assertEqual([event[0] for event in self.events.mock_calls], [
                 "fence.prepare_final", "begin", "fence.require_final", "repo.serialize",
-                "rollback", "fence.record_failure",
+                "fence.require_final", "rollback", "fence.record_failure",
             ])
         with self.assertRaises(ValidationError):
             self.service.read(RegistryRead.model_construct(resource="machine"), self.fence)

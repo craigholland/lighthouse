@@ -2,6 +2,7 @@
 
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
+from time import monotonic, sleep
 import base64
 import json
 import os
@@ -381,6 +382,40 @@ class RegistryPostgresTests(PostgresTestCase):
             self.assertEqual(db.scalar(text("SELECT count(*) FROM agents")), 0)
             self.assertEqual(db.scalar(text("SELECT outcome FROM owner_grants WHERE operation_uid=:uid"),
                                        {"uid": headers["X-Lighthouse-Operation"]}), "failed")
+
+    def test_owner_grant_expiring_while_waiting_for_registry_is_rejected(self):
+        """Observe a real waiting writer; do not substitute unmeasured sleep for ordering."""
+        path, body = "/api/agents", b'{"name":"Timed out"}'
+        headers = self.approve(path, body)
+        params = {"uid": headers["X-Lighthouse-Operation"]}
+        with self.connection() as db:
+            db.execute(text("""
+                UPDATE owner_grants SET expires_at=clock_timestamp()+interval '3 seconds'
+                WHERE operation_uid=:uid
+            """), params)
+        with ThreadPoolExecutor(max_workers=1) as executor:
+            with self.connection() as blocker:
+                blocker.execute(text("SELECT pg_catalog.pg_advisory_xact_lock(1279870792, 2)"))
+                call = executor.submit(self.client.post, path, content=body, headers=headers)
+                deadline = monotonic() + 2
+                while not blocker.scalar(text("""
+                    SELECT EXISTS (SELECT 1 FROM pg_locks
+                        WHERE locktype='advisory' AND classid=1279870792 AND objid=2
+                        AND NOT granted AND database=(SELECT oid FROM pg_database WHERE datname=current_database()))
+                """)):
+                    self.assertLess(monotonic(), deadline, "Writer did not reach the Registry lock")
+                    sleep(.025)
+                blocker.execute(text("""
+                    SELECT pg_sleep(GREATEST(0,EXTRACT(EPOCH FROM expires_at-clock_timestamp()))+0.05)
+                    FROM owner_grants WHERE operation_uid=:uid
+                """), params)
+            reply = call.result(timeout=5)
+        self.assertEqual(reply.status_code, 409, reply.text)
+        self.assertEqual(reply.json(), {"code": "owner_operation_held"})
+        self.assertEqual(self.inventory(path), [])
+        with self.connection() as db:
+            self.assertEqual(db.scalar(text("SELECT outcome FROM owner_grants WHERE operation_uid=:uid"),
+                                       params), "failed")
 
     def test_registry_lock_serializes_separate_runtime_connections(self):
         with self.runtime.open() as scope, scope.transactions.transaction():
