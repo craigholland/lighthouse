@@ -7,6 +7,7 @@ use std::path::Path;
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
+use super::operator_inventory::{valid_digest, TrustInventory};
 use super::owner_transport::{OperatorStage, OwnerTransport};
 
 #[derive(Debug, PartialEq, Eq)]
@@ -55,6 +56,7 @@ struct Receipt {
     database: DatabaseStamp,
     recovery_code_uid: Uuid,
     committed_at: String,
+    runtime_inventory_digest: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -111,19 +113,37 @@ impl OperatorClient {
         .map(|value| value.options)
     }
 
-    pub fn finish(&self, credential: Value, recovery: Uuid) -> Result<(), OperatorError> {
+    pub fn finish(
+        &self,
+        credential: Value,
+        recovery: Uuid,
+        digest: Option<&str>,
+    ) -> Result<(), OperatorError> {
         let receipt = self.call::<Receipt>(OperatorStage::Finish, json!({
             "operation_uid": self.scope.operation_uid, "credential": credential, "recovery_code_uid": recovery,
         }))?;
-        self.scope.verify_receipt(receipt, recovery)
+        self.scope.verify_receipt(receipt, recovery, digest)
     }
 
-    pub fn receipt(&self, recovery: Uuid) -> Result<(), OperatorError> {
+    pub fn receipt(&self, recovery: Uuid, digest: Option<&str>) -> Result<(), OperatorError> {
         let receipt = self.call::<Receipt>(
             OperatorStage::Receipt,
             json!({"operation_uid": self.scope.operation_uid}),
         )?;
-        self.scope.verify_receipt(receipt, recovery)
+        self.scope.verify_receipt(receipt, recovery, digest)
+    }
+
+    pub fn trust_inventory(&self, restore: bool) -> Result<TrustInventory, OperatorError> {
+        let value: TrustInventory = self.call(
+            OperatorStage::TrustInventory,
+            json!({"operation_uid":self.scope.operation_uid,"source":if restore {"restore"} else {"recovery"}}),
+        )?;
+        if self.scope.mode != Mode::RecoveryPending || !value.exported_for(&self.scope, restore) {
+            return Err(OperatorError::Held);
+        }
+        // Enforce the bound a second time on the exact typed representation.
+        value.encode().map_err(|_| OperatorError::Held)?;
+        Ok(value)
     }
 
     pub fn restore_fence(&self, prepare: bool) -> Result<(), OperatorError> {
@@ -183,7 +203,12 @@ impl OperatorClient {
 }
 
 impl Scope {
-    fn verify_receipt(&self, receipt: Receipt, recovery: Uuid) -> Result<(), OperatorError> {
+    fn verify_receipt(
+        &self,
+        receipt: Receipt,
+        recovery: Uuid,
+        digest: Option<&str>,
+    ) -> Result<(), OperatorError> {
         if receipt.status != "committed"
             || receipt.operation_uid != self.operation_uid
             || receipt.installation_uid != self.installation_uid
@@ -194,6 +219,9 @@ impl Scope {
             || receipt.database != self.database
             || recovery.is_nil()
             || receipt.recovery_code_uid != recovery
+            || (self.mode == Mode::RecoveryPending) != digest.is_some()
+            || digest.is_some_and(|value| !valid_digest(value))
+            || receipt.runtime_inventory_digest.as_deref() != digest
             || receipt.committed_at.len() < 20
             || !receipt.committed_at.ends_with("+00:00")
         {
@@ -226,20 +254,39 @@ mod tests {
         reported["status"] = json!("committed");
         reported["recovery_code_uid"] = json!(selected);
         reported["committed_at"] = json!("2026-12-02T00:00:00+00:00");
+        let digest = "a".repeat(64);
+        reported["runtime_inventory_digest"] = json!(digest);
         assert_eq!(
-            scope.verify_receipt(serde_json::from_value(reported.clone()).unwrap(), selected),
+            scope.verify_receipt(
+                serde_json::from_value(reported.clone()).unwrap(),
+                selected,
+                None
+            ),
+            Err(OperatorError::Held)
+        );
+        assert_eq!(
+            scope.verify_receipt(
+                serde_json::from_value(reported.clone()).unwrap(),
+                selected,
+                Some(&digest)
+            ),
             Ok(())
         );
         assert_eq!(
             scope.verify_receipt(
                 serde_json::from_value(reported.clone()).unwrap(),
-                Uuid::new_v4()
+                Uuid::new_v4(),
+                Some(&digest)
             ),
             Err(OperatorError::Held)
         );
         reported["database"]["database_oid"] = json!(18);
         assert_eq!(
-            scope.verify_receipt(serde_json::from_value(reported).unwrap(), selected),
+            scope.verify_receipt(
+                serde_json::from_value(reported).unwrap(),
+                selected,
+                Some(&digest)
+            ),
             Err(OperatorError::Held)
         );
     }

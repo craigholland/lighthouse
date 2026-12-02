@@ -6,13 +6,14 @@ from hmac import compare_digest
 from secrets import token_bytes
 from uuid import UUID, uuid4
 
-from src.backend.domain.errors.owner_security import OwnerAuthorizationError, OwnerHeldOperationError
+from src.backend.domain.errors.owner_security import OwnerAuthorizationError, OwnerHeldOperationError, OwnerRecoveryRequiredError
 from src.backend.domain.owner_audit import (
     AuditActor, AuditEntry, AuditEventKind, AuditOutcome, AuditReason, AuditTarget,
 )
 from src.backend.domain.owner_ceremony import OwnerAuthenticator
 from src.backend.domain.owner_operator import OperatorBinding, OperatorReceipt
-from src.backend.domain.owner_security import SecurityMode
+from src.backend.domain.owner_security import ProtectedOwnerState, SecurityMode
+from src.backend.domain.runtime_trust_inventory import RuntimeTrustInventory
 from src.backend.services.contracts.owner_audit_repository import OwnerAuditStore
 from src.backend.services.contracts.owner_ceremony_repository import OwnerCeremonyStore
 from src.backend.services.contracts.owner_operator import OperatorControlReader, OperatorJournal
@@ -21,6 +22,7 @@ from src.backend.services.contracts.owner_session_repository import OwnerSession
 from src.backend.services.contracts.owner_webauthn import OwnerWebAuthnVerifier, VerifiedOwnerCredential
 from src.backend.services.contracts.transaction import TransactionManager
 from src.backend.services.owner_operator import OwnerOperator
+from src.backend.services.runtime_trust_recovery import RuntimeTrustRecovery
 
 _CHALLENGE_LIFETIME = timedelta(minutes=2)
 
@@ -32,7 +34,7 @@ class OwnerEnrollment:
         self, control: OperatorControlReader, security: OwnerSecurityStore,
         journal: OperatorJournal, sessions: OwnerSessionStore, audit: OwnerAuditStore,
         transactions: TransactionManager, credentials: OwnerCeremonyStore,
-        verifier: OwnerWebAuthnVerifier,
+        verifier: OwnerWebAuthnVerifier, *, runtime_recovery: RuntimeTrustRecovery | None = None,
     ) -> None:
         self._control = control
         self._security = security
@@ -42,6 +44,7 @@ class OwnerEnrollment:
         self._transactions = transactions
         self._credentials = credentials
         self._verifier = verifier
+        self._runtime_recovery = runtime_recovery
         self._operator = OwnerOperator(control, security, journal, sessions, audit, transactions)
 
     def begin(self, uid: UUID, proof: bytes, *, mode: SecurityMode) -> str:
@@ -94,6 +97,7 @@ class OwnerEnrollment:
         snapshot = self._control.read_protected()
         if recovery_uid.int == 0 or recovery_uid == snapshot.recovery_code_uid:
             raise OwnerAuthorizationError()
+        evidence = self._recovery_evidence(snapshot, uid)
         with self._transactions.transaction():
             op, now = self._operator.current(snapshot, uid, proof)
             candidate = self._journal.enrollment(uid)
@@ -107,7 +111,7 @@ class OwnerEnrollment:
             self._record_invalid_proof(uid)
             raise
         final_snapshot = self._control.read_protected()
-        if final_snapshot != snapshot:
+        if final_snapshot != snapshot or self._recovery_evidence(final_snapshot,uid) != evidence:
             raise OwnerHeldOperationError()
         with self._transactions.transaction():
             current, now = self._operator.current(final_snapshot, uid, proof)
@@ -118,8 +122,24 @@ class OwnerEnrollment:
                 or reserved.candidate_count != candidate.candidate_count or reserved.assertion_attempted is None
             ):
                 raise OwnerHeldOperationError()
+            digest = None
+            if evidence is not None:
+                self._runtime_recovery.serialize()
+                latest,now = self._operator.current(final_snapshot,uid,proof)
+                if latest != op or reserved.assertion_expires is None or now >= reserved.assertion_expires:
+                    raise OwnerHeldOperationError()
+                retired = self._runtime_recovery.reconcile(op.binding,evidence,now)
+                latest,now = self._operator.current(final_snapshot,uid,proof)
+                if latest != op or now >= reserved.assertion_expires:
+                    raise OwnerHeldOperationError()
+                digest = retired.inventory_digest
+                self._audit.append(AuditEntry(
+                    uuid4(),AuditEventKind.RUNTIME_AUTHORITY_RETIRE,AuditActor.OWNER,op.binding.owner_uid,
+                    AuditTarget.INSTALLATION,op.binding.installation_uid,None,uid,
+                    AuditOutcome.SUCCEEDED,AuditReason.COMPLETED,
+                ))
             self._activate(op.binding, recovery_uid, now, verified, count)
-        return OperatorReceipt(op.binding, recovery_uid, now)
+        return OperatorReceipt(op.binding, recovery_uid, now,digest)
 
     def receipt(self, uid: UUID, proof: bytes) -> OperatorReceipt:
         """Confirm a committed pending operation without renewing or consuming authority."""
@@ -130,6 +150,7 @@ class OwnerEnrollment:
             or not compare_digest(sha256(proof).digest(), capability.verifier)
         ):
             raise OwnerAuthorizationError()
+        evidence = self._recovery_evidence(snapshot,uid)
         with self._transactions.transaction(read_only=True):
             operation = self._journal.read(uid)
             guard = self._security.read()
@@ -150,7 +171,20 @@ class OwnerEnrollment:
             result = self._journal.enrollment(uid)
             if result.recovery_code_uid is None:
                 raise OwnerHeldOperationError()
-            return OperatorReceipt(binding, result.recovery_code_uid, operation.committed_at)
+            digest = None if evidence is None else self._runtime_recovery.receipt(binding,evidence).inventory_digest
+            return OperatorReceipt(binding, result.recovery_code_uid, operation.committed_at,digest)
+
+    def _recovery_evidence(self, snapshot: ProtectedOwnerState, uid: UUID) -> tuple[RuntimeTrustInventory,str] | None:
+        """Read protected evidence only outside SQL and require it for every exceptional recovery."""
+        if snapshot.mode is SecurityMode.BOOTSTRAP_PENDING:
+            return None
+        if (snapshot.mode is not SecurityMode.RECOVERY_PENDING or snapshot.pending_operation_uid != uid
+                or snapshot.pending_authority_epoch is None or self._runtime_recovery is None):
+            raise OwnerRecoveryRequiredError()
+        return self._runtime_recovery.prepare(OperatorBinding(
+            uid,snapshot.installation_uid,snapshot.owner_uid,snapshot.authority_epoch,
+            snapshot.pending_authority_epoch,snapshot.database,snapshot.mode,
+        ),snapshot.restore_intent_uid)
 
     def _activate(
         self, binding: OperatorBinding, recovery_uid: UUID, now: datetime,

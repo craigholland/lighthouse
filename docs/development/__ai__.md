@@ -58,6 +58,15 @@ GitHub/account/Project workflow and PostgreSQL operator/verification steps.
   recorded review/acceptance limits. The [Pass 2 Owner handoff](agent-registry-pass2-handoff.md)
   and [Lead investigation](agent-registry-pass2-investigation.md) define the scope.
   See the [Pass 2 Registry contract](agent-registry-pass2.md) for implemented behavior and verification limits.
+  Pass 2 is merged. The [Pass 3 handoff](agent-registry-pass3-handoff.md),
+  [approved security design](agent-registry-pass3-design.md) and
+  [investigation/evidence](agent-registry-pass3-investigation.md) define the scope.
+  Craig released Issue #73 for Dot's bounded implementation and disposable tests
+  on 2026-12-02; production operations remain separately gated.
+  The [Runtime client contract](agent-registry-runtime-client-contract.md) defines
+  the provider-independent boundary for the Pass 3 harness and future Pass 4 adapters.
+  See [Pass 3 disposable verification](agent-registry-pass3-verification.md) for
+  proof of the paired listener and exact Caddy path, with acceptance limits.
 
 ## Known Gaps / Future-State Notes
 

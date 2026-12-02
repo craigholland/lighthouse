@@ -97,6 +97,10 @@ permission expansion.
   validation and curated errors. `api/github.ts` keeps device-flow translation
   using the shared session; it is not another CSRF/credential mechanism.
 - `RegistryView`: Agents, nested Runtimes, Machines, and historical associations under Agents.
+  Runtime and Machine panes show bounded Pass 3 authority evidence. A current
+  authenticated Session does not establish availability or work readiness.
+  Administrative steps still require the existing typed native confirmation; an
+  external fresh TLS rejection is an Owner observation, not an app-run check.
 - `Placeholder`: Settings overview only; Add Project is functional.
 
 ## File Index
@@ -109,6 +113,7 @@ permission expansion.
 | `src/components/RepositoryChoices.tsx` | Search, scrollable exact-ID radios/status. |
 | `src/components/`, `src/views/` | Navigation, existing account/Project views and placeholders. |
 | `src/api/localSession.ts`, `src/api/nativeTransport.ts` | Typed, bounded native requests and curated errors. |
+| `src/api/runtimeTrust.ts`, `src/views/*TrustPane.tsx` | Public Runtime evidence and exact native actions, with no credential retrieval or HTTP fallback. |
 | `src/OwnerGate.tsx`, `src-tauri/src/owner_*.rs` | Owner sign-in gate, native-only Session and verified local transport. |
 | `src/api/externalIdentity.ts` | Exact decimal and canonical UUID wire shapes. |
 | `src/api/projectRegistration.ts` | Protected Project workflow transport. |

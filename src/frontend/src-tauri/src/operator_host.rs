@@ -36,6 +36,7 @@ use super::owner_trust::{
 };
 
 const MAX_CONTROL: usize = 8192;
+const MAX_INVENTORY: usize = 4 * 1024 * 1024;
 
 struct Token(HANDLE);
 impl Drop for Token {
@@ -233,7 +234,36 @@ impl ControlDirectory {
         fs::remove_file(self.root.join("control.json")).map_err(|_| HostError::ProtectedStorage)
     }
 
+    pub fn read_inventory(&self, restore: bool) -> Result<Option<Vec<u8>>, HostError> {
+        self.read_verified_bounded(Self::inventory_name(restore), MAX_INVENTORY)
+    }
+
+    pub fn write_inventory(&self, restore: bool, bytes: &[u8]) -> Result<(), HostError> {
+        let replace = self.read_inventory(restore)?.is_some();
+        self.write_verified(Self::inventory_name(restore), bytes, replace, MAX_INVENTORY)?;
+        if self.read_inventory(restore)?.as_deref() != Some(bytes) {
+            return Err(HostError::ProtectedStorage);
+        }
+        Ok(())
+    }
+
+    fn inventory_name(restore: bool) -> &'static str {
+        if restore {
+            "runtime-trust-restore.json"
+        } else {
+            "runtime-trust-recovery.json"
+        }
+    }
+
     fn read_verified(&self, name: &str) -> Result<Option<Vec<u8>>, HostError> {
+        self.read_verified_bounded(name, MAX_CONTROL)
+    }
+
+    fn read_verified_bounded(
+        &self,
+        name: &str,
+        limit: usize,
+    ) -> Result<Option<Vec<u8>>, HostError> {
         let path = self.root.join(name);
         match fs::symlink_metadata(&path) {
             Ok(_) => verify_file(&path, LOCAL_FILE)?,
@@ -243,10 +273,10 @@ impl ControlDirectory {
         let mut bytes = Vec::new();
         File::open(path)
             .map_err(|_| HostError::ProtectedStorage)?
-            .take((MAX_CONTROL + 1) as u64)
+            .take((limit + 1) as u64)
             .read_to_end(&mut bytes)
             .map_err(|_| HostError::ProtectedStorage)?;
-        if bytes.len() > MAX_CONTROL {
+        if bytes.is_empty() || bytes.len() > limit {
             return Err(HostError::ProtectedStorage);
         }
         Ok(Some(bytes))

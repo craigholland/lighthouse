@@ -18,6 +18,10 @@ class OwnerSessionStore(Protocol):
         """Find the Session associated with the digest, optionally locking it."""
         ...
 
+    def by_uid(self, uid: UUID, *, lock: bool = False) -> OwnerSession | None:
+        """Read the exact approving Session without credential verifiers or idle extension."""
+        ...
+
     def replace(self, session: OwnerSession, verifier: bytes) -> None:
         """Revoke prior sessions and insert the new one under an exclusive guard."""
         ...

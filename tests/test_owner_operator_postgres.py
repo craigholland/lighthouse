@@ -23,6 +23,9 @@ from src.backend.domain.owner_security import OperatorCapability, ProtectedOwner
 from src.backend.infrastructure.database.sqlalchemy.session import Database
 from src.backend.infrastructure.adapters.owner_webauthn import OwnerWebAuthn
 from src.backend.services.owner_enrollment import OwnerEnrollment
+from src.backend.domain.runtime_trust_inventory import RuntimeTrustInventory
+from src.backend.services.models.runtime_trust_inventory import inventory_bytes,parse_inventory
+from src.backend.services.runtime_trust_recovery import RuntimeTrustRecovery
 from src.backend.services.owner_operator import OwnerOperator
 from src.backend.services.owner_admission import require_ready_installation
 from src.backend.services.owner_restore_fence import OwnerRestoreFence
@@ -135,11 +138,11 @@ class OwnerOperatorPostgresTests(PostgresTestCase):
             self.assertEqual(connection.execute(text("SELECT kind, outcome FROM public.audit_events")).one(),
                              ("recovery", "admitted"))
 
-    def enrollment(self, graph, control, verify=None):
+    def enrollment(self, graph, control, verify=None, *, runtime_recovery=None):
         return OwnerEnrollment(
             SimpleNamespace(read_protected=lambda: control[0]), graph.owner_security,
             graph.owner_operator, graph.owner_sessions, graph.owner_audit, graph.transactions,
-            graph.owner_ceremonies, verify or OwnerWebAuthn(),
+            graph.owner_ceremonies, verify or OwnerWebAuthn(),runtime_recovery=runtime_recovery,
         )
 
     @staticmethod
@@ -235,8 +238,21 @@ class OwnerOperatorPostgresTests(PostgresTestCase):
                 graph.owner_ceremonies.issue(OwnerLoginChallenge(
                     old_challenge_uid, owner, 1, bytes(32), now, now + timedelta(minutes=2),
                 ))
-            service = self.enrollment(graph, [state])
             uid = state.pending_operation_uid
+            restore = uuid4()
+            state = replace(state,restore_intent_uid=restore)
+            captured = RuntimeTrustInventory(installation,owner,state.database,state.authority_epoch,
+                restore,restore,None,now,(),())
+            final = replace(captured,recovery_operation_uid=uid)
+            evidence = [None]
+            def read_inventory():
+                if evidence[0] is None:
+                    raise OwnerRecoveryRequiredError()
+                return parse_inventory(inventory_bytes(evidence[0]))
+            runtime_recovery = RuntimeTrustRecovery(graph.runtime_trust,graph.registry,
+                SimpleNamespace(read=read_inventory),
+                SimpleNamespace(read=lambda:parse_inventory(inventory_bytes(captured))))
+            service = self.enrollment(graph,[state],runtime_recovery=runtime_recovery)
             fixture = synthetic.OwnerWebAuthnTests()
             fixture.setUp()
             fixture.uid = owner
@@ -244,8 +260,16 @@ class OwnerOperatorPostgresTests(PostgresTestCase):
             fixture.challenge = self.challenge(service.register(uid, self.proof, fixture.registration_response()))
             with self.assertRaises(OwnerAuthorizationError):
                 service.finish(uid, self.proof, fixture.assertion(), state.recovery_code_uid)
+            with self.assertRaises(OwnerRecoveryRequiredError):
+                service.finish(uid,self.proof,fixture.assertion(),uuid4())
+            evidence[0] = final
             receipt = service.finish(uid, self.proof, fixture.assertion(), uuid4())
             self.assertEqual((receipt.binding.owner_uid, receipt.binding.next_epoch), (owner, 3))
+            self.assertEqual(receipt.runtime_inventory_digest,parse_inventory(inventory_bytes(final))[1])
+            self.assertEqual(service.receipt(uid,self.proof),receipt)
+            evidence[0] = replace(final,allowlist=("f"*64,))
+            with self.assertRaises(OwnerRecoveryRequiredError):
+                service.receipt(uid,self.proof)
             with graph.transactions.transaction(read_only=True):
                 guard = graph.owner_security.read()
                 self.assertEqual((guard.installation_uid, guard.owner_uid, guard.authority_epoch),
@@ -314,8 +338,15 @@ class OwnerOperatorPostgresTests(PostgresTestCase):
                     )
             control[0] = replace(current, mode=SecurityMode.RECOVERY_REQUIRED)
             self.assertEqual(fence.receipt(uid, self.proof), prepared)
-            separate_intent[0] = replace(intent, pending_operation_uid=uuid4())
             with self.assertRaises(OwnerHeldOperationError):
+                fence.trust_inventory(uid,self.proof,trust=graph.runtime_trust,registry=graph.registry)
+            control[0] = replace(control[0],restore_intent_uid=uid)
+            capture = fence.trust_inventory(uid,self.proof,trust=graph.runtime_trust,registry=graph.registry)
+            self.assertEqual((capture.restore_intent_uid,capture.source_epoch,capture.source_database),
+                             (uid,2,current.database))
+            self.assertIsNone(capture.recovery_operation_uid)
+            separate_intent[0] = replace(intent, pending_operation_uid=uuid4())
+            with self.assertRaises(OwnerAuthorizationError):
                 fence.receipt(separate_intent[0].pending_operation_uid, self.proof)
         with self.runtime.engine.begin() as connection:
             self.assertEqual(connection.execute(text("SELECT kind, outcome FROM public.audit_events")).all(),
@@ -351,3 +382,37 @@ class OwnerOperatorPostgresTests(PostgresTestCase):
             self.assertEqual(conn.scalar(text(
                 "SELECT count(*) FROM public.audit_events WHERE kind = 'operator_abandoned'"
             )), 1)
+
+    def test_signed_nonrestore_capture_uses_pending_guard_and_exact_inventory_digest(self):
+        owner, installation = uuid4(), uuid4()
+        with self.runtime.engine.begin() as conn:
+            conn.execute(text("INSERT INTO public.owners(uid) VALUES(:owner)"),{"owner":owner})
+            conn.execute(text("""
+                INSERT INTO public.installation_security(uid,owner_uid,authority_epoch,mode)
+                VALUES(:installation,:owner,1,'ready')
+                """),{"owner":owner,"installation":installation})
+        with self.runtime.open() as graph:
+            state = self.snapshot(graph,SecurityMode.RECOVERY_PENDING,epoch=1,installation=installation,owner=owner)
+            uid = state.pending_operation_uid
+            captured = self.operator(graph,[state]).trust_inventory(
+                uid,self.proof,trust=graph.runtime_trust,registry=graph.registry,
+            )
+            self.assertEqual(captured.recovery_operation_uid,uid)
+            self.assertIsNone(captured.restore_intent_uid)
+            checked = parse_inventory(inventory_bytes(captured))
+            def no_restore():
+                self.fail("Non-restore recovery must not load a restore capture")
+            recovery = RuntimeTrustRecovery(graph.runtime_trust,graph.registry,
+                SimpleNamespace(read=lambda:checked),SimpleNamespace(read=no_restore))
+            service = self.enrollment(graph,[state],runtime_recovery=recovery)
+            fixture = synthetic.OwnerWebAuthnTests()
+            fixture.setUp()
+            fixture.uid = owner
+            fixture.challenge = self.challenge(service.begin(uid,self.proof,mode=state.mode))
+            fixture.challenge = self.challenge(service.register(uid,self.proof,fixture.registration_response()))
+            receipt = service.finish(uid,self.proof,fixture.assertion(),uuid4())
+            self.assertEqual(receipt.runtime_inventory_digest,checked[1])
+            self.assertEqual(service.receipt(uid,self.proof),receipt)
+            with graph.transactions.transaction(read_only=True):
+                guard = graph.owner_security.read()
+                self.assertEqual((guard.mode,guard.authority_epoch),(SecurityMode.READY,2))

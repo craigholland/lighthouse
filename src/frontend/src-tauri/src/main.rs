@@ -1,6 +1,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 #[cfg(windows)]
+mod enrollment_clipboard;
+#[cfg(windows)]
 mod owner_action;
 #[cfg(windows)]
 mod owner_broker;
@@ -12,6 +14,8 @@ mod owner_transport;
 mod owner_trust;
 #[cfg(windows)]
 mod owner_webauthn;
+#[cfg(windows)]
+mod runtime_owner_action;
 
 #[cfg(windows)]
 fn main() {

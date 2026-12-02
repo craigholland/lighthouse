@@ -2,10 +2,20 @@
 
 Status: Pass 1 merged through [PR 70](https://github.com/craigholland/lighthouse/pull/70).
 Its independent security review and documented acceptance gaps remain outstanding.
-Craig has authorized Pass 2 through the [Pass 2 handoff](agent-registry-pass2-handoff.md).
-Passes 3–5 remain sequencing guidance; their implementation is not authorized.
+Pass 2 is independently reviewed and merged through
+[PR 72](https://github.com/craigholland/lighthouse/pull/72), at
+`dfa83675b26e55c3177b4ef3c4b164f1782395f6`.
+Craig released [Issue #73](https://github.com/craigholland/lighthouse/issues/73)
+on 2026-12-02 for Dot's bounded Pass 3 implementation and disposable tests. The
+[Pass 3 brief](agent-registry-pass3-design.md), including the approved recovery
+policy, KEVEN-local/Session challenge refinements and
+[Runtime client contract](agent-registry-runtime-client-contract.md), is approved
+at technical revision `1f01a8e7f6da358429e50027f04dea4338747979`.
+[Source/capability evidence](agent-registry-pass3-investigation.md) remains separate
+from acceptance. Production operations and Passes 4–5 remain unauthorized.
 
-Date: 2026-12-01. Lead Engineer: Codex. Implementation Engineer: Dot.
+Original investigation: 2026-12-01. Status updated: 2026-12-02.
+Lead Engineer: Codex. Implementation Engineer: Dot.
 
 ## Baseline and scope
 
@@ -17,7 +27,7 @@ It preserves the current PostgreSQL,
 OpenBao, Caddy, FastAPI and native desktop foundation. It introduces neither the
 Communication Core nor automatic work dispatch.
 
-The investigated `development` head is
+The original pre-implementation investigation's `development` head was
 `9e69ea208e9db821aa05ff8169b46c3781f8eb77`, verified against GitHub. Its source tree
 is `4841a8886decb8c6f2dcb1f048d77498beac4e4b`. The investigation used an existing
 checkout with that exact tree and subsequently created the local planning branch
@@ -274,8 +284,9 @@ authentication and connection/presence indicators remain unavailable.
 ## Pass 3 Enrollment Authentication and Machine Trust
 
 **Depends on:** Pass 2 identities/association history and reviewed Runtime signing,
-authentication, recovery and proxy transport contracts. Select the actual Agent
-adapter interface before finalizing authentication envelopes.
+authentication, recovery and proxy transport contracts. As clarified by the Pass 3
+Owner handoff, finalize provider-independent signing/transport contracts now;
+production Codex/Dot adapter selection and implementation belong to Pass 4.
 
 **Implementation boundary:** one-use enrollment, candidate/active/revoked public
 keys, durable challenges/operations as required by the selected protocol,

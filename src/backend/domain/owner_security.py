@@ -78,3 +78,4 @@ class ProtectedOwnerState:
     pending_operation_uid: UUID | None
     pending_authority_epoch: int | None
     capability: OperatorCapability | None = field(repr=False)
+    restore_intent_uid: UUID | None = None

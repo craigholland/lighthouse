@@ -8,6 +8,8 @@ function actionFor(path: string, body?: object): Payload {
   const fields = body as Payload | undefined;
   const registry = registryAction(path, fields);
   if (registry) return { kind: 'registry', request: registry };
+  const runtime = runtimeAction(path, fields);
+  if (runtime) return { kind: 'runtime', request: runtime };
   if (path === '/github/configuration' && !body) return { kind: 'configuration' };
   if (path === '/projects') {
     if (!body) return { kind: 'list_projects' };
@@ -63,6 +65,49 @@ function registryAction(path: string, body?: Payload): Payload | null {
   if (body && (route === 'suspend' || route === 'reactivate' || route === 'retire')) {
     return { action: 'transition', subject, uid, transition: route };
   }
+  return null;
+}
+
+// Preserve the exact finite native action map. Never pass generic paths or response data back to Rust.
+function runtimeAction(path: string, body?: Payload): Payload | null {
+  const match = /^\/([a-z-]+)\/([a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12})(?:\/([a-z-]+))?$/.exec(path);
+  if (!match || match[0] !== path) return null;
+  const [, entity, uid, part] = match;
+  if (entity === 'runtimes') {
+    if (!body && part === 'authentication') return { action: 'authentication', runtime_uid: uid };
+    if (body && part === 'enrollment-authorizations') return { action: 'issue', target: {
+      runtime_uid: uid, machine_uid: body.machine_uid, machine_certificate_uid: body.machine_certificate_uid,
+      association_uid: body.association_uid,
+    } };
+    if (body && part === 'key-transitions') return { action: 'prepare_transition', plan: {
+      kind: body.kind, source_key_uid: body.source_key_uid, source_key_state: body.source_key_state,
+      source_association_open: body.source_association_open, reason: body.reason, target: {
+        runtime_uid: uid, association_uid: body.source_association_uid,
+        machine_uid: body.machine_uid, machine_certificate_uid: body.machine_certificate_uid,
+      },
+    } };
+  }
+  if (entity === 'machines' && part === 'certificates') return body
+    ? { action: 'register_certificate', machine_uid: uid, certificate_chain: body.certificate_chain }
+    : { action: 'certificates', machine_uid: uid };
+  if (entity === 'machine-certificates') {
+    if (!part && !body) return { action: 'certificate', uid };
+    if (part === 'activate' && body) return { action: 'activate_certificate', uid };
+    if (part === 'revoke' && body) return { action: 'revoke_certificate', uid };
+    if (part === 'revocation-confirmations' && body) return { action: 'confirm_revocation', uid,
+      fingerprint: body.fingerprint, observed_at: body.observed_at };
+  }
+  if (entity === 'runtime-key-transitions') {
+    if (!part && !body) return { action: 'transition', uid };
+    if (part === 'activate' && body) return { action: 'activate_transition', uid };
+    if (part === 'cancel' && body) return { action: 'cancel_transition', uid };
+  }
+  if (entity === 'runtime-authentication-operations') {
+    if (!part && !body) return { action: 'operation', uid };
+    if (part === 'authorize-replacement' && body) return { action: 'approve_replacement', uid };
+  }
+  if (entity === 'runtime-authentication-keys' && part === 'revoke' && body) return { action: 'revoke_key', uid };
+  if (entity === 'enrollment-authorizations' && part === 'revoke' && body) return { action: 'revoke_authorization', uid };
   return null;
 }
 

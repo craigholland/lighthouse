@@ -1,0 +1,29 @@
+# Explicit Pass 3 candidate override. Never add it to an existing live invocation.
+services:
+  backend:
+    command: [python, -m, src.backend.services.api, --runtime-pair]
+    environment:
+      LIGHTHOUSE_RUNTIME_ORIGIN: https://${LIGHTHOUSE_LAN_HOST:?Set the approved LAN DNS name or IP}:${LIGHTHOUSE_LAN_HTTPS_PORT:-8443}
+      LIGHTHOUSE_MACHINE_CA_FILE: /run/secrets/lan_client_ca
+      LIGHTHOUSE_PROXY_LEAF_FILE: /run/secrets/proxy_client_certificate
+    secrets: [lan_client_ca, proxy_client_certificate]
+  caddy:
+    secrets: [proxy_client_certificate, proxy_client_key]
+    volumes:
+      - type: bind
+        source: ./docker/caddy/Caddyfile.runtime
+        target: /etc/caddy/Caddyfile
+        read_only: true
+        bind:
+          create_host_path: false
+    ports:
+      - target: ${LIGHTHOUSE_LAN_HTTPS_PORT:-8443}
+        published: "${LIGHTHOUSE_LAN_HTTPS_PORT:-8443}"
+        host_ip: 127.0.0.1
+        protocol: tcp
+
+secrets:
+  proxy_client_certificate:
+    file: ${LIGHTHOUSE_PROXY_CLIENT_CERTIFICATE_FILE:?Set the exact public upstream proxy leaf}
+  proxy_client_key:
+    file: ${LIGHTHOUSE_PROXY_CLIENT_KEY_FILE:?Set the protected upstream Caddy-only key}

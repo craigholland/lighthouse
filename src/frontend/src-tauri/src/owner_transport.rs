@@ -36,11 +36,12 @@ pub(super) enum OperatorStage {
     Abandon,
     RestorePrepare,
     RestoreStatus,
+    TrustInventory,
 }
 
 #[cfg(feature = "owner-operator")]
 impl OperatorStage {
-    fn path(self) -> &'static str {
+    fn path(&self) -> &'static str {
         match self {
             Self::Begin => "/api/owner/operator/begin",
             Self::Register => "/api/owner/operator/register",
@@ -49,6 +50,7 @@ impl OperatorStage {
             Self::Abandon => "/api/owner/operator/abandon",
             Self::RestorePrepare => "/api/owner/operator/restore-prepare",
             Self::RestoreStatus => "/api/owner/operator/restore-status",
+            Self::TrustInventory => "/api/owner/operator/runtime-trust-inventory",
         }
     }
 }
@@ -140,7 +142,12 @@ impl OwnerTransport {
             .header(AUTHORIZATION, header)
             .header("Content-Type", "application/json")
             .body(body);
-        Self::response(request, 32_768)
+        let limit = if matches!(stage, OperatorStage::TrustInventory) {
+            MAX_RESPONSE
+        } else {
+            32_768
+        };
+        Self::response(request, limit)
     }
 
     fn response(request: RequestBuilder, limit: usize) -> Result<Response, TransportError> {

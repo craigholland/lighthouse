@@ -44,6 +44,9 @@ class RegistryServiceTests(unittest.TestCase):
         self.repo.runtime.return_value = self.runtime
         self.repo.machine.return_value = self.machine
         self.repo.open_for_runtime.return_value = None
+        self.repo.open_for_machine.return_value = ()
+        self.repo.can_reactivate_runtime.return_value = False
+        self.repo.has_enrolled_key.return_value = False
 
     @contextmanager
     def transaction(self, *, read_only=False):
@@ -152,7 +155,7 @@ class RegistryServiceTests(unittest.TestCase):
                 call()
             self.assertEqual([event[0] for event in self.events.mock_calls], [
                 "fence.prepare_final", "begin", "fence.require_final", "repo.serialize",
-                "rollback", "fence.record_failure",
+                "fence.require_final", "rollback", "fence.record_failure",
             ])
         with self.assertRaises(ValidationError):
             self.service.read(RegistryRead.model_construct(resource="machine"), self.fence)

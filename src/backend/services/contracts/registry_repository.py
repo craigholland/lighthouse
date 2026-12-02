@@ -178,3 +178,36 @@ class RegistryRepository(Protocol):
         operation's preconditions and is not detected here.
         """
         ...
+
+    def has_enrolled_key(self, runtime_uid: UUID) -> bool:
+        """Check the current active key slot, including keys held by suspension."""
+        ...
+
+    def can_reactivate_runtime(self, runtime_uid: UUID, epoch: int) -> bool:
+        """Check retained, nonretired current-epoch key, open association and usable Machine."""
+        ...
+
+    def interrupt_runtime(self, uid: UUID, instant: datetime, *, reason: str, revoke_key: bool) -> None:
+        """Fence a Runtime, end its Sessions and pending work, and retire selected keys.
+
+        Require the Registry write lock and caller-owned transaction. Preserve
+        all historical records. A suspension retains a previously active key;
+        historical and candidate keys never return to eligibility.
+        """
+        ...
+
+    def interrupt_machine_pending(self, uid: UUID, instant: datetime, *, revoke_certificates: bool) -> None:
+        """End pending work bound to the Machine, even for a Runtime based elsewhere.
+
+        This does not fence unrelated source Sessions. The caller separately
+        interrupts Runtimes with an open association to this Machine.
+        """
+        ...
+
+    def revoke_runtime_key(self, uid: UUID, epoch: int) -> bool:
+        """Permanently revoke a current-epoch key, fencing only dependent authority."""
+        ...
+
+    def revoke_machine_certificate(self, uid: UUID, epoch: int) -> bool:
+        """Revoke exact application authority, without asserting network revocation."""
+        ...

@@ -86,5 +86,29 @@ class DeploymentChecks(unittest.TestCase):
                 preflight.check(candidate)
 
 
+    def test_candidate_adds_only_same_caddy_port_and_separates_proxy_key(self):
+        candidate = deepcopy(self.config)
+        caddy, backend = (candidate['services'][service] for service in ('caddy', 'backend'))
+        caddy['ports'].append(dict(caddy['ports'][0], host_ip='127.0.0.1'))
+        caddy['secrets'] += [{'source': 'proxy_client_certificate'}, {'source': 'proxy_client_key'}]
+        caddy['volumes'] = [{'type': 'bind', 'source': '/fixture/docker/caddy/Caddyfile.runtime',
+                             'target': '/etc/caddy/Caddyfile', 'read_only': True}]
+        backend['command'] = ['python', '-m', 'src.backend.services.api', '--runtime-pair']
+        backend['secrets'] = [{'source': 'proxy_client_certificate'}, {'source': 'lan_client_ca'}]
+        result = preflight.check(candidate, runtime_candidate=True)
+        self.assertEqual(result['https_port'], 8443)
+        self.assertEqual(len(result['routes']), 8)
+        with self.assertRaises(ValueError):
+            preflight.check(candidate)
+        for key, value in (('host_ip', '0.0.0.0'), ('target', 8001), ('published', '8444')):
+            changed = deepcopy(candidate)
+            changed['services']['caddy']['ports'][1][key] = value
+            with self.subTest(changed=key), self.assertRaises(ValueError):
+                preflight.check(changed, runtime_candidate=True)
+        backend['secrets'].append({'source': 'proxy_client_key'})
+        with self.assertRaises(ValueError):
+            preflight.check(candidate, runtime_candidate=True)
+
+
 if __name__ == '__main__':
     unittest.main()

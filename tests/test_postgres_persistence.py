@@ -92,6 +92,10 @@ class PostgresPersistenceTests(PostgresTestCase):
                 "owners", "installation_security", "audit_events", "owner_sessions",
                 "owner_authenticators", "owner_login_challenges", "owner_grants", "owner_operator_operations",
                 "agents", "agent_runtimes", "machines", "runtime_machine_associations",
+                "runtime_authentication_keys", "machine_certificates", "runtime_key_transitions",
+                "enrollment_authorizations", "runtime_authentication_operations",
+                "runtime_authentication_challenges", "runtime_sessions", "runtime_credential_retirements",
+                "runtime_recovery_receipts",
             }
             self.assertEqual(set(inspector.get_table_names(schema="public")),
                              entities | {"alembic_version"})

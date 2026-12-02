@@ -19,4 +19,16 @@ from src.backend.infrastructure.database.models.registry_records import (
     AgentRecord, AssociationRecord, MachineRecord, RuntimeRecord,
 )
 
-__all__ = ["AgentRecord", "AssociationRecord", "MachineRecord", "RuntimeRecord", "OwnerOperatorRecord", "OwnerGrantRecord", "OwnerAuthenticatorRecord", "OwnerLoginChallengeRecord", "OwnerSessionRecord", "InstallationSecurityRecord", "OwnerAuditRecord", "OwnerRecord", "AuthorizationBindingRecord", "ProjectRecord", "RepoAccountRecord"]
+from src.backend.infrastructure.database.models.runtime_authority_records import (
+    RuntimeAuthenticationKeyRecord,
+    MachineCertificateRecord,
+    RuntimeKeyTransitionRecord,
+    EnrollmentAuthorizationRecord,
+    RuntimeAuthenticationOperationRecord,
+    RuntimeAuthenticationChallengeRecord,
+    RuntimeSessionRecord,
+    RuntimeCredentialRetirementRecord,
+    RuntimeRecoveryRecord,
+)
+
+__all__ = ["RuntimeRecoveryRecord", "RuntimeAuthenticationKeyRecord", "MachineCertificateRecord", "RuntimeKeyTransitionRecord", "EnrollmentAuthorizationRecord", "RuntimeAuthenticationOperationRecord", "RuntimeAuthenticationChallengeRecord", "RuntimeSessionRecord", "RuntimeCredentialRetirementRecord", "AgentRecord", "AssociationRecord", "MachineRecord", "RuntimeRecord", "OwnerOperatorRecord", "OwnerGrantRecord", "OwnerAuthenticatorRecord", "OwnerLoginChallengeRecord", "OwnerSessionRecord", "InstallationSecurityRecord", "OwnerAuditRecord", "OwnerRecord", "AuthorizationBindingRecord", "ProjectRecord", "RepoAccountRecord"]

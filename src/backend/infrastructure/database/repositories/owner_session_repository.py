@@ -37,6 +37,15 @@ class OwnerSessionRepository:
             record = self._session.execute(stmt).one_or_none()
             return None if record is None else OwnerSession(*record)
 
+    def by_uid(self, uid: UUID, *, lock: bool = False) -> OwnerSession | None:
+        """Revalidate the approving Owner Session under the existing lock order."""
+        table = OwnerSessionRecord
+        statement = select(table.uid, table.owner_uid, table.authority_epoch, table.created_at,
+                           table.last_activity_at, table.revoked_at).where(table.uid == uid)
+        with operation(self._session):
+            row = self._session.execute(statement.with_for_update() if lock else statement).one_or_none()
+        return None if row is None else OwnerSession(*row)
+
     def replace(self, session: OwnerSession, verifier: bytes) -> None:
         """Write under a caller-held exclusive guard after successful fresh proof."""
         with operation(self._session):

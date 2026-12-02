@@ -1,0 +1,945 @@
+"""Verify durable exact Session behavior through the disposable PostgreSQL graph."""
+
+import base64
+import json
+from dataclasses import replace
+from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime, timedelta
+from hashlib import sha256
+from threading import Barrier
+from time import monotonic, sleep
+from types import SimpleNamespace
+import os
+from unittest.mock import Mock, patch
+from uuid import uuid4
+import unittest
+
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import ec
+from http_message_signatures import HTTPMessageSigner, MappingKeyResolver
+from fastapi.testclient import TestClient
+from sqlalchemy import text
+from sqlalchemy.exc import DBAPIError
+from sqlalchemy.engine import make_url
+
+from src.backend.domain.errors.persistence import PersistenceError
+from src.backend.domain.errors.registry import RegistryConflictError
+from src.backend.domain.registry_lifecycle import LifecycleAction, RuntimeStatus
+from src.backend.domain.errors.runtime_proof import RuntimeProofError
+from src.backend.domain.errors.runtime_session import RuntimeSessionConflictError
+from src.backend.domain.owner_operator import OperatorBinding, OperatorOperation
+from src.backend.domain.owner_security import OperatorCapability, ReadyOwnerControl, SecurityMode
+from src.backend.domain.runtime_trust_inventory import RuntimeTrustInventory, TrustEntry, TrustKind
+from src.backend.domain.runtime_operation import RuntimeOperationOutcome, RuntimeProofPurpose
+from src.backend.infrastructure.adapters.runtime_signatures import ALGORITHM, TAG, RuntimeSignatureVerifier, RuntimeWireRequest
+from src.backend.infrastructure.database.sqlalchemy.session import Database
+from src.backend.services.api.runtime_app import create_runtime_app
+from src.backend.services.models.runtime_sessions import SessionChallengeInput, SessionChallengeView, SignedSessionInput, encode_256
+from src.backend.services.runtime_sessions import RuntimeSessions
+from src.backend.services.runtime_enrollment import RuntimeEnrollment
+from src.backend.services.runtime_metadata import RuntimeMetadata
+from src.backend.services.models.runtime_enrollment import PrepareTransition
+from src.backend.services.models.runtime_trust_inventory import inventory_bytes, parse_inventory
+from src.backend.services.models.registry import AssociateMachine, CloseAssociation, LifecycleChange, RegistryTarget
+from src.backend.services.registry_service import RegistryService
+from tests.postgres_fixtures import PostgresTestCase
+
+
+class _Control:
+    def __init__(self, value):
+        self.value = value
+
+    def read_ready(self):
+        return self.value
+
+
+@unittest.skipUnless(os.getenv("LIGHTHOUSE_TEST_OWNER_RUNTIME") == "1", "requires disposable runtime role")
+class RuntimeSessionPostgresTests(PostgresTestCase):
+    def setUp(self):
+        super().setUp()
+        self.test_runtime = Database(make_url(self.url).set(username="lighthouse_runtime"))
+        self.addCleanup(self.test_runtime.dispose)
+        self.installation_uid, self.owner_uid, agent = uuid4(), uuid4(), uuid4()
+        self.binding = dict(runtime_uid=uuid4(), authentication_key_uid=uuid4(), machine_uid=uuid4(),
+                            machine_certificate_uid=uuid4(), association_uid=uuid4())
+        self.epoch = 1
+        self.audience = f"urn:lighthouse:installation:{self.installation_uid}:runtime:v1"
+        self.origin = "https://runtime.fixture.invalid:8443"
+        self.certificate = "a"*64
+        self.private = ec.generate_private_key(ec.SECP256R1())
+        self.der = self.private.public_key().public_bytes(
+            serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo,
+        )
+        vals = self.binding | dict(agent=agent, installation=self.installation_uid, owner=self.owner_uid,
+                                   spki=self.der, key_digest=sha256(self.der).hexdigest(), certificate=self.certificate)
+        fixture = (
+            "INSERT INTO owners(uid) VALUES (:owner)",
+            "INSERT INTO installation_security(uid,owner_uid,authority_epoch,mode) VALUES (:installation,:owner,1,'ready')",
+            "INSERT INTO agents(uid,name,description,status) VALUES (:agent,'Fixture agent','','active')",
+            """INSERT INTO agent_runtimes(uid,agent_uid,name,description,status)
+               VALUES (:runtime_uid,:agent,'Fixture Runtime','','active')""",
+            """INSERT INTO machines(uid,name,description,status,operating_system,registered_at)
+               VALUES (:machine_uid,'Fixture Machine','','active','',clock_timestamp())""",
+            """INSERT INTO runtime_machine_associations(uid,runtime_uid,machine_uid,started_at)
+               VALUES (:association_uid,:runtime_uid,:machine_uid,clock_timestamp())""",
+            """INSERT INTO runtime_authentication_keys
+               (uid,runtime_uid,public_spki,fingerprint,algorithm,authority_epoch,state,created_at,proven_at,activated_at)
+               VALUES (:authentication_key_uid,:runtime_uid,:spki,:key_digest,'ecdsa-p256-sha256',1,'active',
+                       statement_timestamp(),statement_timestamp(),statement_timestamp())""",
+            """INSERT INTO machine_certificates
+               (uid,machine_uid,fingerprint,issuer_fingerprint,public_key_fingerprint,serial,authority_epoch,state,
+                not_before,not_after,registered_at,observed_at,activated_at)
+               VALUES (:machine_certificate_uid,:machine_uid,:certificate,repeat('b',64),repeat('c',64),'aa',1,'active',
+                       clock_timestamp()-interval '1 minute',clock_timestamp()+interval '20 minutes',
+                       statement_timestamp(),statement_timestamp(),statement_timestamp())""",
+        )
+        with self.connection() as db:
+            for sql in fixture:
+                db.execute(text(sql), vals)
+        with self.test_runtime.open() as scope, scope.transactions.transaction(read_only=True):
+            db = scope.owner_security.current_database()
+        self.control = _Control(ReadyOwnerControl(self.installation_uid,self.owner_uid,self.epoch,db))
+
+    def service(self, scope):
+        return RuntimeSessions(scope.runtime_sessions, scope.registry, scope.owner_security, self.control,
+                               scope.owner_sessions, scope.owner_audit, scope.transactions)
+
+    def issue(self, op, secret, purpose=RuntimeProofPurpose.SESSION_CREATE, session_uid=None):
+        cmd = SessionChallengeInput(**self.binding, authority_epoch=self.epoch, audience=self.audience, purpose=purpose,
+                                    operation_uid=op, execution_verifier=encode_256(sha256(secret).digest()),
+                                    session_uid=session_uid)
+        with self.test_runtime.open() as scope:
+            return self.service(scope).issue_challenge(cmd,self.certificate)
+
+    def sign(self, challenge, secret, *, extra=None):
+        fields = ("expected_session_uid","expected_session_lease_expires_at","expected_fence",
+                  "proposed_session_uid","proposed_fence")
+        proposal = challenge.model_dump(include=set(fields)) if challenge.proposed_session_uid is not None else None
+        data = SignedSessionInput(**self.binding, authority_epoch=self.epoch, audience=self.audience,
+                                  operation_uid=challenge.operation_uid, challenge_uid=challenge.challenge_uid,
+                                  purpose=challenge.purpose, proposal=proposal, mode={
+                                      RuntimeProofPurpose.SESSION_CREATE: "create",
+                                      RuntimeProofPurpose.SESSION_REPLACEMENT_PROPOSAL: "prepare-replacement",
+                                      RuntimeProofPurpose.SESSION_REPLACE: "replace",
+                                  }.get(challenge.purpose),
+                                  session_uid=challenge.result_session_uid, session_fence=challenge.result_fence)
+        if extra:
+            data = data.model_copy(update=extra)
+        target = {RuntimeProofPurpose.OPERATION_RECOVERY:"/runtime/v1/operations/recover",
+                  RuntimeProofPurpose.SESSION_INSPECT:"/runtime/v1/sessions/inspect"}.get(
+                      data.purpose,"/runtime/v1/sessions")
+        body = data.model_dump_json().encode()
+        msg = SimpleNamespace(method="POST",url=self.origin+target,headers={
+            "Content-Type":"application/json","Lighthouse-Runtime":str(data.runtime_uid),
+            "Lighthouse-Machine-Certificate":self.certificate,"Authorization":"Bearer "+encode_256(secret),
+        })
+        key_id = str(data.authentication_key_uid)
+        signing = HTTPMessageSigner(signature_algorithm=ALGORITHM,
+            key_resolver=MappingKeyResolver(private_keys={key_id:self.private}, public_keys={}))
+        signing.sign(
+            msg, key_id=key_id, body=body, label="runtime", tag=TAG, nonce=challenge.nonce,
+            created=datetime.fromtimestamp(challenge.issued_at,UTC),
+            expires=datetime.fromtimestamp(challenge.expires_at,UTC),
+            covered_component_ids=("@method","@authority","@target-uri","content-type","content-digest",
+                                   "lighthouse-runtime","lighthouse-machine-certificate","authorization"),
+        )
+        wire = RuntimeWireRequest(target.encode(), body, tuple((k.encode(),v.encode()) for k,v in msg.headers.items()))
+        return data, wire
+
+    def settle(self, signed):
+        data, wire = signed
+        with self.test_runtime.open() as scope:
+            service = self.service(scope)
+            spki = service.public_key(data,self.certificate)
+            proof = RuntimeSignatureVerifier(self.origin).verify(
+                wire,key_id=str(data.authentication_key_uid),public_spki=spki,needs_execution_secret=True,
+            )
+            return service.settle(data,proof,verified_public_spki=spki)
+
+    def test_competing_unproven_proposals_never_reserve_or_rebase_and_recovery_is_original(self):
+        material = [(uuid4(),b"a"*32),(uuid4(),b"b"*32)]
+        challenges = [self.issue(*values) for values in material]
+        self.assertEqual([c.proposed_fence.counter for c in challenges],[1,1])
+        self.assertNotEqual(challenges[0].proposed_session_uid,challenges[1].proposed_session_uid)
+        self.assertTrue(all(c.expected_session_uid is None for c in challenges))
+        with self.connection() as db:
+            self.assertEqual(db.scalar(text("SELECT count(*) FROM runtime_sessions")),0)
+            self.assertEqual(db.scalar(text("SELECT fence_counter FROM agent_runtimes")),0)
+        requests = [self.sign(c,s) for c,(_,s) in zip(challenges,material,strict=True)]
+        parallel_challenges = [self.issue(*values) for values in material]
+        with self.assertRaises(RuntimeProofError):
+            self.settle(self.sign(challenges[0], b"x"*32))
+        barrier = Barrier(2)
+
+        def competing(signed):
+            barrier.wait(timeout=5)
+            return self.settle(signed)
+
+        with ThreadPoolExecutor(max_workers=2) as workers:
+            outcomes = list(workers.map(competing,requests))
+        self.assertCountEqual([o.outcome for o in outcomes],[
+            RuntimeOperationOutcome.COMMITTED,RuntimeOperationOutcome.STALE,
+        ])
+        for original, material_pair, result, original_request in zip(challenges,material,outcomes,requests,strict=True):
+            op, secret = material_pair
+            with self.assertRaises(RuntimeProofError):
+                self.settle(original_request)
+            recovery = self.issue(op,secret,RuntimeProofPurpose.OPERATION_RECOVERY)
+            self.assertIsNone(recovery.proposed_session_uid)
+            recovered = self.settle(self.sign(recovery,secret))
+            self.assertEqual(result,recovered)
+            if result.current:
+                self.assertEqual(result.session.uid,original.proposed_session_uid)
+                checked = self.issue(op,secret,RuntimeProofPurpose.SESSION_INSPECT,result.session.uid)
+                self.assertEqual(self.settle(self.sign(checked,secret)),result)
+        with self.connection() as db:
+            self.assertEqual(db.scalar(text("SELECT count(*) FROM runtime_sessions")),1)
+            self.assertEqual(db.scalar(text("SELECT fence_counter FROM agent_runtimes")),1)
+            for extra in parallel_challenges:
+                self.assertTrue(db.scalar(text(
+                    "SELECT invalidated_at IS NOT NULL FROM runtime_authentication_challenges WHERE uid=:uid"
+                ), {"uid": extra.challenge_uid}))
+
+    def test_expired_pending_proposal_recovers_a_durable_terminal_status(self):
+        """A blocked then expired operation cannot stay pending or be silently retried."""
+        op, secret = uuid4(), b"e" * 32
+        old = self.issue(op, secret)
+        receipt = self.issue(op, secret, RuntimeProofPurpose.OPERATION_RECOVERY)
+        with self.connection() as db:
+            db.execute(text("""UPDATE runtime_authentication_operations
+                SET created_at=clock_timestamp()-interval '2 minutes',
+                    proposal_expires_at=clock_timestamp()-interval '1 minute',
+                    recovery_expires_at=clock_timestamp()+interval '1 hour'
+                WHERE uid=:uid"""), {"uid": op})
+        result = self.settle(self.sign(receipt, secret))
+        self.assertEqual(result.outcome, RuntimeOperationOutcome.EXPIRED)
+        self.assertIsNone(result.session)
+        with self.assertRaises(RuntimeProofError):
+            self.settle(self.sign(old, secret))
+        recovery = self.issue(op, secret, RuntimeProofPurpose.OPERATION_RECOVERY)
+        self.assertEqual(self.settle(self.sign(recovery, secret)), result)
+        with self.connection() as db:
+            self.assertEqual(db.scalar(text("SELECT count(*) FROM runtime_sessions")), 0)
+            self.assertEqual(db.scalar(text("SELECT fence_counter FROM agent_runtimes")), 0)
+            self.assertTrue(db.scalar(text(
+                "SELECT invalidated_at IS NOT NULL FROM runtime_authentication_challenges WHERE uid=:uid"
+            ), {"uid": old.challenge_uid}))
+
+    def test_finite_retention_redacts_verifiers_but_preserves_signed_history_tombstone(self):
+        """Exercise the real runtime-role cleanup and irreversible PostgreSQL guards."""
+        from src.backend.domain.runtime_operation import RuntimeChallenge
+        from src.backend.infrastructure.database.repositories.runtime_sessions import SqlRuntimeSessionStore
+        op, secret = uuid4(), b"r" * 32
+        boundary = datetime.now(UTC) + timedelta(seconds=5)
+        original_add = SqlRuntimeSessionStore.add_operation
+
+        def use_short_fixture_window(repository, value):
+            return original_add(repository, replace(value, recovery_expires_at=boundary))
+
+        with patch.object(SqlRuntimeSessionStore, "add_operation", use_short_fixture_window):
+            issued = self.issue(op, secret)
+        created = self.settle(self.sign(issued, secret)).session
+        expired_challenge, hash_bytes = uuid4(), b"n" * 32
+        with self.test_runtime.open() as scope, scope.transactions.transaction():
+            original = scope.runtime_sessions.operation(op, lock=False)
+            now = scope.runtime_sessions.now()
+            scope.runtime_sessions.add_challenge(RuntimeChallenge(
+                expired_challenge, op, original.binding, self.epoch, RuntimeProofPurpose.OPERATION_RECOVERY,
+                hash_bytes, now - timedelta(seconds=2), now - timedelta(seconds=1),
+            ))
+            scope.runtime_sessions.redact_expired_verifiers()
+        with self.connection() as db:
+            self.assertIsNotNone(db.scalar(text(
+                "SELECT execution_verifier FROM runtime_authentication_operations WHERE uid=:uid"
+            ), {"uid": op}))
+            self.assertEqual(db.execute(text("""SELECT nonce_verifier, invalidated_at IS NOT NULL
+                FROM runtime_authentication_challenges WHERE uid=:uid"""), {"uid": expired_challenge}).one(), (None, True))
+        with self.assertRaises(DBAPIError), self.test_runtime.engine.begin() as connection:
+            connection.execute(text("UPDATE runtime_authentication_operations SET execution_verifier=NULL WHERE uid=:uid"),
+                               {"uid": op})
+        sleep(max(0, (boundary - datetime.now(UTC)).total_seconds()) + .05)
+        with self.test_runtime.open() as scope, scope.transactions.transaction():
+            scope.runtime_sessions.redact_expired_verifiers()
+            scope.runtime_sessions.redact_expired_verifiers()
+            original = scope.runtime_sessions.operation(op, lock=False)
+            self.assertIsNone(original.execution_verifier)
+            self.assertEqual(original.result_session_uid, created.uid)
+            self.assertEqual(original.outcome, RuntimeOperationOutcome.COMMITTED)
+        with self.assertRaises(DBAPIError), self.connection() as db:
+            db.execute(text("""UPDATE runtime_authentication_operations SET execution_verifier=:hash
+                WHERE uid=:uid"""), {"hash": hash_bytes, "uid": op})
+        with self.assertRaises(DBAPIError), self.connection() as db:
+            db.execute(text("""UPDATE runtime_authentication_challenges SET nonce_verifier=:hash
+                WHERE uid=:uid"""), {"hash": hash_bytes, "uid": expired_challenge})
+        archived = self.issue(op, secret, RuntimeProofPurpose.OPERATION_RECOVERY)
+        self.assertIsNone(archived.result_session_uid)
+        _, wire = self.sign(archived, secret)
+        with TestClient(create_runtime_app(self.test_runtime, self.control, self.origin),
+                        base_url="https://127.0.0.1") as client:
+            fields = {key.decode(): value.decode() for key, value in wire.headers}
+            result = client.post(wire.raw_target.decode(), headers=fields, content=wire.body)
+            self.assertEqual((result.status_code, result.json()), (410, {"code": "runtime_result_retention_elapsed"}))
+            replay = client.post(wire.raw_target.decode(), headers=fields, content=wire.body)
+            self.assertEqual(replay.status_code, 401)
+        with self.assertRaises(RuntimeProofError):
+            self.issue(op, b"x" * 32)
+        with self.connection() as db:
+            self.assertEqual(db.scalar(text("SELECT count(*) FROM runtime_sessions")), 1)
+            self.assertEqual(db.scalar(text("SELECT fence_counter FROM agent_runtimes")), 1)
+
+    def test_create_resamples_proof_expiry_after_real_registry_lock_wait(self):
+        """A valid, already verified signature cannot acquire a lease after waiting past expiry."""
+        from src.backend.infrastructure.database.repositories.runtime_sessions import SqlRuntimeSessionStore
+        secret = b"w" * 32
+        fake_issue_time = datetime.now(UTC) - timedelta(seconds=56)
+        with patch.object(SqlRuntimeSessionStore, "now", return_value=fake_issue_time):
+            challenge = self.issue(uuid4(), secret)
+        deadline = datetime.fromtimestamp(challenge.expires_at, UTC)
+        data, wire = self.sign(challenge, secret)
+        proof = RuntimeSignatureVerifier(self.origin).verify(
+            wire, key_id=str(data.authentication_key_uid), public_spki=self.der, needs_execution_secret=True,
+        )
+
+        def waiting():
+            with self.test_runtime.open() as scope:
+                return self.service(scope).settle(data, proof, verified_public_spki=self.der)
+
+        with ThreadPoolExecutor(max_workers=1) as executor:
+            with self.test_runtime.open() as blocker, blocker.transactions.transaction():
+                blocker.registry.serialize()
+                pending = executor.submit(waiting)
+                observation = monotonic() + 2
+                while monotonic() < observation:
+                    with self.connection() as db:
+                        if db.scalar(text("""SELECT EXISTS (SELECT 1 FROM pg_locks
+                          WHERE locktype='advisory' AND NOT granted
+                          AND database=(SELECT oid FROM pg_database WHERE datname=current_database()))""")):
+                            break
+                    sleep(.02)
+                else:
+                    self.fail("Fixture did not observe the real advisory-lock waiter")
+                sleep(max(0, (deadline - datetime.now(UTC)).total_seconds()) + .05)
+            with self.assertRaises(RuntimeProofError):
+                pending.result(timeout=5)
+        with self.connection() as db:
+            self.assertEqual(db.scalar(text("SELECT count(*) FROM runtime_sessions")), 0)
+            self.assertEqual(db.scalar(text("SELECT fence_counter FROM agent_runtimes")), 0)
+            self.assertIsNone(db.scalar(text("SELECT consumed_at FROM runtime_authentication_challenges")))
+
+    def test_audit_failure_rolls_back_slot_counter_receipt_and_proof_use(self):
+        op, secret = uuid4(), b"z"*32
+        challenge = self.issue(op,secret)
+        signed = self.sign(challenge,secret)
+        with self.connection() as db:
+            db.execute(text("""CREATE FUNCTION block_runtime_fixture_audit() RETURNS trigger LANGUAGE plpgsql AS $$
+                BEGIN IF NEW.kind='runtime_session_create' THEN RAISE EXCEPTION 'fixture denial'; END IF;
+                RETURN NEW; END $$"""))
+            db.execute(text("""CREATE TRIGGER fixture_audit BEFORE INSERT ON audit_events
+                FOR EACH ROW EXECUTE FUNCTION block_runtime_fixture_audit()"""))
+        with self.assertRaises(PersistenceError):
+            self.settle(signed)
+        with self.connection() as db:
+            self.assertEqual(db.scalar(text("SELECT count(*) FROM runtime_sessions")),0)
+            self.assertEqual(db.scalar(text("SELECT fence_counter FROM agent_runtimes")),0)
+            self.assertIsNone(db.scalar(text("SELECT outcome FROM runtime_authentication_operations")))
+            self.assertIsNone(db.scalar(text("SELECT consumed_at FROM runtime_authentication_challenges")))
+
+    def test_replacement_requires_exact_signed_mode_then_swaps_the_approved_slot_once(self):
+        """Prove preparation, exact approval and recovery without replacing old authority early."""
+        old_op, old_secret = uuid4(), b"a" * 32
+        old = self.settle(self.sign(self.issue(old_op, old_secret), old_secret)).session
+        op, secret = uuid4(), b"b" * 32
+        prepare = RuntimeProofPurpose.SESSION_REPLACEMENT_PROPOSAL
+        activate = RuntimeProofPurpose.SESSION_REPLACE
+        challenge = self.issue(op, secret, prepare, old.uid)
+        with TestClient(create_runtime_app(self.test_runtime, self.control, self.origin),
+                        base_url="https://127.0.0.1") as client:
+            for wrong in (None, "create", "replace"):
+                _, wire = self.sign(challenge, secret, extra={"mode": wrong})
+                reply = client.post(wire.raw_target.decode(), content=wire.body,
+                                    headers={k.decode(): v.decode() for k, v in wire.headers})
+                self.assertEqual(reply.status_code, 422)
+            _, wire = self.sign(challenge, secret)
+            reply = client.post(wire.raw_target.decode(), content=wire.body,
+                                headers={k.decode(): v.decode() for k, v in wire.headers})
+            self.assertEqual(reply.status_code, 202)
+            payload = reply.json()
+            self.assertEqual(payload["proposal_operation_uid"], str(op))
+            self.assertEqual(payload["proposal"]["expected_session_uid"], str(old.uid))
+            self.assertEqual(payload["proposal"]["proposed_session_uid"], str(challenge.proposed_session_uid))
+            self.assertIsNone(payload["session"])
+            self.assertFalse(payload["current"])
+            self.assertNotIn("execution_verifier", reply.text)
+        with self.assertRaises(RuntimeProofError):
+            self.issue(op, secret, activate, old.uid)
+        self.assertTrue(self.settle(self.sign(
+            self.issue(old_op, old_secret, RuntimeProofPurpose.SESSION_INSPECT, old.uid), old_secret,
+        )).current)
+
+        # Seed a disposable, synthetic consumed Owner grant; exercise the real
+        # proposal/final-CAS logic without interactive Owner verification.
+        session_uid, grant = uuid4(), uuid4()
+        values = dict(session=session_uid, grant=grant, owner=self.owner_uid,
+                      operation=uuid4(), verifier=b"s" * 32)
+        with self.connection() as db:
+            db.execute(text("""INSERT INTO owner_sessions(uid,owner_uid,authority_epoch,verifier,
+                             created_at,last_activity_at) VALUES (:session,:owner,1,:verifier,
+                             statement_timestamp(),statement_timestamp())"""), values)
+            db.execute(text("""INSERT INTO owner_grants(uid,operation_uid,session_uid,epoch,method,path,
+                body_digest,challenge,issued_at,expires_at,attempted_at,verified_at,claimed_at,outcome)
+                VALUES (:grant,:operation,:session,1,'POST','/synthetic',:verifier,:verifier,
+                statement_timestamp(),statement_timestamp()+interval '2 minutes',
+                statement_timestamp(),statement_timestamp(),statement_timestamp(),'succeeded')"""), values)
+        fence = Mock()
+        fence.prepare_final.return_value = self.control.value
+        fence.receipt = SimpleNamespace(principal=SimpleNamespace(session_uid=session_uid), grant_uid=grant)
+        with self.test_runtime.open() as scope:
+            service = self.service(scope)
+            proposal = self.sign(challenge, secret)[0].proposal
+            with self.assertRaises(RuntimeSessionConflictError):
+                service.approve(op, proposal.model_copy(update={"proposed_session_uid": uuid4()}), fence)
+            service.approve(op, proposal, fence)
+        fence.record_success.assert_called_once_with(op)
+
+        with self.assertRaises(RuntimeProofError):
+            self.settle(self.sign(self.issue(op,secret,activate,old.uid), b"x" * 32))
+        armed = self.sign(self.issue(op,secret,activate,old.uid),secret)
+        result = self.settle(armed)
+        self.assertEqual(result.session.uid, challenge.proposed_session_uid)
+        self.assertEqual(result.session.fence.counter, old.fence.counter + 1)
+        with self.assertRaises(RuntimeProofError):
+            self.settle(armed)
+        recovered = self.settle(self.sign(self.issue(op,secret,RuntimeProofPurpose.OPERATION_RECOVERY),secret))
+        self.assertEqual(recovered,result)
+        with self.connection() as db:
+            self.assertEqual(db.scalar(text("SELECT count(*) FROM runtime_sessions WHERE terminated_at IS NULL")),1)
+            self.assertEqual(db.scalar(text("SELECT termination_reason FROM runtime_sessions WHERE uid=:uid"),
+                                       {"uid":old.uid}),"replacement")
+
+    def test_metadata_observes_exact_current_lease_and_public_proposal_without_verifier(self):
+        uid, secret = uuid4(),b"x"*32
+        self.settle(self.sign(self.issue(uid,secret),secret))
+        fence = Mock()
+        fence.prepare_final.return_value = self.control.value
+        with self.test_runtime.open() as scope:
+            metadata = RuntimeMetadata(scope.runtime_metadata,scope.runtime_enrollment,scope.registry,scope.transactions)
+            view = metadata.authentication(self.binding["runtime_uid"],fence)
+            self.assertTrue(view.sessions[0].current)
+            result = metadata.operation(uid,fence)
+            self.assertEqual(result.uid,uid)
+            self.assertEqual(result.proposal.proposed_fence.counter,1)
+            self.assertNotIn("verifier",view.model_dump_json())
+        self._revoke_authority(self.binding["machine_certificate_uid"],certificate=True)
+        with self.test_runtime.open() as scope:
+            metadata = RuntimeMetadata(scope.runtime_metadata,scope.runtime_enrollment,scope.registry,scope.transactions)
+            view = metadata.authentication(self.binding["runtime_uid"],fence)
+            self.assertFalse(view.sessions[0].current)
+            self.assertEqual(view.sessions[0].termination_reason,"certificate_revoked")
+
+    def test_current_certificate_revocation_denies_earlier_proof(self):
+        op, secret = uuid4(), b"t"*32
+        challenge = self.issue(op,secret)
+        request = self.sign(challenge,secret)
+        with self.connection() as db:
+            db.execute(text("UPDATE machine_certificates SET state='revoked',revoked_at=clock_timestamp()"))
+        with self.assertRaises(RuntimeProofError):
+            self.settle(request)
+        with self.connection() as db:
+            self.assertEqual(db.scalar(text("SELECT count(*) FROM runtime_sessions")),0)
+
+
+    def test_http_response_loss_recovers_original_result_and_has_no_owner_routes(self):
+        runtime = create_runtime_app(self.test_runtime, self.control, self.origin)
+        drop = True
+
+        async def checkpoint(scope, receive, send):
+            nonlocal drop
+            if scope.get("path") == "/runtime/v1/sessions" and drop:
+                drop = False
+
+                async def withhold(message):
+                    if message["type"] == "http.response.body" and not message.get("more_body", False):
+                        raise ConnectionError("fixture discarded a committed response")
+
+                await runtime(scope, receive, withhold)
+            else:
+                await runtime(scope, receive, send)
+
+        op, secret = uuid4(), b"r"*32
+        common = {"Content-Type": "application/json", "Lighthouse-Machine-Certificate": self.certificate}
+
+        def submit(client, signed):
+            _, request = signed
+            fields = {k.decode():v.decode() for k,v in request.headers}
+            return client.post(request.raw_target.decode(), headers=fields,content=request.body)
+
+        def issue(client, purpose):
+            command = SessionChallengeInput(**self.binding, authority_epoch=self.epoch,audience=self.audience,
+                purpose=purpose,operation_uid=op,execution_verifier=encode_256(sha256(secret).digest()))
+            response = client.post("/runtime/v1/challenges",headers=common,content=command.model_dump_json())
+            self.assertEqual(response.status_code,200,response.text)
+            return SessionChallengeView.model_validate(response.json())
+
+        with TestClient(checkpoint,base_url="https://127.0.0.1") as client:
+            self.assertEqual(client.get("/api/agents",headers=common).status_code,404)
+            created = issue(client, RuntimeProofPurpose.SESSION_CREATE)
+            with self.assertRaisesRegex(ConnectionError,"fixture discarded"):
+                submit(client,self.sign(created,secret))
+            recovered = issue(client, RuntimeProofPurpose.OPERATION_RECOVERY)
+            self.assertEqual(recovered.result_session_uid,created.proposed_session_uid)
+            self.assertIsNone(recovered.proposed_fence)
+            result = submit(client,self.sign(recovered,secret))
+            self.assertEqual(result.status_code,200,result.text)
+            self.assertEqual(result.json()["session"]["uid"],str(created.proposed_session_uid))
+            self.assertEqual(result.json()["session"]["lease_expires_at"],
+                             recovered.model_dump(mode="json")["result_lease_expires_at"])
+            self.assertEqual(client.post("/runtime/v1/challenges?x=1",headers=common,content=b"{}").status_code,404)
+        with self.connection() as db:
+            self.assertEqual(db.scalar(text("SELECT count(*) FROM runtime_sessions")),1)
+            self.assertEqual(db.scalar(text("SELECT fence_counter FROM agent_runtimes")),1)
+
+    def _registry_change(self, *, target, action, fail_audit=False):
+        """Use the runtime role, real transactions and a synthetic inherited Owner fence."""
+        fence = Mock()
+        fence.receipt.principal.authority_epoch = self.epoch
+        fence.receipt.principal.owner_uid = self.owner_uid
+        fence.receipt.principal.session_uid = uuid4()
+        fence.receipt.operation.uid = uuid4()
+        if fail_audit:
+            fence.record_success.side_effect = PersistenceError()
+        with self.test_runtime.open() as scope:
+            registry = RegistryService(scope.registry, scope.owner_audit, scope.transactions)
+            return getattr(registry, "change_" + target)(LifecycleChange(
+                uid=self.binding[target + "_uid"], action=action,
+            ), fence)
+
+    def test_runtime_suspension_rolls_back_with_audit_and_never_resumes_old_session(self):
+        active = self.settle(self.sign(self.issue(uuid4(), b"a"*32), b"a"*32))
+        pending = self.issue(uuid4(), b"b"*32)
+        with self.assertRaises(PersistenceError):
+            self._registry_change(target="runtime", action=LifecycleAction.SUSPEND, fail_audit=True)
+        with self.connection() as db:
+            self.assertEqual(db.scalar(text("SELECT status FROM agent_runtimes")), "active")
+            self.assertEqual(db.scalar(text("SELECT fence_counter FROM agent_runtimes")), 1)
+            self.assertIsNone(db.scalar(text("SELECT terminated_at FROM runtime_sessions")))
+        self._registry_change(target="runtime", action=LifecycleAction.SUSPEND)
+        with self.connection() as db:
+            self.assertEqual(db.scalar(text("SELECT fence_counter FROM agent_runtimes")), 2)
+            self.assertEqual(db.scalar(text("SELECT termination_reason FROM runtime_sessions")), "runtime_suspended")
+            self.assertEqual(db.scalar(text("SELECT state FROM runtime_authentication_keys")), "active")
+            self.assertEqual(db.scalar(text("SELECT outcome FROM runtime_authentication_operations WHERE uid=:uid"),
+                                       {"uid":pending.operation_uid}), "revoked")
+        with self.assertRaises(RuntimeProofError):
+            self.issue(uuid4(), b"z"*32)
+        restored = self._registry_change(target="runtime", action=LifecycleAction.REACTIVATE)
+        self.assertIs(restored.status, RuntimeStatus.ACTIVE)
+        with self.assertRaises(RuntimeProofError):
+            self.settle(self.sign(pending, b"b"*32))
+        new = self.settle(self.sign(self.issue(uuid4(), b"c"*32), b"c"*32))
+        self.assertNotEqual(new, active)
+        with self.connection() as db:
+            rows = db.execute(text("SELECT fence_counter, terminated_at IS NULL FROM runtime_sessions ORDER BY 1")).all()
+            self.assertEqual(rows, [(1, False), (3, True)])
+
+    def test_enrolled_association_cannot_be_reassigned_and_exact_close_revokes_authority(self):
+        self.settle(self.sign(self.issue(uuid4(), b"a"*32), b"a"*32))
+        destination = uuid4()
+        with self.connection() as db:
+            db.execute(text("""INSERT INTO machines(uid,name,description,status,operating_system,registered_at)
+                VALUES (:uid,'Destination','','active','',clock_timestamp())"""), {"uid":destination})
+        fence = Mock()
+        target = RegistryTarget(uid=self.binding["runtime_uid"])
+        current = self.binding["association_uid"]
+        with self.test_runtime.open() as scope:
+            service = RegistryService(scope.registry, scope.owner_audit, scope.transactions)
+            with self.assertRaises(RegistryConflictError):
+                service.change_association(target, AssociateMachine(machine_uid=destination, expected_uid=current), fence)
+            service.change_association(target, CloseAssociation(expected_uid=current), fence)
+            service.change_association(target, AssociateMachine(machine_uid=destination), fence)
+        with self.connection() as db:
+            self.assertEqual(db.scalar(text("SELECT status FROM agent_runtimes")), "pending_enrollment")
+            self.assertEqual(db.scalar(text("SELECT state FROM runtime_authentication_keys")), "revoked")
+            self.assertEqual(db.scalar(text("SELECT termination_reason FROM runtime_sessions")), "association_closed")
+            self.assertEqual(db.execute(text("""
+                SELECT machine_uid, close_reason FROM runtime_machine_associations ORDER BY started_at
+            """)).all(), [(self.binding["machine_uid"], "explicit"), (destination, None)])
+
+    def _revoke_authority(self, uid, *, certificate):
+        """Exercise the inherited Owner operation against the regular SQL role."""
+        fence = Mock()
+        fence.prepare_final.return_value = self.control.value
+        with self.test_runtime.open() as scope:
+            enrollment = RuntimeEnrollment(scope.runtime_enrollment, scope.runtime_sessions, scope.registry,
+                scope.owner_security, self.control, scope.owner_audit, scope.transactions)
+            enrollment.revoke_public_authority(uid, machine_certificate=certificate, fence=fence)
+        fence.record_success.assert_called_once_with(uid)
+
+    def test_leaf_revocation_does_not_revoke_alternate_certificate_or_rebind_original_session(self):
+        secret = b"a"*32
+        operation = uuid4()
+        self.settle(self.sign(self.issue(operation, secret), secret))
+        previous = self.binding["machine_certificate_uid"]
+        alternative = uuid4()
+        with self.connection() as db:
+            db.execute(text("""
+                INSERT INTO machine_certificates
+                    (uid,machine_uid,fingerprint,issuer_fingerprint,public_key_fingerprint,serial,
+                     authority_epoch,state,not_before,not_after,registered_at,observed_at,activated_at)
+                SELECT :alternative,machine_uid,repeat('d',64),issuer_fingerprint,repeat('e',64),'ab',
+                       authority_epoch,state,not_before,not_after,registered_at,observed_at,activated_at
+                FROM machine_certificates WHERE uid=:previous
+                """), {"alternative":alternative,"previous":previous})
+        self._revoke_authority(previous, certificate=True)
+        with self.assertRaises(RuntimeSessionConflictError):
+            self._revoke_authority(previous, certificate=True)
+        with self.assertRaises(RuntimeProofError):
+            self.issue(operation, secret, RuntimeProofPurpose.OPERATION_RECOVERY)
+        self.binding["machine_certificate_uid"] = alternative
+        self.certificate = "d"*64
+        with self.assertRaises(RuntimeProofError):
+            self.issue(operation, secret, RuntimeProofPurpose.OPERATION_RECOVERY)
+        self.settle(self.sign(self.issue(uuid4(), b"b"*32), b"b"*32))
+        with self.connection() as db:
+            self.assertEqual(db.scalar(text("SELECT state FROM runtime_authentication_keys")), "active")
+            self.assertEqual(db.execute(text("""
+                SELECT machine_certificate_uid, termination_reason, fence_counter
+                FROM runtime_sessions ORDER BY fence_counter
+                """)).all(), [(previous, "certificate_revoked", 1), (alternative, None, 3)])
+            self.assertIsNone(db.scalar(text("SELECT network_revocation_observed_at FROM machine_certificates WHERE uid=:uid"),
+                                        {"uid":previous}))
+
+    def test_exact_active_key_revocation_retires_lease_and_returns_runtime_to_pending(self):
+        secret = b"a"*32
+        self.settle(self.sign(self.issue(uuid4(), secret), secret))
+        self._revoke_authority(self.binding["authentication_key_uid"], certificate=False)
+        with self.assertRaises(RuntimeProofError):
+            self.issue(uuid4(), secret)
+        with self.connection() as db:
+            self.assertEqual(db.scalar(text("SELECT status FROM agent_runtimes")), "pending_enrollment")
+            self.assertEqual(db.scalar(text("SELECT fence_counter FROM agent_runtimes")), 2)
+            self.assertEqual(db.scalar(text("SELECT state FROM runtime_authentication_keys")), "revoked")
+            self.assertEqual(db.scalar(text("SELECT termination_reason FROM runtime_sessions")), "key_revoked")
+            self.assertEqual(db.scalar(text("SELECT state FROM machine_certificates")), "active")
+
+    def test_machine_suspension_retains_history_and_retirement_revokes_and_closes(self):
+        secret = b"a"*32
+        self.settle(self.sign(self.issue(uuid4(), secret), secret))
+        self._registry_change(target="machine", action=LifecycleAction.SUSPEND)
+        with self.connection() as db:
+            self.assertIsNone(db.scalar(text("SELECT ended_at FROM runtime_machine_associations")))
+            self.assertEqual(db.scalar(text("SELECT state FROM machine_certificates")), "active")
+            self.assertEqual(db.scalar(text("SELECT state FROM runtime_authentication_keys")), "active")
+            self.assertEqual(db.scalar(text("SELECT termination_reason FROM runtime_sessions")), "machine_suspended")
+        with self.assertRaises(RuntimeProofError):
+            self.issue(uuid4(), b"b"*32)
+        self._registry_change(target="machine", action=LifecycleAction.RETIRE)
+        with self.connection() as db:
+            self.assertEqual(db.scalar(text("SELECT close_reason FROM runtime_machine_associations")), "machine_retired")
+            self.assertEqual(db.scalar(text("SELECT status FROM agent_runtimes")), "pending_enrollment")
+            self.assertEqual(db.scalar(text("SELECT state FROM machine_certificates")), "revoked")
+            self.assertEqual(db.scalar(text("SELECT state FROM runtime_authentication_keys")), "revoked")
+            self.assertEqual(db.scalar(text("SELECT fence_counter FROM agent_runtimes")), 3)
+
+    def _destination(self, machine=None):
+        """Use a disposable second certificate, optionally on the existing Machine."""
+        if machine is None:
+            machine = uuid4()
+            with self.connection() as db:
+                db.execute(text("""INSERT INTO machines(uid,name,description,status,operating_system,registered_at)
+                    VALUES (:uid,'Destination','','active','',clock_timestamp())"""), {"uid":machine})
+        uid, fp = uuid4(), "d"*64
+        with self.connection() as db:
+            db.execute(text("""
+                INSERT INTO machine_certificates
+                    (uid,machine_uid,fingerprint,issuer_fingerprint,public_key_fingerprint,serial,authority_epoch,
+                     state,not_before,not_after,registered_at,observed_at,activated_at)
+                VALUES (:uid,:machine,:fp,repeat('b',64),repeat('e',64),'ab',1,'active',
+                        clock_timestamp()-interval '1 minute',clock_timestamp()+interval '20 minutes',
+                        statement_timestamp(),statement_timestamp(),statement_timestamp())
+                """), {"uid":uid,"machine":machine,"fp":fp})
+        return machine, uid, fp
+
+    def _enrollment_service(self, scope):
+        """Reuse the exact Runtime-role worker and protected control fixture."""
+        return RuntimeEnrollment(scope.runtime_enrollment, scope.runtime_sessions, scope.registry,
+            scope.owner_security, self.control, scope.owner_audit, scope.transactions)
+
+    def _transition_fence(self):
+        """Provide synthetic approval without invoking a real authenticator."""
+        fence = Mock()
+        fence.prepare_final.return_value = self.control.value
+        fence.receipt.operation.uid = uuid4()
+        return fence
+
+    def _plan(self, kind, machine, certificate, *, key_status="active", interval_open=True):
+        """Build the same exact observed source shape used by the Owner endpoint."""
+        return PrepareTransition(
+            runtime_uid=self.binding["runtime_uid"],kind=kind,machine_uid=machine,machine_certificate_uid=certificate,
+            source_key_uid=self.binding["authentication_key_uid"] if key_status else None,source_key_state=key_status,
+            source_association_uid=self.binding["association_uid"] if interval_open is not None else None,
+            source_association_open=interval_open,reason="Fixture observed destination",
+        )
+
+    def _post_candidate(self, client, route, body, certificate, headers=None):
+        """Represent the separately tested TLS listener's trusted public leaf witness."""
+        values = {"Content-Type":"application/json","Lighthouse-Machine-Certificate":certificate}
+        if headers is not None:
+            values.update(headers)
+            return client.post(route,content=body,headers=values)
+        return client.post(route,json=body,headers=values)
+
+    def _candidate_wire(self, client, query, purpose, private, fp, leaf):
+        """Obtain a fresh challenge and sign original proof bytes with the candidate key."""
+        challenge = self._post_candidate(client,"/runtime/v1/challenges",query | {"purpose":purpose},leaf)
+        self.assertEqual(challenge.status_code,200,challenge.text)
+        data = challenge.json()
+        route = ("/runtime/v1/operations/recover" if purpose=="operation_recovery"
+                 else "/runtime/v1/enrollments/complete")
+        fields = {k:v for k,v in data.items() if k not in ("issued_at","expires_at","nonce")}
+        raw = json.dumps(fields,separators=(",",":")).encode()
+        msg = SimpleNamespace(url=self.origin+route,method="POST",headers={
+            "Content-Type":"application/json","Lighthouse-Runtime":fields["runtime_uid"],
+            "Lighthouse-Machine-Certificate":leaf,
+        })
+        signer = HTTPMessageSigner(signature_algorithm=ALGORITHM,
+            key_resolver=MappingKeyResolver(private_keys={fp:private},public_keys={}))
+        signer.sign(msg,key_id=fp,body=raw,label="runtime",tag=TAG,nonce=data["nonce"],
+            created=datetime.fromtimestamp(data["issued_at"],UTC),expires=datetime.fromtimestamp(data["expires_at"],UTC),
+            covered_component_ids=("@method","@authority","@target-uri","content-type","content-digest",
+                                   "lighthouse-runtime","lighthouse-machine-certificate"))
+        return route, raw, msg.headers
+
+    def _upload_transition(self, client, command, leaf):
+        """Prepare an exact one-use transfer and register a fresh non-authoritative key."""
+        with self.test_runtime.open() as scope:
+            service = self._enrollment_service(scope)
+            auth = service.prepare_transition(command,self._transition_fence())
+            with self.assertRaises(RuntimeSessionConflictError):
+                service.change_transition(auth.transition_uid,activate=True,fence=self._transition_fence())
+        private = ec.generate_private_key(ec.SECP256R1())
+        spki = private.public_key().public_bytes(
+            serialization.Encoding.DER,serialization.PublicFormat.SubjectPublicKeyInfo,
+        )
+        fingerprint = sha256(spki).hexdigest()
+        public = auth.model_dump(mode="json",exclude={"uid","credential","expires_at"}) | {
+            "operation_uid":str(uuid4()),"authority_epoch":self.epoch,"audience":self.audience,
+        }
+        upload = public | {
+            "authorization_uid":str(auth.uid),"credential":auth.credential,
+            "public_spki":base64.b64encode(spki).decode(),
+        }
+        self.assertEqual(self._post_candidate(
+            client,"/runtime/v1/enrollments",upload,"f"*64,
+        ).status_code,401)
+        response = self._post_candidate(client,"/runtime/v1/enrollments",upload,leaf)
+        self.assertEqual(response.status_code,200,response.text)
+        self.assertEqual(response.json()["state"],"candidate")
+        self.assertEqual(self._post_candidate(
+            client,"/runtime/v1/enrollments",upload | {"operation_uid":str(uuid4())},leaf,
+        ).status_code,401)
+        return auth, private, fingerprint, public | {"fingerprint":fingerprint}
+
+
+    def _prove_transition(self, client, query, private, fp, leaf):
+        """Prove a candidate once and show the proof never activates it."""
+        route, raw, headers = self._candidate_wire(client,query,"transition_proof",private,fp,leaf)
+        response = self._post_candidate(client,route,raw,leaf,headers)
+        self.assertEqual(response.status_code,200,response.text)
+        self.assertEqual(response.json()["state"],"candidate")
+        self.assertEqual(response.json()["transition_state"],"proven")
+        self.assertIsNone(response.json()["outcome"])
+        self.assertEqual(self._post_candidate(client,route,raw,leaf,headers).status_code,401)
+        return response.json()
+
+    def _settle_transition(self, uid, *, activate=True, audit_failure=False):
+        """Apply a fresh Owner action with a failure injection at atomic receipt time."""
+        fence = self._transition_fence()
+        if audit_failure:
+            fence.record_success.side_effect = PersistenceError()
+        with self.test_runtime.open() as scope:
+            result = self._enrollment_service(scope).change_transition(uid,activate=activate,fence=fence)
+        fence.record_success.assert_called_once_with(uid)
+        return result
+
+    def test_cross_machine_proof_never_creates_an_open_destination_before_atomic_activation(self):
+        secret = b"a"*32
+        self.settle(self.sign(self.issue(uuid4(), secret), secret))
+        source = self.binding["association_uid"]
+        machine, cert, leaf = self._destination()
+        command = self._plan("migrate",machine,cert)
+        with TestClient(create_runtime_app(self.test_runtime,self.control,self.origin),base_url="https://127.0.0.1") as client:
+            auth, private, fingerprint, query = self._upload_transition(client,command,leaf)
+            self.assertEqual(self._post_candidate(client,"/runtime/v1/challenges",
+                query | {"association_uid":str(uuid4()),"purpose":"transition_proof"},leaf).status_code,401)
+            candidate = self._prove_transition(client,query,private,fingerprint,leaf)
+            route, raw, headers = self._candidate_wire(client,query,"operation_recovery",private,fingerprint,leaf)
+            pending = self._post_candidate(client,route,raw,leaf,headers)
+            self.assertEqual(pending.status_code,202)
+            self.assertEqual(pending.json()["transition_state"],"proven")
+            with self.assertRaises(PersistenceError):
+                self._settle_transition(auth.transition_uid,audit_failure=True)
+            with self.connection() as db:
+                self.assertEqual(db.scalar(text("SELECT uid FROM runtime_machine_associations WHERE ended_at IS NULL")),source)
+                self.assertEqual(db.scalar(text("SELECT count(*) FROM runtime_sessions WHERE terminated_at IS NULL")),1)
+                self.assertEqual(db.scalar(text("SELECT state FROM runtime_key_transitions")),"proven")
+            result = self._settle_transition(auth.transition_uid)
+            self.assertEqual(result.state.value,"activated")
+            self.assertNotEqual(result.result_association_uid,source)
+            route, raw, headers = self._candidate_wire(client,query,"operation_recovery",private,fingerprint,leaf)
+            response = self._post_candidate(client,route,raw,leaf,headers)
+            self.assertEqual(response.status_code,200,response.text)
+            self.assertEqual(response.json()["authentication_key_uid"],candidate["authentication_key_uid"])
+            self.assertEqual(response.json()["outcome"],"committed")
+        with self.connection() as db:
+            self.assertEqual(db.execute(text("""
+                SELECT uid,machine_uid,close_reason FROM runtime_machine_associations ORDER BY started_at
+                """)).all(),[(source,self.binding["machine_uid"],"reassigned"),(result.result_association_uid,machine,None)])
+            self.assertEqual(db.scalar(text("SELECT count(*) FROM runtime_sessions")),1)
+            self.assertEqual(db.scalar(text("SELECT termination_reason FROM runtime_sessions")),"key_transition")
+            self.assertEqual(db.scalar(text("SELECT fence_counter FROM agent_runtimes")),2)
+            self.assertEqual(str(db.scalar(text("SELECT uid FROM runtime_authentication_keys WHERE state='active'"))),
+                             candidate["authentication_key_uid"])
+        with self.assertRaises(RuntimeProofError):
+            self.issue(uuid4(),b"b"*32)
+
+    def test_same_machine_rotation_preserves_association_and_cancellation_retires_candidate(self):
+        machine = self.binding["machine_uid"]
+        cert, leaf = self.binding["machine_certificate_uid"], self.certificate
+        plan = self._plan("rotate",machine,cert)
+        with TestClient(create_runtime_app(self.test_runtime,self.control,self.origin),base_url="https://127.0.0.1") as client:
+            auth, private, fp, query = self._upload_transition(client,plan,leaf)
+            self._prove_transition(client,query,private,fp,leaf)
+            cancelled = self._settle_transition(auth.transition_uid,activate=False)
+            self.assertEqual(cancelled.state.value,"cancelled")
+            self.assertEqual(self._post_candidate(client,"/runtime/v1/challenges",
+                query | {"purpose":"operation_recovery"},leaf).status_code,401)
+            auth, private, fp, query = self._upload_transition(client,plan,leaf)
+            self._prove_transition(client,query,private,fp,leaf)
+            rotated = self._settle_transition(auth.transition_uid)
+            self.assertEqual(rotated.result_association_uid,self.binding["association_uid"])
+        with self.connection() as db:
+            self.assertEqual(db.scalar(text("SELECT count(*) FROM runtime_machine_associations")),1)
+            self.assertEqual(db.scalar(text("SELECT count(*) FROM runtime_authentication_keys WHERE state='revoked'")),2)
+            self.assertEqual(db.scalar(text("SELECT count(*) FROM runtime_sessions")),0)
+
+    def test_forced_migration_does_not_require_the_retired_source_and_cannot_bypass_suspension(self):
+        self._registry_change(target="machine",action=LifecycleAction.RETIRE)
+        machine, cert, leaf = self._destination()
+        command = self._plan("force_migrate",machine,cert,key_status="revoked",interval_open=False)
+        with self.test_runtime.open() as scope, self.assertRaises(RuntimeSessionConflictError):
+            self._enrollment_service(scope).prepare_transition(
+                self._plan("force_migrate",machine,cert,key_status="active",interval_open=True),
+                self._transition_fence(),
+            )
+        self._registry_change(target="runtime",action=LifecycleAction.SUSPEND)
+        with self.test_runtime.open() as scope, self.assertRaises(RuntimeSessionConflictError):
+            self._enrollment_service(scope).prepare_transition(command,self._transition_fence())
+        self._registry_change(target="runtime",action=LifecycleAction.REACTIVATE)
+        with TestClient(create_runtime_app(self.test_runtime,self.control,self.origin),base_url="https://127.0.0.1") as client:
+            auth, private, fp, query = self._upload_transition(client,command,leaf)
+            self._prove_transition(client,query,private,fp,leaf)
+            settled = self._settle_transition(auth.transition_uid)
+        self.assertEqual(settled.state.value,"activated")
+        with self.connection() as db:
+            self.assertEqual(db.scalar(text("SELECT machine_uid FROM runtime_machine_associations WHERE ended_at IS NULL")),
+                             machine)
+            self.assertEqual(db.scalar(text("SELECT count(*) FROM runtime_sessions")),0)
+
+
+    def test_transition_expired_after_prepare_fences_candidate_and_preserves_source(self):
+        plan = self._plan("rotate",self.binding["machine_uid"],self.binding["machine_certificate_uid"])
+        with TestClient(create_runtime_app(self.test_runtime,self.control,self.origin),base_url="https://127.0.0.1") as client:
+            auth, private, fp, query = self._upload_transition(client,plan,self.certificate)
+            self._prove_transition(client,query,private,fp,self.certificate)
+        # Fixture-only administration shortens the clock window without granting
+        # production SQL authority to edit historical intent.
+        with self.connection() as db:
+            db.execute(text("""
+                UPDATE runtime_key_transitions SET expires_at=greatest(
+                    proven_at+interval '1 microsecond',clock_timestamp()-interval '1 microsecond'
+                ) WHERE uid=:uid
+                """), {"uid":auth.transition_uid})
+        expired = self._settle_transition(auth.transition_uid)
+        self.assertEqual(expired.state.value,"expired")
+        with self.connection() as db:
+            self.assertEqual(db.scalar(text("SELECT uid FROM runtime_authentication_keys WHERE state='active'")),
+                             self.binding["authentication_key_uid"])
+            self.assertEqual(db.scalar(text("SELECT state FROM runtime_authentication_keys WHERE uid=:uid"),
+                                       {"uid":expired.candidate_key_uid}),"revoked")
+            self.assertEqual(db.scalar(text("SELECT fence_counter FROM agent_runtimes")),0)
+            self.assertEqual(db.scalar(text("SELECT outcome FROM runtime_authentication_operations")),"expired")
+
+    def _inventory(self, scope, operation, restore=None):
+        """Snapshot public facts only after the inherited durable admission fence."""
+        scope.owner_operator.serialize()
+        guard = scope.owner_security.read_for_transition()
+        scope.owner_security.admit_recovery(guard.installation_uid)
+        scope.registry.serialize()
+        now = scope.owner_sessions.now()
+        binding = OperatorBinding(operation,guard.installation_uid,guard.owner_uid,1,2,guard.database,
+                                  SecurityMode.RECOVERY_PENDING)
+        scope.owner_operator.add(OperatorOperation(binding,OperatorCapability(b"v"*32,now+timedelta(minutes=2)),now))
+        return RuntimeTrustInventory(guard.installation_uid,guard.owner_uid,guard.database,1,
+            restore or operation,restore,operation,now,scope.runtime_trust.entries(),())
+
+    def test_recovery_without_restore_rejects_partial_inventory_then_retires_all_prior_authority(self):
+        secret = b"a"*32
+        self.settle(self.sign(self.issue(uuid4(),secret),secret))
+        self.issue(uuid4(),b"b"*32)
+        op = uuid4()
+        with self.test_runtime.open() as scope, scope.transactions.transaction():
+            inventory = self._inventory(scope,op)
+        encoded = inventory_bytes(inventory)
+        checked,digest = parse_inventory(encoded)
+        self.assertEqual(checked,inventory)
+        self.assertNotIn(base64.b64encode(self.der),encoded)
+        from src.backend.domain.errors.owner_security import OwnerRecoveryRequiredError
+        with self.test_runtime.open() as scope, self.assertRaises(OwnerRecoveryRequiredError):
+            with scope.transactions.transaction():
+                scope.owner_security.read_for_transition()
+                scope.registry.serialize()
+                scope.runtime_trust.reconcile(replace(inventory,entries=inventory.entries[:-1]),
+                    epoch=2,operation_uid=op,digest=digest,now=scope.owner_sessions.now())
+        with self.test_runtime.open() as scope, scope.transactions.transaction():
+            scope.owner_security.read_for_transition()
+            scope.registry.serialize()
+            now = scope.owner_sessions.now()
+            result = scope.runtime_trust.reconcile(checked,epoch=2,operation_uid=op,digest=digest,now=now)
+            self.assertEqual(result.missing_records,0)
+            self.assertEqual(scope.runtime_trust.receipt(op),result)
+            self.assertEqual(scope.runtime_trust.cutoff(2),now)
+            self.assertEqual(scope.runtime_enrollment.certificate_generation_cutoff(2),now)
+            self.assertTrue(scope.runtime_enrollment.fingerprint_retired("machine_public_key","c"*64))
+        with self.connection() as db:
+            self.assertEqual(db.scalar(text("SELECT status FROM agent_runtimes")),"suspended")
+            self.assertEqual(db.scalar(text("SELECT fence_counter FROM agent_runtimes")),2)
+            self.assertEqual(db.scalar(text("SELECT close_reason FROM runtime_machine_associations")),"recovery")
+            self.assertEqual(db.scalar(text("SELECT termination_reason FROM runtime_sessions")),"owner_epoch_recovery")
+            self.assertEqual(db.scalar(text("SELECT state FROM runtime_authentication_keys")),"revoked")
+            self.assertEqual(db.scalar(text("SELECT state FROM machine_certificates")),"revoked")
+            self.assertEqual(db.scalar(text("SELECT count(*) FROM runtime_credential_retirements")),4)
+            self.assertEqual(db.scalar(text("SELECT count(*) FROM runtime_authentication_operations WHERE outcome='revoked'")),1)
+            self.assertEqual(db.scalar(text("SELECT mode FROM installation_security")),"recovery_pending")
+
+    def test_restore_reconciliation_preserves_missing_public_denies_and_terminal_lifecycle(self):
+        op, original = uuid4(), uuid4()
+        with self.test_runtime.open() as scope, scope.transactions.transaction():
+            backup = self._inventory(scope,op,original)
+        agent = next(v for v in backup.entries if v.kind is TrustKind.AGENT)
+        absent = TrustEntry(TrustKind.RETIRED_KEY,uuid4(),"revoked","f"*64,1)
+        current = replace(backup,entries=tuple(replace(v,state="retired") if v==agent else v
+            for v in backup.entries)+(absent,),allowlist=("e"*64,))
+        checked,digest = parse_inventory(inventory_bytes(current))
+        with self.test_runtime.open() as scope, scope.transactions.transaction():
+            scope.owner_security.read_for_transition()
+            scope.registry.serialize()
+            result = scope.runtime_trust.reconcile(checked,epoch=2,operation_uid=op,digest=digest,
+                                                   now=scope.owner_sessions.now())
+            self.assertEqual(result.missing_records,1)
+            self.assertTrue(scope.runtime_enrollment.fingerprint_retired("runtime_key","f"*64))
+            self.assertTrue(scope.runtime_enrollment.fingerprint_retired("machine_certificate","e"*64))
+        with self.connection() as db:
+            self.assertEqual(db.scalar(text("SELECT status FROM agents")),"retired")
+            self.assertEqual(db.scalar(text("SELECT count(*) FROM runtime_authentication_keys")),1)
+            self.assertEqual(db.scalar(text("SELECT count(*) FROM runtime_credential_retirements")),6)
+            self.assertEqual(db.scalar(text("SELECT source_operation_uid FROM runtime_recovery_receipts")),original)

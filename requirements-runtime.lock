@@ -10,6 +10,8 @@ click==8.5.1
 cryptography==50.0.2
 fastapi==0.165.0
 h11==0.16.0
+http-message-signatures==3.0.0
+http-sf==1.5.0
 idna==3.20
 mako==1.4.3
 markupsafe==3.0.4

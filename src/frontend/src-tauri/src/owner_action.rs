@@ -1,4 +1,5 @@
 /*! Typed frontend operations and exact-byte administrative commitments. */
+use super::runtime_owner_action::{EnrollmentTarget, RuntimeAction};
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use reqwest::Method;
 use serde::Deserialize;
@@ -13,6 +14,9 @@ pub(super) enum Action {
     Configuration,
     Registry {
         request: RegistryAction,
+    },
+    Runtime {
+        request: RuntimeAction,
     },
     ListProjects,
     GetProject {
@@ -59,6 +63,18 @@ pub(super) enum Action {
 
 pub(super) enum Confirmation {
     Registry(RegistryConfirmation),
+    RuntimeEnrollment {
+        target: EnrollmentTarget,
+        transition: bool,
+        details: Vec<String>,
+    },
+    RuntimeReplacement {
+        uid: String,
+    },
+    RuntimeChange {
+        label: &'static str,
+        details: Vec<String>,
+    },
     StartAuthorization,
     SaveAccount {
         attempt: String,
@@ -84,6 +100,7 @@ impl Action {
     pub fn into_request(self) -> Result<Request, InvalidAction> {
         match self {
             Self::Registry { request } => request.request(),
+            Self::Runtime { request } => request.request(),
             Self::Configuration => Ok(Request::get("/api/github/configuration".into())),
             Self::ListProjects => Ok(Request::get("/api/projects".into())),
             Self::GetProject { uid } => Ok(Request::get(format!("/api/projects/{}", uuid(&uid)?))),
@@ -162,7 +179,7 @@ impl Action {
 }
 
 impl Request {
-    fn get(path: String) -> Self {
+    pub(super) fn get(path: String) -> Self {
         Self {
             method: Method::GET,
             path,
@@ -175,13 +192,22 @@ impl Request {
         Self::post(path, json!({}), None)
     }
 
-    fn post(
+    pub(super) fn post(
         path: String,
         body: Value,
         confirmation: Option<Confirmation>,
     ) -> Result<Self, InvalidAction> {
         let bytes = serde_json::to_vec(&body).map_err(|_| InvalidAction)?;
-        if bytes.len() > 4096 {
+        let limit = if path
+            .strip_prefix("/api/machines/")
+            .and_then(|v| v.strip_suffix("/certificates"))
+            .is_some_and(|id| super::runtime_owner_action::uid(id).is_ok())
+        {
+            32768
+        } else {
+            4096
+        };
+        if bytes.len() > limit {
             return Err(InvalidAction);
         }
         Ok(Self {

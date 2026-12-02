@@ -54,3 +54,4 @@ class OperatorReceipt:
     binding: OperatorBinding
     recovery_code_uid: UUID
     committed_at: datetime
+    runtime_inventory_digest: str | None = None

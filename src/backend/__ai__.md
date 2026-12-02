@@ -62,6 +62,30 @@ the same adapter, with test-owned fakes and actual disposable TLS vault tests.
   ProjectRole and permission definitions stay domain-only. Registry reads and all
   explicit Owner mutations follow the [Registry contract](../../docs/development/agent-registry-pass2.md).
   Authorization values are backend-only; protected fields stay redacted.
+  The [Pass 3 lifecycle rules](../../docs/development/agent-registry-pass3-design.md#7-rotation-migration-and-lifecycle)
+  extend that contract: eligible retained keys allow explicit Runtime
+  reactivation, but terminated Sessions never resume. Closing an enrolled
+  association retires its key; ordinary reassignment may not move an
+  enrolled Runtime. Application certificate revocation is not network revocation.
+  Key transitions share one-use enrollment: proof pins the source observation and
+  destination leaf without opening a second interval. Fresh Owner activation
+  preserves a rotation interval or closes and replaces it during migration; it
+  revokes prior authority and never creates a Session. The transition receipt
+  remains readable to reconcile an uncertain activation. Native Owner metadata
+  reads the exact current lease binding and bounded 128-row recent histories
+  without selecting secret/verifier fields or renewing Owner idle time.
+  Application revocation and an Owner-reported external fresh TLS rejection are
+  preserved separately; Lighthouse does not reload Caddy.
+  [Protected recovery](../../docs/development/agent-registry-pass3-design.md#9-restoration-and-current-revocation-information)
+  uses a bounded public inventory, independent of database/credential backups.
+  Reconciliation retires prior Runtime authority, retains deny fingerprints and
+  records the exact inventory digest without fabricating missing history. The
+  private Windows operator observes the approved public leaf directory identified
+  by its explicit Windows `LIGHTHOUSE_ALLOWED_CLIENTS_DIRECTORY` binding to the
+  same Caddy allowlist, without changing or reloading Caddy. Missing protected
+  capture holds recovery closed; the original digest is checked before ready.
+  New Machine leaves must follow the recorded cutoff and cannot reuse prior
+  public key or issuer/serial identities.
 - `ProjectService(repository, transactions)`: create with model or full keyword
   fields through one canonical path; get/list; immutable descriptive update; delete.
 - `RepoAccountService(repository, transactions)`: create/get/list owner metadata.

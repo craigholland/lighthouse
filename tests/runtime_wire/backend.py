@@ -1,0 +1,218 @@
+"""Control only named synthetic PostgreSQL fixtures and withhold two committed replies."""
+
+import json
+import os
+from pathlib import Path
+import re
+import sys
+from types import SimpleNamespace
+from uuid import UUID, uuid4
+
+from sqlalchemy import text
+from sqlalchemy.engine import make_url
+
+from src.backend.infrastructure.adapters.machine_leaf import MachineLeafVerifier
+from src.backend.infrastructure.adapters.owner_control import ProtectedOwnerControlFile
+from src.backend.infrastructure.configuration import RuntimeSettings
+from src.backend.infrastructure.database.sqlalchemy.session import Database
+from src.backend.services.api import runtime_startup
+from src.backend.services.models.runtime_enrollment import EnrollmentTargetInput
+from src.backend.services.models.runtime_sessions import SessionProposalView
+from src.backend.services.runtime_enrollment import RuntimeEnrollment
+from src.backend.services.runtime_sessions import RuntimeSessions
+
+TAG = os.environ["FIXTURE_TAG"]
+ROOT = Path("/state")
+
+
+def database():
+    """Refuse to treat arbitrary configuration or an existing stack as a fixture."""
+    settings = RuntimeSettings.from_environment()
+    url = make_url(settings.database_url)
+    if (not re.fullmatch(r"lhwire-[a-f0-9]{12}", TAG)
+            or url.host != "fixture-pg" or url.database != "lighthousedb"
+            or url.username != "lighthouse_runtime" or not url.password.startswith(TAG)):
+        raise ValueError("Not a disposable Runtime wire database")
+    return Database(url)
+
+
+def fixture_input():
+    """Read a bounded synthetic command without echoing its body."""
+    raw = sys.stdin.buffer.read(32769)
+    if len(raw) > 32768:
+        raise ValueError("Fixture command too large")
+    return json.loads(raw)
+
+
+class SyntheticFence:
+    """Exercise real protected service transactions without an OS Owner ceremony."""
+
+    def __init__(self, context, session_uid=None, grant_uid=None):
+        self.context = context
+        self.receipt = SimpleNamespace(
+            operation=SimpleNamespace(uid=uuid4()),
+            principal=SimpleNamespace(session_uid=session_uid), grant_uid=grant_uid,
+        )
+
+    def prepare_final(self):
+        return self.context
+
+    def require_final(self, context):
+        assert self.context == context
+
+    def record_success(self, _uid):
+        pass
+
+    def record_failure(self, _cause):
+        pass
+
+
+def enrollment(scope, control):
+    """Wire the same per-transaction capabilities as the native Owner surface."""
+    return RuntimeEnrollment(scope.runtime_enrollment, scope.runtime_sessions, scope.registry,
+                             scope.owner_security, control, scope.owner_audit, scope.transactions)
+
+
+def seed(db):
+    """Create two identifiable pending fixture Runtimes with real certificate registration."""
+    admin = Database(db.engine.url.set(username="postgres"))
+    try:
+        owner, installation = uuid4(), uuid4()
+        with admin.engine.begin() as conn:
+            conn.execute(text("INSERT INTO owners(uid) VALUES (:owner)"), {"owner": owner})
+            conn.execute(text("INSERT INTO installation_security(uid,owner_uid,authority_epoch,mode) "
+                              "VALUES (:installation,:owner,1,'ready')"), {"installation": installation, "owner": owner})
+        with db.open() as scope, scope.transactions.transaction(read_only=True):
+            identity = scope.owner_security.current_database()
+        control_path = ROOT / "control.json"
+        control_path.write_text(json.dumps({
+            "version": 1, "installation_uid": str(installation), "owner_uid": str(owner),
+            "authority_epoch": 1, "initialized": True, "recovery_code_uid": str(uuid4()),
+            "recovery_code_verifier": "a" * 64, "pending_operation_uid": None, "pending_authority_epoch": None,
+            "database": {"system_identifier": identity.system_identifier, "database_oid": identity.database_oid},
+            "mode": "ready",
+        }), encoding="utf-8")
+        control = ProtectedOwnerControlFile(control_path)
+        verifier = MachineLeafVerifier(Path("/trust/machine-ca.pem").read_bytes())
+        results = {}
+        for platform, path in (("windows", "machine"), ("linux", "linux")):
+            ids = dict(agent=uuid4(), runtime_uid=uuid4(), machine_uid=uuid4(), association_uid=uuid4())
+            with admin.engine.begin() as conn:
+                for statement in (
+                    "INSERT INTO agents(uid,name,description,status) VALUES (:agent,:name,'','active')",
+                    "INSERT INTO agent_runtimes(uid,agent_uid,name,description,status) "
+                    "VALUES (:runtime_uid,:agent,:name,'','pending_enrollment')",
+                    "INSERT INTO machines(uid,name,description,status,operating_system,registered_at) "
+                    "VALUES (:machine_uid,:name,'','active',:name,clock_timestamp())",
+                    "INSERT INTO runtime_machine_associations(uid,runtime_uid,machine_uid,started_at) "
+                    "VALUES (:association_uid,:runtime_uid,:machine_uid,clock_timestamp())",
+                ):
+                    conn.execute(text(statement), dict(ids, name=platform))
+            with db.open() as scope:
+                with scope.transactions.transaction(read_only=True):
+                    now = scope.runtime_sessions.now()
+                public_leaf = Path(f"/trust/{path}.pem").read_bytes()
+                cert = enrollment(scope, control).register(
+                    ids["machine_uid"], verifier.verify(public_leaf, now=now), SyntheticFence(control.read_ready()),
+                )
+            results[platform] = {**{k: str(ids[k]) for k in ("runtime_uid", "machine_uid", "association_uid")},
+                                 "machine_certificate_uid": str(cert.uid), "fingerprint": cert.fingerprint,
+                                 "authority_epoch": 1, "audience": f"urn:lighthouse:installation:{installation}:runtime:v1"}
+        return results
+    finally:
+        admin.dispose()
+
+
+def grant(db, operation, proposal, control):
+    """Seed exactly one disposable Owner Session/grant and exercise real proposal approval."""
+    admin = Database(db.engine.url.set(username="postgres"))
+    try:
+        uid, grant_uid, command = uuid4(), uuid4(), uuid4()
+        params = dict(uid=uid, grant=grant_uid, command=command, owner=control.read_ready().owner_uid,
+                      verifier=uid.bytes + command.bytes)
+        with admin.engine.begin() as conn:
+            conn.execute(text("UPDATE owner_sessions SET revoked_at=clock_timestamp() WHERE revoked_at IS NULL"))
+            conn.execute(text("INSERT INTO owner_sessions(uid,owner_uid,authority_epoch,verifier,created_at,last_activity_at) "
+                              "VALUES (:uid,:owner,1,:verifier,statement_timestamp(),statement_timestamp())"), params)
+            conn.execute(text("""INSERT INTO owner_grants(uid,operation_uid,session_uid,epoch,method,path,
+                body_digest,challenge,issued_at,expires_at,attempted_at,verified_at,claimed_at,outcome)
+                VALUES (:grant,:command,:uid,1,'POST','/synthetic',:verifier,:verifier,statement_timestamp(),
+                statement_timestamp()+interval '2 minutes',statement_timestamp(),statement_timestamp(),
+                statement_timestamp(),'succeeded')"""), params)
+        with db.open() as scope:
+            service = RuntimeSessions(scope.runtime_sessions, scope.registry, scope.owner_security, control,
+                                      scope.owner_sessions, scope.owner_audit, scope.transactions)
+            service.approve(UUID(operation), SessionProposalView.model_validate(proposal),
+                            SyntheticFence(control.read_ready(), uid, grant_uid))
+        return {"approved": True}
+    finally:
+        admin.dispose()
+
+
+def execute(db, action):
+    """Run one guarded test-only Owner action or observe the original durable result."""
+    control = ProtectedOwnerControlFile(ROOT / "control.json")
+    data = fixture_input()
+    if action == "authorize":
+        target = EnrollmentTargetInput.model_validate(data)
+        with db.open() as scope:
+            signer = SyntheticFence(control.read_ready())
+            workflow = enrollment(scope, control)
+            workflow.activate(target.machine_certificate_uid, signer)
+            return workflow.issue(target, signer).model_dump(mode="json")
+    if action == "approve":
+        return grant(db, data["operation"], data["proposal"], control)
+    if action == "observe":
+        with db.open() as scope, scope.transactions.transaction(read_only=True):
+            operation = scope.runtime_sessions.operation(UUID(data["operation"]), lock=False)
+            assert operation.outcome == "committed"
+            session = scope.runtime_sessions.result_session(operation.result_session_uid, lock=False)
+            return {"uid": str(session.uid), "counter": session.fence.counter,
+                    "lease_expires_at": session.lease_expires_at.isoformat(), "outcome": operation.outcome}
+    raise ValueError("Unexpected fixture action")
+
+
+def fault_wrapper(original):
+    """Discard a committed create/replace response after sending its HTTP header."""
+
+    def build(*args, **kwargs):
+        application = original(*args, **kwargs)
+
+        async def withhold(scope, receive, send):
+            drop = False
+
+            async def forward(message):
+                nonlocal drop
+                if message["type"] == "http.response.start":
+                    drop = (scope.get("path") == "/runtime/v1/sessions" and message["status"] == 200)
+                elif drop:
+                    print("Fixture withheld committed Session result", flush=True)
+                    raise ConnectionAbortedError("synthetic response loss")
+                await send(message)
+
+            await application(scope, receive, forward)
+
+        return withhold
+
+    return build
+
+
+def main():
+    """Validate fixture bindings, then run only the selected disposable action."""
+    selected, = sys.argv[1:]
+    db = database()
+    try:
+        if selected == "serve":
+            import runpy
+            runtime_startup.create_runtime_app = fault_wrapper(runtime_startup.create_runtime_app)
+            sys.argv[:] = ["lighthouse", "--runtime-pair"]
+            runpy.run_module("src.backend.services.api", run_name="__main__")
+            return
+        result = seed(db) if selected == "seed" else execute(db, selected)
+        print(json.dumps(result), flush=True)
+    finally:
+        db.dispose()
+
+
+if __name__ == "__main__":
+    main()

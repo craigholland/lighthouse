@@ -18,6 +18,7 @@ from src.backend.domain.errors.owner_security import (
 from src.backend.domain.owner_audit import AuditEventKind, AuditTarget
 from src.backend.services.api.owner_api import write_arguments
 from src.backend.services.api.registry_routes import registry_write
+from src.backend.services.api.runtime_owner_routes import owner_body_limit, runtime_owner_write
 from fastapi.exceptions import RequestValidationError
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.responses import JSONResponse
@@ -39,7 +40,7 @@ def _protected_path(path: str, method: str) -> bool:
     """Identify workflow routes requiring local-session security, separately from metadata GETs."""
     return (path.startswith("/api/github/")
             or path.startswith("/api/repo-accounts/") and path.endswith(("/authorization/check", "/repositories"))
-            or method == "POST" and (path == "/api/projects" or registry_write(path)))
+            or method == "POST" and (path == "/api/projects" or registry_write(path) or runtime_owner_write(path)))
 
 
 class GithubRequestBoundary:
@@ -47,7 +48,7 @@ class GithubRequestBoundary:
 
     Exact allowed Origin is required for mutations. Protected GETs may instead use
     browser-controlled same-origin fetch metadata; bootstrap alone omits CSRF.
-    The boundary buffers at most 4096 body bytes before inner parsing, requires JSON
+    The boundary buffers route-bounded body bytes before inner parsing, requires JSON
     for POST and preserves no-store/nosniff response headers. It does not authenticate
     agent identity, authorize project roles or replace the host/CORS layers.
     """
@@ -103,8 +104,9 @@ class GithubRequestBoundary:
             return await reject(403, "Lighthouse session validation failed. Reload configuration.")
         if scope["method"] == "POST" and values.get(b"content-type", "").split(";", 1)[0].strip().lower() != "application/json":
             return await reject(415, "Use a JSON request.")
+        maximum = owner_body_limit(scope["path"]) if scope["method"] == "POST" else 4096
         length = values.get(b"content-length")
-        if length is not None and (len(length) > 9 or not length.isdecimal() or int(length) > 4096):
+        if length is not None and (len(length) > 9 or not length.isdecimal() or int(length) > maximum):
             return await reject(413, "Request is too large.")
         body = bytearray()
         while True:
@@ -112,7 +114,7 @@ class GithubRequestBoundary:
             if message["type"] == "http.disconnect":
                 return
             chunk = message.get("body", b"")
-            if len(body) + len(chunk) > 4096:
+            if len(body) + len(chunk) > maximum:
                 return await reject(413, "Request is too large.")
             body.extend(chunk)
             if not message.get("more_body", False):

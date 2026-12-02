@@ -9,6 +9,9 @@ mod operator_client;
 #[path = "../operator_host.rs"]
 mod operator_host;
 #[cfg(windows)]
+#[path = "../operator_inventory.rs"]
+mod operator_inventory;
+#[cfg(windows)]
 #[path = "../operator_webauthn.rs"]
 mod operator_webauthn;
 #[cfg(windows)]

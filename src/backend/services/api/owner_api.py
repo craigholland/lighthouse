@@ -19,10 +19,14 @@ from src.backend.domain.errors.persistence import PersistenceError
 from src.backend.domain.owner_audit import AuditEventKind, AuditTarget
 from src.backend.domain.owner_grant import OwnerOperation
 from src.backend.domain.owner_operator import OperatorReceipt
+from src.backend.infrastructure.adapters.runtime_trust_inventory import ProtectedRuntimeTrustFile
+from src.backend.services.runtime_trust_recovery import RuntimeTrustRecovery
+from src.backend.services.models.runtime_trust_inventory import inventory_bytes
 from src.backend.domain.owner_security import ReadyOwnerControl, SecurityMode
 from src.backend.infrastructure.adapters.owner_control import ProtectedOwnerControlFile
 from src.backend.infrastructure.adapters.owner_webauthn import OwnerWebAuthn
 from src.backend.services.api.registry_routes import registry_write
+from src.backend.services.api.runtime_owner_routes import owner_body_limit, runtime_owner_write
 from src.backend.services.owner_admission import require_ready_installation
 from src.backend.services.owner_enrollment import OwnerEnrollment
 from src.backend.services.owner_fresh_verification import OwnerFreshVerification
@@ -38,6 +42,7 @@ _OPERATOR = {
     "/api/owner/operator/finish": ("finish", {"operation_uid", "credential", "recovery_code_uid"}),
     "/api/owner/operator/restore-prepare": ("restore_prepare", {"operation_uid"}),
     "/api/owner/operator/restore-status": ("restore_status", {"operation_uid"}),
+    "/api/owner/operator/runtime-trust-inventory": ("runtime_trust", {"operation_uid","source"}),
     "/api/owner/operator/abandon": ("abandon", {"operation_uid"}),
     "/api/owner/operator/receipt": ("receipt", {"operation_uid"}),
 }
@@ -139,7 +144,8 @@ def _operator_receipt(receipt: OperatorReceipt) -> dict:
             "mode": binding.mode.value, "prior_epoch": binding.prior_epoch, "next_epoch": binding.next_epoch,
             "database": {"system_identifier": str(binding.database.system_identifier),
                          "database_oid": binding.database.database_oid},
-            "recovery_code_uid": str(receipt.recovery_code_uid), "committed_at": receipt.committed_at.isoformat()}
+            "recovery_code_uid": str(receipt.recovery_code_uid), "committed_at": receipt.committed_at.isoformat(),
+            **({"runtime_inventory_digest":receipt.runtime_inventory_digest} if receipt.runtime_inventory_digest else {})}
 
 
 def _operation(data: dict) -> OwnerOperation:
@@ -153,7 +159,7 @@ def _operation(data: dict) -> OwnerOperation:
 
 def is_fenced_write(path: str) -> bool:
     """Admit only the individually integrated administrative write routes."""
-    return registry_write(path) or path in {"/api/projects", "/api/github/authorizations"} or re.fullmatch(
+    return registry_write(path) or runtime_owner_write(path) or path in {"/api/projects", "/api/github/authorizations"} or re.fullmatch(
         r"/api/github/authorizations/[^/]{1,128}/registration", path,
     ) is not None
 
@@ -182,7 +188,7 @@ async def write_arguments(request: Request) -> tuple[str, OwnerOperation]:
     ):
         raise OwnerAuthorizationError()
     body = await request.body()
-    if len(body) > 4096:
+    if len(body) > owner_body_limit(path):
         raise OwnerAuthorizationError()
     return _bearer(request), OwnerOperation.from_request(uid, request.method, path, body)
 
@@ -195,6 +201,8 @@ class OwnerApi:
         self._database = database
         self._control = ProtectedOwnerControlFile(control_path)
         self._restore_intent = ProtectedOwnerControlFile(control_path.with_name("restore-intent.json"))
+        self._runtime_restore = ProtectedRuntimeTrustFile(control_path.with_name("runtime-trust-restore.json"))
+        self._runtime_recovery = ProtectedRuntimeTrustFile(control_path.with_name("runtime-trust-recovery.json"))
         self._verifier = OwnerWebAuthn()
 
     def invoke_operator(self, action: str, proof: bytes, arguments: dict) -> dict:
@@ -211,6 +219,20 @@ class OwnerApi:
                 raise OwnerAuthorizationError()
             credential = json.dumps(arguments["credential"], separators=(",", ":")).encode()
         with self._database.open() as scope:
+            if action == "runtime_trust":
+                if arguments["source"] == "restore":
+                    inventory = OwnerRestoreFence(
+                        self._control,self._restore_intent,scope.owner_security,scope.owner_sessions,
+                        scope.owner_audit,scope.transactions,
+                    ).trust_inventory(uid,proof,trust=scope.runtime_trust,registry=scope.registry)
+                elif arguments["source"] == "recovery":
+                    inventory = OwnerOperator(
+                        self._control,scope.owner_security,scope.owner_operator,scope.owner_sessions,
+                        scope.owner_audit,scope.transactions,
+                    ).trust_inventory(uid,proof,trust=scope.runtime_trust,registry=scope.registry)
+                else:
+                    raise OwnerAuthorizationError()
+                return json.loads(inventory_bytes(inventory))
             if action in {"restore_prepare", "restore_status"}:
                 fence = OwnerRestoreFence(
                     self._control, self._restore_intent, scope.owner_security,
@@ -235,6 +257,8 @@ class OwnerApi:
             service = OwnerEnrollment(
                 self._control, scope.owner_security, scope.owner_operator, scope.owner_sessions,
                 scope.owner_audit, scope.transactions, scope.owner_ceremonies, self._verifier,
+                runtime_recovery=RuntimeTrustRecovery(scope.runtime_trust,scope.registry,
+                                                       self._runtime_recovery,self._runtime_restore),
             )
             if action == "begin":
                 return {"options": json.loads(service.begin(uid, proof, mode=mode))}

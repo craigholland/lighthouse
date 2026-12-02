@@ -11,6 +11,9 @@ from src.backend.domain.owner_audit import (
     AuditActor, AuditEntry, AuditEventKind, AuditOutcome, AuditReason, AuditTarget,
 )
 from src.backend.domain.owner_security import InstallationSecurity, ProtectedOwnerState, SecurityMode
+from src.backend.domain.runtime_trust_inventory import RuntimeTrustInventory
+from src.backend.services.contracts.registry_repository import RegistryRepository
+from src.backend.services.contracts.runtime_trust_store import RuntimeTrustStore
 from src.backend.services.contracts.owner_audit_repository import OwnerAuditStore
 from src.backend.services.contracts.owner_operator import OperatorControlReader
 from src.backend.services.contracts.owner_security_repository import OwnerSecurityStore
@@ -65,6 +68,25 @@ class OwnerRestoreFence:
                 raise OwnerHeldOperationError()
             return guard
 
+    def trust_inventory(self, uid: UUID, proof: bytes, *, trust: RuntimeTrustStore,
+                        registry: RegistryRepository) -> RuntimeTrustInventory:
+        """Capture only the exact fenced database after the committed restore latch."""
+        current,intent = self._authorize(uid,proof)
+        if current.mode is not SecurityMode.RECOVERY_REQUIRED or current.restore_intent_uid != uid:
+            raise OwnerHeldOperationError()
+        with self._transactions.transaction():
+            guard = self._matched_guard(current,lock=True)
+            if guard.mode is not SecurityMode.RECOVERY_REQUIRED or not self._audit.has_restore_latch(
+                uid,guard.installation_uid,
+            ):
+                raise OwnerHeldOperationError()
+            registry.serialize()
+            now = self._clock.now()
+            require_operator_binding(intent,uid,proof,mode=SecurityMode.RECOVERY_PENDING,
+                                     database=guard.database,now=now)
+            return RuntimeTrustInventory(guard.installation_uid,guard.owner_uid,guard.database,
+                                         guard.authority_epoch,uid,uid,None,now,trust.entries(),())
+
     def _authorize(self, uid: UUID, proof: bytes) -> tuple[ProtectedOwnerState, ProtectedOwnerState]:
         """Read both bounded records before taking any database transaction."""
         current = self._control.read_protected()
@@ -73,6 +95,7 @@ class OwnerRestoreFence:
         if (
             current.mode not in {SecurityMode.READY, SecurityMode.RECOVERY_REQUIRED}
             or intent.mode is not SecurityMode.RECOVERY_PENDING or intent.pending_operation_uid != uid
+            or current.restore_intent_uid not in (None,uid) or intent.restore_intent_uid is not None
             or cap is None or len(proof) != 32 or not compare_digest(sha256(proof).digest(), cap.verifier)
             or intent.database != current.database or intent.owner_uid != current.owner_uid
             or intent.installation_uid != current.installation_uid or intent.authority_epoch != current.authority_epoch
