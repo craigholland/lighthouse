@@ -68,7 +68,7 @@ GitHub/account/Project workflow and PostgreSQL operator/verification steps.
   the provider-independent boundary for the Pass 3 harness and future Pass 4 adapters.
   See [Pass 3 disposable verification](agent-registry-pass3-verification.md) for
   proof of the paired listener and exact Caddy path, with acceptance limits.
-  Pass 4 is design preparation only: [investigation](agent-registry-pass4-investigation.md),
+  Pass 4 G1 is in implementation: [investigation](agent-registry-pass4-investigation.md),
   [consolidated design](agent-registry-pass4-design.md) and
   [gated handoff](agent-registry-pass4-handoff.md). All nine Owner decisions are
   approved: D1–D5, autonomous Connector and A1/B1/C1. Specification v2.5 preserves
@@ -76,17 +76,19 @@ GitHub/account/Project workflow and PostgreSQL operator/verification steps.
   internal heartbeat independent of the desktop. Approved idempotency/UUIDv5/cache,
   honest Unknown actual Codex generation and accepted shared-certificate availability
   risk are settled architecture, not pending policy. Final design and nine-slice
-  Dot handoff are prepared; Craig's final review and explicit Issue #75 release
-  remain required. No implementation is authorized.
-  Actual Agent operations/activation retain
-  their own approval gates; no executable behavior is supplied by these documents.
+  Dot handoff are approved. Craig explicitly released G1 in
+  [Issue #75](https://github.com/craigholland/lighthouse/issues/75) against
+  documentation commit `5efcc2191f69f788c45ad8a07d83be0587b2095a`. The linked
+  release supersedes only earlier G1 gate wording; the nine decisions remain
+  binding. See the [G1 evidence and remaining acceptance](agent-registry-pass4-verification.md).
   Approved decisions include dedicated bounded presence budgets/
   sizing, separate Owner ParticipationMode and explicit Busy/specification
   clarification, method-specific verification applicability, neutral contracts
   with Windows-first custody, and distinct declaration/evidence/Owner attestation.
   Linux production Connector support is deferred beyond Pass 4 and Lighthouse 1.0;
-  backend Linux/wire tests stay. Implementation/G1/G2/G3 remain **CLOSED**;
-  documentation does not release them by implication.
+  backend Linux/wire tests stay. G2 (actual Agent operation) and G3 (production
+  activation) remain **CLOSED**. Interactive Owner/Hello/UAC approval gates
+  are unchanged.
 
 ## Known Gaps / Future-State Notes
 

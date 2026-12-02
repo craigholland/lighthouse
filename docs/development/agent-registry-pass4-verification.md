@@ -140,3 +140,9 @@ execution until the exact replacement is confirmed. These are app-client state
 tests, not actual Wire + Windows journal lifecycle acceptance. Bound Sessions
 hold until the matching signed backend extension exists. Enrollment and
 assembled Runtime custody/recovery remain pending.
+
+Complete backend regression through implementation source
+`04aa95415ce099756abffceee079863f958de747`: 366 discovered, 356 passed,
+ten skips (nine separate external OpenBao cases and one Windows-only helper
+case). The Windows-specific execution was run separately and passed above.
+Fixture PostgreSQL 17.12 container and internal network were verified absent.
