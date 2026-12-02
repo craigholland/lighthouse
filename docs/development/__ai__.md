@@ -54,8 +54,10 @@ GitHub/account/Project workflow and PostgreSQL operator/verification steps.
 - [Pass 4 evidence](caddy-pass4-verification.md): isolated, physical-client and permanent-deployment results and limits.
 - Agent Registry planning: [five-pass roadmap](agent-registry-roadmap.md),
   [Pass 1 design](agent-registry-pass1-design.md), [Owner handoff](agent-registry-pass1-handoff.md)
-  and [preflight record](agent-registry-pass1-preflight.md). Pass 1 implementation
-  is authorized; these documents do not claim implemented Owner authentication.
+  and [preflight record](agent-registry-pass1-preflight.md). Pass 1 is merged with
+  recorded review/acceptance limits. The [Pass 2 Owner handoff](agent-registry-pass2-handoff.md)
+  and [Lead investigation](agent-registry-pass2-investigation.md) define the scope.
+  See the [Pass 2 Registry contract](agent-registry-pass2.md) for implemented behavior and verification limits.
 
 ## Known Gaps / Future-State Notes
 

@@ -28,6 +28,7 @@ from src.backend.infrastructure.adapters.github.github_authorization import Gith
 from src.backend.infrastructure.adapters.github.openbao_credentials import OpenBaoCredentialStore
 from src.backend.services.api.github_api import configure_github
 from src.backend.services.api.project_registration_api import configure_project_registration
+from src.backend.services.api.registry_api import configure_registry
 from src.backend.services.project_registration import ProjectRegistrationService
 from src.backend.services.repository_discovery import RepositoryDiscoveryService
 
@@ -200,4 +201,5 @@ def create_app(database_url: str | None = None, *, settings: RuntimeSettings | N
 
     configure_github(app, database, authorization=authorization, registration=registration, account_authorization=account_authorization, credential_probe=credential_probe)
     configure_project_registration(app, database, discovery=discovery, registration=ProjectRegistrationService(discovery, account_authorization), credential_probe=credential_probe)
+    configure_registry(app, database)
     return app

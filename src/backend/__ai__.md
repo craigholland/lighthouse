@@ -13,8 +13,8 @@ Legacy persistence and platform credential implementations are retired.
 
 ## Purpose
 
-Serve one owner's Workspace metadata and protected GitHub Repo Account / Project
-registration. Preserve immutable identity and associations, exact provider IDs,
+Serve one Owner's Workspace metadata, protected GitHub Repo Account / Project
+registration, and the persistent Agent/Runtime/Machine Registry. Preserve immutable identity and associations, exact provider IDs,
 authorization freshness and safe uncertain-outcome recovery.
 
 ## Architectural Rules
@@ -49,7 +49,7 @@ authorization freshness and safe uncertain-outcome recovery.
 Python >=3.15, Pydantic 2.14.4, FastAPI 0.165.0, Uvicorn 0.55.0,
 SQLAlchemy 2.1.9, Alembic 1.20.1, Psycopg/binary 3.3.9; HTTPX2 2.16.2 for tests.
 Root pyproject/locks own the resolution. requirements-runtime.lock is the exact
-20-package Linux production closure; requirements-dev.lock adds the same approved
+Linux production closure, including the pinned WebAuthn verifier; requirements-dev.lock adds the same approved
 test packages and Windows tzdata, with no independently resolved versions. No manager/build framework is introduced.
 Domain imports none of these libraries. The OpenBao adapter uses standard-library
 verified HTTPS; no new runtime dependency. Native and container composition use
@@ -57,8 +57,11 @@ the same adapter, with test-owned fakes and actual disposable TLS vault tests.
 
 ## Public API / Key Exports
 
-- Native Project, RepoAccount, Agent, ProjectRole and permission definitions remain
-  unchanged. Authorization values are backend-only; protected fields stay redacted.
+- Agent retains its public native import and constructor, with the Registry lifecycle
+  extension. AgentRuntime, Machine, and historical associations are native values.
+  ProjectRole and permission definitions stay domain-only. Registry reads and all
+  explicit Owner mutations follow the [Registry contract](../../docs/development/agent-registry-pass2.md).
+  Authorization values are backend-only; protected fields stay redacted.
 - `ProjectService(repository, transactions)`: create with model or full keyword
   fields through one canonical path; get/list; immutable descriptive update; delete.
 - `RepoAccountService(repository, transactions)`: create/get/list owner metadata.

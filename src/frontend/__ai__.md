@@ -96,7 +96,8 @@ permission expansion.
 - `api/projectRegistration.ts`: protected discovery/Save, exact wire/association
   validation and curated errors. `api/github.ts` keeps device-flow translation
   using the shared session; it is not another CSRF/credential mechanism.
-- `Placeholder`: Agents and Settings overview only; Add Project is functional.
+- `RegistryView`: Agents, nested Runtimes, Machines, and historical associations under Agents.
+- `Placeholder`: Settings overview only; Add Project is functional.
 
 ## File Index
 

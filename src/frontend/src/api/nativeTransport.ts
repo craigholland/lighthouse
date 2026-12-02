@@ -6,6 +6,8 @@ export interface NativeResponse { status: number; body: string; retryAfter: numb
 
 function actionFor(path: string, body?: object): Payload {
   const fields = body as Payload | undefined;
+  const registry = registryAction(path, fields);
+  if (registry) return { kind: 'registry', request: registry };
   if (path === '/github/configuration' && !body) return { kind: 'configuration' };
   if (path === '/projects') {
     if (!body) return { kind: 'list_projects' };
@@ -32,6 +34,36 @@ function actionFor(path: string, body?: object): Payload {
     if (body && flow[2] === '/registration') return { kind: 'save_account', attempt, candidate_id: fields?.candidate_id, label: fields?.label };
   }
   throw 'invalid';
+}
+
+
+// Mirror only the Registry routes represented by native Rust variants.
+function registryAction(path: string, body?: Payload): Payload | null {
+  if (path === '/agents') return body
+    ? { action: 'register_agent', name: body.name, description: body.description }
+    : { action: 'list_agents' };
+  if (path === '/machines') return body
+    ? { action: 'register_machine', name: body.name, description: body.description, operating_system: body.operating_system }
+    : { action: 'list_machines' };
+  const match = /^\/(agents|runtimes|machines)\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:\/(runtimes|machine-associations(?:\/close)?|suspend|reactivate|retire))?$/.exec(path);
+  if (!match) return null;
+  const [, collection, uid, route] = match;
+  const subject = collection === 'agents' ? 'agent' : collection === 'machines' ? 'machine' : 'runtime';
+  if (!route && !body) return { action: 'detail', subject, uid };
+  if (route === 'runtimes' && subject === 'agent') return body
+    ? { action: 'register_runtime', agent_uid: uid, name: body.name, description: body.description }
+    : { action: 'list_runtimes', agent_uid: uid };
+  if (route === 'machine-associations' && subject === 'machine' && !body) return { action: 'machine_history', machine_uid: uid };
+  if (route === 'machine-associations' && subject === 'runtime') return body
+    ? { action: 'associate', runtime_uid: uid, machine_uid: body.machine_uid, expected_uid: body.expected_uid }
+    : { action: 'history', runtime_uid: uid };
+  if (route === 'machine-associations/close' && subject === 'runtime' && body) {
+    return { action: 'close', runtime_uid: uid, expected_uid: body.expected_uid };
+  }
+  if (body && (route === 'suspend' || route === 'reactivate' || route === 'retire')) {
+    return { action: 'transition', subject, uid, transition: route };
+  }
+  return null;
 }
 
 export function packagedDesktop(): boolean {

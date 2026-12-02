@@ -138,7 +138,8 @@ reset a retained volume. Inspect private configuration and obtain direction for 
 
 Migration waits for healthy db and executes `python -m alembic upgrade head` once.
 Alembic alone creates/evolves tables. Revision `20261130_02` grants runtime CRUD on
-the three application tables and SELECT only on alembic_version. Runtime cannot
+the three original application tables and SELECT on alembic_version. Later
+Owner and Registry tables use the narrow grants in their own migrations. Runtime cannot
 create schema objects, truncate tables, alter revision bookkeeping, administer roles
 or read server files. Migration owns application tables and is not a superuser.
 

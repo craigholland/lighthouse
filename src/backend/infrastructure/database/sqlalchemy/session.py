@@ -20,6 +20,7 @@ from src.backend.infrastructure.database.repositories.owner_security_repository 
 from src.backend.infrastructure.database.repositories.owner_session_repository import OwnerSessionRepository
 from src.backend.infrastructure.database.repositories.project_repository import ProjectRepository
 from src.backend.infrastructure.database.repositories.repo_account_repository import RepoAccountRepository
+from src.backend.infrastructure.database.repositories.registry_repository import SqlRegistryRepository
 from src.backend.infrastructure.database.sqlalchemy.engine import build_engine
 from src.backend.infrastructure.database.sqlalchemy.transaction import SessionTransactions
 
@@ -38,6 +39,7 @@ class RepositoryScope:
     owner_ceremonies: OwnerCeremonyRepository
     owner_grants: OwnerGrantRepository
     owner_operator: OwnerOperatorRepository
+    registry: SqlRegistryRepository
 
 
 class Database:
@@ -78,7 +80,7 @@ class Database:
                 AuthorizationBindingRepository(session), OwnerSecurityRepository(session),
                 OwnerAuditRepository(session), OwnerSessionRepository(session),
                 OwnerCeremonyRepository(session), OwnerGrantRepository(session),
-                OwnerOperatorRepository(session),
+                OwnerOperatorRepository(session), SqlRegistryRepository(session),
             )
         finally:
             transactions.close()

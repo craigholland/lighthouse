@@ -1,0 +1,78 @@
+"""Map Registry identity and association history without creating schemas."""
+
+from datetime import datetime
+from uuid import UUID
+
+from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, Text, text
+from sqlalchemy.dialects.postgresql import UUID as PostgreSQLUUID
+from sqlalchemy.orm import Mapped, mapped_column
+
+from src.backend.infrastructure.database.sqlalchemy.base import Base
+
+
+class AgentRecord(Base):
+    """Globally scoped logical identity and independent lifecycle."""
+
+    __tablename__ = "agents"
+    __table_args__ = (CheckConstraint("status IN ('active','suspended','retired')", name="valid_status"),)
+    uid: Mapped[UUID] = mapped_column(PostgreSQLUUID(as_uuid=True), primary_key=True)
+    name: Mapped[str] = mapped_column(Text)
+    description: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(Text)
+
+
+class RuntimeRecord(Base):
+    """Independent execution responsibility with one immutable parent."""
+
+    __tablename__ = "agent_runtimes"
+    __table_args__ = (
+        CheckConstraint("status IN ('pending_enrollment','active','suspended','retired')", name="valid_status"),
+    )
+    uid: Mapped[UUID] = mapped_column(PostgreSQLUUID(as_uuid=True), primary_key=True)
+    agent_uid: Mapped[UUID] = mapped_column(ForeignKey("agents.uid"), index=True)
+    name: Mapped[str] = mapped_column(Text)
+    description: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(Text)
+
+
+class MachineRecord(Base):
+    """Registration metadata with no trust, network, or authenticated identifier."""
+
+    __tablename__ = "machines"
+    __table_args__ = (
+        CheckConstraint("status IN ('active','suspended','retired')", name="valid_status"),
+        CheckConstraint(
+            "(status = 'retired' AND retired_at IS NOT NULL AND retired_at >= registered_at) OR "
+            "(status <> 'retired' AND retired_at IS NULL)",
+            name="valid_retirement",
+        ),
+    )
+    uid: Mapped[UUID] = mapped_column(PostgreSQLUUID(as_uuid=True), primary_key=True)
+    name: Mapped[str] = mapped_column(Text)
+    description: Mapped[str] = mapped_column(Text)
+    operating_system: Mapped[str] = mapped_column(Text)
+    registered_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    retired_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    status: Mapped[str] = mapped_column(Text)
+
+
+class AssociationRecord(Base):
+    """One origin and at most one irreversible closure per historical interval."""
+
+    __tablename__ = "runtime_machine_associations"
+    __table_args__ = (
+        CheckConstraint(
+            "(ended_at IS NULL AND close_reason IS NULL) OR "
+            "(ended_at IS NOT NULL AND ended_at >= started_at AND close_reason IS NOT NULL "
+            "AND close_reason IN ('explicit','reassigned','runtime_retired','machine_retired'))",
+            name="valid_interval",
+        ),
+        Index("uq_registry_one_open_machine_per_runtime", "runtime_uid", unique=True,
+              postgresql_where=text("ended_at IS NULL")),
+    )
+    uid: Mapped[UUID] = mapped_column(PostgreSQLUUID(as_uuid=True), primary_key=True)
+    runtime_uid: Mapped[UUID] = mapped_column(ForeignKey("agent_runtimes.uid"), index=True)
+    machine_uid: Mapped[UUID] = mapped_column(ForeignKey("machines.uid"), index=True)
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    close_reason: Mapped[str | None] = mapped_column(Text)

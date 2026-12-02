@@ -31,6 +31,21 @@ class AuditEventKind(StrEnum):
     PROJECT_SAVE = "project_save"
     REPO_ACCOUNT_SAVE = "repo_account_save"
     GITHUB_AUTHORIZATION = "github_authorization"
+    AGENT_REGISTER = "agent_register"
+    AGENT_SUSPEND = "agent_suspend"
+    AGENT_REACTIVATE = "agent_reactivate"
+    AGENT_RETIRE = "agent_retire"
+    RUNTIME_REGISTER = "runtime_register"
+    RUNTIME_SUSPEND = "runtime_suspend"
+    RUNTIME_REACTIVATE = "runtime_reactivate"
+    RUNTIME_RETIRE = "runtime_retire"
+    MACHINE_REGISTER = "machine_register"
+    MACHINE_SUSPEND = "machine_suspend"
+    MACHINE_REACTIVATE = "machine_reactivate"
+    MACHINE_RETIRE = "machine_retire"
+    ASSOCIATION_CREATE = "association_create"
+    ASSOCIATION_REASSIGN = "association_reassign"
+    ASSOCIATION_CLOSE = "association_close"
 
 
 class AuditTarget(StrEnum):
@@ -44,6 +59,10 @@ class AuditTarget(StrEnum):
     PROJECT = "project"
     REPO_ACCOUNT = "repo_account"
     GITHUB_AUTHORIZATION = "github_authorization"
+    AGENT = "agent"
+    RUNTIME = "runtime"
+    MACHINE = "machine"
+    ASSOCIATION = "runtime_machine_association"
 
 
 class AuditOutcome(StrEnum):

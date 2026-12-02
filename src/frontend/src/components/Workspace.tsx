@@ -4,10 +4,10 @@ import { Icon } from './Icon';
 import { RepoAccountNavigation, type RepoAccountListState } from './RepoAccountNavigation';
 
 export type Section = 'projects' | 'agents' | 'settings';
-export type View = { kind: 'projects' | 'add' | 'agents' | 'settings' | 'repo-account' | 'add-repo-account' } | { kind: 'project' | 'account'; uid: string };
+export type View = { kind: 'projects' | 'add' | 'agents' | 'machines' | 'settings' | 'repo-account' | 'add-repo-account' } | { kind: 'project' | 'account'; uid: string };
 
 export function sectionFor(view: View): Section {
-  if (view.kind === 'agents') return 'agents';
+  if (view.kind === 'agents' || view.kind === 'machines') return 'agents';
   if (view.kind === 'settings' || view.kind === 'repo-account' || view.kind === 'add-repo-account' || view.kind === 'account') return 'settings';
   return 'projects';
 }
@@ -51,7 +51,10 @@ export function Workspace({ projects, loading, failed, view, select, expanded, r
           <Icon name="chevron" className={`accordion-chevron ${expanded === 'agents' ? 'rotate-90' : ''}`} />
         </button>
       </h2>
-      <div id="workspace-agents" className="workspace-panel" role="region" aria-labelledby="agents-heading" hidden={expanded !== 'agents'} />
+      <div id="workspace-agents" className="workspace-panel" role="region" aria-labelledby="agents-heading" hidden={expanded !== 'agents'}>
+        <button className="nav-button" aria-current={view.kind === 'agents' ? 'page' : undefined} onClick={() => select({ kind: 'agents' })}>Agent Registry</button>
+        <button className="nav-button" aria-current={view.kind === 'machines' ? 'page' : undefined} onClick={() => select({ kind: 'machines' })}>Machines</button>
+      </div>
       <h2 className="accordion-heading mt-1">
         <button id="settings-heading" className="nav-button w-full" data-active={active === 'settings'} aria-current={view.kind === 'settings' ? 'page' : undefined} aria-expanded={expanded === 'settings'} aria-controls="workspace-settings" onClick={() => toggleSection('settings')}>
           <Icon name="settings" /><span className="flex-1 text-left">Settings</span>

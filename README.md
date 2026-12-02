@@ -3,8 +3,10 @@
 Lighthouse is an in-development workspace for one human owner's independent AI
 development agents. Its native desktop UI provides a Workspace accordion,
 Projects, Project details and GitHub Repo Account registration. Add Project
-discovers authorized repositories and registers a selected repository. Agents
-remains a placeholder; messaging and automatic handoffs are future work.
+discovers authorized repositories and registers a selected repository. The Owner
+can register Agents, Runtimes, and Machines, manage their lifecycle, and review
+Machine association history. Registry records do not confer Runtime enrollment,
+Machine trust, or connection state. Messaging and handoffs remain future work.
 
 The current stack is React/TypeScript, Tailwind CSS 4, Vite, Tauri 2, FastAPI,
 Python **3.15+** and **PostgreSQL 17**. SQLAlchemy 2.x and Psycopg 3 implement
@@ -53,12 +55,14 @@ In another terminal, from `src/frontend/`:
 
 ```powershell
 npm ci
-npm run tauri -- dev
+npm run build
+npm run tauri -- build --no-bundle
 ```
 
-Tauri starts Vite at `127.0.0.1:1420`; start Python separately. Windows native
-development needs Rust/MSVC Build Tools and WebView2. `npm run dev` serves the
-same UI in a browser. See the [local workflow](docs/development/workspace-ui.md)
+Start Python separately with the approved private TLS/control configuration.
+Owner administration requires the packaged HTTPS Tauri origin and an initialized
+Owner; Vite/browser mode does not provide an administrative fallback. Windows
+native development needs Rust/MSVC Build Tools and WebView2. See the [local workflow](docs/development/workspace-ui.md)
 for ports, CSP, CORS and limitations. Stop both processes when finished.
 
 ## Development boundaries
