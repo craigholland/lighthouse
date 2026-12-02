@@ -21,6 +21,7 @@ from src.backend.infrastructure.database.repositories.owner_session_repository i
 from src.backend.infrastructure.database.repositories.project_repository import ProjectRepository
 from src.backend.infrastructure.database.repositories.repo_account_repository import RepoAccountRepository
 from src.backend.infrastructure.database.repositories.registry_repository import SqlRegistryRepository
+from src.backend.infrastructure.database.repositories.runtime_enrollment import SqlRuntimeEnrollmentStore
 from src.backend.infrastructure.database.repositories.runtime_sessions import SqlRuntimeSessionStore
 from src.backend.infrastructure.database.sqlalchemy.engine import build_engine
 from src.backend.infrastructure.database.sqlalchemy.transaction import SessionTransactions
@@ -42,6 +43,7 @@ class RepositoryScope:
     owner_operator: OwnerOperatorRepository
     registry: SqlRegistryRepository
     runtime_sessions: SqlRuntimeSessionStore
+    runtime_enrollment: SqlRuntimeEnrollmentStore
 
 
 class Database:
@@ -83,6 +85,7 @@ class Database:
                 OwnerAuditRepository(session), OwnerSessionRepository(session),
                 OwnerCeremonyRepository(session), OwnerGrantRepository(session),
                 OwnerOperatorRepository(session), SqlRegistryRepository(session), SqlRuntimeSessionStore(session),
+                SqlRuntimeEnrollmentStore(session),
             )
         finally:
             transactions.close()

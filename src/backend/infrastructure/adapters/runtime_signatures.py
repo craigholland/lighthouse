@@ -128,7 +128,7 @@ def _header_fields(raw: Iterable[tuple[bytes, bytes]]) -> dict[str, str]:
     return fields
 
 
-def _public_key(spki: bytes) -> EllipticCurvePublicKey:
+def load_runtime_public_key(spki: bytes) -> EllipticCurvePublicKey:
     """Accept canonical DER SPKI on P-256 only, never private or remote keys."""
     try:
         value = serialization.load_der_public_key(spki)
@@ -190,7 +190,7 @@ class RuntimeSignatureVerifier:
             if scheme != "Bearer":
                 raise _reject()
             execution = sha256(_token32(value)).digest()
-        public = _public_key(public_spki)
+        public = load_runtime_public_key(public_spki)
         if _FINGERPRINT.fullmatch(key_id):
             if target in SESSION_PATHS or not compare_digest(sha256(public_spki).hexdigest(), key_id):
                 raise _reject()

@@ -70,3 +70,25 @@ TLS OpenBao checks skipped. Two additional focused Machine leaf adapter tests
 passed separately, using real disposable X.509 chain verification. Enrollment,
 Machine certificate lifecycle, assembled deployment and recovery inventory
 work are not established by these checks.
+
+
+## Initial enrollment application increment
+
+Disposable PostgreSQL and the separated Runtime ASGI routes verified a
+registered Machine certificate remains non-authoritative until observed
+and explicitly activated. Two concurrent uploads of one enrollment
+credential produced one candidate and one rejection. Upload did not
+activate the Runtime or create a Session. A fresh candidate-bound proof
+activated exactly that Runtime; proof replay denied, and authenticated
+recovery returned the original public result. Explicit revocation
+invalidated pending proof and kept the Runtime unenrolled.
+
+The isolated Owner API tests used software-signed WebAuthn fixture
+assertions and the real exact-body/CSRF gates. A modified body and
+missing CSRF failed, the once-returned value matched only a stored
+SHA-256 verifier, replay conflicted, and no metadata read returned
+the value. This did not invoke interactive Windows Hello or prove
+native secret presentation, live enrollment or deployed TLS wiring.
+The 321-test Linux backend run passed 312 and skipped nine external
+TLS OpenBao checks. Three later focused real-PG tests passed for
+the final enrollment change set; fixture cleanup was verified.

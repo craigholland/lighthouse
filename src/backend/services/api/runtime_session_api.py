@@ -16,11 +16,17 @@ from src.backend.domain.errors.persistence import PersistenceError
 from src.backend.domain.errors.runtime_proof import RuntimeProofError
 from src.backend.domain.errors.runtime_session import RuntimeSessionConflictError
 from src.backend.domain.runtime_operation import RuntimeOperationOutcome, RuntimeProofPurpose
-from src.backend.infrastructure.adapters.runtime_signatures import PROOF_BODY_LIMIT, RuntimeSignatureVerifier, RuntimeWireRequest
+from src.backend.infrastructure.adapters.runtime_signatures import (
+    PROOF_BODY_LIMIT, RuntimeSignatureVerifier, RuntimeWireRequest, load_runtime_public_key,
+)
 from src.backend.infrastructure.database.sqlalchemy.session import Database, RepositoryScope
 from src.backend.services.contracts.owner_control import OwnerControlReader
+from src.backend.services.models.runtime_enrollment import (
+    CertificateProbe, EnrollmentProofInput, EnrollmentSubmission, SignedEnrollmentInput,
+)
 from src.backend.services.models.runtime_sessions import SessionChallengeInput, SignedSessionInput
 from src.backend.services.runtime_sessions import RuntimeSessions
+from src.backend.services.runtime_enrollment import RuntimeEnrollment
 
 _SESSION_ROUTES = {
     b"/runtime/v1/sessions": frozenset({
@@ -31,6 +37,9 @@ _SESSION_ROUTES = {
     b"/runtime/v1/operations/recover": frozenset({RuntimeProofPurpose.OPERATION_RECOVERY}),
 }
 _CHALLENGE = b"/runtime/v1/challenges"
+_ENROLL = b"/runtime/v1/enrollments"
+_COMPLETE = b"/runtime/v1/enrollments/complete"
+_RECOVER = b"/runtime/v1/operations/recover"
 _FINGERPRINT = re.compile(r"[a-f0-9]{64}")
 _NO_CACHE = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"}
 
@@ -117,7 +126,7 @@ class RuntimeSessionHttp:
         """Admit exact POST paths, then validate bounded bytes in their original form."""
         target = request.scope.get("raw_path")
         if (request.method != "POST" or request.scope.get("query_string")
-                or (target != _CHALLENGE and target not in _SESSION_ROUTES)):
+                or (target not in (_CHALLENGE,_ENROLL,_COMPLETE) and target not in _SESSION_ROUTES)):
             return _error(404,"runtime_route_not_found")
         try:
             headers = tuple(request.scope["headers"])
@@ -131,9 +140,28 @@ class RuntimeSessionHttp:
             body = bytes(chunks)
             parsed = json.loads(body.decode("utf-8"), object_pairs_hook=_unique_members,
                                 parse_constant=self._reject_json_constant)
+            if not isinstance(parsed,dict):
+                return _error(422,"invalid_runtime_request")
+            if target == _CHALLENGE and parsed.get("purpose") == "certificate_probe":
+                if not self._rate.take(certificate):
+                    return _error(429,"runtime_rate_limited")
+                return await run_in_threadpool(self._observe,CertificateProbe.model_validate(parsed),certificate)
+            if target == _CHALLENGE and "fingerprint" in parsed:
+                return await run_in_threadpool(self._enrollment_challenge,EnrollmentProofInput.model_validate(parsed),certificate)
             if target == _CHALLENGE:
                 data = SessionChallengeInput.model_validate(parsed)
                 return await run_in_threadpool(self._challenge, data, certificate)
+            if target == _ENROLL:
+                if not self._rate.take(certificate):
+                    return _error(429,"runtime_rate_limited")
+                return await run_in_threadpool(self._upload,EnrollmentSubmission.model_validate(parsed),certificate)
+            if target == _COMPLETE or (target == _RECOVER and "fingerprint" in parsed):
+                data = SignedEnrollmentInput.model_validate(parsed)
+                if (target == _COMPLETE) != (data.purpose is RuntimeProofPurpose.ENROLLMENT_COMPLETE):
+                    return _error(404,"runtime_route_not_found")
+                if not self._rate.take(certificate):
+                    return _error(429,"runtime_rate_limited")
+                return await run_in_threadpool(self._signed_enrollment,data,RuntimeWireRequest(target,body,headers),certificate)
             data = SignedSessionInput.model_validate(parsed)
             if data.purpose not in _SESSION_ROUTES[target]:
                 return _error(404,"runtime_route_not_found")
@@ -179,3 +207,41 @@ class RuntimeSessionHttp:
         else:
             status = 200
         return JSONResponse(payload,status_code=status,headers=_NO_CACHE)
+
+
+    def _enrollment(self, scope: RepositoryScope) -> RuntimeEnrollment:
+        """Bind initial enrollment to the same Runtime transaction and audit graph."""
+        return RuntimeEnrollment(scope.runtime_enrollment,scope.runtime_sessions,scope.registry,
+                                 scope.owner_security,self._control,scope.owner_audit,scope.transactions)
+
+    def _observe(self, request: CertificateProbe, certificate: str) -> JSONResponse:
+        """Observe exact pending leaf through the authenticated ingress."""
+        with self._database.open() as scope:
+            result = self._enrollment(scope).observe(request,certificate)
+        return JSONResponse(result.model_dump(mode="json"),headers=_NO_CACHE)
+
+    def _upload(self, command: EnrollmentSubmission, certificate: str) -> JSONResponse:
+        """Validate the candidate public key before opening a database scope."""
+        spki = command.spki_bytes()
+        load_runtime_public_key(spki)
+        with self._database.open() as scope:
+            result = self._enrollment(scope).upload(command,spki,certificate)
+        return JSONResponse(result.model_dump(mode="json"),headers=_NO_CACHE)
+
+    def _enrollment_challenge(self, command: EnrollmentProofInput, certificate: str) -> JSONResponse:
+        """Give only a fresh proof challenge for the original candidate binding."""
+        with self._database.open() as scope:
+            result = self._enrollment(scope).challenge(command,certificate)
+        return JSONResponse(result.model_dump(mode="json"),headers=_NO_CACHE)
+
+    def _signed_enrollment(self, command: SignedEnrollmentInput, wire: RuntimeWireRequest,
+                           certificate: str) -> JSONResponse:
+        """Verify exact public candidate possession before settlement or recovery."""
+        with self._database.open() as scope:
+            service = self._enrollment(scope)
+            spki = service.public_key(command,certificate)
+            proof = self._verifier.verify(wire,key_id=command.fingerprint,public_spki=spki,
+                                          needs_execution_secret=False)
+            result = service.settle(command,proof,verified_spki=spki)
+        status = 202 if command.purpose is RuntimeProofPurpose.OPERATION_RECOVERY and result.outcome is None else 200
+        return JSONResponse(result.model_dump(mode="json"),status_code=status,headers=_NO_CACHE)

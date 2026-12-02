@@ -35,7 +35,8 @@ def create_runtime_app(database: Database, control: OwnerControlReader, origin: 
 
     app.add_api_route("/health/live",live,methods=["GET"])
     app.add_api_route("/health/ready",ready,methods=["GET"])
-    for path in ("/runtime/v1/challenges","/runtime/v1/sessions",
+    for path in ("/runtime/v1/challenges","/runtime/v1/enrollments","/runtime/v1/enrollments/complete",
+                 "/runtime/v1/sessions",
                  "/runtime/v1/sessions/inspect","/runtime/v1/operations/recover"):
         app.add_api_route(path,sessions.dispatch,methods=["POST"])
     return app

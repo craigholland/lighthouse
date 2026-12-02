@@ -50,6 +50,7 @@ class AuditEventKind(StrEnum):
     ASSOCIATION_CLOSE = "association_close"
     ENROLLMENT_ISSUE = "enrollment_issue"
     ENROLLMENT_USE = "enrollment_use"
+    ENROLLMENT_REVOKE = "enrollment_revoke"
     ENROLLMENT_ACTIVATE = "enrollment_activate"
     RUNTIME_CHALLENGE = "runtime_challenge"
     RUNTIME_SESSION_CREATE = "runtime_session_create"

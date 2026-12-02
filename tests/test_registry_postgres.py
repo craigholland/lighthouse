@@ -1,6 +1,7 @@
 """Exercise Registry integration with PostgreSQL 17 and synthetic Owner credentials."""
 
 from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime
 from threading import Barrier
 from time import monotonic, sleep
 import base64
@@ -13,6 +14,8 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from uuid import uuid4
 
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec
 from alembic import command
 from alembic.config import Config
 from fastapi.testclient import TestClient
@@ -21,12 +24,17 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.exc import DBAPIError
 
 from src.backend.domain.owner_session import OwnerSession
+from src.backend.infrastructure.adapters.owner_control import ProtectedOwnerControlFile
 from src.backend.infrastructure.database.sqlalchemy.session import Database
 from src.backend.services.api.owner_api import configure_owner_api
 from src.backend.services.api.project_api import create_app
+from src.backend.services.api.runtime_app import create_runtime_app
+from src.backend.services.api.runtime_owner_api import RuntimeOwnerHttp
+from src.backend.services.models.runtime_sessions import decode_256
 from src.backend.services.owner_session_authority import digest_owner_bearer
 from tests.postgres_fixtures import ROOT, PostgresTestCase
 from tests import test_owner_webauthn as synthetic
+from tests.test_machine_leaf import _issue, _name
 
 
 @unittest.skipUnless(os.getenv("LIGHTHOUSE_TEST_OWNER_RUNTIME") == "1", "requires disposable runtime role")
@@ -145,6 +153,49 @@ class RegistryPostgresTests(PostgresTestCase):
         self.control.write_text(json.dumps(self.ready | {"mode": "recovery_required"}))
         self.assertEqual(self.client.get(path, headers=self.headers).status_code, 503)
         self.assertEqual(self.client.post(path, headers=headers, content=body).status_code, 503)
+
+    def test_runtime_owner_native_action_retains_exact_signature_and_one_time_result(self):
+        _, runtime, machine, _, association = self.graph()
+        control = ProtectedOwnerControlFile(self.control)
+        now = datetime.now(UTC)
+        key = ec.generate_private_key(ec.SECP256R1())
+        name = _name("Owner fixture CA")
+        ca = _issue(key=key,issuer_key=key,subject=name,issuer=name,now=now,root=True)
+        client = _issue(key=ec.generate_private_key(ec.SECP256R1()),issuer_key=key,
+                        subject=_name("Owner fixture leaf"),issuer=name,now=now)
+        app = self.client.app
+        RuntimeOwnerHttp(app.state.database,control,ca.public_bytes(serialization.Encoding.PEM)).configure(app)
+        register = f"/api/machines/{machine['uid']}/certificates"
+        certificate, _ = self.mutate(register, {"certificate_chain":client.public_bytes(serialization.Encoding.PEM).decode()})
+        self.assertEqual(certificate["state"], "registered")
+        runtime_app = create_runtime_app(app.state.database,control,"https://runtime.fixture.invalid")
+        with TestClient(runtime_app,base_url="https://127.0.0.1") as remote:
+            observed = remote.post("/runtime/v1/challenges",
+                headers={"Lighthouse-Machine-Certificate":client.fingerprint(hashes.SHA256()).hex()},
+                json={"purpose":"certificate_probe","machine_certificate_uid":certificate["uid"]})
+            self.assertEqual(observed.status_code,200,observed.text)
+        self.new_session()
+        active, _ = self.mutate(f"/api/machine-certificates/{certificate['uid']}/activate",{})
+        self.assertEqual(active["state"], "active")
+        path = f"/api/runtimes/{runtime['uid']}/enrollment-authorizations"
+        fields = dict(runtime_uid=runtime["uid"],machine_uid=machine["uid"],
+                      machine_certificate_uid=certificate["uid"],association_uid=association["uid"])
+        body = json.dumps(fields,separators=(",",":")).encode()
+        headers = self.approve(path,body)
+        self.assertEqual(self.client.post(path,content=body+b" ",headers=headers).status_code,401)
+        self.assertEqual(self.client.post(path,content=body,
+            headers={k:v for k,v in headers.items() if k.lower()!="x-lighthouse-csrf"}).status_code,403)
+        result = self.client.post(path,content=body,headers=headers)
+        self.assertEqual(result.status_code,200,result.text)
+        self.assertEqual(result.headers["cache-control"],"no-store")
+        credential = result.json()["credential"]
+        self.assertEqual(self.client.post(path,content=body,headers=headers).status_code,409)
+        self.assertNotIn("credential", self.client.get(path,headers=self.headers).text.casefold())
+        with self.connection() as db:
+            record = db.execute(text("SELECT verifier,consumed_at FROM enrollment_authorizations")).one()
+            self.assertEqual(record.verifier,sha256(decode_256(credential)).digest())
+            self.assertIsNone(record.consumed_at)
+            self.assertEqual(db.scalar(text("SELECT count(*) FROM runtime_authentication_keys")),0)
 
     def test_lifecycle_and_reassignment_preserve_history_and_audit_cascade(self):
         agent, runtime, machine, history, original = self.graph()

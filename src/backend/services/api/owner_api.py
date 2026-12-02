@@ -23,6 +23,7 @@ from src.backend.domain.owner_security import ReadyOwnerControl, SecurityMode
 from src.backend.infrastructure.adapters.owner_control import ProtectedOwnerControlFile
 from src.backend.infrastructure.adapters.owner_webauthn import OwnerWebAuthn
 from src.backend.services.api.registry_routes import registry_write
+from src.backend.services.api.runtime_owner_routes import owner_body_limit, runtime_owner_write
 from src.backend.services.owner_admission import require_ready_installation
 from src.backend.services.owner_enrollment import OwnerEnrollment
 from src.backend.services.owner_fresh_verification import OwnerFreshVerification
@@ -153,7 +154,7 @@ def _operation(data: dict) -> OwnerOperation:
 
 def is_fenced_write(path: str) -> bool:
     """Admit only the individually integrated administrative write routes."""
-    return registry_write(path) or path in {"/api/projects", "/api/github/authorizations"} or re.fullmatch(
+    return registry_write(path) or runtime_owner_write(path) or path in {"/api/projects", "/api/github/authorizations"} or re.fullmatch(
         r"/api/github/authorizations/[^/]{1,128}/registration", path,
     ) is not None
 
@@ -182,7 +183,7 @@ async def write_arguments(request: Request) -> tuple[str, OwnerOperation]:
     ):
         raise OwnerAuthorizationError()
     body = await request.body()
-    if len(body) > 4096:
+    if len(body) > owner_body_limit(path):
         raise OwnerAuthorizationError()
     return _bearer(request), OwnerOperation.from_request(uid, request.method, path, body)
 
