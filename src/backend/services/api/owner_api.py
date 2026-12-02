@@ -18,13 +18,16 @@ from src.backend.domain.errors.owner_security import (
 from src.backend.domain.errors.persistence import PersistenceError
 from src.backend.domain.owner_audit import AuditEventKind, AuditTarget
 from src.backend.domain.owner_grant import OwnerOperation
+from src.backend.domain.owner_security import ReadyOwnerControl, SecurityMode
 from src.backend.infrastructure.adapters.owner_control import ProtectedOwnerControlFile
 from src.backend.infrastructure.adapters.owner_webauthn import OwnerWebAuthn
+from src.backend.services.owner_admission import require_ready_installation
 from src.backend.services.owner_fresh_verification import OwnerFreshVerification
 from src.backend.services.owner_login import OwnerLogin
 from src.backend.services.owner_session_authority import OwnerSessionAuthority, digest_owner_bearer
 from src.backend.services.owner_write_fence import OwnerSessionFence, OwnerWriteFence
 
+_RECOVERY_STATUS = "/api/owner/recovery/status"
 _HEALTH = frozenset({"/health/live", "/health/ready"})
 _OWNER_ROUTES = frozenset({
     ("POST", "/api/owner/session/begin"), ("POST", "/api/owner/session/finish"),
@@ -146,6 +149,30 @@ class OwnerApi:
         self._control = ProtectedOwnerControlFile(control_path)
         self._verifier = OwnerWebAuthn()
 
+    def public_status(self) -> str:
+        """Expose no installation identity, secret, timestamp, or failure detail."""
+        try:
+            state = self._control.read_protected()
+            if state.mode not in {SecurityMode.READY, SecurityMode.BOOTSTRAP_PENDING}:
+                return "recovery_required"
+            with self._database.open() as scope, scope.transactions.transaction(read_only=True):
+                guard = scope.owner_security.read()
+                if state.mode is SecurityMode.BOOTSTRAP_PENDING:
+                    expected = scope.owner_security.current_database() == state.database
+                    matches = guard is not None and (
+                        guard.mode is SecurityMode.BOOTSTRAP_PENDING
+                        and guard.installation_uid == state.installation_uid
+                        and guard.owner_uid == state.owner_uid
+                        and guard.authority_epoch == state.authority_epoch
+                    )
+                    return "setup_required" if expected and (guard is None or matches) else "recovery_required"
+                require_ready_installation(ReadyOwnerControl(
+                    state.installation_uid, state.owner_uid, state.authority_epoch, state.database,
+                ), guard)
+                return "locked"
+        except (OwnerRecoveryRequiredError, PersistenceError, OSError):
+            return "recovery_required"
+
     def session_fence(self, scope, request: Request) -> OwnerSessionFence:
         """Construct a request-local guard for an implicit credential update."""
         return OwnerSessionFence(OwnerSessionAuthority(
@@ -238,6 +265,14 @@ def configure_owner_api(app: FastAPI, control_path: Path, *, owner_api=None) -> 
         origins = request.headers.getlist("origin")
         if origins and origins != ["https://tauri.localhost"]:
             return _deny(403, "The native Lighthouse client is required.")
+        if path == _RECOVERY_STATUS:
+            if (
+                request.method != "GET" or request.scope.get("query_string")
+                or request.scope.get("raw_path") != _RECOVERY_STATUS.encode()
+            ):
+                return _deny(404, "Not found.")
+            status = await run_in_threadpool(api.public_status)
+            return JSONResponse({"status": status}, headers=_CACHE)
         if (request.method, path) in _OWNER_ROUTES:
             return await call_next(request)
         try:

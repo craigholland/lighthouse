@@ -4,13 +4,16 @@ import json
 import tempfile
 import unittest
 from dataclasses import replace
+from datetime import UTC, datetime, timedelta
+from hashlib import sha256
 from pathlib import Path
 from uuid import UUID, uuid4
 
-from src.backend.domain.errors.owner_security import OwnerRecoveryRequiredError
+from src.backend.domain.errors.owner_security import OwnerAuthorizationError, OwnerRecoveryRequiredError
 from src.backend.domain.owner_security import InstallationSecurity, SecurityMode
 from src.backend.infrastructure.adapters.owner_control import ProtectedOwnerControlFile
 from src.backend.services.owner_admission import require_ready_installation
+from src.backend.services.owner_transition_authority import require_operator_binding
 
 
 class OwnerControlTests(unittest.TestCase):
@@ -82,6 +85,76 @@ class OwnerControlTests(unittest.TestCase):
             self.path.write_bytes(value)
             with self.assertRaisesRegex(OwnerRecoveryRequiredError, r"^Owner administration requires recovery\.$"):
                 self.reader.read_ready()
+
+    def test_latch_and_pending_records_cannot_reopen_ordinary_authority(self):
+        operation = str(uuid4())
+        verifier = sha256(bytes(range(32))).hexdigest()
+        capability = {"verifier": verifier, "expires_at": "2026-12-02T02:15:00Z"}
+        for mode in ("bootstrap_pending", "security_pending", "recovery_pending", "recovery_required"):
+            details = {"mode": mode}
+            if mode == "bootstrap_pending":
+                details |= {"initialized": False, "authority_epoch": 1, "recovery_code_uid": None,
+                            "recovery_code_verifier": None}
+            if mode != "recovery_required":
+                details |= {"pending_operation_uid": operation,
+                            "pending_authority_epoch": 1 if mode == "bootstrap_pending" else 3,
+                            "capability": capability}
+            self.write(**details)
+            state = self.reader.read_protected()
+            self.assertEqual(state.mode, mode)
+            self.assertNotIn(verifier, repr(state))
+            self.assertNotIn("recovery_code_verifier", repr(state))
+            with self.assertRaises(OwnerRecoveryRequiredError):
+                self.reader.read_ready()
+        self.assertIsNone(state.capability)
+        self.assertIsNone(state.pending_operation_uid)
+
+    def test_capability_exact_secret_and_authoritative_time_window(self):
+        self.write(mode="recovery_pending", pending_operation_uid=str(uuid4()), pending_authority_epoch=3,
+                   capability={"verifier": sha256(bytes(range(32))).hexdigest(),
+                               "expires_at": "2026-12-02T02:15:00Z"})
+        cap = self.reader.read_protected().capability
+        start = datetime(2026, 12, 2, 2, 0, tzinfo=UTC)
+        self.assertTrue(cap.permits(bytes(range(32)), start))
+        self.assertFalse(cap.permits(bytes(32), start))
+        self.assertFalse(cap.permits(bytes(range(31)), start))
+        self.assertFalse(cap.permits(bytes(range(32)), start - timedelta(seconds=1)))
+        self.assertFalse(cap.permits(bytes(range(32)), start + timedelta(minutes=15)))
+
+    def test_operator_authority_is_only_for_exact_operation_mode_and_database(self):
+        uid = uuid4()
+        secret = bytes(range(32))
+        self.write(mode="recovery_pending", pending_operation_uid=str(uid), pending_authority_epoch=3,
+                   capability={"verifier": sha256(secret).hexdigest(), "expires_at": "2026-12-02T02:15:00Z"})
+        state = self.reader.read_protected()
+        options = {"mode": SecurityMode.RECOVERY_PENDING, "database": state.database,
+                   "now": datetime(2026, 12, 2, 2, 1, tzinfo=UTC)}
+        binding = require_operator_binding(state, uid, secret, **options)
+        self.assertEqual(binding.operation_uid, uid)
+        self.assertEqual((binding.prior_epoch, binding.next_epoch), (2, 3))
+        self.assertFalse(hasattr(binding, "verifier"))
+        for change in ({"mode": SecurityMode.BOOTSTRAP_PENDING}, {"mode": SecurityMode.READY},
+                       {"database": replace(state.database, database_oid=22)}):
+            with self.assertRaises(OwnerAuthorizationError):
+                require_operator_binding(state, uid, secret, **(options | change))
+        with self.assertRaises(OwnerAuthorizationError):
+            require_operator_binding(state, uuid4(), secret, **options)
+        with self.assertRaises(OwnerAuthorizationError):
+            require_operator_binding(state, uid, bytes(32), **options)
+
+    def test_invalid_pending_envelopes_cannot_select_an_operation(self):
+        scope = {"mode": "recovery_pending", "pending_operation_uid": str(uuid4()),
+                 "pending_authority_epoch": 3,
+                 "capability": {"verifier": "a" * 64, "expires_at": "2026-12-02T02:15:00Z"}}
+        for change in (
+            {"pending_authority_epoch": 2}, {"pending_operation_uid": None}, {"initialized": False},
+            {"capability": None}, {"mode": "ready"}, {"mode": "recovery_required"},
+            {"capability": {"verifier": "a" * 64, "expires_at": "2026-12-02T02:15:00+00:00"}},
+            {"capability": scope["capability"] | {"secret": "synthetic"}},
+        ):
+            self.write(**(scope | change))
+            with self.assertRaises(OwnerRecoveryRequiredError):
+                self.reader.read_protected()
 
     def test_fresh_read_observes_atomic_replacement(self):
         self.write()

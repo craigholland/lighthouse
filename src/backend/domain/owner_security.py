@@ -1,7 +1,10 @@
 """Native installation security values for the single Lighthouse Owner."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from datetime import datetime
 from enum import StrEnum
+from hashlib import sha256
+from hmac import compare_digest
 from uuid import UUID
 
 
@@ -43,3 +46,35 @@ class ReadyOwnerControl:
     owner_uid: UUID
     authority_epoch: int
     database: DatabaseIdentity
+
+
+@dataclass(frozen=True, slots=True)
+class OperatorCapability:
+    """Bounded proof-of-possession authority for one pending operator operation."""
+
+    verifier: bytes = field(repr=False)
+    expires_at: datetime
+
+    def permits(self, presented: bytes, now: datetime) -> bool:
+        """Check proof against the protected verifier using authoritative database time."""
+        remaining = (self.expires_at - now).total_seconds()
+        return (
+            0 < remaining <= 900 and len(presented) == 32
+            and compare_digest(self.verifier, sha256(presented).digest())
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class ProtectedOwnerState:
+    """Private operator transition envelope. Never serialize through public status."""
+
+    installation_uid: UUID
+    owner_uid: UUID
+    authority_epoch: int
+    database: DatabaseIdentity
+    mode: SecurityMode
+    recovery_code_uid: UUID | None
+    recovery_code_verifier: bytes | None = field(repr=False)
+    pending_operation_uid: UUID | None
+    pending_authority_epoch: int | None
+    capability: OperatorCapability | None = field(repr=False)

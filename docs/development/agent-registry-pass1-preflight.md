@@ -372,3 +372,19 @@ release-mode compilation with Tauri's custom protocol passed offline. No
 Windows Hello prompt, real account operation, suspend or restart was performed.
 Packaged interactive and disposable cross-store operator verification remains
 separate from these unit/compiler checks.
+
+### Protected control-transition envelope
+
+The private version-one parser now distinguishes ready, bootstrap pending,
+security pending, recovery pending and the restore latch. Only exact ready
+state can reach ordinary Owner admission. An operator capability binds to the
+one named operation, mode, measured database identity and authoritative
+fifteen-minute time window; neither that proof nor its verifier is public.
+The local HTTPS status reports only locked, setup required or recovery
+required, never an identity, verifier or mutable operation. This is not a
+durable operator workflow yet: no operation can be prepared or completed
+from the new authority value alone.
+
+Nine focused Windows control tests passed. The disposable PostgreSQL 17
+backend suite discovered 271 tests: 262 passed and nine external-deployment
+checks were skipped. No Windows credential or live state was touched.

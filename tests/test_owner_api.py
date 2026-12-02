@@ -17,6 +17,9 @@ class OwnerApiTests(unittest.TestCase):
         calls = self.calls
 
         class FixtureOwner:
+            def public_status(self):
+                return "recovery_required"
+
             def invoke(self, action, bearer, arguments):
                 calls.append((action, bearer, tuple(arguments)))
                 if action != "begin" and bearer != "synthetic-native":
@@ -64,6 +67,16 @@ class OwnerApiTests(unittest.TestCase):
     def test_health_is_public_without_yielding_administration(self):
         self.assertEqual(self.client.get("/health/live").status_code, 200)
         self.assertEqual(self.client.get("/health/live?extra=1").status_code, 401)
+        self.assertEqual(self.calls, [])
+
+    def test_public_recovery_status_has_no_identity_or_mutation_surface(self):
+        path = "/api/owner/recovery/status"
+        response = self.client.get(path)
+        self.assertEqual(response.json(), {"status": "recovery_required"})
+        self.assertEqual(response.headers["cache-control"], "no-store")
+        self.assertEqual(self.client.get(path + "?details=true").status_code, 404)
+        self.assertEqual(self.client.post(path, json={}).status_code, 404)
+        self.assertEqual(self.client.get(path, headers={"Origin": "https://elsewhere.invalid"}).status_code, 403)
         self.assertEqual(self.calls, [])
 
     def test_validate_host_and_duplicate_authorization_before_backend(self):
