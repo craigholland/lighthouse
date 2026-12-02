@@ -1,5 +1,9 @@
 /*! Pinned private-TLS transport for the local Windows Owner broker. */
-use reqwest::{blocking::Client, redirect::Policy, Certificate, Method, StatusCode, Url};
+use reqwest::{
+    blocking::{Client, RequestBuilder},
+    redirect::Policy,
+    Certificate, Method, StatusCode, Url,
+};
 use std::{fs::File, io::Read, path::Path, time::Duration};
 
 const BASE: &str = "https://127.0.0.1:8000";
@@ -22,6 +26,26 @@ pub(super) struct Response {
 }
 
 pub(super) struct OwnerTransport(Client);
+
+#[cfg(test)]
+pub(super) enum OperatorStage {
+    Begin,
+    Register,
+    Finish,
+    Receipt,
+}
+
+#[cfg(test)]
+impl OperatorStage {
+    fn path(self) -> &'static str {
+        match self {
+            Self::Begin => "/api/owner/operator/begin",
+            Self::Register => "/api/owner/operator/register",
+            Self::Finish => "/api/owner/operator/finish",
+            Self::Receipt => "/api/owner/operator/receipt",
+        }
+    }
+}
 
 impl OwnerTransport {
     /// Load only the operator-configured public CA. Never load machine roots or proxies.
@@ -79,6 +103,41 @@ impl OwnerTransport {
                 .header("Content-Type", "application/json")
                 .body(bytes);
         }
+        Self::response(request, MAX_RESPONSE)
+    }
+
+    #[cfg(test)]
+    pub fn operator(
+        &self,
+        stage: OperatorStage,
+        body: Vec<u8>,
+        proof: &str,
+    ) -> Result<Response, TransportError> {
+        use reqwest::header::{HeaderValue, AUTHORIZATION};
+        use zeroize::Zeroizing;
+        if body.len() > 32_768
+            || proof.len() != 43
+            || !proof
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+        {
+            return Err(TransportError::InvalidTarget);
+        }
+        let url = destination(stage.path())?;
+        let raw = Zeroizing::new(format!("Lighthouse-Operator {proof}"));
+        let mut header = HeaderValue::from_str(&raw).map_err(|_| TransportError::InvalidTarget)?;
+        header.set_sensitive(true);
+        // Deliberately no browser Origin, CSRF, cookie or ordinary Owner bearer.
+        let request = self
+            .0
+            .post(url)
+            .header(AUTHORIZATION, header)
+            .header("Content-Type", "application/json")
+            .body(body);
+        Self::response(request, 32_768)
+    }
+
+    fn response(request: RequestBuilder, limit: usize) -> Result<Response, TransportError> {
         let response = request.send().map_err(|_| TransportError::Unconfirmed)?;
         let status = response.status();
         if status.is_redirection() {
@@ -95,7 +154,7 @@ impl OwnerTransport {
                     && value.bytes().all(|byte| byte.is_ascii_digit())
             })
             .and_then(|value| value.parse().ok());
-        let bytes = read_bounded(response, MAX_RESPONSE)?;
+        let bytes = read_bounded(response, limit)?;
         let body = String::from_utf8(bytes).map_err(|_| TransportError::Unconfirmed)?;
         Ok(Response {
             status,

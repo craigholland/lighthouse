@@ -1,5 +1,6 @@
 """Check the packaged native API transport boundary without live credentials."""
 
+import base64
 from pathlib import Path
 import unittest
 
@@ -17,6 +18,12 @@ class OwnerApiTests(unittest.TestCase):
         calls = self.calls
 
         class FixtureOwner:
+            def invoke_operator(self, action, proof, arguments):
+                calls.append((action, proof, tuple(arguments)))
+                if proof != bytes(range(32)):
+                    raise OwnerAuthorizationError()
+                return {"status": "fixture"}
+
             def public_status(self):
                 return "recovery_required"
 
@@ -78,6 +85,30 @@ class OwnerApiTests(unittest.TestCase):
         self.assertEqual(self.client.post(path, json={}).status_code, 404)
         self.assertEqual(self.client.get(path, headers={"Origin": "https://elsewhere.invalid"}).status_code, 403)
         self.assertEqual(self.calls, [])
+
+    def test_private_operator_transport_never_accepts_owner_bearer_or_webview(self):
+        prefix = "/api/owner/operator"
+        capability = base64.urlsafe_b64encode(bytes(range(32))).decode().rstrip("=")
+        headers = {"Authorization": "Lighthouse-Operator " + capability}
+        body = {"operation_uid": "11111111-2222-4333-8444-555555555555"}
+        for route in (prefix + "/receipt?detail=1", prefix + "/unlisted", prefix + "/%72eceipt"):
+            self.assertEqual(self.client.post(route, json=body, headers=headers).status_code, 404)
+        self.assertEqual(self.client.get(prefix + "/receipt", headers=headers).status_code, 404)
+        self.assertEqual(self.client.post(prefix + "/receipt", json=body, headers=self.headers).status_code, 403)
+        self.assertEqual(self.client.post(prefix + "/receipt", json=body,
+                                         headers={"Authorization": "Bearer synthetic-native"}).status_code, 401)
+        self.assertEqual(self.client.post(prefix + "/receipt", json=body,
+                                         headers=headers | {"Origin": "https://tauri.localhost"}).status_code, 403)
+        self.assertEqual(self.client.post(prefix + "/receipt", json=body | {"paper_code": "synthetic"},
+                                         headers=headers).status_code, 401)
+        self.assertEqual(self.calls, [])
+        response = self.client.post(prefix + "/receipt", json=body, headers=headers)
+        self.assertEqual(response.json(), {"status": "fixture"})
+        self.assertEqual(response.headers["cache-control"], "no-store")
+        self.assertEqual(self.calls, [("receipt", bytes(range(32)), ("operation_uid",))])
+        self.assertEqual(self.client.get("/api/projects", headers=headers).status_code, 401)
+        with TestClient(self.client.app, base_url="http://127.0.0.1") as plaintext:
+            self.assertEqual(plaintext.post(prefix + "/receipt", json=body, headers=headers).status_code, 403)
 
     def test_validate_host_and_duplicate_authorization_before_backend(self):
         self.assertEqual(self.client.get("/api/projects", headers=self.headers | {

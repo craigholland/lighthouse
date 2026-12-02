@@ -1,5 +1,9 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+#[cfg(all(windows, test))]
+mod operator_client;
+#[cfg(all(windows, test))]
+mod operator_webauthn;
 #[cfg(windows)]
 mod owner_action;
 #[cfg(windows)]

@@ -428,3 +428,22 @@ burned invalid proof, replay refusal, lost acknowledgement via scoped receipt,
 and recovery from historical authority with prior credential/Session/challenge
 retirement. No native credential or production state was used. Private HTTP
 operator transport, elevated console and restore orchestration remain separate.
+
+### Private operator transport
+
+The local TLS boundary accepts exactly four operator enrollment POSTs. They use
+a distinct canonical capability header, bounded exact bodies, no browser Origin
+or cookies, and no normal Owner Session bearer. The receipt never carries the
+paper code, its verifier, or a Session. The native bindings fix the relying
+party, Owner handle, ES256, platform user verification and no attestation; the
+private client pins the same local TLS destination and checks the exact operation,
+database, epochs and paper-code UID in the receipt before finalization.
+The ordinary desktop has no operator IPC or browser fallback. The native
+registration/client helpers are compiled in unit tests pending the separate
+elevated console integration.
+
+Disposable PostgreSQL 17 full suite: 278 discovered, 269 passed, nine external
+deployment checks skipped. Windows offline Rust suite: sixteen passed. Native
+registration schema was compared with actual synthetic pinned verifier output.
+No Windows credential was created, and neither the private client nor backend
+was launched against a production endpoint.

@@ -18,15 +18,23 @@ from src.backend.domain.errors.owner_security import (
 from src.backend.domain.errors.persistence import PersistenceError
 from src.backend.domain.owner_audit import AuditEventKind, AuditTarget
 from src.backend.domain.owner_grant import OwnerOperation
+from src.backend.domain.owner_operator import OperatorReceipt
 from src.backend.domain.owner_security import ReadyOwnerControl, SecurityMode
 from src.backend.infrastructure.adapters.owner_control import ProtectedOwnerControlFile
 from src.backend.infrastructure.adapters.owner_webauthn import OwnerWebAuthn
 from src.backend.services.owner_admission import require_ready_installation
+from src.backend.services.owner_enrollment import OwnerEnrollment
 from src.backend.services.owner_fresh_verification import OwnerFreshVerification
 from src.backend.services.owner_login import OwnerLogin
 from src.backend.services.owner_session_authority import OwnerSessionAuthority, digest_owner_bearer
 from src.backend.services.owner_write_fence import OwnerSessionFence, OwnerWriteFence
 
+_OPERATOR = {
+    "/api/owner/operator/begin": ("begin", {"operation_uid", "mode"}),
+    "/api/owner/operator/register": ("register", {"operation_uid", "credential"}),
+    "/api/owner/operator/finish": ("finish", {"operation_uid", "credential", "recovery_code_uid"}),
+    "/api/owner/operator/receipt": ("receipt", {"operation_uid"}),
+}
 _RECOVERY_STATUS = "/api/owner/recovery/status"
 _HEALTH = frozenset({"/health/live", "/health/ready"})
 _OWNER_ROUTES = frozenset({
@@ -95,6 +103,39 @@ async def _body(request: Request, keys: set[str]) -> dict:
     return value
 
 
+def _operator_proof(request: Request) -> bytes:
+    """Accept only the distinct operator scheme and exact canonical 256-bit capability."""
+    values = request.headers.getlist("authorization")
+    prefix = "Lighthouse-Operator "
+    if len(values) != 1 or not values[0].startswith(prefix):
+        raise OwnerAuthorizationError()
+    proof = _decode(values[0][len(prefix):], 32)
+    if len(proof) != 32:
+        raise OwnerAuthorizationError()
+    return proof
+
+
+def _operator_uid(value: object) -> UUID:
+    """Require a canonical nonzero identifier; do not normalize caller inputs."""
+    if not isinstance(value, str):
+        raise OwnerAuthorizationError()
+    result = UUID(value)
+    if str(result) != value or result.int == 0:
+        raise OwnerAuthorizationError()
+    return result
+
+
+def _operator_receipt(receipt: OperatorReceipt) -> dict:
+    """Give the private operator typed evidence without bearer or paper verifier."""
+    binding = receipt.binding
+    return {"status": "committed", "operation_uid": str(binding.operation_uid),
+            "installation_uid": str(binding.installation_uid), "owner_uid": str(binding.owner_uid),
+            "mode": binding.mode.value, "prior_epoch": binding.prior_epoch, "next_epoch": binding.next_epoch,
+            "database": {"system_identifier": str(binding.database.system_identifier),
+                         "database_oid": binding.database.database_oid},
+            "recovery_code_uid": str(receipt.recovery_code_uid), "committed_at": receipt.committed_at.isoformat()}
+
+
 def _operation(data: dict) -> OwnerOperation:
     """Reconstruct the commitment, not the request body, from the native envelope."""
     if not isinstance(data["method"], str) or not isinstance(data["path"], str):
@@ -148,6 +189,36 @@ class OwnerApi:
         self._database = database
         self._control = ProtectedOwnerControlFile(control_path)
         self._verifier = OwnerWebAuthn()
+
+    def invoke_operator(self, action: str, proof: bytes, arguments: dict) -> dict:
+        """Expose only the four enrolled-operation stages to the private transport."""
+        uid = _operator_uid(arguments["operation_uid"])
+        mode = None
+        credential = None
+        if action == "begin":
+            mode = SecurityMode(arguments["mode"])
+            if mode not in {SecurityMode.BOOTSTRAP_PENDING, SecurityMode.RECOVERY_PENDING}:
+                raise OwnerAuthorizationError()
+        if action in {"register", "finish"}:
+            if not isinstance(arguments["credential"], dict):
+                raise OwnerAuthorizationError()
+            credential = json.dumps(arguments["credential"], separators=(",", ":")).encode()
+        with self._database.open() as scope:
+            service = OwnerEnrollment(
+                self._control, scope.owner_security, scope.owner_operator, scope.owner_sessions,
+                scope.owner_audit, scope.transactions, scope.owner_ceremonies, self._verifier,
+            )
+            if action == "begin":
+                return {"options": json.loads(service.begin(uid, proof, mode=mode))}
+            if action == "register":
+                return {"options": json.loads(service.register(uid, proof, credential))}
+            if action == "finish":
+                return _operator_receipt(service.finish(
+                    uid, proof, credential, _operator_uid(arguments["recovery_code_uid"]),
+                ))
+            if action == "receipt":
+                return _operator_receipt(service.receipt(uid, proof))
+            raise OwnerAuthorizationError()
 
     def public_status(self) -> str:
         """Expose no installation identity, secret, timestamp, or failure detail."""
@@ -263,6 +334,26 @@ def configure_owner_api(app: FastAPI, control_path: Path, *, owner_api=None) -> 
         if path in _HEALTH and request.method == "GET" and not request.url.query:
             return await call_next(request)
         origins = request.headers.getlist("origin")
+        if path.startswith("/api/owner/operator"):
+            if (
+                request.method != "POST" or path not in _OPERATOR or request.scope.get("query_string")
+                or request.scope.get("raw_path") != path.encode("ascii")
+            ):
+                return _deny(404, "Not found.")
+            if origins or request.headers.getlist("cookie"):
+                return _deny(403, "The private Lighthouse operator is required.")
+            action, fields = _OPERATOR[path]
+            try:
+                proof = _operator_proof(request)
+                arguments = await _body(request, fields)
+                result = await run_in_threadpool(api.invoke_operator, action, proof, arguments)
+                return JSONResponse(result, headers=_CACHE)
+            except OwnerHeldOperationError:
+                return _deny(409, "Operator operation is held for reconciliation.")
+            except (OwnerAuthorizationError, ValueError, TypeError, KeyError):
+                return _deny(401, "Valid operator authorization is required.")
+            except (OwnerRecoveryRequiredError, PersistenceError, OSError):
+                return _deny(503, "Operator authority is unavailable or requires recovery.")
         if origins and origins != ["https://tauri.localhost"]:
             return _deny(403, "The native Lighthouse client is required.")
         if path == _RECOVERY_STATUS:
