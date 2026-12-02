@@ -50,7 +50,7 @@ enum RecordMode {
     RecoveryPending,
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct Control {
     version: u8,
@@ -68,14 +68,14 @@ struct Control {
     capability: Option<Capability>,
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct ControlDatabase {
     system_identifier: u64,
     database_oid: u32,
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct Capability {
     verifier: String,
@@ -165,13 +165,14 @@ impl Control {
 pub(super) fn operate() -> Result<(), WorkflowError> {
     let console = PrivateConsole::open()?;
     let action = console.read(
-        "Lighthouse private operator. Enter PROVISION-TRUST, BOOTSTRAP or RECOVER: ",
+        "Lighthouse private operator. Enter PROVISION-TRUST, BOOTSTRAP, RECOVER or PREPARE-RESTORE: ",
         false,
     )?;
     match action.as_str() {
         "PROVISION-TRUST" => provision(&console),
         "BOOTSTRAP" => enroll(&console, Mode::BootstrapPending),
         "RECOVER" => enroll(&console, Mode::RecoveryPending),
+        "PREPARE-RESTORE" => prepare_restore(&console),
         _ => Err(WorkflowError::Invalid),
     }
 }
@@ -239,6 +240,115 @@ fn one_certificate(bytes: &[u8]) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/' | b'=' | b'\r' | b'\n'))
 }
 
+fn prepare_restore(console: &PrivateConsole) -> Result<(), WorkflowError> {
+    let host = ControlDirectory::open(console, false)?;
+    let ca = host.ca()?;
+    let mut current = Control::checked(&host.read_control()?.ok_or(WorkflowError::Held)?)?;
+    let paper = verify_current_paper(console, &current)?;
+    let cached = host.read_restore_intent()?;
+    if current.mode == RecordMode::RecoveryRequired && cached.is_none() {
+        console.say("The durable external restore latch is already set. Verify all writers stopped before replacing state.\r\n")?;
+        return Ok(());
+    }
+    let confirm = console.read(
+        "Fence this installation for restore preparation only? Enter FENCE: ",
+        false,
+    )?;
+    if confirm.as_str() != "FENCE" {
+        return Err(WorkflowError::Invalid);
+    }
+    let (intent, proof) = match cached.as_deref() {
+        Some(bytes) => {
+            let intent: Control = serde_json::from_slice(bytes).map_err(|_| WorkflowError::Held)?;
+            let uid = intent.pending_operation_uid.ok_or(WorkflowError::Held)?;
+            let proof = restore_proof(&paper, uid);
+            if !matching_restore_intent(&current, &intent, &proof) {
+                return Err(WorkflowError::Held);
+            }
+            (intent, proof)
+        }
+        None => {
+            let mut intent = current.clone();
+            let uid = Uuid::new_v4();
+            let proof = restore_proof(&paper, uid);
+            intent.start(Mode::RecoveryPending, &proof)?;
+            intent.pending_operation_uid = Some(uid);
+            (intent, proof)
+        }
+    };
+    let scope = intent.scope(Mode::RecoveryPending)?;
+    let client = OperatorClient::new(&ca, scope, proof).map_err(|_| WorkflowError::Held)?;
+    let intent_bytes = match cached {
+        Some(bytes) => {
+            // An interrupted invocation may only observe the committed exact outcome.
+            client
+                .restore_fence(false)
+                .map_err(|_| WorkflowError::Held)?;
+            bytes
+        }
+        None => {
+            let bytes = serde_json::to_vec(&intent).map_err(|_| WorkflowError::Held)?;
+            host.write_restore_intent(&bytes)?;
+            if client.restore_fence(true).is_err() {
+                client
+                    .restore_fence(false)
+                    .map_err(|_| WorkflowError::Held)?;
+            }
+            bytes
+        }
+    };
+    current.mode = RecordMode::RecoveryRequired;
+    current.save(&host, true)?;
+    host.clear_restore_intent(&intent_bytes)?;
+    console.say("Database guard and durable external latch confirmed. No restore was performed. Stop and verify all writers before using the separate-volume restore runbook.\r\n")?;
+    Ok(())
+}
+
+fn matching_restore_intent(current: &Control, candidate: &Control, proof: &[u8; 32]) -> bool {
+    candidate.version == 1
+        && candidate.initialized
+        && candidate.mode == RecordMode::RecoveryPending
+        && candidate.installation_uid == current.installation_uid
+        && candidate.owner_uid == current.owner_uid
+        && candidate.authority_epoch == current.authority_epoch
+        && candidate
+            .pending_operation_uid
+            .is_some_and(|uid| !uid.is_nil())
+        && candidate.pending_authority_epoch == current.authority_epoch.checked_add(1)
+        && candidate.recovery_code_uid == current.recovery_code_uid
+        && candidate.recovery_code_verifier == current.recovery_code_verifier
+        && candidate.database.system_identifier == current.database.system_identifier
+        && candidate.database.database_oid == current.database.database_oid
+        && candidate
+            .capability
+            .as_ref()
+            .is_some_and(|value| value.verifier == digest_hex(proof))
+}
+
+/// Derive a dedicated ephemeral restore proof from the current 256-bit paper
+/// secret. This permits receipt-only recovery after the private console exits.
+fn restore_proof(paper: &[u8; 32], uid: Uuid) -> Zeroizing<[u8; 32]> {
+    let mut hasher = Sha256::new();
+    hasher.update(b"lighthouse-owner-restore-proof-v1:");
+    hasher.update(uid.as_bytes());
+    hasher.update(paper);
+    Zeroizing::new(hasher.finalize().into())
+}
+
+fn verify_current_paper(
+    console: &PrivateConsole,
+    state: &Control,
+) -> Result<Zeroizing<[u8; 32]>, WorkflowError> {
+    let entered = console.read("Current paper recovery code (hidden): ", true)?;
+    let paper = decode_paper(&entered)?;
+    let verifier = from_hex::<32>(state.recovery_code_verifier.as_deref().unwrap_or(""))
+        .ok_or(WorkflowError::Held)?;
+    if !bool::from(Sha256::digest(&*paper).as_slice().ct_eq(&verifier)) {
+        return Err(WorkflowError::Invalid);
+    }
+    Ok(paper)
+}
+
 fn enroll(console: &PrivateConsole, mode: Mode) -> Result<(), WorkflowError> {
     let host = ControlDirectory::open(console, false)?;
     let ca = host.ca()?;
@@ -248,12 +358,9 @@ fn enroll(console: &PrivateConsole, mode: Mode) -> Result<(), WorkflowError> {
         Mode::BootstrapPending => return Err(WorkflowError::Held),
         Mode::RecoveryPending => {
             let state = Control::checked(current.as_deref().ok_or(WorkflowError::Held)?)?;
-            let paper = console.read("Current paper recovery code (hidden): ", true)?;
-            let paper = decode_paper(&paper)?;
-            let selected = from_hex::<32>(state.recovery_code_verifier.as_deref().unwrap_or(""))
-                .ok_or(WorkflowError::Held)?;
-            if !bool::from(Sha256::digest(&*paper).as_slice().ct_eq(&selected)) {
-                return Err(WorkflowError::Invalid);
+            let _paper = verify_current_paper(console, &state)?;
+            if host.read_restore_intent()?.is_some() {
+                return Err(WorkflowError::Held);
             }
             if state.mode == RecordMode::RecoveryRequired {
                 read_stamp(console)?

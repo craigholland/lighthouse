@@ -59,6 +59,17 @@ struct Receipt {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct RestoreReceipt {
+    status: String,
+    operation_uid: Uuid,
+    installation_uid: Uuid,
+    owner_uid: Uuid,
+    authority_epoch: u64,
+    database: DatabaseStamp,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Options {
     options: Value,
 }
@@ -113,6 +124,26 @@ impl OperatorClient {
             json!({"operation_uid": self.scope.operation_uid}),
         )?;
         self.scope.verify_receipt(receipt, recovery)
+    }
+
+    pub fn restore_fence(&self, prepare: bool) -> Result<(), OperatorError> {
+        let stage = if prepare {
+            OperatorStage::RestorePrepare
+        } else {
+            OperatorStage::RestoreStatus
+        };
+        let result =
+            self.call::<RestoreReceipt>(stage, json!({"operation_uid": self.scope.operation_uid}))?;
+        if result.status != "recovery_required"
+            || result.operation_uid != self.scope.operation_uid
+            || result.installation_uid != self.scope.installation_uid
+            || result.owner_uid != self.scope.owner_uid
+            || result.authority_epoch != self.scope.prior_epoch
+            || result.database != self.scope.database
+        {
+            return Err(OperatorError::Held);
+        }
+        Ok(())
     }
 
     fn call<T: for<'a> Deserialize<'a>>(

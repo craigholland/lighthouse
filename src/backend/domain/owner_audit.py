@@ -25,6 +25,7 @@ class AuditEventKind(StrEnum):
     AUTHENTICATOR_CHANGE = "authenticator_change"
     SESSION_CHANGE = "session_change"
     RECOVERY = "recovery"
+    RESTORE_LATCH = "restore_latch"
     SECURITY_TRANSITION = "security_transition"
     PROJECT_SAVE = "project_save"
     REPO_ACCOUNT_SAVE = "repo_account_save"

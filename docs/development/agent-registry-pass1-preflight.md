@@ -469,3 +469,22 @@ This did not execute the elevated operator, create a credential, run Windows
 Hello or modify the system trust directory. Restore coordination and recovery
 from an abandoned/lost private operation still require implementation and
 disposable acceptance before delivery.
+
+### Database-first restore guard
+
+The private operator now supports PREPARE-RESTORE without exposing a restore
+execution command. It stages an exact protected intent outside both stores,
+confirms the audited PostgreSQL guard under the conflicting installation lock,
+then flushes the durable external recovery-required record before quiescence
+and any replacement. If acknowledgement is missing, only the exact scoped
+read-only receipt can finish writing that external latch; the original write
+is not replayed. The existing coordinated separate-volume procedure now links
+to the required [operator runbook](owner-operator-runbook.md).
+
+Disposable PostgreSQL 17 full suite: 279 discovered, 270 passed and nine
+external deployment checks skipped. The new guard test proves unauthorized
+or changed intent is rejected, audit failure rolls back the guard, matching
+receipt is read-only, and ordinary admission is denied even before the
+external latch changes. Native Windows offline test suites passed for both
+targets (11 operator and 14 desktop). No real restore, credential creation,
+Windows restart/suspend or protected path write was executed.

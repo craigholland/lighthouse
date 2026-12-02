@@ -191,7 +191,27 @@ impl ControlDirectory {
     }
 
     pub fn read_control(&self) -> Result<Option<Vec<u8>>, HostError> {
-        let path = self.root.join("control.json");
+        self.read_verified("control.json")
+    }
+
+    pub fn read_restore_intent(&self) -> Result<Option<Vec<u8>>, HostError> {
+        self.read_verified("restore-intent.json")
+    }
+
+    pub fn write_restore_intent(&self, bytes: &[u8]) -> Result<(), HostError> {
+        self.write_verified("restore-intent.json", bytes, false, MAX_CONTROL)
+    }
+
+    pub fn clear_restore_intent(&self, expected: &[u8]) -> Result<(), HostError> {
+        if self.read_restore_intent()?.as_deref() != Some(expected) {
+            return Err(HostError::ProtectedStorage);
+        }
+        let intent = self.root.join("restore-intent.json");
+        fs::remove_file(intent).map_err(|_| HostError::ProtectedStorage)
+    }
+
+    fn read_verified(&self, name: &str) -> Result<Option<Vec<u8>>, HostError> {
+        let path = self.root.join(name);
         match fs::symlink_metadata(&path) {
             Ok(_) => verify_file(&path, LOCAL_FILE)?,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),

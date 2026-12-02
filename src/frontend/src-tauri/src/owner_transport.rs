@@ -33,6 +33,8 @@ pub(super) enum OperatorStage {
     Register,
     Finish,
     Receipt,
+    RestorePrepare,
+    RestoreStatus,
 }
 
 #[cfg(feature = "owner-operator")]
@@ -43,6 +45,8 @@ impl OperatorStage {
             Self::Register => "/api/owner/operator/register",
             Self::Finish => "/api/owner/operator/finish",
             Self::Receipt => "/api/owner/operator/receipt",
+            Self::RestorePrepare => "/api/owner/operator/restore-prepare",
+            Self::RestoreStatus => "/api/owner/operator/restore-status",
         }
     }
 }

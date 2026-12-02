@@ -14,15 +14,17 @@ from sqlalchemy import text
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import DBAPIError
 
-from src.backend.domain.errors.owner_security import OwnerAuthorizationError, OwnerHeldOperationError
+from src.backend.domain.errors.owner_security import OwnerAuthorizationError, OwnerHeldOperationError, OwnerRecoveryRequiredError
 from src.backend.domain.errors.persistence import PersistenceError
 from src.backend.domain.owner_ceremony import OwnerLoginChallenge
 from src.backend.domain.owner_session import OwnerSession
-from src.backend.domain.owner_security import OperatorCapability, ProtectedOwnerState, SecurityMode
+from src.backend.domain.owner_security import OperatorCapability, ProtectedOwnerState, ReadyOwnerControl, SecurityMode
 from src.backend.infrastructure.database.sqlalchemy.session import Database
 from src.backend.infrastructure.adapters.owner_webauthn import OwnerWebAuthn
 from src.backend.services.owner_enrollment import OwnerEnrollment
 from src.backend.services.owner_operator import OwnerOperator
+from src.backend.services.owner_admission import require_ready_installation
+from src.backend.services.owner_restore_fence import OwnerRestoreFence
 from tests.postgres_fixtures import PostgresTestCase
 from tests import test_owner_webauthn as synthetic
 
@@ -251,3 +253,69 @@ class OwnerOperatorPostgresTests(PostgresTestCase):
                 self.assertIsNotNone(graph.owner_ceremonies.challenge(old_challenge_uid).consumed_at)
                 self.assertEqual(graph.owner_ceremonies.active_credentials(owner), (fixture.id,))
                 self.assertIsNone(graph.owner_ceremonies.credential(owner, bytes([3])))
+
+    def test_restore_guard_is_audited_and_blocks_before_external_latch(self):
+        owner, installation = uuid4(), uuid4()
+        with self.runtime.engine.begin() as connection:
+            connection.execute(text("INSERT INTO public.owners (uid) VALUES (:owner)"), {"owner": owner})
+            connection.execute(text("""
+                INSERT INTO public.installation_security (uid, owner_uid, authority_epoch, mode)
+                VALUES (:installation, :owner, 2, 'ready')
+            """), {"installation": installation, "owner": owner})
+        with self.runtime.open() as graph:
+            intent = self.snapshot(graph, SecurityMode.RECOVERY_PENDING, epoch=2,
+                                   installation=installation, owner=owner)
+            current = replace(intent, mode=SecurityMode.READY, pending_operation_uid=None,
+                              pending_authority_epoch=None, capability=None)
+            control, separate_intent = [current], [intent]
+
+            def read_box(box):
+                self.assertEqual(self.runtime.engine.pool.checkedout(), 0)
+                return box[0]
+
+            def service(audit):
+                return OwnerRestoreFence(
+                    SimpleNamespace(read_protected=lambda: read_box(control)),
+                    SimpleNamespace(read_protected=lambda: read_box(separate_intent)),
+                    graph.owner_security, graph.owner_sessions, audit, graph.transactions,
+                )
+
+            fence = service(graph.owner_audit)
+            uid = intent.pending_operation_uid
+            with self.assertRaises(OwnerAuthorizationError):
+                fence.prepare(uid, bytes(32))
+            with self.assertRaises(OwnerHeldOperationError):
+                fence.receipt(uid, self.proof)
+            separate_intent[0] = replace(intent, recovery_code_uid=uuid4())
+            with self.assertRaises(OwnerAuthorizationError):
+                fence.prepare(uid, self.proof)
+            separate_intent[0] = intent
+
+            def fail_audit(_):
+                raise PersistenceError()
+            with self.assertRaises(PersistenceError):
+                service(SimpleNamespace(append=fail_audit)).prepare(uid, self.proof)
+            with graph.transactions.transaction(read_only=True):
+                require_ready_installation(
+                    ReadyOwnerControl(installation, owner, 2, current.database),
+                    graph.owner_security.read(),
+                )
+            prepared = fence.prepare(uid, self.proof)
+            self.assertEqual(prepared.mode, SecurityMode.RECOVERY_REQUIRED)
+            self.assertEqual(fence.receipt(uid, self.proof), prepared)
+            with self.assertRaises(OwnerHeldOperationError):
+                fence.prepare(uid, self.proof)
+            with graph.transactions.transaction(read_only=True):
+                with self.assertRaises(OwnerRecoveryRequiredError):
+                    require_ready_installation(
+                        ReadyOwnerControl(installation, owner, 2, current.database),
+                        graph.owner_security.read(),
+                    )
+            control[0] = replace(current, mode=SecurityMode.RECOVERY_REQUIRED)
+            self.assertEqual(fence.receipt(uid, self.proof), prepared)
+            separate_intent[0] = replace(intent, pending_operation_uid=uuid4())
+            with self.assertRaises(OwnerHeldOperationError):
+                fence.receipt(separate_intent[0].pending_operation_uid, self.proof)
+        with self.runtime.engine.begin() as connection:
+            self.assertEqual(connection.execute(text("SELECT kind, outcome FROM public.audit_events")).all(),
+                             [("restore_latch", "succeeded")])

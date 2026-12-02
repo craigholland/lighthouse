@@ -26,6 +26,7 @@ from src.backend.services.owner_admission import require_ready_installation
 from src.backend.services.owner_enrollment import OwnerEnrollment
 from src.backend.services.owner_fresh_verification import OwnerFreshVerification
 from src.backend.services.owner_login import OwnerLogin
+from src.backend.services.owner_restore_fence import OwnerRestoreFence
 from src.backend.services.owner_session_authority import OwnerSessionAuthority, digest_owner_bearer
 from src.backend.services.owner_write_fence import OwnerSessionFence, OwnerWriteFence
 
@@ -33,6 +34,8 @@ _OPERATOR = {
     "/api/owner/operator/begin": ("begin", {"operation_uid", "mode"}),
     "/api/owner/operator/register": ("register", {"operation_uid", "credential"}),
     "/api/owner/operator/finish": ("finish", {"operation_uid", "credential", "recovery_code_uid"}),
+    "/api/owner/operator/restore-prepare": ("restore_prepare", {"operation_uid"}),
+    "/api/owner/operator/restore-status": ("restore_status", {"operation_uid"}),
     "/api/owner/operator/receipt": ("receipt", {"operation_uid"}),
 }
 _RECOVERY_STATUS = "/api/owner/recovery/status"
@@ -188,10 +191,11 @@ class OwnerApi:
         """Bind an explicit protected configuration path without opening it."""
         self._database = database
         self._control = ProtectedOwnerControlFile(control_path)
+        self._restore_intent = ProtectedOwnerControlFile(control_path.with_name("restore-intent.json"))
         self._verifier = OwnerWebAuthn()
 
     def invoke_operator(self, action: str, proof: bytes, arguments: dict) -> dict:
-        """Expose only the four enrolled-operation stages to the private transport."""
+        """Expose only the fixed enrollment and restore stages to the private transport."""
         uid = _operator_uid(arguments["operation_uid"])
         mode = None
         credential = None
@@ -204,6 +208,17 @@ class OwnerApi:
                 raise OwnerAuthorizationError()
             credential = json.dumps(arguments["credential"], separators=(",", ":")).encode()
         with self._database.open() as scope:
+            if action in {"restore_prepare", "restore_status"}:
+                fence = OwnerRestoreFence(
+                    self._control, self._restore_intent, scope.owner_security,
+                    scope.owner_sessions, scope.owner_audit, scope.transactions,
+                )
+                guard = fence.prepare(uid, proof) if action == "restore_prepare" else fence.receipt(uid, proof)
+                return {"status": "recovery_required", "operation_uid": str(uid),
+                        "installation_uid": str(guard.installation_uid), "owner_uid": str(guard.owner_uid),
+                        "authority_epoch": guard.authority_epoch,
+                        "database": {"system_identifier": str(guard.database.system_identifier),
+                                     "database_oid": guard.database.database_oid}}
             service = OwnerEnrollment(
                 self._control, scope.owner_security, scope.owner_operator, scope.owner_sessions,
                 scope.owner_audit, scope.transactions, scope.owner_ceremonies, self._verifier,

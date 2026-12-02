@@ -30,3 +30,7 @@ class OwnerSecurityStore(Protocol):
                  *, mode: SecurityMode) -> None:
         """Activate only from the caller-held pending installation boundary."""
         ...
+
+    def latch_restore(self, installation_uid: UUID, epoch: int) -> None:
+        """Fence ordinary admission before a supported restoration."""
+        ...
