@@ -18,7 +18,7 @@ class DeploymentChecks(unittest.TestCase):
         self.config = {'services': {
             'caddy': {'ports': [{'host_ip': '10.77.1.10', 'published': '8443', 'target': 8443, 'protocol': 'tcp'}],
                       'networks': {'proxy': {}, 'ingress': {}}, 'read_only': True, 'cap_drop': ['ALL'],
-                      'secrets': [{'source': name} for name in ('lan_certificate', 'lan_private_key', 'lan_client_ca')]},
+                      'secrets': [{'source': name} for name in ('lan_certificate', 'lan_private_key', 'lan_client_ca', 'backend_ca')]},
             'backend': {'ports': [{'host_ip': '127.0.0.1', 'published': '8000', 'target': 8000}]},
             'db': {}, 'openbao': {}},
             'networks': {'proxy': {'internal': True}, 'ingress': {}}}

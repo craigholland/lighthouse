@@ -221,6 +221,10 @@ before declaring success. Do not paste full audit bodies into evidence.
 
 ## Coordinated backup and restore
 
+Before replacing any stores for an Owner-enabled installation, follow the
+[private Owner operator restore fence](owner-operator-runbook.md#preparing-a-coordinated-restore).
+An unconfirmed fence or historical ready control file is not safe to restore.
+
 Stop backend and all maintenance writers **before either backup**, keeping them
 quiesced until both artifacts are verified. Otherwise reconnect between pg_dump and
 snapshot can delete a reference needed by the DB dump. Use backup directory 0700,

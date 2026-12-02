@@ -1,7 +1,7 @@
 import { parseRepoAccountJson, repoAccount, type RepoAccount } from './repoAccounts';
 import { LocalRequestError, localRequest, sessionConfiguration } from './localSession';
 
-export interface GithubConfiguration { configured: boolean; can_start: boolean; message: string; csrf_token: string }
+export interface GithubConfiguration { configured: boolean; can_start: boolean; message: string }
 export interface AuthorizationState {
   attempt_id: string;
   status: 'pending' | 'authorized' | 'denied' | 'expired' | 'cancelled' | 'failed' | 'completed';
@@ -15,9 +15,9 @@ export interface RegistrationResult { account: RepoAccount; already_registered: 
 export class GithubApiError extends Error {
   constructor(public readonly status: number, message: string) { super(message); }
 }
-async function transport(path: string, signal?: AbortSignal, body?: object, bootstrap = false): Promise<unknown> {
+async function transport(path: string, signal?: AbortSignal, body?: object): Promise<unknown> {
   try {
-    return parseRepoAccountJson(await localRequest(path, signal, body, bootstrap));
+    return parseRepoAccountJson(await localRequest(path, signal, body));
   } catch (error) {
     if (signal?.aborted) throw error;
     if (!(error instanceof LocalRequestError)) throw new GithubApiError(502, 'The backend returned an invalid authorization response.');
@@ -25,6 +25,7 @@ async function transport(path: string, signal?: AbortSignal, body?: object, boot
       metadata_conflict: 'Stored account type conflicts with GitHub. An explicit metadata correction is needed before registration can complete.',
       registration_uncertain: 'Save could not be confirmed. This attempt is closed; check the stored account or reconnect before trying again.',
       credential_cleanup: 'Protected credential cleanup requires attention. Registration was not confirmed.',
+      owner_cancelled: 'The Owner cancelled this action. Nothing was submitted.',
       busy: 'An operation is already in progress. Wait for its result.',
     };
     const messages: Record<number, string> = {

@@ -32,6 +32,7 @@ $roles$;
 GRANT CONNECT ON DATABASE lighthousedb TO lighthouse_migrate, lighthouse_runtime;
 GRANT USAGE, CREATE ON SCHEMA public TO lighthouse_migrate;
 GRANT USAGE ON SCHEMA public TO lighthouse_runtime;
+GRANT EXECUTE ON FUNCTION pg_catalog.pg_control_system() TO lighthouse_runtime;
 COMMIT;
 SQL
 then

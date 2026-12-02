@@ -17,6 +17,7 @@ export class ProjectRegistrationError extends Error {
   constructor(public readonly code: string, message: string, public readonly uncertain = false, public readonly retryAfter: number | null = null) { super(message); }
 }
 const messages: Record<string, string> = {
+  owner_cancelled: 'The Owner cancelled this action. Nothing was submitted.',
   account_not_found: 'This Repo Account is no longer available. Choose another account.',
   authorization_missing: 'Connect GitHub for this Repo Account before choosing a repository.',
   reconnect: 'GitHub access changed or expired. Review this account’s authorization.',

@@ -13,6 +13,7 @@ from src.backend.domain.github.authorization import VerifiedAccountAccess
 from src.backend.services.contracts.authorization_binding_repository import AuthorizationBindingRepository
 from src.backend.services.contracts.credential_store import CredentialStore
 from src.backend.services.contracts.github_provider import GithubProvider
+from src.backend.services.contracts.owner_mutation_authority import OwnerMutationAuthority
 from src.backend.services.contracts.transaction import TransactionManager
 from src.backend.services.repo_account_service import RepoAccountService
 
@@ -33,7 +34,7 @@ class AccountAuthorizationService:
         self._checks_lock = threading.Lock()
         self._checks: set[UUID] = set()
 
-    def authorize(self, repo_account_uid: UUID, accounts: RepoAccountService, bindings: AuthorizationBindingRepository, *, transactions: TransactionManager) -> VerifiedAccountAccess:
+    def authorize(self, repo_account_uid: UUID, accounts: RepoAccountService, bindings: AuthorizationBindingRepository, *, transactions: TransactionManager, owner_fence: OwnerMutationAuthority | None = None) -> VerifiedAccountAccess:
         """Establish fresh applicable access, securely refreshing only when permitted.
 
         Args:
@@ -75,7 +76,10 @@ class AccountAuthorizationService:
         if tokens is None or tokens.refresh_expires_at <= self._now():
             raise FlowError("reconnect")
         if tokens.expires_at <= self._now() + 30:
+            control = owner_fence.prepare_final() if owner_fence else None
             with transactions.transaction():
+                if owner_fence:
+                    owner_fence.require_final(control)
                 claimed = bindings.claim_refresh(repo_account_uid, binding.credential_key)
             if not claimed:
                 raise FlowError("reconnect")
@@ -90,7 +94,10 @@ class AccountAuthorizationService:
                         raise CredentialError("Rotated credential retention failed")
                 else:
                     rotated = current_tokens
+                control = owner_fence.prepare_final() if owner_fence else None
                 with transactions.transaction():
+                    if owner_fence:
+                        owner_fence.require_final(control)
                     finished = bindings.finish_refresh(repo_account_uid, binding.credential_key, succeeded=True)
                 if not finished:
                     store.delete(binding.credential_key)
@@ -137,7 +144,7 @@ class AccountAuthorizationService:
             if account is None or account.github_id != access.owner.github_id or account.account_type != access.owner.account_type or current != access.binding or current.refresh_state != "ready" or access.tokens.expires_at <= self._now() or access.tokens.refresh_expires_at <= self._now():
                 raise FlowError("reconnect")
 
-    def check(self, repo_account_uid: UUID, accounts: RepoAccountService, bindings: AuthorizationBindingRepository, *, transactions: TransactionManager) -> dict:
+    def check(self, repo_account_uid: UUID, accounts: RepoAccountService, bindings: AuthorizationBindingRepository, *, transactions: TransactionManager, owner_fence: OwnerMutationAuthority | None = None) -> dict:
         """Return the existing public check outcomes after current verification.
 
         Missing account propagates; metadata-only is not_checked, provider outages
@@ -151,7 +158,8 @@ class AccountAuthorizationService:
             self._checks.add(repo_account_uid)
         try:
             try:
-                self.authorize(repo_account_uid, accounts, bindings, transactions=transactions)
+                options = {"owner_fence": owner_fence} if owner_fence else {}
+                self.authorize(repo_account_uid, accounts, bindings, transactions=transactions, **options)
                 return {"state": "completed", "message": "Authorization completed: GitHub access was checked successfully.", "checked_at": self._now()}
             except ProviderError as error:
                 if error.kind in ("unavailable", "rate_limited"):

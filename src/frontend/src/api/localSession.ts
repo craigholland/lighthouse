@@ -1,40 +1,38 @@
-// Shared loopback transport and one process-session CSRF cache. No provider credentials.
-export interface LocalConfiguration { configured: boolean; can_start: boolean; message: string; csrf_token: string }
+// Narrow local requests via the packaged native bridge. No HTTP/browser fallback.
+import { nativeRequest } from './nativeTransport';
+
+export interface LocalConfiguration { configured: boolean; can_start: boolean; message: string }
 export class LocalRequestError extends Error {
   constructor(public readonly status: number, public readonly code: string | null = null, public readonly retryAfter: number | null = null) {
     super('The local request could not be confirmed.');
   }
 }
-const base = import.meta.env.DEV ? '/api' : 'http://127.0.0.1:8000/api';
-let csrf: string | null = null;
 
-export async function localRequest(path: string, signal?: AbortSignal, body?: object, bootstrap = false): Promise<string> {
-  if (!bootstrap && csrf === null) await sessionConfiguration(signal);
-  const boundedSignal = AbortSignal.any([AbortSignal.timeout(75_000), ...(signal ? [signal] : [])]);
+export async function localRequest(path: string, signal?: AbortSignal, body?: object): Promise<string> {
   try {
-    const response = await fetch(`${base}${path}`, { method: body === undefined ? 'GET' : 'POST', signal: boundedSignal, cache: 'no-store', headers: { ...(csrf && !bootstrap ? { 'X-Lighthouse-CSRF': csrf } : {}), ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}) }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
-    if (!response.ok) {
-      if (response.status === 403) csrf = null; // Rebootstrap on the next explicit action; never replay a POST.
+    const response = await nativeRequest(path, body, signal);
+    if (response.status < 200 || response.status >= 300) {
       let code: unknown;
-      try { code = (await response.json()).code; } catch { /* Never expose response bodies. */ }
-      const retry = response.headers.get('Retry-After') ?? '';
-      throw new LocalRequestError(response.status, typeof code === 'string' ? code : null, /^[1-9][0-9]{0,8}$/.test(retry) ? Number(retry) : null);
+      try { code = JSON.parse(response.body).code; } catch { /* No raw errors. */ }
+      throw new LocalRequestError(response.status, typeof code === 'string' ? code : null, response.retryAfter);
     }
-    return await response.text();
+    return response.body;
   } catch (error) {
-    if (signal?.aborted) throw error;
-    if (error instanceof LocalRequestError) throw error;
+    if (signal?.aborted || error instanceof LocalRequestError) throw error;
+    if (error === 'cancelled') throw new LocalRequestError(403, 'owner_cancelled');
+    if (error === 'locked') throw new LocalRequestError(401);
+    if (error === 'invalid') throw new LocalRequestError(422);
+    if (error === 'unavailable') throw new LocalRequestError(503);
     throw new LocalRequestError(0);
   }
 }
 
 export async function sessionConfiguration(signal?: AbortSignal): Promise<LocalConfiguration> {
   let data: unknown;
-  try { data = JSON.parse(await localRequest('/github/configuration', signal, undefined, true)); }
+  try { data = JSON.parse(await localRequest('/github/configuration', signal)); }
   catch (error) { if (error instanceof LocalRequestError || signal?.aborted) throw error; throw new LocalRequestError(502); }
   if (!data || typeof data !== 'object') throw new LocalRequestError(502);
   const row = data as Record<string, unknown>;
-  if (typeof row.configured !== 'boolean' || typeof row.can_start !== 'boolean' || typeof row.message !== 'string' || typeof row.csrf_token !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(row.csrf_token) || row.csrf_token.length !== 43) throw new LocalRequestError(502);
-  csrf = row.csrf_token;
-  return row as unknown as LocalConfiguration;
+  if (typeof row.configured !== 'boolean' || typeof row.can_start !== 'boolean' || typeof row.message !== 'string') throw new LocalRequestError(502);
+  return { configured: row.configured, can_start: row.can_start, message: row.message };
 }

@@ -84,3 +84,7 @@
   .content-header { padding-inline: 28px; }
   .project-title { font-size: 28px; }
 }
+
+.owner-gate { max-width: 38rem; margin: 5rem auto; padding: 1.5rem; }
+.owner-gate button, .owner-logout { border: 1px solid #61938d; border-radius: .4rem; padding: .4rem .75rem; }
+.owner-logout { position: fixed; top: .5rem; right: .75rem; z-index: 10; background: #192524; }

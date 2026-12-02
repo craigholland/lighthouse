@@ -36,7 +36,7 @@ services:
       LIGHTHOUSE_LAN_HOST: ${LIGHTHOUSE_LAN_HOST:?Set the approved LAN DNS name or IP}
       LIGHTHOUSE_LAN_HTTPS_PORT: ${LIGHTHOUSE_LAN_HTTPS_PORT:-8443}
       LIGHTHOUSE_CADDY_BACKEND: ${LIGHTHOUSE_CADDY_BACKEND:-backend:8000}
-    secrets: [lan_certificate, lan_private_key, lan_client_ca]
+    secrets: [lan_certificate, lan_private_key, lan_client_ca, backend_ca]
     volumes:
       - type: bind
         source: ${LIGHTHOUSE_ALLOWED_CLIENTS_DIRECTORY:?Set the approved public leaf directory}
@@ -135,13 +135,24 @@ services:
       LIGHTHOUSE_DATABASE_PASSWORD_FILE: /run/secrets/runtime_password
       LIGHTHOUSE_API_HOST: 0.0.0.0
       LIGHTHOUSE_API_PORT: "8000"
+      LIGHTHOUSE_API_CERT_FILE: /run/secrets/backend_certificate
+      LIGHTHOUSE_API_KEY_FILE: /run/secrets/backend_private_key
+      LIGHTHOUSE_API_CA_FILE: /run/secrets/backend_ca
+      LIGHTHOUSE_OWNER_CONTROL_FILE: /run/lighthouse/owner/control.json
       LIGHTHOUSE_GITHUB_APP_CLIENT_ID: ${LIGHTHOUSE_GITHUB_APP_CLIENT_ID:-}
       LIGHTHOUSE_GITHUB_APP_SLUG: ${LIGHTHOUSE_GITHUB_APP_SLUG:-}
       LIGHTHOUSE_OPENBAO_ADDRESS: https://openbao:8200
       LIGHTHOUSE_OPENBAO_CA_FILE: /run/secrets/bao_ca
       LIGHTHOUSE_OPENBAO_ROLE_ID_FILE: /run/secrets/bao_role_id
       LIGHTHOUSE_OPENBAO_SECRET_ID_FILE: /run/secrets/bao_secret_id
-    secrets: [runtime_password, bao_ca, bao_role_id, bao_secret_id]
+    secrets: [runtime_password, bao_ca, bao_role_id, bao_secret_id, backend_certificate, backend_private_key, backend_ca]
+    volumes:
+      - type: bind
+        source: ${LIGHTHOUSE_OWNER_CONTROL_DIRECTORY:?Set the protected Owner control directory}
+        target: /run/lighthouse/owner
+        read_only: true
+        bind:
+          create_host_path: false
     networks: [database, secrets, outbound, proxy]
     dns_opt: ["timeout:1", "attempts:2"]
     ports:
@@ -197,3 +208,9 @@ secrets:
     file: ${LIGHTHOUSE_LAN_PRIVATE_KEY_FILE:?Set the protected LAN server key path}
   lan_client_ca:
     file: ${LIGHTHOUSE_CLIENT_CA_FILE:?Set the public client issuing CA path}
+  backend_ca:
+    file: ${LIGHTHOUSE_BACKEND_CA_FILE:?Set the public backend issuing CA path}
+  backend_certificate:
+    file: ${LIGHTHOUSE_BACKEND_CERTIFICATE_FILE:?Set the backend server certificate path}
+  backend_private_key:
+    file: ${LIGHTHOUSE_BACKEND_PRIVATE_KEY_FILE:?Set the protected backend TLS key path}

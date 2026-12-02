@@ -9,7 +9,14 @@ import hmac
 import secrets
 from uuid import UUID
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from starlette.concurrency import run_in_threadpool
+
+from src.backend.domain.errors.owner_security import (
+    OwnerAuthorizationError, OwnerHeldOperationError, OwnerRecoveryRequiredError,
+)
+from src.backend.domain.owner_audit import AuditEventKind, AuditTarget
+from src.backend.services.api.owner_api import write_arguments
 from fastapi.exceptions import RequestValidationError
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.responses import JSONResponse
@@ -23,7 +30,7 @@ from src.backend.services.repo_account_registration import RepoAccountRegistrati
 from src.backend.services.repo_account_service import RepoAccountService
 from src.backend.services.account_authorization import AccountAuthorizationService
 
-ORIGINS = {"http://127.0.0.1:1420", "http://localhost:1420", "http://tauri.localhost", "tauri://localhost"}
+ORIGINS = {"http://127.0.0.1:1420", "http://localhost:1420", "http://tauri.localhost", "https://tauri.localhost", "tauri://localhost"}
 BOOTSTRAP = "/api/github/configuration"
 
 
@@ -191,6 +198,12 @@ def configure_github(app: FastAPI, database: Database, *, authorization: GithubA
             if probe_credentials and credential_probe:
                 credential_probe()
             return operation()
+        except OwnerHeldOperationError:
+            return JSONResponse({"code": "owner_operation_held"}, status_code=409)
+        except OwnerAuthorizationError:
+            return JSONResponse({"code": "owner_authorization_required"}, status_code=401)
+        except OwnerRecoveryRequiredError:
+            return JSONResponse({"code": "owner_recovery_required"}, status_code=503)
         except FlowError as error:
             messages = {
                 "unconfigured": "Configure the Lighthouse GitHub App client ID and slug first.",
@@ -265,14 +278,47 @@ def configure_github(app: FastAPI, database: Database, *, authorization: GithubA
         return {"configured": configured, "can_start": configured and protected and storage, "message": message, "csrf_token": csrf}
 
     @app.post("/api/github/authorizations")
-    def start_authorization(body: EmptyRequest):
+    async def start_authorization(request: Request, body: EmptyRequest):
         """Start a device attempt only after explicit existing-storage readiness, returning public instructions."""
         def start():
             """Require provisioned readable storage before delegating device-grant initiation."""
             if not ready():
                 raise FlowError("storage")
             return authorization.start()
-        return call(start)
+        api = getattr(request.app.state, "owner_write_api", None)
+        if api is None:
+            return await run_in_threadpool(call, start)
+        try:
+            bearer, bound = await write_arguments(request)
+        except OwnerAuthorizationError:
+            return JSONResponse({"code": "owner_authorization_required"}, status_code=401)
+
+        def authorized_start():
+            with database.open() as scope:
+                fence = api.admit_write(
+                    scope, bearer, bound, AuditEventKind.GITHUB_AUTHORIZATION,
+                    AuditTarget.GITHUB_AUTHORIZATION,
+                )
+                try:
+                    if credential_probe:
+                        credential_probe()
+                    result = start()
+                except Exception as failure:
+                    fence.record_failure(failure)
+                    raise
+                try:
+                    control = fence.prepare_final()
+                    with scope.transactions.transaction():
+                        fence.require_final(control)
+                        fence.record_success(None)
+                except (OwnerAuthorizationError, OwnerRecoveryRequiredError, PersistenceError):
+                    # A provider attempt already exists. Do not reveal it as a
+                    # new successful action or retry if final authority is lost.
+                    fence.record_failure(PersistenceError(outcome_unknown=True))
+                    raise OwnerHeldOperationError() from None
+                return result
+
+        return await run_in_threadpool(call, authorized_start, probe_credentials=False)
 
     @app.get("/api/github/authorizations/{attempt_id}")
     def authorization_status(attempt_id: str):
@@ -315,28 +361,61 @@ def configure_github(app: FastAPI, database: Database, *, authorization: GithubA
         return call(lambda: candidates(attempt_id, refresh=True))
 
     @app.post("/api/github/authorizations/{attempt_id}/registration")
-    def register_account(attempt_id: str, body: SelectionRequest):
+    async def register_account(attempt_id: str, request: Request, body: SelectionRequest):
         """Save one explicitly selected candidate through narrowly scoped writable storage.
 
         Only candidate ID/label are accepted. Failures are safely translated; success
         returns persisted account output, duplicate/reconnect status, warning and a
         point-in-time authorization observation, never provider credentials.
         """
-        def save(accounts, bindings, transactions):
+        def save(accounts, bindings, transactions, fence=None):
             """Translate a confirmed registration result into the public response shape.
 
             The supplied service/port are request-owned. Matching completed attempts can
             recover a lost acknowledgement without performing another registration.
             """
-            result = registration.register(attempt_id, body.candidate_id, body.label, accounts, bindings, transactions=transactions)
+            result = registration.register(
+                attempt_id, body.candidate_id, body.label, accounts, bindings,
+                transactions=transactions, owner_fence=fence,
+            )
             return {"account": result.account.model_dump(mode="json"), "already_registered": result.already_registered, "authorization": {"state": "completed", "message": "Authorization completed: selected account saved with protected credentials.", "checked_at": result.checked_at}, "warning": result.warning}
-        return call(lambda: with_database(save))
+        api = getattr(request.app.state, "owner_write_api", None)
+        if api is None:
+            return await run_in_threadpool(call, lambda: with_database(save))
+        try:
+            bearer, bound = await write_arguments(request)
+        except OwnerAuthorizationError:
+            return JSONResponse({"code": "owner_authorization_required"}, status_code=401)
+
+        def authorized_save():
+            with database.open() as scope:
+                fence = api.admit_write(
+                    scope, bearer, bound, AuditEventKind.REPO_ACCOUNT_SAVE, AuditTarget.REPO_ACCOUNT,
+                )
+                try:
+                    if credential_probe:
+                        credential_probe()
+                    accounts = RepoAccountService(scope.accounts, scope.transactions)
+                    return save(accounts, scope.bindings, scope.transactions, fence)
+                except Exception as failure:
+                    fence.record_failure(failure)
+                    raise
+
+        return await run_in_threadpool(call, authorized_save, probe_credentials=False)
 
     @app.post("/api/repo-accounts/{repo_account_uid}/authorization/check")
-    def check_authorization(repo_account_uid: UUID, body: EmptyRequest):
+    def check_authorization(repo_account_uid: UUID, request: Request, body: EmptyRequest):
         """Explicitly verify retained access, allowing guarded refresh through existing-only writes.
 
         The result distinguishes unchecked/attention/unavailable from a successful
         current observation. A stored account or binding alone never supplies health.
         """
-        return call(lambda: with_database(lambda accounts, bindings, transactions: account_authorization.check(repo_account_uid, accounts, bindings, transactions=transactions)))
+        def check():
+            with database.open() as scope:
+                local_api = getattr(request.app.state, "owner_write_api", None)
+                fence = local_api.session_fence(scope, request) if local_api else None
+                return account_authorization.check(
+                    repo_account_uid, RepoAccountService(scope.accounts, scope.transactions),
+                    scope.bindings, transactions=scope.transactions, owner_fence=fence,
+                )
+        return call(check)

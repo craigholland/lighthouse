@@ -10,6 +10,14 @@ from src.backend.domain.errors.github import CredentialError, FlowError, Provide
 from src.backend.domain.errors.project import DuplicateRepositoryError, ProjectRepoAccountNotFoundError
 from src.backend.domain.errors.persistence import PersistenceError
 from src.backend.infrastructure.database.sqlalchemy.session import Database
+from fastapi import Request
+from starlette.concurrency import run_in_threadpool
+
+from src.backend.domain.errors.owner_security import (
+    OwnerAuthorizationError, OwnerHeldOperationError, OwnerRecoveryRequiredError,
+)
+from src.backend.domain.owner_audit import AuditEventKind, AuditTarget
+from src.backend.services.api.owner_api import write_arguments
 from src.backend.services.api.github_api import EmptyRequest
 from src.backend.services.models.project import ProjectUpdate
 from src.backend.services.models.repository import ProjectRegistration
@@ -51,19 +59,44 @@ def configure_project_registration(app: FastAPI, database: Database, *, discover
     Each synchronous workflow owns its worker-local Session. Services explicitly
     close preliminary reads before provider/store work, then join final writes.
     """
-    def call(operation):
+    def call(operation, *, owner_write=None, session_request=None):
         """Compose request-owned capabilities and translate curated failure vocabulary.
 
         A storage failure can follow commit: report unconfirmed creation, never infer
         success from a matching repository row or automatically repeat the write.
         """
         try:
-            if credential_probe:
+            if owner_write is None and credential_probe:
                 credential_probe()
             with database.open() as scope:
                 accounts = RepoAccountService(scope.accounts, scope.transactions)
                 projects = ProjectService(scope.projects, scope.transactions)
-                return operation(accounts, scope.bindings, projects, scope.transactions)
+                if owner_write is None:
+                    if session_request is not None:
+                        local_api = getattr(session_request.app.state, "owner_write_api", None)
+                        if local_api is not None:
+                            return operation(
+                                accounts, scope.bindings, projects, scope.transactions,
+                                local_api.session_fence(scope, session_request),
+                            )
+                    return operation(accounts, scope.bindings, projects, scope.transactions)
+                api, bearer, bound = owner_write
+                fence = api.admit_write(
+                    scope, bearer, bound, AuditEventKind.PROJECT_SAVE, AuditTarget.PROJECT,
+                )
+                try:
+                    if credential_probe:
+                        credential_probe()
+                    return operation(accounts, scope.bindings, projects, scope.transactions, fence)
+                except Exception as failure:
+                    fence.record_failure(failure)
+                    raise
+        except OwnerHeldOperationError:
+            return JSONResponse({"code": "owner_operation_held"}, status_code=409)
+        except OwnerAuthorizationError:
+            return JSONResponse({"code": "owner_authorization_required"}, status_code=401)
+        except OwnerRecoveryRequiredError:
+            return JSONResponse({"code": "owner_recovery_required"}, status_code=503)
         except DuplicateRepositoryError:
             return JSONResponse({"code": "duplicate_repository", "detail": "This GitHub repository is already registered as a Project."}, status_code=409)
         except ProjectRepoAccountNotFoundError:
@@ -95,12 +128,31 @@ def configure_project_registration(app: FastAPI, database: Database, *, discover
             return JSONResponse({"code": "storage_unavailable", "detail": "Project storage is unavailable or invalid. Creation was not confirmed; check Projects after recovery before retrying."}, status_code=503)
 
     @app.post("/api/repo-accounts/{repo_account_uid}/repositories")
-    def discover_repositories(repo_account_uid: UUID, body: EmptyRequest):
+    def discover_repositories(repo_account_uid: UUID, request: Request, body: EmptyRequest):
         """Return complete eligible selections; POST is protected because refresh may write."""
-        return call(lambda accounts, bindings, projects, transactions: {"repositories": [row.model_dump(mode="json") for row in discovery.discover(repo_account_uid, accounts, bindings, projects, transactions=transactions)]})
+        def observe(accounts, bindings, projects, transactions, fence=None):
+            return {"repositories": [row.model_dump(mode="json") for row in discovery.discover(
+                repo_account_uid, accounts, bindings, projects,
+                transactions=transactions, owner_fence=fence,
+            )]}
+        return call(observe, session_request=request)
 
     @app.post("/api/projects", status_code=201)
-    def register_project(body: ProjectRegistrationRequest):
+    async def register_project(request: Request, body: ProjectRegistrationRequest):
         """Re-fetch current eligibility and return the persisted six-field Project output."""
         project = ProjectRegistration(repo_account_uid=body.repo_account_uid, github_repository_id=int(body.github_repository_id), name=body.name, description=body.description)
-        return call(lambda accounts, bindings, projects, transactions: registration.register(project, accounts, bindings, projects, transactions=transactions).model_dump(mode="json"))
+        api = getattr(request.app.state, "owner_write_api", None)
+        if api is None:
+            owner_write = None
+        else:
+            try:
+                owner_write = (api, *await write_arguments(request))
+            except OwnerAuthorizationError:
+                return JSONResponse({"code": "owner_authorization_required"}, status_code=401)
+
+        def save(accounts, bindings, projects, transactions, fence=None):
+            return registration.register(
+                project, accounts, bindings, projects, transactions=transactions, owner_fence=fence,
+            ).model_dump(mode="json")
+
+        return await run_in_threadpool(call, save, owner_write=owner_write)

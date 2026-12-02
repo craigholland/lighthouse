@@ -39,6 +39,9 @@ class RuntimeSettings:
     github_app_slug: str = ""
     environment_name: str = "local"
     log_level: str = "info"
+    api_cert_file: str = field(default="", repr=False)
+    api_key_file: str = field(default="", repr=False)
+    owner_control_file: str = field(default="", repr=False)
     openbao: OpenBaoSettings = field(default_factory=OpenBaoSettings, repr=False)
 
     @classmethod
@@ -71,6 +74,9 @@ class RuntimeSettings:
                        github_client_id=source.get("LIGHTHOUSE_GITHUB_APP_CLIENT_ID", ""),
                        github_app_slug=source.get("LIGHTHOUSE_GITHUB_APP_SLUG", ""),
                        environment_name=name, log_level=level,
+                       api_cert_file=source.get("LIGHTHOUSE_API_CERT_FILE", ""),
+                       api_key_file=source.get("LIGHTHOUSE_API_KEY_FILE", ""),
+                       owner_control_file=source.get("LIGHTHOUSE_OWNER_CONTROL_FILE", ""),
                        openbao=OpenBaoSettings(source.get("LIGHTHOUSE_OPENBAO_ADDRESS", ""),
                            source.get("LIGHTHOUSE_OPENBAO_CA_FILE", ""),
                            source.get("LIGHTHOUSE_OPENBAO_ROLE_ID_FILE", ""),

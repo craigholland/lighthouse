@@ -7,6 +7,8 @@ there is deliberately no distributed transaction or hidden infrastructure lookup
 import time
 from uuid import uuid4
 
+from src.backend.domain.errors.owner_security import OwnerHeldOperationError
+from src.backend.services.owner_write_fence import OwnerWriteFence
 from src.backend.domain.errors.github import CredentialError, FlowError, ProviderError
 from src.backend.domain.github.authorization import AuthorizationBinding
 from src.backend.services.contracts.authorization_binding_repository import AuthorizationBindingRepository
@@ -42,7 +44,7 @@ class RepoAccountRegistrationService:
         self._credentials = credentials
         self._now = now
 
-    def register(self, attempt_id: str, candidate_id: str, label: str, accounts: RepoAccountService, bindings: AuthorizationBindingRepository, *, transactions: TransactionManager) -> RegistrationResult:
+    def register(self, attempt_id: str, candidate_id: str, label: str, accounts: RepoAccountService, bindings: AuthorizationBindingRepository, *, transactions: TransactionManager, owner_fence: OwnerWriteFence | None = None) -> RegistrationResult:
         """Persist one fresh selected owner and its protected authorization association.
 
         Args:
@@ -69,6 +71,8 @@ class RepoAccountRegistrationService:
         """
         saved = self._authorization.saved_result(attempt_id, candidate_id)
         if saved is not None:
+            if owner_fence:
+                raise OwnerHeldOperationError()
             return saved
         with self._authorization.selection(attempt_id, candidate_id) as evidence:
             key = str(uuid4())
@@ -82,7 +86,10 @@ class RepoAccountRegistrationService:
                     binding = None
                     adding_account = False
                     try:
+                        control = owner_fence.prepare_final() if owner_fence else None
                         with transactions.transaction():
+                            if owner_fence:
+                                owner_fence.require_final(control)
                             existing = next((row for row in accounts.list() if row.github_id == evidence.owner.github_id), None)
                             already_registered = existing is not None
                             if existing is None:
@@ -95,6 +102,8 @@ class RepoAccountRegistrationService:
                             previous = bindings.get(existing.uid)
                             binding = AuthorizationBinding(previous.uid if previous is not None else uuid4(), existing.uid, evidence.user.id, evidence.app.id, evidence.owner.installation_id, evidence.app.client_id, key, self._now())
                             bindings.save(binding)
+                            if owner_fence:
+                                owner_fence.record_success(existing.uid)
                         break
                     except Exception as failure:
                         # The failed scope has rolled back/closed before recovery.

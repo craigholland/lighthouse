@@ -1,3 +1,4 @@
+import { localRequest, LocalRequestError } from './localSession';
 import { isExternalIdentity } from './externalIdentity';
 
 export interface Project {
@@ -16,23 +17,20 @@ export class ProjectApiError extends Error {
   }
 }
 
-// Dev/preview use Vite's loopback proxy. Built desktop assets use the same
-// explicitly documented backend port; no remote backend discovery is performed.
-const base = import.meta.env.DEV ? '/api' : 'http://127.0.0.1:8000/api';
 
 async function request(path: string, signal?: AbortSignal): Promise<unknown> {
-  let response: Response;
+  let response: string;
   try {
-    response = await fetch(`${base}${path}`, { signal: AbortSignal.any([AbortSignal.timeout(75_000), ...(signal ? [signal] : [])]), cache: 'no-store' });
+    response = await localRequest(path, signal);
   } catch (error) {
     if (signal?.aborted) throw error;
+    if (error instanceof LocalRequestError && error.status === 404) throw new ProjectApiError('not-found', 'This project could not be found. It may have been removed.');
+    if (error instanceof LocalRequestError && error.status === 503) throw new ProjectApiError('database', 'The project database is unavailable or invalid. Check the selected database, then retry.');
+    if (error instanceof LocalRequestError && error.status > 0) throw new ProjectApiError('unavailable', 'The backend could not load project information. Please retry.');
     throw new ProjectApiError('unavailable', 'Cannot reach the Lighthouse backend. Check that it is running, then retry.');
   }
-  if (response.status === 404) throw new ProjectApiError('not-found', 'This project could not be found. It may have been removed.');
-  if (response.status === 503) throw new ProjectApiError('database', 'The project database is unavailable or invalid. Check the selected database, then retry.');
-  if (!response.ok) throw new ProjectApiError('unavailable', 'The backend could not load project information. Please retry.');
   try {
-    return await response.json();
+    return JSON.parse(response);
   } catch {
     throw new ProjectApiError('invalid', 'The backend returned an invalid project response.');
   }

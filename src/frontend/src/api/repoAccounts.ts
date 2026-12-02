@@ -1,3 +1,4 @@
+import { localRequest, LocalRequestError } from './localSession';
 export interface RepoAccount {
   uid: string;
   // Decimal text preserves the API's integer token beyond JavaScript's safe range.
@@ -13,22 +14,21 @@ export class RepoAccountApiError extends Error {
   }
 }
 
-const base = import.meta.env.DEV ? '/api' : 'http://127.0.0.1:8000/api';
 const invalid = () => new RepoAccountApiError('invalid', 'The backend returned an invalid Repo Account response.');
 
 async function request(path: string, signal?: AbortSignal): Promise<unknown> {
-  let response: Response;
+  let response: string;
   try {
-    response = await fetch(`${base}${path}`, { signal: AbortSignal.any([AbortSignal.timeout(75_000), ...(signal ? [signal] : [])]), cache: 'no-store' });
+    response = await localRequest(path, signal);
   } catch (error) {
     if (signal?.aborted) throw error;
+    if (error instanceof LocalRequestError && error.status === 404) throw new RepoAccountApiError('not-found', 'This Repo Account could not be found.');
+    if (error instanceof LocalRequestError && error.status === 503) throw new RepoAccountApiError('database', 'The Repo Account database is unavailable or invalid. Check that its schema has been explicitly initialized, then retry.');
+    if (error instanceof LocalRequestError && error.status > 0) throw new RepoAccountApiError('unavailable', 'The backend could not load Repo Account information. Please retry.');
     throw new RepoAccountApiError('unavailable', 'Cannot reach the Lighthouse backend. Check that it is running, then retry.');
   }
-  if (response.status === 404) throw new RepoAccountApiError('not-found', 'This Repo Account could not be found.');
-  if (response.status === 503) throw new RepoAccountApiError('database', 'The Repo Account database is unavailable or invalid. Check that its schema has been explicitly initialized, then retry.');
-  if (!response.ok) throw new RepoAccountApiError('unavailable', 'The backend could not load Repo Account information. Please retry.');
   try {
-    return parseRepoAccountJson(await response.text());
+    return parseRepoAccountJson(response);
   } catch (error) {
     if (signal?.aborted) throw error;
     throw invalid();

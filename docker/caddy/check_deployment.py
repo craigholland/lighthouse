@@ -44,7 +44,7 @@ def check(configuration):
     if not caddy.get('read_only') or caddy.get('privileged') or caddy.get('cap_add') or 'ALL' not in caddy.get('cap_drop', []):
         raise ValueError('Caddy must retain readonly, unprivileged, capability-free execution')
     mounted = {item['source'] if isinstance(item, dict) else item for item in caddy.get('secrets', [])}
-    if mounted != {'lan_certificate', 'lan_private_key', 'lan_client_ca'}:
+    if mounted != {'lan_certificate', 'lan_private_key', 'lan_client_ca', 'backend_ca'}:
         raise ValueError('Caddy may mount only its server identity and public client trust')
     for mount in caddy.get('volumes', []):
         target = mount['target']

@@ -14,7 +14,9 @@ afterEach(() => vi.unstubAllGlobals());
 describe('GitHub local API client', () => {
   it('obtains configuration without persisting or sending a prior CSRF token', async () => {
     network.mockResolvedValueOnce(new Response(JSON.stringify(configured)));
-    expect(await githubConfiguration()).toEqual(configured);
+    expect(await githubConfiguration()).toEqual({
+      configured: configured.configured, can_start: configured.can_start, message: configured.message,
+    });
     expect(network.mock.calls[0][1]).toMatchObject({ method: 'GET', cache: 'no-store', headers: {} });
     expect(localStorage.length).toBe(0); expect(sessionStorage.length).toBe(0);
   });

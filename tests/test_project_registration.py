@@ -179,6 +179,111 @@ class ProjectRegistrationApiTests(PostgresTestCase):
             self.assertEqual(response.headers["cache-control"], "no-store")
             self.assertNotIn("fixture-access-secret", response.text)
 
+    def test_owner_project_route_requires_exact_grant_and_audits_actual_write(self):
+        import base64
+        import json
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+
+        from src.backend.domain.owner_grant import OwnerOperation
+        from src.backend.domain.owner_session import OwnerSession
+        from src.backend.services.api.owner_api import configure_owner_api
+        from src.backend.services.api.project_api import create_app
+        from src.backend.services.owner_session_authority import digest_owner_bearer
+
+        owner, installation, session, op = (uuid4() for _ in range(4))
+        bearer = base64.urlsafe_b64encode(bytes(range(32))).decode().rstrip("=")
+        raw = json.dumps(self.body, separators=(",", ":")).encode()
+        bound = OwnerOperation.from_request(op, "POST", "/api/projects", raw)
+        with self.connection() as connection:
+            connection.execute(text("INSERT INTO public.owners (uid) VALUES (:uid)"), {"uid": owner})
+            connection.execute(text("""
+                INSERT INTO public.installation_security (uid, owner_uid, authority_epoch, mode)
+                VALUES (:uid, :owner, 1, 'ready')
+            """), {"uid": installation, "owner": owner})
+        with self.resources.transactions.transaction():
+            identity = self.resources.owner_security.current_database()
+            now = self.resources.owner_sessions.now()
+            self.resources.owner_sessions.replace(
+                OwnerSession(session, owner, 1, now, now), digest_owner_bearer(bearer),
+            )
+        def verified_grant(operation):
+            with self.connection() as connection:
+                connection.execute(text("""
+                    INSERT INTO public.owner_grants
+                    (uid, operation_uid, session_uid, epoch, method, path, body_digest,
+                     challenge, issued_at, expires_at, attempted_at, verified_at)
+                    VALUES (:uid, :operation, :session, 1, 'POST', '/api/projects', :digest,
+                            :challenge, now(), now() + interval '2 minutes', now(), now())
+                """), {"uid": uuid4(), "operation": operation.uid, "session": session,
+                        "digest": operation.body_digest, "challenge": bytes(32)})
+
+        verified_grant(bound)
+        with TemporaryDirectory() as directory:
+            control = Path(directory) / "control.json"
+            control.write_text(json.dumps({
+                "version": 1, "mode": "ready", "initialized": True,
+                "installation_uid": str(installation), "owner_uid": str(owner),
+                "authority_epoch": 1, "recovery_code_uid": str(uuid4()),
+                "recovery_code_verifier": "a" * 64, "pending_operation_uid": None,
+                "pending_authority_epoch": None, "database": {
+                    "system_identifier": identity.system_identifier,
+                    "database_oid": identity.database_oid,
+                },
+            }), encoding="utf-8")
+            application = create_app(
+                self.url, authorization=self.auth,
+                registration=RepoAccountRegistrationService(self.auth, self.store, now=self.clock),
+                account_authorization=self.access, discovery=self.discovery,
+            )
+            configure_owner_api(application, control)
+            headers = {
+                "Origin": "https://tauri.localhost", "Authorization": "Bearer " + bearer,
+                "Content-Type": "application/json", "X-Lighthouse-Operation": str(op),
+            }
+            with TestClient(application, base_url="https://127.0.0.1", headers=headers) as native:
+                native.headers["X-Lighthouse-CSRF"] = native.get("/api/github/configuration").json()["csrf_token"]
+                changed = native.post("/api/projects", content=raw + b" ")
+                self.assertEqual(changed.status_code, 401, changed.text)
+                self.assertEqual(self.provider.repository_calls, [])
+                response = native.post("/api/projects", content=raw)
+                self.assertEqual(response.status_code, 201, response.text)
+                seen = self.provider.repository_calls[:]
+                self.assertEqual(native.post("/api/projects", content=raw).status_code, 409)
+                self.assertEqual(self.provider.repository_calls, seen)
+                next_uid = uuid4()
+                other_body = json.dumps(self.body | {"github_repository_id": "102"}).encode()
+                verified_grant(OwnerOperation.from_request(next_uid, "POST", "/api/projects", other_body))
+                self.provider.repository_rows = (
+                    replace(self.provider.repository_rows[0], github_repository_id=102),
+                )
+                original = self.provider.repositories
+
+                def revoke_during_observation(*args):
+                    self.assertEqual(application.state.database.engine.pool.checkedout(), 0)
+                    result = original(*args)
+                    with self.connection() as connection:
+                        connection.execute(text("""
+                            UPDATE public.owner_sessions SET revoked_at = clock_timestamp()
+                            WHERE uid = :uid
+                        """), {"uid": session})
+                    return result
+
+                self.provider.repositories = revoke_during_observation
+                denied = native.post("/api/projects", content=other_body,
+                                     headers={"X-Lighthouse-Operation": str(next_uid)})
+                self.assertEqual(denied.status_code, 401, denied.text)
+        self.assertEqual(self.projects.list()[0].github_repository_id, 101)
+        self.assertEqual(len(self.projects.list()), 1)
+        with self.connection() as connection:
+            audit = connection.execute(text("""
+                SELECT kind, outcome FROM public.audit_events WHERE operation_uid = :uid
+                ORDER BY occurred_at
+            """), {"uid": op}).all()
+            self.assertEqual([tuple(row) for row in audit], [
+                ("grant_consumed", "admitted"), ("project_save", "succeeded"),
+            ])
+
     def test_signed64_wire_precision_for_repo_and_owner_ids(self):
         for external_id in (2**53 + 1, 2**63 - 1):
             self.provider.repository_rows = (replace(self.provider.repository_rows[0], github_repository_id=external_id),)
