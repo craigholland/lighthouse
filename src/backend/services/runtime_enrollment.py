@@ -330,3 +330,24 @@ class RuntimeEnrollment:
             AuditTarget.RUNTIME_OPERATION,item.operation_uid,None,item.operation_uid,AuditOutcome.SUCCEEDED,
             AuditReason.COMPLETED,b.runtime_uid,b.machine_uid,b.authentication_key_uid,
             b.machine_certificate_uid,b.association_uid))
+
+    def revoke_public_authority(
+        self, uid: UUID, *, machine_certificate: bool, fence: OwnerWriteFence,
+    ) -> None:
+        """Retire an exact credential through fresh Owner authority, never the network trust store."""
+        try:
+            context = fence.prepare_final()
+            with self._transactions.transaction():
+                fence.require_final(context)
+                self._registry.serialize()
+                fence.require_final(context)
+                action = (self._registry.revoke_machine_certificate if machine_certificate
+                          else self._registry.revoke_runtime_key)
+                if not action(uid, context.authority_epoch):
+                    raise RuntimeSessionConflictError()
+                # A row wait inside the cascade cannot extend the Owner grant.
+                fence.require_final(context)
+                fence.record_success(uid)
+        except Exception as exc:
+            fence.record_failure(exc)
+            raise

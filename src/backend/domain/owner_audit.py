@@ -63,6 +63,7 @@ class AuditEventKind(StrEnum):
     MACHINE_CERTIFICATE_OBSERVE = "machine_certificate_observe"
     MACHINE_CERTIFICATE_ACTIVATE = "machine_certificate_activate"
     MACHINE_CERTIFICATE_REVOKE = "machine_certificate_revoke"
+    RUNTIME_KEY_REVOKE = "runtime_key_revoke"
     RUNTIME_KEY_TRANSITION = "runtime_key_transition"
     RUNTIME_AUTHORITY_RETIRE = "runtime_authority_retire"
 
@@ -84,6 +85,7 @@ class AuditTarget(StrEnum):
     ASSOCIATION = "runtime_machine_association"
     RUNTIME_SESSION = "runtime_session"
     RUNTIME_OPERATION = "runtime_operation"
+    RUNTIME_KEY = "runtime_key"
     RUNTIME_AUTHORIZATION = "runtime_authorization"
     MACHINE_CERTIFICATE = "machine_certificate"
 

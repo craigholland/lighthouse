@@ -7,7 +7,7 @@ from src.backend.services.api.registry_routes import UID
 _IMPORT = re.compile(rf"/api/machines/{UID}/certificates")
 _ACTIONS = re.compile(
     rf"/api/(?:runtimes/{UID}/enrollment-authorizations|enrollment-authorizations/{UID}/revoke|"
-    rf"machines/{UID}/certificates|machine-certificates/{UID}/activate|"
+    rf"machines/{UID}/certificates|machine-certificates/{UID}/(?:activate|revoke)|runtime-authentication-keys/{UID}/revoke|"
     rf"runtime-authentication-operations/{UID}/authorize-replacement)"
 )
 

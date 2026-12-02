@@ -124,6 +124,8 @@ class RegistryService:
                 # authority after potentially waiting for Registry serialization.
                 fence.require_final(control)
                 result = _view(model, action())
+                # Row waits during a lifecycle cascade must not extend the grant.
+                fence.require_final(control)
                 fence.record_success(result.uid)
                 return result
         except Exception as failure:
@@ -220,7 +222,14 @@ class RegistryService:
             status = self._status(current.status, action, retired_reactivation=True)
             self._repo.set_agent(uid, status)
             if action in (LifecycleAction.SUSPEND, LifecycleAction.RETIRE):
-                for runtime in self._repo.runtimes(uid, lock=True):
+                runtimes = self._repo.runtimes(uid, lock=True)
+                instant = self._repo.now()
+                for runtime in runtimes:
+                    if runtime.status is not RuntimeStatus.RETIRED:
+                        self._repo.interrupt_runtime(
+                            runtime.uid, instant, reason=f"agent_{status.value}",
+                            revoke_key=action is LifecycleAction.RETIRE,
+                        )
                     if runtime.status in (RuntimeStatus.PENDING_ENROLLMENT, RuntimeStatus.ACTIVE):
                         self._repo.set_runtime(runtime.uid, RuntimeStatus.SUSPENDED)
                         self._child(fence, AuditEventKind.RUNTIME_SUSPEND, AuditTarget.RUNTIME, runtime.uid)
@@ -253,7 +262,7 @@ class RegistryService:
         return self._write(fence, RuntimeView, insert)
 
     def change_runtime(self, request: LifecycleChange, fence: OwnerWriteFence) -> RuntimeView:
-        """Update participation intent without enrolling or restoring a credential.
+        """Update participation intent without enrolling or restoring a terminated Session.
 
         Args:
             request: Exact Runtime UID and the requested lifecycle edge.
@@ -276,7 +285,14 @@ class RegistryService:
                 status = RuntimeStatus.SUSPENDED
             elif action is LifecycleAction.REACTIVATE and current.status is RuntimeStatus.SUSPENDED:
                 self._active_agent(current.agent_uid)
-                status = RuntimeStatus.PENDING_ENROLLMENT
+                if self._repo.can_reactivate_runtime(uid, fence.receipt.principal.authority_epoch):
+                    status = RuntimeStatus.ACTIVE
+                else:
+                    status = RuntimeStatus.PENDING_ENROLLMENT
+                    if self._repo.has_enrolled_key(uid):
+                        self._repo.interrupt_runtime(
+                            uid, self._repo.now(), reason="runtime_ineligible", revoke_key=True,
+                        )
             elif action is LifecycleAction.RETIRE and current.status is not RuntimeStatus.RETIRED:
                 status = RuntimeStatus.RETIRED
                 previous = self._repo.open_for_runtime(uid)
@@ -285,6 +301,10 @@ class RegistryService:
                     self._child(fence, AuditEventKind.ASSOCIATION_CLOSE, AuditTarget.ASSOCIATION, previous.uid)
             else:
                 raise RegistryConflictError()
+            if action in (LifecycleAction.SUSPEND, LifecycleAction.RETIRE):
+                self._repo.interrupt_runtime(
+                    uid, self._repo.now(), reason=f"runtime_{status.value}", revoke_key=action is LifecycleAction.RETIRE,
+                )
             self._repo.set_runtime(uid, status)
             return replace(current, status=status)
 
@@ -330,13 +350,26 @@ class RegistryService:
             current = self._require(self._repo.machine(uid, lock=True))
             status = self._status(current.status, action)
             retired_at = None
-            if action is LifecycleAction.RETIRE:
+            if action in (LifecycleAction.SUSPEND, LifecycleAction.RETIRE):
+                retiring = action is LifecycleAction.RETIRE
                 previous_intervals = self._repo.open_for_machine(uid)
-                retired_at = max(self._repo.now(), current.registered_at,
-                                 *(item.started_at for item in previous_intervals))
-                for previous in previous_intervals:
-                    self._close(previous, retired_at, AssociationCloseReason.MACHINE_RETIRED)
-                    self._child(fence, AuditEventKind.ASSOCIATION_CLOSE, AuditTarget.ASSOCIATION, previous.uid)
+                associated = tuple(
+                    (previous, self._require(self._repo.runtime(previous.runtime_uid, lock=True)))
+                    for previous in previous_intervals
+                )
+                instant = max(self._repo.now(), current.registered_at, *(p.started_at for p in previous_intervals))
+                self._repo.interrupt_machine_pending(uid, instant, revoke_certificates=retiring)
+                for previous, runtime in associated:
+                    self._repo.interrupt_runtime(
+                        runtime.uid, instant, reason=f"machine_{status.value}", revoke_key=retiring,
+                    )
+                    if retiring:
+                        self._close(previous, instant, AssociationCloseReason.MACHINE_RETIRED)
+                        if runtime.status is RuntimeStatus.ACTIVE:
+                            self._repo.set_runtime(runtime.uid, RuntimeStatus.PENDING_ENROLLMENT)
+                        self._child(fence, AuditEventKind.ASSOCIATION_CLOSE, AuditTarget.ASSOCIATION, previous.uid)
+                if retiring:
+                    retired_at = instant
             self._repo.set_machine(uid, status, retired_at)
             return replace(current, status=status, retired_at=retired_at)
 
@@ -386,7 +419,11 @@ class RegistryService:
             if machine_uid is None:
                 if previous is None:
                     raise RegistryConflictError()
-                return self._close(previous, self._repo.now(), AssociationCloseReason.EXPLICIT)
+                instant = self._repo.now()
+                self._repo.interrupt_runtime(runtime_uid, instant, reason="association_closed", revoke_key=True)
+                if runtime.status is RuntimeStatus.ACTIVE:
+                    self._repo.set_runtime(runtime_uid, RuntimeStatus.PENDING_ENROLLMENT)
+                return self._close(previous, instant, AssociationCloseReason.EXPLICIT)
             self._active_agent(runtime.agent_uid)
             machine = self._require(self._repo.machine(machine_uid, lock=True))
             if (runtime.status not in (RuntimeStatus.PENDING_ENROLLMENT, RuntimeStatus.ACTIVE)
@@ -395,7 +432,10 @@ class RegistryService:
                 raise RegistryConflictError()
             instant = self._repo.now()
             if previous is not None:
+                if self._repo.has_enrolled_key(runtime_uid):
+                    raise RegistryConflictError()
                 instant = max(instant, previous.started_at)
+                self._repo.interrupt_runtime(runtime_uid, instant, reason="association_reassigned", revoke_key=True)
                 self._close(previous, instant, AssociationCloseReason.REASSIGNED)
                 self._child(fence, AuditEventKind.ASSOCIATION_CLOSE, AuditTarget.ASSOCIATION, previous.uid)
             result = RuntimeMachineAssociation(uuid4(), runtime_uid, machine_uid, instant)

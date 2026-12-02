@@ -62,6 +62,11 @@ the same adapter, with test-owned fakes and actual disposable TLS vault tests.
   ProjectRole and permission definitions stay domain-only. Registry reads and all
   explicit Owner mutations follow the [Registry contract](../../docs/development/agent-registry-pass2.md).
   Authorization values are backend-only; protected fields stay redacted.
+  The [Pass 3 lifecycle rules](../../docs/development/agent-registry-pass3-design.md#7-rotation-migration-and-lifecycle)
+  extend that contract: eligible retained keys allow explicit Runtime
+  reactivation, but terminated Sessions never resume. Closing an enrolled
+  association retires its key; ordinary reassignment may not move an
+  enrolled Runtime. Application certificate revocation is not network revocation.
 - `ProjectService(repository, transactions)`: create with model or full keyword
   fields through one canonical path; get/list; immutable descriptive update; delete.
 - `RepoAccountService(repository, transactions)`: create/get/list owner metadata.

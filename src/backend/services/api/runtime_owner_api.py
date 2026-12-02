@@ -30,6 +30,8 @@ _ACTIONS = {
     "register": (AuditEventKind.MACHINE_CERTIFICATE_REGISTER,AuditTarget.MACHINE_CERTIFICATE),
     "activate": (AuditEventKind.MACHINE_CERTIFICATE_ACTIVATE,AuditTarget.MACHINE_CERTIFICATE),
     "revoke": (AuditEventKind.ENROLLMENT_REVOKE,AuditTarget.RUNTIME_AUTHORIZATION),
+    "revoke_cert": (AuditEventKind.MACHINE_CERTIFICATE_REVOKE,AuditTarget.MACHINE_CERTIFICATE),
+    "revoke_key": (AuditEventKind.RUNTIME_KEY_REVOKE,AuditTarget.RUNTIME_KEY),
     "replace": (AuditEventKind.RUNTIME_REPLACEMENT_APPROVE,AuditTarget.RUNTIME_OPERATION),
 }
 
@@ -107,6 +109,8 @@ class RuntimeOwnerHttp:
                         return enrollment.activate(uid,fence).model_dump(mode="json")
                     if action == "revoke":
                         enrollment.revoke(uid,fence)
+                    elif action in ("revoke_cert","revoke_key"):
+                        enrollment.revoke_public_authority(uid,machine_certificate=action=="revoke_cert",fence=fence)
                     elif action == "replace":
                         self._sessions(scope).approve(uid,command,fence)
                     else:
@@ -133,6 +137,8 @@ class RuntimeOwnerHttp:
             "/api/machines/{uid}/certificates":"register",
             "/api/machine-certificates/{uid}/activate":"activate",
             "/api/enrollment-authorizations/{uid}/revoke":"revoke",
+            "/api/machine-certificates/{uid}/revoke":"revoke_cert",
+            "/api/runtime-authentication-keys/{uid}/revoke":"revoke_key",
             "/api/runtime-authentication-operations/{uid}/authorize-replacement":"replace",
         }
 
