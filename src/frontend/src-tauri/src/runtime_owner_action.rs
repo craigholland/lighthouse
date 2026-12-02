@@ -1,8 +1,10 @@
 //! Finite Runtime and Machine intents for the trusted native broker.
 
 use super::owner_action::{uuid, Confirmation, InvalidAction, Request};
+use base64::{engine::general_purpose::STANDARD, Engine as _};
 use serde::Deserialize;
 use serde_json::json;
+use sha2::{Digest, Sha256};
 
 #[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -135,11 +137,12 @@ impl RuntimeAction {
                 if certificate_chain.is_empty() || certificate_chain.len()>32768 || !certificate_chain.is_ascii()
                     || !certificate_chain.starts_with("-----BEGIN CERTIFICATE-----")
                     || certificate_chain.contains("PRIVATE KEY") { return Err(InvalidAction); }
+                let fingerprint = submitted_leaf_fingerprint(&certificate_chain)?;
                 return Request::post(format!("/api/machines/{machine}/certificates"),
                     json!({"certificate_chain":certificate_chain}),
                     Some(Confirmation::RuntimeChange {
                         label:"Register this public certificate chain for the selected Machine?",
-                        details:vec![machine.to_string()],
+                        details:vec![format!("Machine UUID: {machine}"), format!("Submitted leaf SHA-256: {fingerprint}")],
                     }));
             }
             Self::ActivateCertificate { uid: value } => return step("machine-certificates",&value,"activate","Activate the witnessed Machine certificate?"),
@@ -247,6 +250,32 @@ fn step(
     )
 }
 
+/// Hash the first PEM certificate's decoded bytes, matching the backend leaf order.
+fn submitted_leaf_fingerprint(chain: &str) -> Result<String, InvalidAction> {
+    let mut lines = chain.lines();
+    if lines.next() != Some("-----BEGIN CERTIFICATE-----") {
+        return Err(InvalidAction);
+    }
+    let mut body = String::new();
+    for line in lines {
+        if line == "-----END CERTIFICATE-----" {
+            let der = STANDARD
+                .decode(body.as_bytes())
+                .map_err(|_| InvalidAction)?;
+            if der.is_empty() {
+                return Err(InvalidAction);
+            }
+            // The backend still owns X.509 parsing, chain and admission validation.
+            return Ok(Sha256::digest(der)
+                .iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect());
+        }
+        body.push_str(line);
+    }
+    Err(InvalidAction)
+}
+
 fn fingerprint_bytes(value: &str) -> bool {
     value.len() == 64
         && value
@@ -266,6 +295,54 @@ pub(super) fn uid(value: &str) -> Result<&str, InvalidAction> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn native_confirmation_hashes_the_retained_leaf_der_not_chain_text() {
+        fn pem(payload: &[u8], newline: &str) -> String {
+            [
+                "-----BEGIN CERTIFICATE-----".to_owned(),
+                STANDARD.encode(payload),
+                "-----END CERTIFICATE-----".to_owned(),
+            ]
+            .join(newline)
+        }
+        let machine = uuid::Uuid::new_v4().to_string();
+        for (leaf, newline, expected) in [
+            (
+                b"abc",
+                "\n",
+                "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+            ),
+            (
+                b"abc",
+                "\r\n",
+                "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+            ),
+            (
+                b"def",
+                "\n",
+                "cb8379ac2098aa165029e3938a51da0bcecfc008fd6795f401178647f96c5b34",
+            ),
+        ] {
+            let chain = format!("{}{newline}{}", pem(leaf, newline), pem(b"issuer", newline));
+            let request = RuntimeAction::RegisterCertificate {
+                machine_uid: machine.clone(),
+                certificate_chain: chain.clone(),
+            }
+            .request()
+            .unwrap();
+            assert_eq!(
+                serde_json::from_slice::<serde_json::Value>(&request.body.unwrap()).unwrap(),
+                json!({"certificate_chain": chain})
+            );
+            assert!(matches!(
+                request.confirmation,
+                Some(Confirmation::RuntimeChange { details, .. })
+                    if details == [format!("Machine UUID: {machine}"),
+                                   format!("Submitted leaf SHA-256: {expected}")]
+            ));
+        }
+    }
 
     #[test]
     fn only_exact_runtime_paths_and_typed_approval_intents_are_accepted() {

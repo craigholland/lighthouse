@@ -95,3 +95,54 @@ A fixed cutoff protects responses even if maintenance is delayed or held.
   added leaves and CNG keys were removed and firewall/source scope was unchanged.
 - Structural Caddy checks, tracked active Markdown local targets and Git
   whitespace passed; the historical Git subtree stayed byte-for-byte unchanged.
+
+
+## PR #74 review follow-up: restored Runtime authority stays denied
+
+The native registration prompt now shows the Machine UUID and the SHA-256 of
+the first certificate's DER bytes, derived from the same retained PEM string
+that is serialized into the exact-body grant. The native regression checks
+that changing the leaf changes the fingerprint and that LF and CRLF do not.
+The backend still validates X.509, CA trust, usage and admission. The protected
+trust reader Protocol now resides with the application trust contracts.
+
+The [assembled recovery tests](../../tests/test_owner_restore_postgres.py)
+use isolated PostgreSQL 17 databases, the actual Owner and Runtime ASGI apps,
+test-owned X.509 leaves and P-256 signatures, and synthetic Owner WebAuthn.
+They establish a working Runtime and recover an exact Session before taking a
+real `pg_dump`. After the backup, Owner grants revoke its key and certificate
+and a separate backed-up permit is consumed to enroll a key absent from the
+dump. Revoking the key terminates the original Session. The historical dump
+is restored into a new measured database while the current protected trust
+inventory is kept outside the dump.
+
+The obsolete Runtime authentication, original signed Session recovery,
+enrollment submission and certificate witness are denied before reconciliation,
+again after recreating both apps and their database pool, and after actual
+Owner recovery completes. The tests distinguish a recovery hold (HTTP 503)
+from invalid credentials after readiness (HTTP 401) and compare database
+authority before and after each set of rejected requests. The new Owner must
+explicitly reactivate identities, choose a new association, register and
+activate a post-cutoff leaf, and authorize enrollment. A fresh permit also
+rejects the old public key and the post-backup key missing from the restored
+database, then works with a new key and produces the only unterminated Session
+in the new authority epoch.
+
+A second scenario completes exceptional Owner recovery without replacing the
+database, starting with a working Session and a separate outstanding permit.
+It verifies the same closed-gate, restart, retirement and explicit
+re-establishment behavior.
+
+The ASGI tests model the verified Caddy Machine witness at the internal
+listener boundary. They do not claim Caddy allowlist changes on restore,
+combined PostgreSQL/OpenBao restore, physical-client acceptance, production
+provisioning, actual Agent enrollment or interactive Windows Hello/UAC.
+
+Follow-up regression: disposable PostgreSQL 17.12 ran 348 tests (339 passed,
+nine external OpenBao checks skipped); both recovery cases passed separately.
+The 173 frontend tests, TypeScript check, Vite build, 35 offline native tests,
+Rust formatting, nine structural Caddy checks, evidence links and whitespace
+passed. The separate Windows CNG/Schannel and Linux wire harness again recovered
+all four withheld Session responses through Caddy. Paired backend shutdown
+took 1.03 seconds; disposable Docker, TLS and CNG resources were removed and
+firewall/source scope was unchanged. The archive tree did not change.

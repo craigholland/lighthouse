@@ -2,7 +2,6 @@
 
 from dataclasses import replace
 from datetime import datetime
-from typing import Protocol
 from uuid import UUID
 
 from src.backend.domain.errors.owner_security import OwnerRecoveryRequiredError
@@ -10,15 +9,7 @@ from src.backend.domain.owner_operator import OperatorBinding
 from src.backend.domain.owner_security import SecurityMode
 from src.backend.domain.runtime_trust_inventory import RuntimeRecoveryReceipt, RuntimeTrustInventory
 from src.backend.services.contracts.registry_repository import RegistryRepository
-from src.backend.services.contracts.runtime_trust_store import RuntimeTrustStore
-
-
-class ProtectedTrustReader(Protocol):
-    """Read held public evidence and its measured digest, outside transactions."""
-
-    def read(self) -> tuple[RuntimeTrustInventory,str]:
-        """Hold closed if the exact external inventory is absent or invalid."""
-        ...
+from src.backend.services.contracts.runtime_trust_store import ProtectedTrustReader, RuntimeTrustStore
 
 
 class RuntimeTrustRecovery:

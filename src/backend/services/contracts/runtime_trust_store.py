@@ -7,6 +7,14 @@ from uuid import UUID
 from src.backend.domain.runtime_trust_inventory import RuntimeRecoveryReceipt, RuntimeTrustInventory, TrustEntry
 
 
+class ProtectedTrustReader(Protocol):
+    """Read held public evidence and its measured digest, outside transactions."""
+
+    def read(self) -> tuple[RuntimeTrustInventory, str]:
+        """Hold closed if the exact external inventory is absent or invalid."""
+        ...
+
+
 class RuntimeTrustStore(Protocol):
     """Read public trust evidence and reconcile it within the installation gate.
 

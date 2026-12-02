@@ -6,23 +6,28 @@ import os
 import shutil
 import subprocess
 import unittest
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from uuid import uuid4
+from time import sleep
+from uuid import UUID, uuid4
 
-from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import text
 from sqlalchemy.engine import make_url
 
-from src.backend.infrastructure.database.sqlalchemy.session import Database
+from src.backend.infrastructure.adapters.owner_control import ProtectedOwnerControlFile
 from src.backend.services.api.owner_api import configure_owner_api
-from src.backend.services.api.registry_api import configure_registry
+from src.backend.services.api.project_api import create_app
+from src.backend.services.api.runtime_app import create_runtime_app
+from src.backend.services.api.runtime_owner_api import RuntimeOwnerHttp
 from src.backend.services.owner_session_authority import digest_owner_bearer
 from tests.postgres_fixtures import PostgresTestCase
 from tests import test_owner_webauthn as synthetic
+from tests.runtime_recovery_fixture import ORIGIN, OwnerWrites, RuntimeCredential, authority_snapshot, disposable_ca
+from tests.runtime_wire.exercise import ENROLL
+from tests.runtime_wire.pki import pem
 
 
 def encoded(raw):
@@ -55,39 +60,65 @@ class OwnerRestorePostgresTests(PostgresTestCase):
                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=30)
         self.assertEqual(result.returncode, 0, f"{tool} failed in the disposable fixture")
 
-    def client(self, database, path):
+    def clients(self, database, path, ca):
         """Use the actual Owner middleware and a new runtime connection pool."""
-        runtime = Database(make_url(self.url).set(database=database, username="lighthouse_runtime"))
-        self.addCleanup(runtime.dispose)
-        app = FastAPI()
-        app.state.database = runtime
-        configure_registry(app, runtime)
+        url = make_url(self.url).set(database=database, username="lighthouse_runtime")
+        app = create_app(url.render_as_string(hide_password=False))
+        database = app.state.database
+        self.addCleanup(database.dispose)
+        control = ProtectedOwnerControlFile(path)
         configure_owner_api(app, path)
-        return runtime, TestClient(app, base_url="https://127.0.0.1")
+        RuntimeOwnerHttp(database, control, pem(ca)).configure(app)
+        runtime = create_runtime_app(database, control, ORIGIN)
+        owner_client = TestClient(app, base_url="https://127.0.0.1")
+        runtime_client = TestClient(runtime, base_url="https://127.0.0.1")
+        return database, owner_client, runtime_client
+
+    def denied(self, db, client, old, pending, permit, status, *, epoch=None):
+        before = authority_snapshot(db)
+        old.assert_denied(client, status, epoch=epoch)
+        permits = (permit,) if epoch is None else (permit, permit | {"authority_epoch": epoch})
+        for submission in permits:
+            reply = pending.send(client, ENROLL, submission)
+            self.assert_status(reply, status)
+            self.assertEqual(reply.json(), {
+                "code": "runtime_recovery_required" if status == 503 else "runtime_proof_rejected",
+            })
+        self.assertEqual(authority_snapshot(db), before)
 
     def assert_status(self, response, expected):
         """Avoid including a token-bearing response body in failure output."""
         self.assertEqual(response.status_code, expected)
 
     def test_restored_backup_cannot_revive_old_authority(self):
-        target_name = "lighthouse_test_" + uuid4().hex
-        with self._admin.connect() as connection:
-            connection.exec_driver_sql(f'CREATE DATABASE "{target_name}"')
+        self.exercise_recovery(restore=True)
 
-        def remove_target():
+    def test_exceptional_recovery_without_restore_retires_populated_runtime_trust(self):
+        self.exercise_recovery(restore=False)
+
+    def exercise_recovery(self, *, restore):
+        target_name = self.database_name
+        if restore:
+            target_name = "lighthouse_test_" + uuid4().hex
             with self._admin.connect() as connection:
-                connection.exec_driver_sql(f'DROP DATABASE "{target_name}" WITH (FORCE)')
+                connection.exec_driver_sql(f'CREATE DATABASE "{target_name}"')
 
-        self.addCleanup(remove_target)
+            def remove_target():
+                with self._admin.connect() as connection:
+                    connection.exec_driver_sql(f'DROP DATABASE "{target_name}" WITH (FORCE)')
+
+            self.addCleanup(remove_target)
         with TemporaryDirectory(prefix="lighthouse-restore-test-") as temporary:
             folder = Path(temporary)
             control = folder / "control.json"
-            _, original = self.client(self.database_name, control)
+            ca = disposable_ca()
+            source_pool, original, original_runtime = self.clients(self.database_name, control, ca[1])
             old = synthetic.OwnerWebAuthnTests()
             old.setUp()
             owner, installation, paper = old.uid, uuid4(), uuid4()
             old_credential = old.register()
             registry_agent, registry_machine, registry_runtime, registry_history = [uuid4() for _ in range(4)]
+            permit_runtime, permit_history = uuid4(), uuid4()
             with self.connection() as connection:
                 connection.execute(text("INSERT INTO owners (uid) VALUES (:uid)"), {"uid": owner})
                 connection.execute(text("""
@@ -102,12 +133,14 @@ class OwnerRestorePostgresTests(PostgresTestCase):
                                    {"a": registry_agent})
                 connection.execute(text("INSERT INTO machines (uid,name,description,operating_system,status,registered_at)"
                                         " VALUES (:m,'Historical Machine','','Linux','active',now())"), {"m": registry_machine})
-                connection.execute(text("INSERT INTO agent_runtimes (uid,agent_uid,name,description,status)"
-                                        " VALUES (:r,:a,'Historical Runtime','','pending_enrollment')"),
-                                   {"r": registry_runtime, "a": registry_agent})
-                connection.execute(text("INSERT INTO runtime_machine_associations "
-                                        "(uid,runtime_uid,machine_uid,started_at) VALUES (:h,:r,:m,now())"),
-                                   {"h": registry_history, "r": registry_runtime, "m": registry_machine})
+                for runtime_uid, association_uid in ((registry_runtime, registry_history),
+                                                     (permit_runtime, permit_history)):
+                    connection.execute(text("INSERT INTO agent_runtimes (uid,agent_uid,name,description,status)"
+                                            " VALUES (:r,:a,:name,'','pending_enrollment')"),
+                                       {"r": runtime_uid, "a": registry_agent, "name": str(runtime_uid)})
+                    connection.execute(text("INSERT INTO runtime_machine_associations "
+                                            "(uid,runtime_uid,machine_uid,started_at) VALUES (:h,:r,:m,now())"),
+                                       {"h": association_uid, "r": runtime_uid, "m": registry_machine})
             with self.resources.transactions.transaction(read_only=True):
                 source = self.resources.owner_security.current_database()
                 expires = (self.resources.owner_sessions.now() + timedelta(minutes=10)).strftime(
@@ -153,76 +186,137 @@ class OwnerRestorePostgresTests(PostgresTestCase):
             publish(control, ready)
             login_path = "/api/owner/session/finish"
             session_path = "/api/owner/session"
-            with original:
+            def runtime_credentials(runtime, interval, epoch, *, not_before=None):
+                return RuntimeCredential(self, ca, {
+                    "runtime_uid": str(runtime), "machine_uid": str(registry_machine),
+                    "association_uid": str(interval),
+                }, installation, epoch, not_before=not_before)
+
+            with original, original_runtime:
                 response = original.post(login_path, json=assertion(old, begin(original), 1))
                 self.assert_status(response, 200)
                 bearer = response.json()["bearer"]
                 stale_headers = {"Authorization": "Bearer " + bearer}
                 self.assert_status(original.get(session_path, headers=stale_headers), 200)
-                stale_finish = assertion(old, begin(original), 2)
-                archive = str(folder / "historical.dump")
-                self.admin_client("pg_dump", self.database_name, "--format=custom", "--file", archive)
-                self.assert_status(original.post(login_path, json=stale_finish), 200)
-                self.assert_status(original.get(session_path, headers=stale_headers), 401)
-                # Model authority withdrawn since this backup, before preparing restoration.
-                with self.connection() as connection:
-                    connection.execute(text("UPDATE owner_authenticators SET revoked_at = now()"))
-                    connection.execute(text("UPDATE installation_security SET authority_epoch = 2"))
-                    connection.execute(text("""
-                        INSERT INTO runtime_credential_retirements
-                            (uid,kind,fingerprint,source_operation_uid,source_epoch,retired_at,reason)
-                        VALUES (:uid,'runtime_key',repeat('f',64),:op,1,now(),'owner_recovery')
-                        """),{"uid":uuid4(),"op":uuid4()})
-                ready = ready | {"authority_epoch": 2}
-                publish(control, ready)
+                writes = OwnerWrites(self, original, old, bearer, 1)
+                obsolete = runtime_credentials(registry_runtime, registry_history, 1)
+                obsolete.register(writes, original_runtime)
+                obsolete.enroll(writes, original_runtime)
+                obsolete.open_session(original_runtime)
+                permit_holder = runtime_credentials(permit_runtime, permit_history, 1)
+                permit_holder.register(writes, original_runtime)
+                permit = permit_holder.authorize(writes)
+                # Leave room for the two intervening fresh-write assertions.
+                stale_finish = assertion(old, begin(original), writes.count + 3)
                 proof = bytes(range(32))
-                intent = pending(ready, proof)
-                publish(folder / "restore-intent.json", intent)
-                self.assert_status(operation(original, "restore-prepare", intent, proof), 200)
-                self.assert_status(original.get(session_path, headers=stale_headers), 503)
-                latch = ready | {"mode":"recovery_required","restore_intent_uid":intent["pending_operation_uid"]}
-                publish(control, latch)
-                self.assert_status(operation(original, "restore-status", intent, proof), 200)
-                denied = operation(original,"runtime-trust-inventory",intent,bytes(32),source="restore")
-                self.assert_status(denied,401)
-                exported = operation(original,"runtime-trust-inventory",intent,proof,source="restore")
-                self.assert_status(exported,200)
-                captured = exported.json() | {"allowlist":["e"*64]}
-                self.assertEqual(captured["restore_intent_uid"],intent["pending_operation_uid"])
-                self.assertIsNone(captured["recovery_operation_uid"])
-                publish(folder/"runtime-trust-restore.json",captured)
-            self.admin_client("pg_restore", target_name, "--dbname", target_name,
-                              "--exit-on-error", "--single-transaction", archive)
-            restored, cold_start = self.client(target_name, control)
-            with cold_start:
-                # First request before reconciliation: the old snapshot carries a valid bearer.
+                if restore:
+                    archive = str(folder / "historical.dump")
+                    self.admin_client("pg_dump", self.database_name, "--format=custom", "--file", archive)
+                    # Consume a permit backed up as outstanding. Its new candidate
+                    # key is known to the external inventory but absent in the dump.
+                    consumed = permit_holder.send(original_runtime, ENROLL, permit)
+                    self.assert_status(consumed, 200)
+                    self.assertEqual(consumed.json()["state"], "candidate")
+                    self.assertEqual(consumed.json()["fingerprint"], permit_holder.key_digest)
+                    permit_holder.complete_enrollment(original_runtime, permit)
+                    writes.write(f"/api/runtime-authentication-keys/{obsolete.binding['authentication_key_uid']}/revoke", {})
+                    writes.write(f"/api/machine-certificates/{obsolete.target['machine_certificate_uid']}/revoke", {})
+                    self.denied(source_pool, original_runtime, obsolete, permit_holder, permit, 401)
+                    with self.connection() as connection:
+                        self.assertTrue(connection.scalar(text(
+                            "SELECT terminated_at IS NOT NULL FROM runtime_sessions WHERE uid=:uid"),
+                            {"uid": obsolete.session["uid"]}))
+                        self.assertTrue(connection.scalar(text(
+                            "SELECT consumed_at IS NOT NULL FROM enrollment_authorizations WHERE uid=:uid"),
+                            {"uid": permit["authorization_uid"]}))
+                    self.assert_status(original.post(login_path, json=stale_finish), 200)
+                    self.assert_status(original.get(session_path, headers=stale_headers), 401)
+                    with self.connection() as connection:
+                        connection.execute(text("UPDATE owner_authenticators SET revoked_at = now()"))
+                        connection.execute(text("UPDATE installation_security SET authority_epoch = 2"))
+                    ready = ready | {"authority_epoch": 2}
+                    publish(control, ready)
+                    intent = pending(ready, proof)
+                    publish(folder / "restore-intent.json", intent)
+                    self.assert_status(operation(original, "restore-prepare", intent, proof), 200)
+                    self.assert_status(original.get(session_path, headers=stale_headers), 503)
+                    latch = ready | {"mode": "recovery_required", "restore_intent_uid": intent["pending_operation_uid"]}
+                    publish(control, latch)
+                    self.assert_status(operation(original, "restore-status", intent, proof), 200)
+                    self.assert_status(operation(original, "runtime-trust-inventory", intent, bytes(32), source="restore"),
+                                       401)
+                    exported = operation(original, "runtime-trust-inventory", intent, proof, source="restore")
+                    self.assert_status(exported, 200)
+                    captured = exported.json() | {"allowlist": [permit_holder.fingerprint]}
+                    self.assertEqual(captured["restore_intent_uid"], intent["pending_operation_uid"])
+                    self.assertIsNone(captured["recovery_operation_uid"])
+                    self.assertTrue(any(entry["fingerprint"] == permit_holder.key_digest
+                                        for entry in captured["entries"]))
+                    publish(folder / "runtime-trust-restore.json", captured)
+                else:
+                    latch = ready
+                    recovery = pending(latch, proof)
+                    publish(control, recovery)
+                    self.denied(source_pool, original_runtime, obsolete, permit_holder, permit, 503)
+            source_pool.dispose()
+
+            if restore:
+                self.admin_client("pg_restore", target_name, "--dbname", target_name,
+                                  "--exit-on-error", "--single-transaction", archive)
+            restored, cold_start, cold_runtime = self.clients(target_name, control, ca[1])
+            with cold_start, cold_runtime:
                 self.assert_status(cold_start.get(session_path, headers=stale_headers), 503)
                 self.assert_status(cold_start.post(login_path, json=stale_finish), 503)
                 self.assert_status(cold_start.get("/api/agents", headers=stale_headers), 503)
                 self.assert_status(cold_start.post("/api/agents", headers=stale_headers, json={"name": "Denied"}), 503)
-                self.assertEqual(cold_start.get("/api/owner/recovery/status").json(),
-                                 {"status": "recovery_required"})
+                self.denied(restored, cold_runtime, obsolete, permit_holder, permit, 503)
             with restored.open() as graph, graph.transactions.transaction(read_only=True):
                 new = graph.owner_security.current_database()
-                self.assertNotEqual(source, new)
+                self.assertEqual(source == new, not restore)
                 self.assertEqual(source.system_identifier, new.system_identifier)
-                self.assertNotEqual(source.database_oid, new.database_oid)
                 self.assertEqual(graph.owner_security.read().authority_epoch, 1)
                 self.assertIsNone(graph.owner_sessions.by_verifier(digest_owner_bearer(bearer)).revoked_at)
                 self.assertIsNotNone(graph.owner_ceremonies.credential(owner, old.id))
+                if restore:
+                    self.assertFalse(graph.runtime_enrollment.fingerprint_retired("runtime_key", permit_holder.key_digest))
+            with restored.engine.begin() as connection:
+                self.assertEqual(connection.scalar(text(
+                    "SELECT state FROM runtime_authentication_keys WHERE fingerprint=:fp"),
+                    {"fp": obsolete.key_digest}), "active")
+                self.assertEqual(connection.scalar(text(
+                    "SELECT state FROM machine_certificates WHERE fingerprint=:fp"),
+                    {"fp": obsolete.fingerprint}), "active")
+                self.assertTrue(connection.scalar(text(
+                    "SELECT terminated_at IS NULL FROM runtime_sessions WHERE uid=:uid"),
+                    {"uid": obsolete.session["uid"]}))
+                self.assertTrue(connection.scalar(text(
+                    "SELECT consumed_at IS NULL FROM enrollment_authorizations WHERE uid=:uid"),
+                    {"uid": permit["authorization_uid"]}))
+                self.assertFalse(connection.scalar(text(
+                    "SELECT EXISTS(SELECT 1 FROM runtime_authentication_keys WHERE fingerprint=:fp)"),
+                    {"fp": permit_holder.key_digest}))
+            restored.dispose()
 
-            _, restarted = self.client(target_name, control)
-            with restarted:
+            reopened, restarted, restarted_runtime = self.clients(target_name, control, ca[1])
+            with restarted, restarted_runtime:
                 self.assert_status(restarted.get(session_path, headers=stale_headers), 503)
                 self.assert_status(restarted.get("/api/machines", headers=stale_headers), 503)
-                try:
-                    # Isolate the measured DB check from the latch and epoch checks.
-                    publish(control, ready | {"authority_epoch": 1})
-                    self.assert_status(restarted.get(session_path, headers=stale_headers), 503)
-                finally:
-                    publish(control, latch)
-                recovery = pending(latch | {"database": measurement(new)}, proof)
-                publish(control, recovery)
+                if restore:
+                    try:
+                        # Isolate the measured DB check from the latch and epoch checks.
+                        publish(control, ready | {"authority_epoch": 1})
+                        self.assert_status(restarted.get(session_path, headers=stale_headers), 503)
+                        self.denied(reopened, restarted_runtime, obsolete, permit_holder, permit, 503)
+                    finally:
+                        publish(control, latch)
+                    recovery = pending(latch | {"database": measurement(new)}, proof)
+                    publish(control, recovery)
+                    inventory_payload = captured | {"recovery_operation_uid": recovery["pending_operation_uid"]}
+                else:
+                    exported = operation(restarted, "runtime-trust-inventory", recovery, proof, source="recovery")
+                    self.assert_status(exported, 200)
+                    inventory_payload = exported.json() | {"allowlist": [obsolete.fingerprint, permit_holder.fingerprint]}
+                self.denied(reopened, restarted_runtime, obsolete, permit_holder, permit, 503)
                 current = synthetic.OwnerWebAuthnTests()
                 current.setUp()
                 current.uid = owner
@@ -238,23 +332,26 @@ class OwnerRestorePostgresTests(PostgresTestCase):
                 self.assert_status(operation(restarted,"finish",recovery,proof,
                     credential=candidate,recovery_code_uid=new_paper),503)
                 inventory = folder/"runtime-trust-recovery.json"
-                publish(inventory,captured | {"recovery_operation_uid":recovery["pending_operation_uid"]})
+                publish(inventory, inventory_payload)
                 result = operation(restarted, "finish", recovery, proof,
                                    credential=candidate, recovery_code_uid=new_paper)
                 self.assert_status(result, 200)
                 receipt = result.json()
+                next_epoch = ready["authority_epoch"] + 1
                 self.assertEqual(receipt["runtime_inventory_digest"],sha256(inventory.read_bytes()).hexdigest())
                 self.assertEqual(operation(restarted,"receipt",recovery,proof).json(),receipt)
                 self.assertEqual((receipt["owner_uid"], receipt["installation_uid"], receipt["next_epoch"],
                                   receipt["database"]["database_oid"], receipt["database"]["system_identifier"],
                                   receipt["recovery_code_uid"]),
-                                 (str(owner), str(installation), 3, new.database_oid,
+                                 (str(owner), str(installation), next_epoch, new.database_oid,
                                   str(new.system_identifier), new_paper))
                 self.assert_status(restarted.get(session_path, headers=stale_headers), 503)
-                publish(control, ready | {"database": measurement(new), "authority_epoch": 3,
+                self.denied(reopened, restarted_runtime, obsolete, permit_holder, permit, 503)
+                publish(control, ready | {"database": measurement(new), "authority_epoch": next_epoch,
                                          "recovery_code_uid": new_paper, "recovery_code_verifier": "ab" * 32})
                 self.assert_status(restarted.get(session_path, headers=stale_headers), 401)
                 self.assert_status(restarted.post(login_path, json=stale_finish), 401)
+                self.denied(reopened, restarted_runtime, obsolete, permit_holder, permit, 401, epoch=next_epoch)
                 result = restarted.post(login_path, json=assertion(current, begin(restarted), 2))
                 self.assert_status(result, 200)
                 status = restarted.get(session_path, headers={"Authorization": "Bearer " + result.json()["bearer"]})
@@ -275,9 +372,53 @@ class OwnerRestorePostgresTests(PostgresTestCase):
                 self.assertEqual(history.json()[0]["close_reason"],"recovery")
                 self.assertEqual(history.json()[0]["uid"], str(registry_history))
                 self.assertEqual(history.json()[0]["machine_uid"], str(registry_machine))
-            with restored.open() as graph, graph.transactions.transaction(read_only=True):
+                with reopened.open() as graph, graph.transactions.transaction(read_only=True):
+                    cutoff = graph.runtime_trust.cutoff(next_epoch)
+                self.assertIsNotNone(cutoff)
+                writes = OwnerWrites(self, restarted, current, result.json()["bearer"], 2)
+                for group, uid in (("agents", registry_agent), ("machines", registry_machine),
+                                   ("runtimes", registry_runtime)):
+                    writes.write(f"/api/{group}/{uid}/reactivate", {})
+                self.assertEqual(restarted.get(f"/api/runtimes/{registry_runtime}", headers=headers).json()["status"],
+                                 "pending_enrollment")
+                interval = writes.write(f"/api/runtimes/{registry_runtime}/machine-associations",
+                                        {"machine_uid": str(registry_machine)})["uid"]
+                self.assertNotEqual(interval, str(registry_history))
+                writes.write(f"/api/machines/{registry_machine}/certificates",
+                             {"certificate_chain": obsolete.certificate}, expected=409)
+                # X.509 encodes whole seconds. Wait for the first representable
+                # notBefore strictly after the database's recovery cutoff.
+                not_before = cutoff.replace(microsecond=0) + timedelta(seconds=1)
+                sleep(max(0, (not_before - datetime.now(UTC)).total_seconds()))
+                fresh = runtime_credentials(registry_runtime, interval, next_epoch, not_before=not_before)
+                fresh.register(writes, restarted_runtime)
+                new_permit = fresh.authorize(writes)
+                before_reuse = authority_snapshot(reopened)
+                historical_spkis = [base64.b64encode(obsolete.spki).decode("ascii")]
+                if restore:
+                    historical_spkis.append(permit["public_spki"])
+                for spki in historical_spkis:
+                    reused = fresh.send(restarted_runtime, ENROLL, new_permit | {"public_spki": spki})
+                    self.assert_status(reused, 401)
+                    self.assertEqual(reused.json(), {"code": "runtime_proof_rejected"})
+                self.assertEqual(authority_snapshot(reopened), before_reuse)
+                fresh.enroll(writes, restarted_runtime, permit=new_permit)
+                fresh.open_session(restarted_runtime)
+                self.assertNotEqual(fresh.session["uid"], obsolete.session["uid"])
+                self.assertEqual(fresh.session["fence"]["authority_epoch"], next_epoch)
+                with reopened.engine.begin() as connection:
+                    self.assertEqual(connection.scalar(text(
+                        "SELECT uid FROM runtime_sessions WHERE terminated_at IS NULL")), UUID(fresh.session["uid"]))
+                    self.assertTrue(connection.scalar(text(
+                        "SELECT revoked_at IS NOT NULL FROM enrollment_authorizations WHERE uid=:uid"),
+                        {"uid": permit["authorization_uid"]}))
+                self.denied(reopened, restarted_runtime, obsolete, permit_holder, permit, 401, epoch=next_epoch)
+            with reopened.open() as graph, graph.transactions.transaction(read_only=True):
                 self.assertIsNotNone(graph.owner_sessions.by_verifier(digest_owner_bearer(bearer)).revoked_at)
                 self.assertIsNone(graph.owner_ceremonies.credential(owner, old.id))
                 self.assertEqual(graph.owner_ceremonies.active_credentials(owner), (current.id,))
-                self.assertTrue(graph.runtime_enrollment.fingerprint_retired("runtime_key","f"*64))
-                self.assertTrue(graph.runtime_enrollment.fingerprint_retired("machine_certificate","e"*64))
+                self.assertTrue(graph.runtime_enrollment.fingerprint_retired("runtime_key", obsolete.key_digest))
+                self.assertTrue(graph.runtime_enrollment.fingerprint_retired("machine_certificate", obsolete.fingerprint))
+                self.assertTrue(graph.runtime_enrollment.fingerprint_retired("machine_certificate", permit_holder.fingerprint))
+                if restore:
+                    self.assertTrue(graph.runtime_enrollment.fingerprint_retired("runtime_key", permit_holder.key_digest))
