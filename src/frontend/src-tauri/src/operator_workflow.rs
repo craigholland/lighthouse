@@ -124,8 +124,8 @@ impl Control {
         })
     }
 
-    fn start(&mut self, mode: Mode, capability: &[u8; 32]) -> Result<(), WorkflowError> {
-        self.pending_operation_uid = Some(Uuid::new_v4());
+    fn start(&mut self, mode: Mode, uid: Uuid, capability: &[u8; 32]) -> Result<(), WorkflowError> {
+        self.pending_operation_uid = Some(uid);
         self.pending_authority_epoch = Some(match mode {
             Mode::BootstrapPending => self.authority_epoch,
             Mode::RecoveryPending => self
@@ -165,13 +165,15 @@ impl Control {
 pub(super) fn operate() -> Result<(), WorkflowError> {
     let console = PrivateConsole::open()?;
     let action = console.read(
-        "Lighthouse private operator. Enter PROVISION-TRUST, BOOTSTRAP, RECOVER or PREPARE-RESTORE: ",
+        "Lighthouse private operator. Enter PROVISION-TRUST, BOOTSTRAP, RECOVER, CONFIRM-ENROLLMENT, RETIRE-ENROLLMENT or PREPARE-RESTORE: ",
         false,
     )?;
     match action.as_str() {
         "PROVISION-TRUST" => provision(&console),
         "BOOTSTRAP" => enroll(&console, Mode::BootstrapPending),
         "RECOVER" => enroll(&console, Mode::RecoveryPending),
+        "CONFIRM-ENROLLMENT" => confirm_enrollment(&console),
+        "RETIRE-ENROLLMENT" => retire_enrollment(&console),
         "PREPARE-RESTORE" => prepare_restore(&console),
         _ => Err(WorkflowError::Invalid),
     }
@@ -243,6 +245,9 @@ fn one_certificate(bytes: &[u8]) -> bool {
 fn prepare_restore(console: &PrivateConsole) -> Result<(), WorkflowError> {
     let host = ControlDirectory::open(console, false)?;
     let ca = host.ca()?;
+    if host.read_enrollment_intent()?.is_some() {
+        return Err(WorkflowError::Held);
+    }
     let mut current = Control::checked(&host.read_control()?.ok_or(WorkflowError::Held)?)?;
     let paper = verify_current_paper(console, &current)?;
     let cached = host.read_restore_intent()?;
@@ -271,8 +276,7 @@ fn prepare_restore(console: &PrivateConsole) -> Result<(), WorkflowError> {
             let mut intent = current.clone();
             let uid = Uuid::new_v4();
             let proof = restore_proof(&paper, uid);
-            intent.start(Mode::RecoveryPending, &proof)?;
-            intent.pending_operation_uid = Some(uid);
+            intent.start(Mode::RecoveryPending, uid, &proof)?;
             (intent, proof)
         }
     };
@@ -349,9 +353,156 @@ fn verify_current_paper(
     Ok(paper)
 }
 
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct EnrollmentIntent {
+    scope: Scope,
+    recovery_code_uid: Uuid,
+    recovery_code_verifier: String,
+}
+
+impl EnrollmentIntent {
+    fn proves_paper(&self, paper: &[u8; 32]) -> bool {
+        !self.recovery_code_uid.is_nil()
+            && from_hex::<32>(&self.recovery_code_verifier)
+                .is_some_and(|digest| bool::from(Sha256::digest(paper).as_slice().ct_eq(&digest)))
+    }
+
+    fn matching_ready(&self, current: &Control) -> bool {
+        current.version == 1
+            && current.mode == RecordMode::Ready
+            && current.initialized
+            && current.installation_uid == self.scope.installation_uid
+            && current.owner_uid == self.scope.owner_uid
+            && current.authority_epoch == self.scope.next_epoch
+            && current.recovery_code_uid == Some(self.recovery_code_uid)
+            && current.recovery_code_verifier.as_deref() == Some(&self.recovery_code_verifier)
+            && current.pending_operation_uid.is_none()
+            && current.pending_authority_epoch.is_none()
+            && current.capability.is_none()
+            && current.database.database_oid == self.scope.database.database_oid
+            && current.database.system_identifier.to_string()
+                == self.scope.database.system_identifier
+    }
+
+    fn matching_pending(&self, current: &Control, proof: &[u8; 32]) -> bool {
+        let matches_mode = match self.scope.mode {
+            Mode::BootstrapPending => {
+                current.mode == RecordMode::BootstrapPending && !current.initialized
+            }
+            Mode::RecoveryPending => {
+                current.mode == RecordMode::RecoveryPending && current.initialized
+            }
+        };
+        matches_mode
+            && current.version == 1
+            && current
+                .scope(self.scope.mode)
+                .is_ok_and(|scope| scope == self.scope)
+            && current
+                .capability
+                .as_ref()
+                .is_some_and(|capability| capability.verifier == digest_hex(proof))
+    }
+}
+
+fn confirm_enrollment(console: &PrivateConsole) -> Result<(), WorkflowError> {
+    let host = ControlDirectory::open(console, false)?;
+    let staged = host.read_enrollment_intent()?.ok_or(WorkflowError::Held)?;
+    let intent: EnrollmentIntent =
+        serde_json::from_slice(&staged).map_err(|_| WorkflowError::Held)?;
+    let entered = console.read(
+        "New paper recovery code for the pending enrollment (hidden): ",
+        true,
+    )?;
+    let paper = decode_paper(&entered)?;
+    if !intent.proves_paper(&paper) {
+        return Err(WorkflowError::Invalid);
+    }
+    let control = host.read_control()?.ok_or(WorkflowError::Held)?;
+    let mut state: Control = serde_json::from_slice(&control).map_err(|_| WorkflowError::Held)?;
+    if !intent.matching_ready(&state) {
+        let proof = enrollment_proof(&paper, intent.scope.operation_uid);
+        if !intent.matching_pending(&state, &proof) {
+            return Err(WorkflowError::Held);
+        }
+        let client = OperatorClient::new(&host.ca()?, intent.scope.clone(), proof)
+            .map_err(|_| WorkflowError::Held)?;
+        // This command never issues an authenticator prompt or repeats a write.
+        client
+            .receipt(intent.recovery_code_uid)
+            .map_err(|_| WorkflowError::Held)?;
+        state.ready(intent.scope.next_epoch, intent.recovery_code_uid, &paper);
+        state.save(&host, true)?;
+    }
+    host.clear_enrollment_intent(&staged)?;
+    console.say("The exact enrollment receipt and local authority were reconciled.\r\n")?;
+    Ok(())
+}
+
+fn retire_enrollment(console: &PrivateConsole) -> Result<(), WorkflowError> {
+    let host = ControlDirectory::open(console, false)?;
+    let staged = host.read_enrollment_intent()?.ok_or(WorkflowError::Held)?;
+    let intent: EnrollmentIntent =
+        serde_json::from_slice(&staged).map_err(|_| WorkflowError::Held)?;
+    let entered = console.read(
+        "Paper code for this exact interrupted enrollment (hidden): ",
+        true,
+    )?;
+    let paper = decode_paper(&entered)?;
+    if !intent.proves_paper(&paper) {
+        return Err(WorkflowError::Invalid);
+    }
+    let original = host.read_control()?.ok_or(WorkflowError::Held)?;
+    let mut state: Control = serde_json::from_slice(&original).map_err(|_| WorkflowError::Held)?;
+    let proof = enrollment_proof(&paper, intent.scope.operation_uid);
+    if !intent.matching_pending(&state, &proof) {
+        return Err(WorkflowError::Held);
+    }
+    if intent.scope.mode == Mode::RecoveryPending {
+        verify_current_paper(console, &state)?;
+    }
+    let confirm = console.read(
+        "Retire only this expired, uncommitted enrollment? Enter RETIRE: ",
+        false,
+    )?;
+    if confirm.as_str() != "RETIRE" {
+        return Err(WorkflowError::Invalid);
+    }
+    let client = OperatorClient::new(&host.ca()?, intent.scope.clone(), proof)
+        .map_err(|_| WorkflowError::Held)?;
+    client.abandon_expired().map_err(|_| WorkflowError::Held)?;
+    match intent.scope.mode {
+        Mode::BootstrapPending => host.remove_uninitialized_control(&original)?,
+        Mode::RecoveryPending => {
+            state.mode = RecordMode::RecoveryRequired;
+            state.pending_operation_uid = None;
+            state.pending_authority_epoch = None;
+            state.capability = None;
+            state.save(&host, true)?;
+        }
+    }
+    host.clear_enrollment_intent(&staged)?;
+    console.say(
+        "The expired operation was retired, not activated. Ordinary access stays locked.\r\n",
+    )?;
+    Ok(())
+}
+
+fn enrollment_proof(paper: &[u8; 32], uid: Uuid) -> Zeroizing<[u8; 32]> {
+    let mut hasher = Sha256::new();
+    hasher.update(b"lighthouse-owner-enrollment-proof-v1:");
+    hasher.update(uid.as_bytes());
+    hasher.update(paper);
+    Zeroizing::new(hasher.finalize().into())
+}
+
 fn enroll(console: &PrivateConsole, mode: Mode) -> Result<(), WorkflowError> {
     let host = ControlDirectory::open(console, false)?;
     let ca = host.ca()?;
+    if host.read_enrollment_intent()?.is_some() {
+        return Err(WorkflowError::Held);
+    }
     let current = host.read_control()?;
     let database = match mode {
         Mode::BootstrapPending if current.is_none() => read_stamp(console)?,
@@ -406,15 +557,25 @@ fn enroll(console: &PrivateConsole, mode: Mode) -> Result<(), WorkflowError> {
         return Err(WorkflowError::Invalid);
     }
     let recovery = Uuid::new_v4();
-    let capability = random_secret()?;
-    state.start(mode, &capability)?;
+    let uid = Uuid::new_v4();
+    let capability = enrollment_proof(&paper, uid);
+    state.start(mode, uid, &capability)?;
     let scope = state.scope(mode)?;
     let client =
         OperatorClient::new(&ca, scope.clone(), capability).map_err(|_| WorkflowError::Held)?;
+    let intent = EnrollmentIntent {
+        scope: scope.clone(),
+        recovery_code_uid: recovery,
+        recovery_code_verifier: digest_hex(&*paper),
+    };
+    let staged = serde_json::to_vec(&intent).map_err(|_| WorkflowError::Held)?;
+    // No enrollment request can run unless both protected records were persisted.
+    host.write_enrollment_intent(&staged)?;
     state.save(&host, current.is_some())?;
     enroll_candidate(console, &client, scope.owner_uid, recovery)?;
     state.ready(scope.next_epoch, recovery, &paper);
     state.save(&host, true)?;
+    host.clear_enrollment_intent(&staged)?;
     console.say("Owner authority confirmed. Sign in from the Lighthouse desktop.\r\n")?;
     Ok(())
 }
@@ -550,6 +711,25 @@ mod tests {
         assert!(decode_paper(&rendered.replace('-', "")).is_err());
         let altered = format!("0{}", &rendered[1..]);
         assert!(decode_paper(&altered).is_err());
+    }
+
+    #[test]
+    fn enrollment_resume_proof_is_specific_to_operation_and_distinct_from_restore() {
+        let paper = [55u8; 32];
+        let uid = Uuid::new_v4();
+        assert_eq!(
+            *enrollment_proof(&paper, uid),
+            *enrollment_proof(&paper, uid)
+        );
+        assert_ne!(*enrollment_proof(&paper, uid), *restore_proof(&paper, uid));
+        assert_ne!(
+            *enrollment_proof(&paper, uid),
+            *enrollment_proof(&paper, Uuid::new_v4())
+        );
+        assert_ne!(
+            *enrollment_proof(&paper, uid),
+            *enrollment_proof(&[56u8; 32], uid)
+        );
     }
 
     #[test]

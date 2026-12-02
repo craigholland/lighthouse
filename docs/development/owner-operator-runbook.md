@@ -43,10 +43,17 @@ a new platform credential, advances the authority epoch, and retires old
 authenticators, Sessions and pending login challenges. For a latched restored
 instance, provide the measured replacement PostgreSQL identity. Verify the
 new authority before deleting any known unused candidate, and never delete a
-credential on an uncertain result. If enrollment is held, do not blindly
-retry Finish or rewrite control.json. Only the matching durable receipt may
-confirm the operation; incomplete interruption tooling remains a verification
-hold.
+credential on an uncertain result. If the console closes before finalization,
+choose CONFIRM-ENROLLMENT with the **new** paper code. It verifies the exact
+scoped receipt read-only and never repeats Finish or opens Windows Hello.
+If the backend confirms no completion and the exact prepared attempt has
+expired, RETIRE-ENROLLMENT requires that attempt's paper code and, for a
+recovery, the existing current code. It retires only expired uncommitted
+journal authority, retaining audit and leaving ordinary access blocked.
+Use a fresh explicit bootstrap or recovery afterwards. Do not terminate a
+known committed operation, manually edit protected records, or delete an
+unconfirmed authenticator. If a local stage, durable journal, or receipt is
+missing or mismatched, hold for a separately reviewed recovery plan.
 
 ## Preparing a coordinated restore
 

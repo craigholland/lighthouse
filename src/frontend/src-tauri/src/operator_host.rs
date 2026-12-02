@@ -210,6 +210,29 @@ impl ControlDirectory {
         fs::remove_file(intent).map_err(|_| HostError::ProtectedStorage)
     }
 
+    pub fn read_enrollment_intent(&self) -> Result<Option<Vec<u8>>, HostError> {
+        self.read_verified("enrollment-intent.json")
+    }
+
+    pub fn write_enrollment_intent(&self, bytes: &[u8]) -> Result<(), HostError> {
+        self.write_verified("enrollment-intent.json", bytes, false, MAX_CONTROL)
+    }
+
+    pub fn clear_enrollment_intent(&self, expected: &[u8]) -> Result<(), HostError> {
+        if self.read_enrollment_intent()?.as_deref() != Some(expected) {
+            return Err(HostError::ProtectedStorage);
+        }
+        fs::remove_file(self.root.join("enrollment-intent.json"))
+            .map_err(|_| HostError::ProtectedStorage)
+    }
+
+    pub fn remove_uninitialized_control(&self, expected: &[u8]) -> Result<(), HostError> {
+        if self.read_control()?.as_deref() != Some(expected) {
+            return Err(HostError::ProtectedStorage);
+        }
+        fs::remove_file(self.root.join("control.json")).map_err(|_| HostError::ProtectedStorage)
+    }
+
     fn read_verified(&self, name: &str) -> Result<Option<Vec<u8>>, HostError> {
         let path = self.root.join(name);
         match fs::symlink_metadata(&path) {

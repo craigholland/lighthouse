@@ -83,6 +83,16 @@ class OwnerSecurityRepository:
             if changed is None:
                 raise OwnerRecoveryRequiredError()
 
+    def hold_abandoned_recovery(self, installation_uid: UUID) -> None:
+        """Keep a known abandoned recovery held, never roll back to ready."""
+        table = InstallationSecurityRecord
+        with operation(self._session):
+            changed = self._session.scalar(update(table).where(
+                table.uid == installation_uid, table.mode == SecurityMode.RECOVERY_PENDING.value,
+            ).values(mode=SecurityMode.RECOVERY_REQUIRED.value).returning(table.uid))
+            if changed is None:
+                raise OwnerRecoveryRequiredError()
+
     def _read(self, *, shared: bool, exclusive: bool) -> InstallationSecurity | None:
         """Map the guard and actual database identity under its requested lock."""
         with operation(self._session):

@@ -28,6 +28,7 @@ class OperatorOperation:
     capability: OperatorCapability
     issued_at: datetime
     committed_at: datetime | None = None
+    abandoned_at: datetime | None = None
 
 
 @dataclass(frozen=True, slots=True)

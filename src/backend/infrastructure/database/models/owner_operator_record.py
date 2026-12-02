@@ -32,8 +32,12 @@ class OwnerOperatorRecord(Base):
         CheckConstraint(
             "committed_at IS NULL OR (committed_at >= issued_at AND committed_at < expires_at)", name="commit_window",
         ),
+        CheckConstraint(
+            "abandoned_at IS NULL OR (abandoned_at >= expires_at AND committed_at IS NULL)",
+            name="abandon_after_expiry",
+        ),
         Index("ix_owner_operator_single_pending", "singleton", unique=True,
-              postgresql_where=text("committed_at IS NULL")),
+              postgresql_where=text("committed_at IS NULL AND abandoned_at IS NULL")),
     )
 
     uid: Mapped[UUID] = mapped_column(Uuid, primary_key=True)
@@ -60,3 +64,4 @@ class OwnerOperatorRecord(Base):
     assertion_expires: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     assertion_attempted: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     recovery_code_uid: Mapped[UUID | None] = mapped_column(Uuid)
+    abandoned_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

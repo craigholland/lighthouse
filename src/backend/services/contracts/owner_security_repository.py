@@ -34,3 +34,7 @@ class OwnerSecurityStore(Protocol):
     def latch_restore(self, installation_uid: UUID, epoch: int) -> None:
         """Fence ordinary admission before a supported restoration."""
         ...
+
+    def hold_abandoned_recovery(self, installation_uid: UUID) -> None:
+        """Keep abandoned recovery safely blocked for the next authorized recovery."""
+        ...

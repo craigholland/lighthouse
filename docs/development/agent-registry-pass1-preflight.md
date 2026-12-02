@@ -488,3 +488,21 @@ receipt is read-only, and ordinary admission is denied even before the
 external latch changes. Native Windows offline test suites passed for both
 targets (11 operator and 14 desktop). No real restore, credential creation,
 Windows restart/suspend or protected path write was executed.
+
+### Interrupted private enrollment
+
+The operator now stages an exact new paper-code UID and verifier while the
+new paper code is confirmed. A separate per-operation proof can be recovered
+from that code after the console exits; no code or plaintext capability is
+stored. CONFIRM-ENROLLMENT uses only the authentic durable receipt, does not
+repeat Finish and does not open Windows Hello. RETIRE-ENROLLMENT is explicit
+and requires the exact prior pending scope, paper authority, fresh database
+time and a known uncommitted operation past expiry. PostgreSQL retains the
+retired row and one successful audit event and never opens either admission
+gate. Committed or unrecognized operations remain held. A missing or
+unmatched local stage/receipt still requires controlled investigation.
+
+Disposable PostgreSQL 17: 280 discovered, 271 passed, nine external-deployment
+checks skipped. Windows offline: 12 native operator and 14 desktop tests
+passed. No live secrets, protected path writes or real Windows Hello, restart
+or restore were used in these checks.

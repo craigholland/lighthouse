@@ -3,6 +3,7 @@
 import base64
 import json
 import os
+import time
 import unittest
 from dataclasses import replace
 from datetime import timedelta
@@ -319,3 +320,34 @@ class OwnerOperatorPostgresTests(PostgresTestCase):
         with self.runtime.engine.begin() as connection:
             self.assertEqual(connection.execute(text("SELECT kind, outcome FROM public.audit_events")).all(),
                              [("restore_latch", "succeeded")])
+
+    def test_only_exact_expired_uncommitted_operation_can_be_retired(self):
+        with self.runtime.open() as graph:
+            state = self.snapshot(graph, SecurityMode.BOOTSTRAP_PENDING)
+            with graph.transactions.transaction(read_only=True):
+                now = graph.owner_sessions.now()
+            state = replace(state, capability=replace(state.capability, expires_at=now + timedelta(seconds=3)))
+            current = [state]
+            service = self.operator(graph, current)
+            uid = state.pending_operation_uid
+            admitted = service.prepare(uid, self.proof, mode=state.mode)
+            with self.assertRaises(OwnerHeldOperationError):
+                service.abandon_expired(uid, self.proof)
+            with self.assertRaises(OwnerAuthorizationError):
+                service.abandon_expired(uid, bytes(32))
+            time.sleep(3.05)
+            self.assertEqual(service.abandon_expired(uid, self.proof), admitted)
+            self.assertEqual(service.abandon_expired(uid, self.proof), admitted)
+            with graph.transactions.transaction(read_only=True):
+                self.assertIsNone(graph.owner_security.read())
+                self.assertIsNone(graph.owner_operator.pending())
+                row = graph.owner_operator.read(uid)
+                self.assertIsNone(row.committed_at)
+                self.assertGreaterEqual(row.abandoned_at, state.capability.expires_at)
+            current[0] = self.snapshot(graph, SecurityMode.BOOTSTRAP_PENDING)
+            second = service.prepare(current[0].pending_operation_uid, self.proof, mode=state.mode)
+            self.assertNotEqual(second.operation_uid, uid)
+        with self.runtime.engine.begin() as conn:
+            self.assertEqual(conn.scalar(text(
+                "SELECT count(*) FROM public.audit_events WHERE kind = 'operator_abandoned'"
+            )), 1)

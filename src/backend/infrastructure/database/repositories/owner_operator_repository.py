@@ -32,7 +32,8 @@ class OwnerOperatorRepository:
     def pending(self) -> OperatorOperation | None:
         """Read the single unfinished operation, if any."""
         with operation(self._session):
-            row = self._session.scalar(select(OwnerOperatorRecord).where(OwnerOperatorRecord.committed_at.is_(None))
+            row = self._session.scalar(select(OwnerOperatorRecord).where(OwnerOperatorRecord.committed_at.is_(None),
+                                                                      OwnerOperatorRecord.abandoned_at.is_(None))
                                        .execution_options(populate_existing=True))
             return self._value(row)
 
@@ -94,12 +95,17 @@ class OwnerOperatorRepository:
         self._transition(uid, t.assertion_attempted.is_not(None), t.assertion_expires > now,
                          committed_at=now, recovery_code_uid=recovery_uid)
 
+    def abandon_expired(self, uid: UUID, now: datetime) -> None:
+        """Burn the exact expired operation while preserving candidate history."""
+        t = OwnerOperatorRecord
+        self._transition(uid, t.expires_at <= now, abandoned_at=now)
+
     def _transition(self, uid: UUID, *predicates, **changes) -> None:
         """Fence terminal or replayed writes with a conditional PostgreSQL update."""
         t = OwnerOperatorRecord
         with operation(self._session):
             changed = self._session.scalar(update(t).where(
-                t.uid == uid, t.committed_at.is_(None), *predicates,
+                t.uid == uid, t.committed_at.is_(None), t.abandoned_at.is_(None), *predicates,
             ).values(**changes).returning(t.uid))
             if changed is None:
                 raise OwnerHeldOperationError()
@@ -111,4 +117,4 @@ class OwnerOperatorRepository:
         return OperatorOperation(OperatorBinding(
             row.uid, row.installation_uid, row.owner_uid, row.prior_epoch, row.next_epoch,
             DatabaseIdentity(int(row.system_identifier), row.database_oid), SecurityMode(row.mode),
-        ), OperatorCapability(row.capability_verifier, row.expires_at), row.issued_at, row.committed_at)
+        ), OperatorCapability(row.capability_verifier, row.expires_at), row.issued_at, row.committed_at, row.abandoned_at)

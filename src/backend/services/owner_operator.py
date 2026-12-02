@@ -1,6 +1,8 @@
 """Admit exact protected operations without granting ordinary Owner authority."""
 
 from datetime import datetime
+from hashlib import sha256
+from hmac import compare_digest
 from uuid import UUID, uuid4
 
 from src.backend.domain.errors.owner_security import (
@@ -88,6 +90,54 @@ class OwnerOperator:
             raise OwnerHeldOperationError()
         self._require_pending_guard(binding, guard)
         return active, now
+
+    def abandon_expired(self, uid: UUID, proof: bytes) -> OperatorBinding:
+        """Retire only an expired uncommitted operation; never reopen ordinary access."""
+        snapshot = self._control.read_protected()
+        capability = snapshot.capability
+        if (
+            capability is None or snapshot.pending_operation_uid != uid
+            or snapshot.mode not in {SecurityMode.BOOTSTRAP_PENDING, SecurityMode.RECOVERY_PENDING}
+            or len(proof) != 32 or not compare_digest(sha256(proof).digest(), capability.verifier)
+        ):
+            raise OwnerAuthorizationError()
+        with self._transactions.transaction():
+            self._journal.serialize()
+            guard = self._security.read_for_transition()
+            now = self._sessions.now()
+            known = self._journal.read(uid)
+            if known is None or known.committed_at is not None or capability.expires_at > now:
+                raise OwnerHeldOperationError()
+            binding = known.binding
+            database = guard.database if guard is not None else self._security.current_database()
+            if (
+                known.capability != capability or binding.mode is not snapshot.mode
+                or binding.database != database or binding.database != snapshot.database
+                or binding.installation_uid != snapshot.installation_uid or binding.owner_uid != snapshot.owner_uid
+                or binding.prior_epoch != snapshot.authority_epoch or binding.next_epoch != snapshot.pending_authority_epoch
+            ):
+                raise OwnerAuthorizationError()
+            if known.abandoned_at is not None:
+                if binding.mode is SecurityMode.RECOVERY_PENDING and guard is not None and (
+                    guard.mode is SecurityMode.RECOVERY_REQUIRED
+                    and guard.installation_uid == binding.installation_uid
+                    and guard.owner_uid == binding.owner_uid
+                    and guard.authority_epoch <= binding.prior_epoch
+                ):
+                    return binding
+                if binding.mode is SecurityMode.BOOTSTRAP_PENDING and guard is None:
+                    return binding
+                raise OwnerHeldOperationError()
+            self._require_pending_guard(binding, guard)
+            self._journal.abandon_expired(uid, now)
+            if binding.mode is SecurityMode.RECOVERY_PENDING:
+                self._security.hold_abandoned_recovery(binding.installation_uid)
+            self._audit.append(AuditEntry(
+                uuid4(), AuditEventKind.OPERATOR_ABANDONED, AuditActor.OPERATOR, None,
+                AuditTarget.INSTALLATION, binding.installation_uid, None, uid,
+                AuditOutcome.SUCCEEDED, AuditReason.RECOVERY_REQUIRED,
+            ))
+            return binding
 
     @staticmethod
     def _require_pending_guard(binding: OperatorBinding, guard: InstallationSecurity | None) -> None:

@@ -26,6 +26,7 @@ from src.backend.services.owner_admission import require_ready_installation
 from src.backend.services.owner_enrollment import OwnerEnrollment
 from src.backend.services.owner_fresh_verification import OwnerFreshVerification
 from src.backend.services.owner_login import OwnerLogin
+from src.backend.services.owner_operator import OwnerOperator
 from src.backend.services.owner_restore_fence import OwnerRestoreFence
 from src.backend.services.owner_session_authority import OwnerSessionAuthority, digest_owner_bearer
 from src.backend.services.owner_write_fence import OwnerSessionFence, OwnerWriteFence
@@ -36,6 +37,7 @@ _OPERATOR = {
     "/api/owner/operator/finish": ("finish", {"operation_uid", "credential", "recovery_code_uid"}),
     "/api/owner/operator/restore-prepare": ("restore_prepare", {"operation_uid"}),
     "/api/owner/operator/restore-status": ("restore_status", {"operation_uid"}),
+    "/api/owner/operator/abandon": ("abandon", {"operation_uid"}),
     "/api/owner/operator/receipt": ("receipt", {"operation_uid"}),
 }
 _RECOVERY_STATUS = "/api/owner/recovery/status"
@@ -219,6 +221,16 @@ class OwnerApi:
                         "authority_epoch": guard.authority_epoch,
                         "database": {"system_identifier": str(guard.database.system_identifier),
                                      "database_oid": guard.database.database_oid}}
+            if action == "abandon":
+                retired = OwnerOperator(
+                    self._control, scope.owner_security, scope.owner_operator, scope.owner_sessions,
+                    scope.owner_audit, scope.transactions,
+                ).abandon_expired(uid, proof)
+                return {"status": "abandoned", "operation_uid": str(uid),
+                        "installation_uid": str(retired.installation_uid), "owner_uid": str(retired.owner_uid),
+                        "authority_epoch": retired.prior_epoch,
+                        "database": {"system_identifier": str(retired.database.system_identifier),
+                                     "database_oid": retired.database.database_oid}}
             service = OwnerEnrollment(
                 self._control, scope.owner_security, scope.owner_operator, scope.owner_sessions,
                 scope.owner_audit, scope.transactions, scope.owner_ceremonies, self._verifier,

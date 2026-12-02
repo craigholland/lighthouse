@@ -33,6 +33,7 @@ pub(super) enum OperatorStage {
     Register,
     Finish,
     Receipt,
+    Abandon,
     RestorePrepare,
     RestoreStatus,
 }
@@ -45,6 +46,7 @@ impl OperatorStage {
             Self::Register => "/api/owner/operator/register",
             Self::Finish => "/api/owner/operator/finish",
             Self::Receipt => "/api/owner/operator/receipt",
+            Self::Abandon => "/api/owner/operator/abandon",
             Self::RestorePrepare => "/api/owner/operator/restore-prepare",
             Self::RestoreStatus => "/api/owner/operator/restore-status",
         }

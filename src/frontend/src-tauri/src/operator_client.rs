@@ -146,6 +146,23 @@ impl OperatorClient {
         Ok(())
     }
 
+    pub fn abandon_expired(&self) -> Result<(), OperatorError> {
+        let result = self.call::<RestoreReceipt>(
+            OperatorStage::Abandon,
+            json!({"operation_uid": self.scope.operation_uid}),
+        )?;
+        if result.status != "abandoned"
+            || result.operation_uid != self.scope.operation_uid
+            || result.installation_uid != self.scope.installation_uid
+            || result.owner_uid != self.scope.owner_uid
+            || result.authority_epoch != self.scope.prior_epoch
+            || result.database != self.scope.database
+        {
+            return Err(OperatorError::Held);
+        }
+        Ok(())
+    }
+
     fn call<T: for<'a> Deserialize<'a>>(
         &self,
         stage: OperatorStage,
