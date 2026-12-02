@@ -12,7 +12,8 @@ from secrets import token_urlsafe
 from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from uuid import uuid4
+from unittest.mock import patch
+from uuid import UUID, uuid4
 
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
@@ -23,6 +24,9 @@ from sqlalchemy import text
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import DBAPIError
 
+from src.backend.domain.errors.runtime_presence import RuntimeIntegrationConflictError
+from src.backend.domain.owner_audit import AuditEventKind, AuditTarget
+from src.backend.domain.owner_grant import OwnerOperation
 from src.backend.domain.owner_session import OwnerSession
 from src.backend.infrastructure.adapters.owner_control import ProtectedOwnerControlFile
 from src.backend.infrastructure.database.sqlalchemy.session import Database
@@ -30,7 +34,9 @@ from src.backend.services.api.owner_api import configure_owner_api
 from src.backend.services.api.project_api import create_app
 from src.backend.services.api.runtime_app import create_runtime_app
 from src.backend.services.api.runtime_owner_api import RuntimeOwnerHttp
+from src.backend.services.models.runtime_integration import BindRuntimeIntegration
 from src.backend.services.models.runtime_sessions import decode_256
+from src.backend.services.runtime_integration import RuntimeIntegrations
 from src.backend.services.owner_session_authority import digest_owner_bearer
 from tests.postgres_fixtures import ROOT, PostgresTestCase
 from tests import test_owner_webauthn as synthetic
@@ -153,6 +159,59 @@ class RegistryPostgresTests(PostgresTestCase):
         self.control.write_text(json.dumps(self.ready | {"mode": "recovery_required"}))
         self.assertEqual(self.client.get(path, headers=self.headers).status_code, 503)
         self.assertEqual(self.client.post(path, headers=headers, content=body).status_code, 503)
+
+
+    def test_runtime_integration_binding_uses_fresh_owner_and_exact_previous_revision(self):
+        """Bind/rebind in actual PostgreSQL; preserve the existing authentication key graph."""
+        agent, runtime, _, _, _ = self.graph()
+        runtime_uid = UUID(runtime["uid"])
+        path = f"/api/runtimes/{runtime_uid}/integration"
+        public = {
+            "adapter_id": "codex",
+            "adapter_version": "test",
+            "protocol_profile_digest": "1" * 64,
+            "configuration_fingerprint": "2" * 64,
+            "environment_uid": str(uuid4()),
+            "context_id": "synthetic-context",
+        }
+
+        def binding(expected, selection):
+            command = {"expected_integration_uid": expected, "selection": selection}
+            payload = json.dumps(command, separators=(",", ":")).encode()
+            # Register only the proposed test path for genuine synthetic Owner
+            # WebAuthn, without mounting a Pass 4 application route prematurely.
+            with patch("src.backend.services.api.owner_api.is_fenced_write", lambda candidate: candidate == path):
+                headers = self.approve(path, payload)
+            operation_uid = UUID(headers["X-Lighthouse-Operation"])
+            operation = OwnerOperation.from_request(operation_uid, "POST", path, payload)
+            with self.runtime.open() as scope:
+                admission = self.client.app.state.owner_write_api.admit_write(
+                    scope, self.bearer, operation, AuditEventKind.RUNTIME_INTEGRATION_BIND,
+                    AuditTarget.RUNTIME_INTEGRATION,
+                )
+                service = RuntimeIntegrations(scope.runtime_integrations, scope.registry,
+                                              scope.runtime_sessions, scope.transactions)
+                return service.bind(runtime_uid, BindRuntimeIntegration.model_validate(command), admission)
+
+        first = binding(None, public)
+        self.assertEqual(str(first.agent_uid), agent["uid"])
+        self.assertIsNone(first.closed_at)
+        with self.assertRaises(RuntimeIntegrationConflictError):
+            binding(None, public | {"context_id": "stale"})
+        second = binding(str(first.uid), public | {"context_id": "replacement-context"})
+        self.assertNotEqual(first.uid, second.uid)
+        with self.runtime.open() as scope, scope.transactions.transaction(read_only=True):
+            self.assertEqual(scope.runtime_integrations.current(runtime_uid, lock=False).uid, second.uid)
+        with self.connection() as db:
+            self.assertEqual(db.scalar(text("SELECT count(*) FROM runtime_integrations")), 2)
+            self.assertEqual(db.scalar(text("SELECT closed_at FROM runtime_integrations WHERE uid=:uid"),
+                                       {"uid": first.uid}), second.bound_at)
+            self.assertEqual(db.scalar(text("SELECT fence_counter FROM agent_runtimes WHERE uid=:uid"),
+                                       {"uid": runtime_uid}), 2)
+            self.assertEqual(db.scalar(text("""
+                SELECT count(*) FROM audit_events WHERE kind='runtime_integration_bind' AND outcome='succeeded'
+                  AND ((operation_uid=:op1 AND target_uid=:v1) OR (operation_uid=:op2 AND target_uid=:v2))
+            """), dict(op1=first.owner_operation_uid, v1=first.uid, op2=second.owner_operation_uid, v2=second.uid)), 2)
 
     def test_runtime_owner_native_action_retains_exact_signature_and_one_time_result(self):
         _, runtime, machine, _, association = self.graph()
@@ -537,5 +596,5 @@ class RegistryUpgradeTests(PostgresTestCase):
             before = signature(db)
             command.upgrade(config, "head")
             self.assertEqual(signature(db), before)
-            self.assertEqual(db.scalar(text("SELECT version_num FROM alembic_version")), "20261202_09")
+            self.assertEqual(db.scalar(text("SELECT version_num FROM alembic_version")), "20261202_10")
             self.assertEqual(db.scalar(text("SELECT count(*) FROM agents")), 0)

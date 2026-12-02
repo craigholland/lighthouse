@@ -26,6 +26,7 @@ class RuntimeRecord(Base):
 
     __tablename__ = "agent_runtimes"
     __table_args__ = (
+        UniqueConstraint("uid", "agent_uid", name="uq_runtime_agent_binding"),
         CheckConstraint("status IN ('pending_enrollment','active','suspended','retired')", name="valid_status"),
         CheckConstraint("fence_counter >= 0", name="fence_counter"),
     )

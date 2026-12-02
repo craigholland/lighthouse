@@ -31,4 +31,8 @@ from src.backend.infrastructure.database.models.runtime_authority_records import
     RuntimeRecoveryRecord,
 )
 
-__all__ = ["RuntimeRecoveryRecord", "RuntimeAuthenticationKeyRecord", "MachineCertificateRecord", "RuntimeKeyTransitionRecord", "EnrollmentAuthorizationRecord", "RuntimeAuthenticationOperationRecord", "RuntimeAuthenticationChallengeRecord", "RuntimeSessionRecord", "RuntimeCredentialRetirementRecord", "AgentRecord", "AssociationRecord", "MachineRecord", "RuntimeRecord", "OwnerOperatorRecord", "OwnerGrantRecord", "OwnerAuthenticatorRecord", "OwnerLoginChallengeRecord", "OwnerSessionRecord", "InstallationSecurityRecord", "OwnerAuditRecord", "OwnerRecord", "AuthorizationBindingRecord", "ProjectRecord", "RepoAccountRecord"]
+from src.backend.infrastructure.database.models.runtime_presence_records import (
+    RuntimeIntegrationRecord, RuntimeSessionPresenceRecord,
+)
+
+__all__ = ["RuntimeIntegrationRecord", "RuntimeSessionPresenceRecord", "RuntimeRecoveryRecord", "RuntimeAuthenticationKeyRecord", "MachineCertificateRecord", "RuntimeKeyTransitionRecord", "EnrollmentAuthorizationRecord", "RuntimeAuthenticationOperationRecord", "RuntimeAuthenticationChallengeRecord", "RuntimeSessionRecord", "RuntimeCredentialRetirementRecord", "AgentRecord", "AssociationRecord", "MachineRecord", "RuntimeRecord", "OwnerOperatorRecord", "OwnerGrantRecord", "OwnerAuthenticatorRecord", "OwnerLoginChallengeRecord", "OwnerSessionRecord", "InstallationSecurityRecord", "OwnerAuditRecord", "OwnerRecord", "AuthorizationBindingRecord", "ProjectRecord", "RepoAccountRecord"]

@@ -68,6 +68,7 @@ class AuditEventKind(StrEnum):
     RUNTIME_KEY_REVOKE = "runtime_key_revoke"
     RUNTIME_KEY_TRANSITION = "runtime_key_transition"
     RUNTIME_AUTHORITY_RETIRE = "runtime_authority_retire"
+    RUNTIME_INTEGRATION_BIND = "runtime_integration_bind"
 
 
 class AuditTarget(StrEnum):
@@ -90,6 +91,7 @@ class AuditTarget(StrEnum):
     RUNTIME_KEY = "runtime_key"
     RUNTIME_TRANSITION = "runtime_key_transition"
     RUNTIME_AUTHORIZATION = "runtime_authorization"
+    RUNTIME_INTEGRATION = "runtime_integration"
     MACHINE_CERTIFICATE = "machine_certificate"
 
 

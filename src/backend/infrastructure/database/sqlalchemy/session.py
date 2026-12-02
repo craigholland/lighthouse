@@ -23,6 +23,8 @@ from src.backend.infrastructure.database.repositories.repo_account_repository im
 from src.backend.infrastructure.database.repositories.registry_repository import SqlRegistryRepository
 from src.backend.infrastructure.database.repositories.runtime_enrollment import SqlRuntimeEnrollmentStore
 from src.backend.infrastructure.database.repositories.runtime_metadata_store import SqlRuntimeMetadataStore
+from src.backend.infrastructure.database.repositories.runtime_integration import SqlRuntimeIntegrationStore
+from src.backend.infrastructure.database.repositories.runtime_presence import SqlRuntimePresenceStore
 from src.backend.infrastructure.database.repositories.runtime_sessions import SqlRuntimeSessionStore
 from src.backend.infrastructure.database.repositories.runtime_trust_store import SqlRuntimeTrustStore
 from src.backend.infrastructure.database.sqlalchemy.engine import build_engine
@@ -48,6 +50,8 @@ class RepositoryScope:
     runtime_enrollment: SqlRuntimeEnrollmentStore
     runtime_trust: SqlRuntimeTrustStore
     runtime_metadata: SqlRuntimeMetadataStore
+    runtime_integrations: SqlRuntimeIntegrationStore
+    runtime_presence: SqlRuntimePresenceStore
 
 
 class Database:
@@ -83,13 +87,15 @@ class Database:
                 revisions = tuple(session.scalars(text("SELECT version_num FROM public.alembic_version")))
                 if revisions != (self._revision,):
                     raise PersistenceError()
+            runtime_presence = SqlRuntimePresenceStore(session)
             yield RepositoryScope(
                 transactions, ProjectRepository(session), RepoAccountRepository(session),
                 AuthorizationBindingRepository(session), OwnerSecurityRepository(session),
                 OwnerAuditRepository(session), OwnerSessionRepository(session),
                 OwnerCeremonyRepository(session), OwnerGrantRepository(session),
-                OwnerOperatorRepository(session), SqlRegistryRepository(session), SqlRuntimeSessionStore(session),
+                OwnerOperatorRepository(session), SqlRegistryRepository(session), SqlRuntimeSessionStore(session, runtime_presence),
                 SqlRuntimeEnrollmentStore(session), SqlRuntimeTrustStore(session), SqlRuntimeMetadataStore(session),
+                SqlRuntimeIntegrationStore(session), runtime_presence,
             )
         finally:
             transactions.close()

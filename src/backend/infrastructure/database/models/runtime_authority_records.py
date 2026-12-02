@@ -406,6 +406,8 @@ class RuntimeSessionRecord(Base):
     __tablename__ = "runtime_sessions"
     __table_args__ = (
         UniqueConstraint("uid", "operation_uid", name="uq_runtime_session_original_binding"),
+        UniqueConstraint("uid", "runtime_uid", "authority_epoch", "fence_counter",
+                         name="uq_runtime_session_presence_binding"),
         ForeignKeyConstraint(
             ["operation_uid"],
             ["runtime_authentication_operations.uid"],

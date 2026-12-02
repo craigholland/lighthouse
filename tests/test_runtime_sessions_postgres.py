@@ -14,6 +14,8 @@ from unittest.mock import Mock, patch
 from uuid import uuid4
 import unittest
 
+from alembic import command
+from alembic.config import Config
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from http_message_signatures import HTTPMessageSigner, MappingKeyResolver
@@ -42,7 +44,7 @@ from src.backend.services.models.runtime_enrollment import PrepareTransition
 from src.backend.services.models.runtime_trust_inventory import inventory_bytes, parse_inventory
 from src.backend.services.models.registry import AssociateMachine, CloseAssociation, LifecycleChange, RegistryTarget
 from src.backend.services.registry_service import RegistryService
-from tests.postgres_fixtures import PostgresTestCase
+from tests.postgres_fixtures import ROOT, PostgresTestCase
 
 
 class _Control:
@@ -199,6 +201,67 @@ class RuntimeSessionPostgresTests(PostgresTestCase):
                 self.assertTrue(db.scalar(text(
                     "SELECT invalidated_at IS NOT NULL FROM runtime_authentication_challenges WHERE uid=:uid"
                 ), {"uid": extra.challenge_uid}))
+
+
+    def test_current_projection_backfill_preserves_original_session(self):
+        """A populated Pass 3 upgrade creates no new Session or lease authority."""
+        op, secret = uuid4(), b"v" * 32
+        result = self.settle(self.sign(self.issue(op, secret), secret))
+        uid = result.session.uid
+        digest = sha256(secret).digest()
+
+        with self.test_runtime.open() as scope, scope.transactions.transaction(read_only=True):
+            public = scope.runtime_presence.current(uid, lock=False, include_verifier=False)
+            private = scope.runtime_presence.current(uid, lock=False, include_verifier=True)
+            self.assertIsNone(public.execution_verifier)
+            self.assertEqual(private.execution_verifier, digest)
+            self.assertNotEqual(public.uid, uid)
+            self.assertIsNone(public.integration_uid)
+            self.assertEqual(public.current_lease_expires_at, result.session.lease_expires_at)
+
+        with self.connection() as db:
+            def original():
+                return db.scalar(text("SELECT row_to_json(s)::text FROM runtime_sessions s WHERE s.uid=:uid"),
+                                 {"uid": uid})
+
+            original_receipt = original()
+            # Simulate an upgrade from a genuine pre-projection database. Only
+            # this disposable administrator removes the new row to navigate down.
+            db.execute(text("DELETE FROM runtime_session_presence WHERE session_uid=:uid"), {"uid": uid})
+            config = Config(str(ROOT / "alembic.ini"))
+            config.attributes["connection"] = db
+            command.downgrade(config, "20261202_09")
+            command.upgrade(config, "head")
+            self.assertEqual(original(), original_receipt)
+
+        with self.test_runtime.open() as scope, scope.transactions.transaction(read_only=True):
+            backed = scope.runtime_presence.current(uid, lock=False, include_verifier=True)
+            self.assertEqual(backed.uid.version, 4)
+            self.assertNotEqual(backed.uid, public.uid)
+            self.assertIsNone(backed.integration_uid)
+            self.assertEqual(backed.fence, public.fence)
+            self.assertEqual(backed.current_lease_expires_at, public.current_lease_expires_at)
+            self.assertEqual(backed.execution_verifier, digest)
+            self.assertEqual((backed.sequence, backed.closed_intent_number), (0, 0))
+
+    def test_terminated_session_redacts_current_but_not_original_recovery_verifier(self):
+        """Closure retires the projection verifier in the same restricted-role transaction."""
+        op, secret = uuid4(), b"q" * 32
+        result = self.settle(self.sign(self.issue(op, secret), secret))
+        uid = result.session.uid
+        with self.test_runtime.open() as scope, scope.transactions.transaction():
+            now = scope.runtime_sessions.now()
+            self.assertTrue(scope.runtime_sessions.terminate(uid, now, "replacement"))
+            closed = scope.runtime_presence.current(uid, lock=False, include_verifier=True)
+            self.assertIsNone(closed.execution_verifier)
+            self.assertEqual(closed.current_lease_expires_at, result.session.lease_expires_at)
+        with self.connection() as db:
+            self.assertIsNone(db.scalar(text(
+                "SELECT execution_verifier FROM runtime_session_presence WHERE session_uid=:uid"
+            ), {"uid": uid}))
+            self.assertEqual(db.scalar(text(
+                "SELECT execution_verifier FROM runtime_authentication_operations WHERE uid=:uid"
+            ), {"uid": op}), sha256(secret).digest())
 
     def test_expired_pending_proposal_recovers_a_durable_terminal_status(self):
         """A blocked then expired operation cannot stay pending or be silently retried."""

@@ -65,6 +65,14 @@ class RuntimeSessionStore(Protocol):
         """Read the original historical Session even after the active slot changes."""
         ...
 
+    def invalidate_integration(self, runtime_uid: UUID, now: datetime) -> None:
+        """Fence existing Sessions and their pending work without retiring the enrolled key.
+
+        Call under the Registry lock. Preserve immutable operation results; never
+        invalidate an unrelated Runtime or consume an enrollment/transition proof.
+        """
+        ...
+
     def advance(self, runtime_uid: UUID, expected: int, proposed: int) -> bool:
         """Conditionally advance exactly the already-validated Runtime counter."""
         ...

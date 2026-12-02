@@ -1,7 +1,7 @@
 """Persist Session proposals, one-use proofs and leases in the caller's PostgreSQL scope."""
 
 from datetime import UTC, datetime, timedelta
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from sqlalchemy import and_, exists, func, insert, select, text, update
 from sqlalchemy.orm import Session
@@ -10,6 +10,8 @@ from src.backend.domain.runtime_operation import (
     ActiveRuntimeAuthority, RuntimeChallenge, RuntimeOperationOutcome, RuntimeProofPurpose, SessionOperation,
 )
 from src.backend.domain.runtime_session import RuntimeBinding, RuntimeFence, RuntimeSession, SessionMode, SessionProposal
+from src.backend.domain.runtime_presence import RuntimeSessionPresence
+from src.backend.services.contracts.runtime_presence_store import RuntimePresenceStore
 from src.backend.infrastructure.database.models.registry_records import AgentRecord, AssociationRecord, MachineRecord, RuntimeRecord
 from src.backend.infrastructure.database.models.runtime_authority_records import (
     MachineCertificateRecord, RuntimeAuthenticationChallengeRecord, RuntimeAuthenticationKeyRecord,
@@ -38,9 +40,10 @@ def _bound_values(binding: RuntimeBinding, epoch: int) -> dict[str, UUID | int]:
 class SqlRuntimeSessionStore:
     """Use the same worker-local Session as Registry, installation and audit."""
 
-    def __init__(self, session: Session) -> None:
-        """Keep one caller-owned SQLAlchemy Session without opening a transaction."""
+    def __init__(self, session: Session, presence: RuntimePresenceStore) -> None:
+        """Keep the explicit worker Session and its same-transaction projection store."""
         self._db = session
+        self._presence = presence
 
     def authority(self, binding: RuntimeBinding, *, lock: bool) -> ActiveRuntimeAuthority | None:
         """Return a single exact active graph, excluding retired public fingerprints."""
@@ -193,6 +196,26 @@ class SqlRuntimeSessionStore:
             _Session.uid == session_uid,
         ), lock=lock)
 
+    def invalidate_integration(self, runtime_uid: UUID, now: datetime) -> None:
+        """Fence exact Session authority without changing enrollment or key history."""
+        operations = select(_Operation.uid).where(
+            _Operation.runtime_uid == runtime_uid, _Operation.purpose.in_(("session_create", "session_replace")),
+        )
+        with operation(self._db):
+            self._db.execute(update(RuntimeRecord).where(RuntimeRecord.uid == runtime_uid).values(
+                fence_counter=RuntimeRecord.fence_counter + 1,
+            ))
+            self._db.execute(update(_Session).where(
+                _Session.runtime_uid == runtime_uid, _Session.terminated_at.is_(None),
+            ).values(terminated_at=now, termination_reason="integration_rebound"))
+            self._db.execute(update(_Operation).where(
+                _Operation.uid.in_(operations), _Operation.outcome.is_(None),
+            ).values(outcome="revoked", resolved_at=now))
+            self._db.execute(update(_Challenge).where(
+                _Challenge.operation_uid.in_(operations), _Challenge.consumed_at.is_(None),
+                _Challenge.invalidated_at.is_(None),
+            ).values(invalidated_at=now))
+
     def advance(self, runtime_uid: UUID, expected: int, proposed: int) -> bool:
         """Commit only the requested next counter; zero rows is not authorization."""
         with operation(self._db):
@@ -209,6 +232,10 @@ class SqlRuntimeSessionStore:
                 uid=value.uid, **_bound_values(value.binding, value.fence.authority_epoch),
                 operation_uid=value.operation_uid, fence_counter=value.fence.counter,
                 created_at=value.created_at, lease_expires_at=value.lease_expires_at,
+            ))
+            self._presence.add(RuntimeSessionPresence(
+                uuid4(), value.uid, value.binding.runtime_uid, None, value.fence,
+                value.lease_expires_at, value.execution_verifier,
             ))
 
     def terminate(self, session_uid: UUID, now: datetime, reason: str) -> bool:

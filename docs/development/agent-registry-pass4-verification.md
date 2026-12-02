@@ -40,3 +40,39 @@ The Windows Docker CLI could not reach Docker Desktop's engine; the
 `Ubuntu-KEVEN` WSL registration pointed to a missing VHDX.
 The prior disposable environment in `Ubuntu-22.04` still exposes the isolated
 verification images. No host configuration was changed to work around these failures.
+
+## PostgreSQL foundation checkpoint
+
+- On the pre-migration checkpoint `b69e6af0fdf4a44fb295602ae5d8b77d5044ab58`,
+  the full disposable suite found 353 tests: 344 passed and nine external
+  OpenBao checks were skipped. The WSL `Ubuntu-22.04` fixture used Python
+  3.15.1 and PostgreSQL 17.12 (Debian 17.12-1.pgdg12+1), with no published PG
+  port and no production inputs.
+- Appended `20261202_10` after `20261202_09`. The populated backfill preserves
+  the original Session row, original expiration, fence and available hash.
+  It does not attach a legacy Session to an integration. The runtime-role
+  closure check verifies same-transaction current-verifier redaction and
+  preservation of the separate original recovery verifier.
+- Two focused populated-backfill and closure tests passed. An initial full
+  regression with the new migration found 355 tests: 345 passed, nine
+  skipped, one failed. The exact-schema expectation still listed only the
+  original tables. The corrected inventory retains the UUID/default checks
+  and Alembic metadata comparison and lists exactly the two new tables.
+- Two focused schema/Owner tests passed after correction. The Owner test
+  uses a synthetic exact-body WebAuthn claim and real PostgreSQL, with no
+  interactive Windows Hello. It checks atomic audit and stale-revision
+  denial. It does not mount an application or native action.
+- Full rerun: 356 tests, 347 passed, nine external OpenBao skips. Each
+  PostgreSQL fixture verified the disposable container and internal
+  network were absent after cleanup.
+
+Linux command: from the isolated checkout via `wsl -d Ubuntu-22.04 -- python3`,
+run the named disposable `pg-suite.py` harness with its pinned Linux
+dependency overlay and no unittest selectors (invokes
+`python -W error::ResourceWarning -m unittest discover -s tests`). Each test
+uses its own generated database; the runtime integration tests use a
+restricted fixture role. No connecting to a running Lighthouse database.
+
+The binding service is not yet mounted. In particular, a bound Session's
+signed integration echo, current-lease consumers, and full expiry and
+restoration redaction remain to be assembled before G1 acceptance.
