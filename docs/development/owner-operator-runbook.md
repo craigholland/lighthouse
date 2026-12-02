@@ -27,6 +27,21 @@ If the operator rejects a pre-existing directory or CA, investigate; do not
 relax its ACL or redirect the app. Keep the host copy of the current
 protected control record separately from the database or vault snapshot.
 
+## PostgreSQL runtime prerequisite
+
+On a newly initialized database, the role initializer grants the runtime
+role permission to measure the PostgreSQL system identifier. It does not
+rerun on an existing volume. Before an independently approved deployment
+onto an existing or restored database, a PostgreSQL administrator must
+verify or apply this narrow grant in the intended Lighthouse database:
+
+    GRANT EXECUTE ON FUNCTION pg_catalog.pg_control_system() TO lighthouse_runtime;
+
+Verify that the runtime role can read the system identifier and the current
+database OID without superuser or ownership privileges. Do not grant the
+permission to PUBLIC, and do not give the application an administrator
+login. Missing measurement authority must hold Owner admission closed.
+
 ## Bootstrap and current paper authority
 
 Choose BOOTSTRAP only for an explicitly new uninitialized installation.
