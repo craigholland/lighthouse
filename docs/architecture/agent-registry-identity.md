@@ -47,6 +47,12 @@ Windows Hello and live operational changes require separate approval.
   This active revision adds normative summaries and references the exact client
   protocol; it does not rewrite the historical v2.3/v2.4 approvals.
 
+Documentation refinement under Craig's bounded follow-up: the
+[approved v2.5 baseline](https://github.com/craigholland/lighthouse/blob/60d038de14c95511201528c6cb74363318d35c89/docs/architecture/agent-registry-identity.md)
+is preserved immutably. The clarifications below specify G2 simultaneous TUI/
+Connector acceptance, current evidence-payload limits and limiter restart behavior;
+they do not change any of the nine approved decisions or release a gate.
+
 Passes 1–3 are merged; this document records architecture, not full operational
 acceptance. **All nine Pass 4 decisions are approved; no architecture decision is
 outstanding. No Pass 4 implementation/G1/G2/G3 release is granted.** Craig must
@@ -639,6 +645,13 @@ derive one from thread/tree IDs, PID, timestamps, reconnect or restart counters,
 or implement a speculative witness. Current Available/Busy facts remain observable;
 profiles requiring a known actual generation remain Inconclusive. Unrelated
 structural/adapter conformance is not invalidated just by observer reconnect.
+The current Codex observation schema carries null `context_generation_uid`, source
+`unknown` and the separate observer UID, with ordinary bounded adapter/sample
+provenance. It defines no context-generation evidence object or known-incarnation
+payload. A future real integration needing such evidence requires a reviewed,
+versioned observation-schema/profile revision with only necessary bounded public
+method/reference/digest attribution. No raw/private evidence, provider credentials
+or speculative witness service. See the [client representation](../development/agent-registry-runtime-client-contract.md#91-current-context-generation-evidence-representation).
 
 ### 3.3.4 — Connector Trust Limitations
 
@@ -676,7 +689,8 @@ A Connector heartbeat proves Connector presence, not necessarily Agent presence.
 
 The Registry implementation must eventually demonstrate at least one actual intended Agent integration, not merely a synthetic Connector.
 
-The initial acceptance should use an actual Owner-selected Agent integration such as Codex or Dot.
+Initial Pass 4 acceptance uses the approved Owner-selected Codex App Server
+integration; other provider adapters remain future work.
 
 The acceptance must establish:
 
@@ -688,6 +702,15 @@ The acceptance must establish:
 - Runtime operational state reporting.
 - Connector failure.
 - Agent-context failure or unavailability.
+
+G2 must additionally prove **simultaneous** Owner-operated Codex TUI and Connector
+connections to the selected App Server/context. Owner interaction and approval
+handling continue normally within the separately approved G2 packet. The Connector
+observes availability/operation without intercepting/answering/interfering with
+approvals, submitting turns, invoking models or controlling execution. Its
+disconnect/reconnect leaves the TUI session undisrupted; its shutdown terminates
+neither the TUI nor App Server. Sequential disposable-client evidence is insufficient.
+This acceptance requirement grants no current Agent activity or test authorization.
 
 Messaging and actual Work Assignment execution remain Communication Core responsibilities.
 
@@ -1524,6 +1547,11 @@ global per minute and 400 global open presence proofs. The four-open-proof bound
 per Runtime/certificate remains combined across classes. Existing Pass 3 controls
 retain 30/120 issuance, 60/240 signed attempts and 256 global proof slots.
 No limit increase, extra store, Redis or rate-limiting service is authorized.
+Challenge-issuance accounting is PostgreSQL-durable across backend restarts.
+Signed-attempt admission is a bounded in-memory deque and **resets on restart**,
+as in Pass 3; it is not a durable cross-restart rolling-window guarantee. Restart
+does not clear durable issuance, consumed-proof/intent state, Session fences or
+heartbeat sequence; replay/overload protections and lease rules remain in force.
 
 Target 100 concurrent Runtimes, including 100 sharing a Machine certificate; this
 is an acceptance target, not registration maximum or measured performance. Normal
@@ -3078,6 +3106,9 @@ Verify:
 Verify:
 
 - Actual intended Agent integration.
+- Simultaneous Owner TUI/Connector operation under §3.3.5's separately approved G2
+  scenario, including independent approvals and undisrupted TUI/host after observer
+  reconnect/shutdown; no claim of acceptance from sequential probes.
 - Connector authentication.
 - Runtime identity.
 - Session creation.

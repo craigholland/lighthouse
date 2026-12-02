@@ -7,6 +7,8 @@ handoff prepared; only Craig's final review and explicit Issue release remain.
 Implementation/G1/G2/G3 stay closed.** Sections 1–8 retain dated evidence/proposal
 history; §9 records final approved architecture and supersedes all earlier
 pending-decision wording. Historical recommendations are not current blockers.
+Section 10 records the final bounded documentation refinements; all nine decisions
+remain approved and every implementation/actual-operation gate remains closed.
 Read with the [consolidated design](agent-registry-pass4-design.md) and
 [gated Dot handoff](agent-registry-pass4-handoff.md). The Owner's Pass 4 assignment
 and [Specification v2.5](../architecture/agent-registry-identity.md) govern scope;
@@ -632,7 +634,8 @@ This table records manual documentation review, not executable tests.
 | 19 | Complete nine-slice handoff, explicit entity/contracts/API/migration/UI/security and acceptance/stop boundaries. |
 | 20 | Local target/anchor/JSON/fence/whitespace/scope/history checks run and reported at the final SHA on GitHub. |
 
-Final documentation validation passed **115 local targets/anchors**, **two JSON
+At `60d038de14c95511201528c6cb74363318d35c89`, documentation validation passed
+**115 local targets/anchors**, **two JSON
 examples**, code fences, whitespace, seven-file scope, both immutable history
 digests and unchanged original Pass 3 client protocol sections. Six capacity
 calculations and the 23-field canonical-array calculation passed. The 20 table
@@ -643,3 +646,95 @@ No performance, native custody or actual Agent integration is claimed by this
 review. The acceptance matrix still requires real PG/wire/native and separately
 approved G2 actual-context evidence. Implementation, G1/G2/G3, production changes
 and PR merge remain unauthorized. Stop at Craig's final design-review/release gate.
+
+## 10. Bounded final documentation refinements
+
+Craig's follow-up at documentation baseline `60d038de14c95511201528c6cb74363318d35c89`
+authorizes these five-document refinements only. All nine approved architecture
+decisions are unchanged; Issue #75 implementation/G1/G2/G3 remain closed. The
+roadmap/local development contract need no consistency change and remain untouched.
+
+### A — simultaneous Owner TUI and Connector acceptance
+
+Actual earlier evidence remains two **sequential disposable observer clients**
+initializing/reading empty state/rejecting an absent thread and detaching while
+the isolated host survived. There was no Owner-operated working TUI alongside
+a Connector on a real selected context. No new probe/Agent operation ran here.
+
+G2 now explicitly requires both simultaneously connected to the same selected
+App Server/context. Craig can interact normally within the separately approved
+activity/time limits, including TUI-owned approvals, while Connector observes
+availability/operation independently. It must not intercept/answer/interfere with
+approvals, send turns/invoke models/control execution. Connector reconnect must
+not disrupt the TUI session; Connector shutdown terminates neither TUI nor host.
+Handoff C08 records this as unexecuted G2 acceptance, requiring separate explicit
+Craig approval. The sequential probe is not promoted to coexistence evidence.
+
+### B — current generation-evidence wire representation
+
+The current Codex profile has no reliable actual-incarnation evidence. Existing
+binding/adapter/environment/observer/sample provenance is sufficient to attribute
+its Unknown report; it cannot turn unknown incarnation into known identity.
+Adding optional source/method/version/witness fields now would specify unsupported
+functionality without a usable source. No extra evidence object is introduced.
+
+The client contract now explicitly defines current wire values: context generation
+null, source `unknown`, separate observer UUID and normal bounded provenance.
+No `context_generation_evidence` field or known-incarnation payload is defined;
+strict undeclared-field handling applies. A future real integration requiring that
+evidence needs a reviewed versioned observation-schema/profile revision with only
+necessary bounded public attribution/references/digests, no raw/private/provider
+data. Design and specification say the same. Required unknown factors remain
+Inconclusive, and observer reconnect never proves context replacement. No witness
+service or fabricated ID is added. This makes B1's existing limitation precise.
+
+### C — Windows target versus Linux fixture custody
+
+Corrected the client signer row that said Linux used an "approved protected key."
+The initial Windows production target is CNG signing, Schannel Machine TLS,
+DPAPI journal and pinned helper. Existing Linux software-key/verified-TLS fixtures
+prove disposable wire compatibility only, without production credential-custody
+assurance. Linux production Connector remains deferred beyond Pass 4 and 1.0;
+backend Linux/wire conformance is preserved. The original Pass 3 protocol's key,
+signature, enrollment, Machine trust, Session/fencing and recovery guarantees are
+unchanged; only this misleading platform description is corrected in its table.
+
+### Operational clarification — limiter state across restart
+
+Reinspected current `_ProofRate` construction and `take()` in
+`services/api/runtime_session_api.py`: a fresh instance initializes a locked
+monotonic deque and certificate counts in process memory. No persistence is used
+for attempt accounting. Historical source observations remain applicable because
+development/executable tree is unchanged; proposed presence uses the same documented
+process-local approach, not an already implemented presence limiter.
+
+| Control/state | Restart guarantee |
+| --- | --- |
+| PostgreSQL rolling challenge-issuance windows | Durable; backend restart does not reset issuance accounting. |
+| Bounded signed-attempt deque | Process-local; resets on backend restart. No cross-restart rolling-minute attempt ceiling is claimed. |
+| Durable proof/intent consumption, Session fence and heartbeat sequence | Remain authoritative and deny replay/obsolete authority; counter reset grants no lease renewal. |
+
+Design, client and handoff verification/operational guidance explicitly distinguish
+these guarantees and retain all existing budgets, overload/replay checks and C1
+shared-availability risk. No Redis/service/new limiter architecture is introduced.
+
+### Verification and scope
+
+Re-fetched development remains `e5688cd7941134833ac6102fa8d2d4ab15c07ac4`; current
+PR baseline/head was `60d038d`. Five existing docs only: investigation, design,
+handoff, client contract and specification. The specification stays v2.5, records
+the immutable approved v2.5 baseline and preserves v2.3/v2.4 references/digests.
+No approved decision changes; the exact client fingerprint/UUID/nonce/counter and
+other Pass 3 protocol text stays unchanged, apart from the authorized Linux
+fixture wording correction. Final local-link/anchor/JSON/fence/whitespace, scope
+and historical/protocol checks are recorded at the final commit on Issue #75/PR #76.
+No runtime/native/performance/concurrent-TUI/Agent test or live operation ran.
+Stop at final design review; no implementation or gate release is implied.
+
+Refinement checks passed **117 local targets/anchors across the seven-document
+package**, **two unchanged JSON examples**, fences/whitespace and the five-file
+delta. The nine-row approved decision register and v2.3/v2.4 references/digests are
+unchanged. Original Pass 3 protocol text differs only by the authorized Linux
+fixture wording; authentication/recovery rules and the exact A1 wire/fingerprint
+sections remain unchanged. Roadmap/local contract, executable/archive/dependency/
+migration/deployment trees are unchanged. Final exact SHA is recorded on GitHub.

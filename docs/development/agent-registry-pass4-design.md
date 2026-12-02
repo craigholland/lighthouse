@@ -202,6 +202,18 @@ For the approved initial Codex profile:
 | Goal status `paused`, a stalled turn, or no notifications | No additional execution evidence | Never infer Paused from these alone. Initial adapter reports unsupported/Unknown pause observation. |
 | Owner stops the host during an approved test | Context becomes unavailable; external witness proves the stop | Connector continues heartbeats; EOF alone does not prove physical process exit. |
 
+**Required G2 simultaneous operation:** the Owner-operated Codex TUI and Connector
+must be connected to the same selected App Server/context at the same time. Craig
+continues normal interaction within the approved activity/time packet while the
+Connector independently observes availability/operation. Approval requests remain
+with the TUI: the Connector neither intercepts/answers/interferes with them nor
+submits turns, invokes models or controls execution. Disconnect/reconnect and
+shutdown of the Connector must leave both App Server and Owner TUI operational
+and the TUI session undisrupted. The investigation's two sequential disposable
+clients prove only that earlier bounded transport case. Simultaneous acceptance
+has **not** run and requires a separate explicit G2 approval; this paragraph is
+not authorization to launch a host, TUI, Connector or Agent activity now.
+
 ### 3.1 Approved B1 — availability and two generations
 
 **Evidence.** The installed default schema describes `thread.id` as a thread ID,
@@ -225,11 +237,9 @@ five-dimensional state model without another operational enum.
 | `observer_generation_uid` | Connector UUIDv4 on each new local IPC connection/subscription; correlation namespace | Reconnect, new subscription, observer reset/overflow recovery | Agent context replacement, new Session or new Runtime authority |
 | `context_generation_uid` plus source/evidence | Connector alias for an actually evidenced provider incarnation, persisted in journal with its underlying public witness | Reliable replacement/reload/new-incarnation evidence; never reuse a closed alias | Cryptographic attestation of an LLM; continuity just because thread/tree ID matches |
 
-`context_generation_uid` is nullable with `context_generation_source=unknown` when
-no reliable witness exists. A future adapter can map a documented provider
-incarnation token to an application UUIDv4 and persist that mapping, or identify
-a separately approved host witness. No such witness is supplied by this Codex
-metadata profile. **Initial Codex therefore reports null/unknown**, not a synthetic
+The initial Codex wire profile requires `context_generation_uid: null` with
+`context_generation_source: "unknown"`; there is no reliable current witness.
+**Initial Codex therefore reports null/unknown**, not a synthetic
 incarnation UUID derived from thread ID, tree ID, timestamps, PID or reconnect.
 Observing unload/replacement ends any known continuity; reconnect alone establishes
 neither a replacement nor uninterrupted continuity. After a gap, report Unknown
@@ -237,8 +247,16 @@ unless a reliable witness independently reestablishes the same actual incarnatio
 No process scanning, rollout inspection, Agent control, resume RPC or extra host
 service is added to obtain a witness.
 
-An observation carries exact context/binding, both generation fields, generation
-source and bounded evidence/method version alongside per-dimension sample metadata.
+An observation carries exact context/binding, both generation fields and generation
+source alongside the existing bounded adapter/environment/per-dimension provenance.
+The [client representation](agent-registry-runtime-client-contract.md#91-current-context-generation-evidence-representation)
+defines no generation-evidence payload in this profile. A speculative optional
+source/method/version/witness object has nothing reliable to carry and would imply
+unsupported functionality. Known-incarnation evidence needs a future reviewed,
+versioned observation-schema/profile revision with only necessary bounded public
+references/digests and attribution; no raw/private evidence or provider credentials.
+The conceptual known-generation identity above is not an undocumented current
+wire extension or a requirement to build a witness service.
 The server stores them as observation provenance, not new authentication entities;
 unknown generation never changes Session/fence/mode. An observer reconnect discards
 its old queued samples/notifications, takes a fresh read and reports a new observer
@@ -592,7 +610,11 @@ issuance; it never clears the window or fabricates fresh time.
 
 Use a distinct bounded monotonic deque for presence pre-crypto attempts, no more
 than 1,200 admitted events. Preserve the legacy deque and its restart semantics;
-do not claim durable attempt throttling. Restart cannot revive a consumed nonce
+**the signed-attempt deque resets after backend restart**. Its rolling-minute
+limit applies within that process lifetime, not durably across restarts. The
+PostgreSQL issuance windows are not reset. Consumed-proof/closed-intent state,
+Session fencing and heartbeat sequence remain authoritative and durable; cache
+pruning cannot make an old proof new. Restart cannot revive a consumed nonce
 or closed/expired Session. An optional public Retry-After is advisory, not a new
 lease. An authenticated Machine can exhaust its class; this is bounded DoS exposure,
 especially for a shared certificate, not guaranteed fair scheduling among its

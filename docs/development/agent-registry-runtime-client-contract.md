@@ -49,7 +49,7 @@ proposal, never proof of enrollment, admission, an active Session or Agent activ
 | Capability | Input and result | Required behavior |
 | --- | --- | --- |
 | `RuntimeSigner.public_key()` | Runtime's local key handle -> canonical P-256 public SPKI, algorithm and fingerprint | Never returns private bytes. A registered key UID is checked against the binding; enrollment may initially identify the candidate by public fingerprint. |
-| `RuntimeSigner.sign(prepared)` | Immutable RFC 9421 prepared signature base and fixed approved algorithm -> signature bytes | Uses the exact selected local key. Windows uses CNG; Linux uses the approved protected key. The maintained protocol library prepares/applies standard signatures and handles platform encoding conversion; do not hand-build a signing envelope or export a CNG key. |
+| `RuntimeSigner.sign(prepared)` | Immutable RFC 9421 prepared signature base and fixed approved algorithm -> signature bytes | Uses the exact selected local key. The Windows production target uses CNG. Existing Linux wire-conformance fixtures use disposable software signing keys for protocol compatibility only; they provide no production Linux custody assurance. The maintained protocol library prepares/applies standard signatures and handles platform encoding conversion; do not hand-build a signing envelope or export a CNG key. |
 | `MachineTlsTransport.send(request, deadline, cancellation)` | Final immutable request -> bounded status/headers/body or sanitized transport/unknown-outcome failure | Uses the Machine TLS key, verified server CA/name and fixed origin. Windows uses Schannel with a certificate-store/CNG handle. No raw private key, ambient proxy, redirect, cookie authentication or trust bypass. A local dial override changes only the network destination to Caddy loopback. |
 | `RuntimeClient.challenge(intent)` | Exact purpose/operation/Runtime/key/certificate/association and execution verifier as needed -> validated challenge/proposal | POST only to `/runtime/v1/challenges`. Verify audience, purpose, IDs, server times, expiry and proposal shape. Retain the exact returned values for signing. |
 | `RuntimeClient.enroll(authorization, candidate)` | One-use Owner authorization, candidate public key and operation UID -> candidate metadata, then proof/completion result | Uses `/runtime/v1/enrollments` and `/runtime/v1/enrollments/complete`. Never persist or log the one-use authorization; no token-based activation without candidate proof. Transition candidates remain non-authoritative until Owner activation. |
@@ -188,6 +188,12 @@ The Owner independently operates the selected Codex App Server/TUI context.
 Connector startup/shutdown never starts, loads, resumes, interrupts, stops or
 terminates that host. No model invocation or provider credential/token management.
 This architecture does not authorize service/autostart installation or live use.
+G2 actual integration acceptance must demonstrate the Owner-operated TUI and
+Connector simultaneously using the selected App Server/context: normal approved
+Owner interaction and approval handling continue, while the Connector only
+observes. Its disconnect/reconnect/shutdown must leave TUI and host operation
+undisrupted. Sequential disposable-client evidence does not establish this case.
+This acceptance requirement authorizes no test or Agent activity now.
 
 Core consuming capabilities stay native/provider/platform-neutral: sign prepared
 bytes, send an immutable request with fixed verified Machine TLS, protect/load/
@@ -233,6 +239,12 @@ rolling minute; 1,200 signed attempts per certificate/global; 400 global open
 presence proofs. Exact retries under A1 consume no new-issuance credit/slot;
 new recovery proofs do. The four-open Runtime/certificate bound remains combined.
 Legacy 30/120 issuance, 60/240 attempts and 256 global proof allowance stay separate.
+Issuance rolling windows are PostgreSQL-backed and durable across backend restart.
+The signed-attempt admission deque is bounded **process-local memory** and resets
+on restart, matching Pass 3: there is no cross-restart signed-attempt rolling-window
+guarantee. Restart does not reset durable issuance accounting, consumed-proof/
+closed-intent state, Session fencing or heartbeat sequence. Those authoritative
+checks still deny replay/obsolete authority; resetting a deque never renews a lease.
 Do not relabel a legacy operation to use presence capacity. No Runtime quota,
 budget increase or fairness guarantee follows from this contract.
 
@@ -457,8 +469,8 @@ Observation pruning (256 meaningful changes/Runtime, seven days) excludes manife
 verification, audit and authority history. Heartbeat never reruns a capability test.
 
 Approved B1 requires separate `observer_generation_uid` (fresh local UUIDv4 each IPC
-connection/subscription) and nullable actual `context_generation_uid` with evidence/
-source. Initial Codex metadata has no reliable incarnation witness: report null/
+connection/subscription) and nullable actual `context_generation_uid` with its
+declared source. Initial Codex metadata has no reliable incarnation witness: report null/
 unknown, never derive it from thread/tree ID, timestamps, PID or reconnect. Reconnect
 discards stale queued samples, obtains a fresh read and does not claim the Agent
 was replaced. Current Available/Busy observations remain possible; D5 profiles
@@ -478,3 +490,26 @@ authenticated allocator or a fairness scheduler; never claim availability isolat
 All nine decisions are approved and detailed in the design. No D/A/B/C decision
 remains open. Only Craig can release the final Issue #75 handoff after review. No G1, G2, G3, live Agent or production operation is released
 by this contract extension.
+
+### 9.1 Current context-generation evidence representation
+
+The initial Codex observation profile carries exactly
+`context_generation_uid: null` and `context_generation_source: "unknown"`, alongside
+`observer_generation_uid` and the existing binding/adapter/environment/per-sample
+provenance. It defines **no `context_generation_evidence` object or known-incarnation
+evidence payload**. Strict unknown-field handling rejects such an undeclared field;
+do not fabricate a nonnull UID or substitute thread/PID/time/observer identity.
+
+An optional versioned evidence object was considered. There is no reliable current
+witness to populate it, and existing bounded provenance already attributes the
+Unknown observation. Source/method/version/witness fields now would specify an
+unsupported mechanism. Known-generation evidence therefore requires a future
+reviewed observation-schema/profile revision with explicit compatibility and only
+the bounded public references/digests/method metadata actually needed by a real
+integration. No raw evidence, private information or provider credentials may enter
+that future heartbeat representation. No witness service is introduced in Pass 4.
+
+This is the current wire representation of approved B1, not a new identity policy.
+Required unknown evidence remains Inconclusive; observer reconnect does not prove
+context replacement. Native verification fixtures may exercise known-factor rules
+without claiming that the initial Codex wire profile supports a known incarnation.
