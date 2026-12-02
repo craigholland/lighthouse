@@ -431,7 +431,7 @@ operator transport, elevated console and restore orchestration remain separate.
 
 ### Private operator transport
 
-The local TLS boundary accepts exactly four operator enrollment POSTs. They use
+The local TLS boundary initially accepted four operator enrollment POSTs. They use
 a distinct canonical capability header, bounded exact bodies, no browser Origin
 or cookies, and no normal Owner Session bearer. The receipt never carries the
 paper code, its verifier, or a Session. The native bindings fix the relying
@@ -506,3 +506,28 @@ Disposable PostgreSQL 17: 280 discovered, 271 passed, nine external-deployment
 checks skipped. Windows offline: 12 native operator and 14 desktop tests
 passed. No live secrets, protected path writes or real Windows Hello, restart
 or restore were used in these checks.
+
+### Historical PostgreSQL restore regression
+
+On KEVEN's Ubuntu-22.04 WSL, PostgreSQL 17.12 produced a custom-format
+backup from a migrated disposable database while its old synthetic ES256
+authenticator, Session and pending challenge were valid. The source then
+consumed that challenge, revoked the authenticator, advanced the authority
+epoch, and committed the audited DB restore guard followed by the external
+latch. The test restored the backup into a fresh database with the same
+measured cluster identifier and a different measured database OID. Using
+the real Owner API middleware and non-superuser runtime role, the first
+request and a separate fresh app/connection-pool start rejected the restored
+bearer; the old assertion was also rejected. Even a historical ready record
+with matching epoch was held when its database OID differed.
+
+Synthetic signed recovery preserved the Owner and installation UIDs and
+advanced the external epoch from 2 to 3, rather than the backup's epoch 1.
+Admission stayed held after the DB committed, until the matching external
+ready record was installed. The old bearer/credential/challenge remained
+denied, and a new signed login succeeded. The regression is
+`tests.test_owner_restore_postgres`; run against an explicitly disposable
+PostgreSQL runtime-role fixture with PostgreSQL 17 pg_dump and pg_restore on
+PATH. The test uses no existing database, live credential, Windows Hello,
+actual host restart, Windows ACL changes or restored Bao state. The earlier
+separate ACL preflight is not a claim of restart/durability acceptance.
