@@ -531,3 +531,48 @@ PostgreSQL runtime-role fixture with PostgreSQL 17 pg_dump and pg_restore on
 PATH. The test uses no existing database, live credential, Windows Hello,
 actual host restart, Windows ACL changes or restored Bao state. The earlier
 separate ACL preflight is not a claim of restart/durability acceptance.
+
+### Interactive Windows Hello and final review boundaries
+
+On KEVEN, after explicit Owner approval, one release-built disposable Tauri
+app ran at `https://tauri.localhost/` (Windows WebAuthn API 9, platform UV
+available). It used the unchanged native enrollment and assertion adapters
+from this branch. Real Windows MakeCredential and GetAssertion succeeded
+for one generated fixture Owner, and the Python 3.15.1 backend verifier
+validated the registration, signature and required verification flag via
+a private test-only pipe. The third prompt (the cancellation trial)
+returned no proof. Windows reported successful deletion of the exact
+created credential ID; the fixture exit was successful and left no
+cleanup receipt. The installed app, production credentials and deployment
+were not used. Wrong origin, wrong challenge and absent user verification
+have synthetic regression coverage, not separate real Hello trials.
+
+The final disposable PostgreSQL 17.12 run discovered 281 tests: 272 passed
+and nine were skipped because no external test OpenBao vault was configured.
+Previously verified on this branch were 12 native operator tests, 14 native
+desktop tests, 162 frontend tests and the offline frontend/release build.
+The restore restart in the PostgreSQL regression is a new backend application
+and connection pool, not an operating system, WSL or Docker restart.
+
+Not established by this implementation review:
+
+- The real unavailability branch of the Hello platform prompt and a full
+  installed desktop/broker/backend credential-hygiene walkthrough.
+- Live desktop transition tests (interactive lock/unlock, suspend/resume or
+  reboot) and a Windows/WSL restart while an operator operation is pending.
+- Full process-kill coverage at every native control/SQL interruption point;
+  the branch has automated journal, rollback, no-replay and receipt checks.
+- An end-to-end exercised elevated operator ceremony or restore of both
+  PostgreSQL and OpenBao; restore coverage here is actual PostgreSQL plus
+  synthetic signed reconciliation and the fixture-controlled external latch.
+- External-vault integration, physical-client ingress probe or full
+  production-version workflow rehearsal and operational cutover.
+- Persisted Runtime-credential reconciliation belongs to later work. Pass 1
+  adds no Runtime authentication, role-scoped authority or orchestration.
+
+The application-level boundary does not defend against a malicious Windows
+administrator, simultaneous rollback of all trust anchors or arbitrary
+same-account process inspection. Repo/Project mutations retain separate
+external side-effect and final local commit boundaries; uncertain outcomes
+are not replayed automatically. Independent security review and Owner
+acceptance remain separate from this disposable evidence.
