@@ -61,12 +61,18 @@ GitHub/account/Project workflow and PostgreSQL operator/verification steps.
   Pass 2 is merged. The [Pass 3 handoff](agent-registry-pass3-handoff.md),
   [approved security design](agent-registry-pass3-design.md) and
   [investigation/evidence](agent-registry-pass3-investigation.md) define the scope.
-  Craig released Issue #73 for Dot's bounded implementation and disposable tests
-  on 2026-12-02; production operations remain separately gated.
+  Pass 3 is merged through PR #74 at `e5688cd7941134833ac6102fa8d2d4ab15c07ac4`;
+  its reviewed head is `60deb39c14f7ef734ffdc0b7330f9c10bbf3c872`.
+  Production operations remain separately gated.
   The [Runtime client contract](agent-registry-runtime-client-contract.md) defines
   the provider-independent boundary for the Pass 3 harness and future Pass 4 adapters.
   See [Pass 3 disposable verification](agent-registry-pass3-verification.md) for
   proof of the paired listener and exact Caddy path, with acceptance limits.
+  Pass 4 is design preparation only: [investigation](agent-registry-pass4-investigation.md),
+  [proposed design](agent-registry-pass4-design.md) and
+  [gated handoff](agent-registry-pass4-handoff.md). Craig must approve the decisions
+  and explicitly release implementation. Actual Agent operations/activation retain
+  their own approval gates; no executable behavior is supplied by these documents.
 
 ## Known Gaps / Future-State Notes
 

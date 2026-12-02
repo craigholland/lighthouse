@@ -5,14 +5,20 @@ Its independent security review and documented acceptance gaps remain outstandin
 Pass 2 is independently reviewed and merged through
 [PR 72](https://github.com/craigholland/lighthouse/pull/72), at
 `dfa83675b26e55c3177b4ef3c4b164f1782395f6`.
-Craig released [Issue #73](https://github.com/craigholland/lighthouse/issues/73)
-on 2026-12-02 for Dot's bounded Pass 3 implementation and disposable tests. The
-[Pass 3 brief](agent-registry-pass3-design.md), including the approved recovery
-policy, KEVEN-local/Session challenge refinements and
-[Runtime client contract](agent-registry-runtime-client-contract.md), is approved
-at technical revision `1f01a8e7f6da358429e50027f04dea4338747979`.
-[Source/capability evidence](agent-registry-pass3-investigation.md) remains separate
-from acceptance. Production operations and Passes 4–5 remain unauthorized.
+Pass 3 ([Issue #73](https://github.com/craigholland/lighthouse/issues/73)) is
+independently approved at `60deb39c14f7ef734ffdc0b7330f9c10bbf3c872` and merged
+through [PR #74](https://github.com/craigholland/lighthouse/pull/74) at
+`e5688cd7941134833ac6102fa8d2d4ab15c07ac4`. Its
+[verification](agent-registry-pass3-verification.md) includes 339 passing backend
+tests with nine external OpenBao skips, 35 native tests and actual Windows/Linux
+Runtime wire evidence. Production enrollment and actual Agent integration were
+not established; Pass 1 operational acceptance gaps remain.
+Pass 4 now has a proposed [investigation](agent-registry-pass4-investigation.md),
+[technical design](agent-registry-pass4-design.md) and
+[gated handoff](agent-registry-pass4-handoff.md). Craig accepted a separate App
+Server context as the first Codex target. The remaining architecture decisions
+and implementation release are pending; creating the Issue does not release it.
+Production operations, Pass 4 implementation and Pass 5 remain unauthorized.
 
 Original investigation: 2026-12-01. Status updated: 2026-12-02.
 Lead Engineer: Codex. Implementation Engineer: Dot.
@@ -330,6 +336,15 @@ separately before execution.
 Pass 4 consumes this implementation rather than redefining Session authority.
 
 ## Pass 4 Runtime Integration Operations and Presence
+
+**Current status:** design prepared for Craig's review; implementation gate closed.
+The [technical design](agent-registry-pass4-design.md) identifies the renewable
+lease/original-receipt split, Session-lifetime verifier, bounded pulse proof storage,
+protected client journal, exact local Codex observation, capability/evidence policy
+and versioned recovery extension. See its D1–D5 decisions and the
+[acceptance matrix](agent-registry-pass4-handoff.md#4-acceptance-matrix). Actual
+Agent execution/provisioning requires a separate concrete approval even after
+implementation release. The Pass 5 boundary below is unchanged.
 
 **Depends on:** Pass 3's authenticated transport, signing, Session and lease rules,
 and the selected real Agent integration. Provider/Agent operation stays outside
