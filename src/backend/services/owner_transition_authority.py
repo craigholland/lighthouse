@@ -1,28 +1,15 @@
 """Validate narrow operation authority from fresh protected control state."""
 
-from dataclasses import dataclass
 from datetime import datetime
 from uuid import UUID
 
 from src.backend.domain.errors.owner_security import OwnerAuthorizationError
+from src.backend.domain.owner_operator import OperatorBinding
 from src.backend.domain.owner_security import DatabaseIdentity, ProtectedOwnerState, SecurityMode
 
 _OPERATOR_MODES = frozenset({
     SecurityMode.BOOTSTRAP_PENDING, SecurityMode.SECURITY_PENDING, SecurityMode.RECOVERY_PENDING,
 })
-
-
-@dataclass(frozen=True, slots=True)
-class OperatorBinding:
-    """An authenticated one-operation binding, not a Session or reusable grant."""
-
-    operation_uid: UUID
-    installation_uid: UUID
-    owner_uid: UUID
-    prior_epoch: int
-    next_epoch: int
-    database: DatabaseIdentity
-    mode: SecurityMode
 
 
 def require_operator_binding(

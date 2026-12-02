@@ -1,0 +1,87 @@
+"""Admit exact protected operations without granting ordinary Owner authority."""
+
+from uuid import UUID, uuid4
+
+from src.backend.domain.errors.owner_security import (
+    OwnerAuthorizationError, OwnerHeldOperationError, OwnerRecoveryRequiredError,
+)
+from src.backend.domain.owner_audit import (
+    AuditActor, AuditEntry, AuditEventKind, AuditOutcome, AuditReason, AuditTarget,
+)
+from src.backend.domain.owner_operator import OperatorBinding, OperatorOperation
+from src.backend.domain.owner_security import InstallationSecurity, SecurityMode
+from src.backend.services.contracts.owner_audit_repository import OwnerAuditStore
+from src.backend.services.contracts.owner_operator import OperatorControlReader, OperatorJournal
+from src.backend.services.contracts.owner_security_repository import OwnerSecurityStore
+from src.backend.services.contracts.owner_session_repository import OwnerSessionStore
+from src.backend.services.contracts.transaction import TransactionManager
+from src.backend.services.owner_transition_authority import require_operator_binding
+
+
+class OwnerOperator:
+    """Coordinate the fixed-purpose journal with the conflicting installation gate."""
+
+    def __init__(
+        self, control: OperatorControlReader, security: OwnerSecurityStore,
+        journal: OperatorJournal, sessions: OwnerSessionStore, audit: OwnerAuditStore,
+        transactions: TransactionManager,
+    ) -> None:
+        self._control = control
+        self._security = security
+        self._journal = journal
+        self._sessions = sessions
+        self._audit = audit
+        self._transactions = transactions
+
+    def prepare(self, operation_uid: UUID, proof: bytes, *, mode: SecurityMode) -> OperatorBinding:
+        """Admit bootstrap or protected recovery; do not issue any Owner authority."""
+        if mode not in {SecurityMode.BOOTSTRAP_PENDING, SecurityMode.RECOVERY_PENDING}:
+            raise OwnerAuthorizationError()
+        snapshot = self._control.read_protected()
+        with self._transactions.transaction():
+            self._journal.serialize()
+            guard = self._security.read_for_transition()
+            actual = guard.database if guard is not None else self._security.current_database()
+            now = self._sessions.now()
+            binding = require_operator_binding(
+                snapshot, operation_uid, proof, mode=mode, database=actual, now=now,
+            )
+            active = self._journal.pending()
+            if active is not None:
+                if active.binding != binding or active.capability != snapshot.capability:
+                    raise OwnerHeldOperationError()
+                self._require_pending_guard(binding, guard)
+                return binding
+            if self._journal.read(operation_uid) is not None:
+                raise OwnerHeldOperationError()
+            if mode is SecurityMode.BOOTSTRAP_PENDING:
+                if guard is not None:
+                    raise OwnerRecoveryRequiredError()
+            else:
+                if (
+                    guard is None or guard.mode not in {SecurityMode.READY, SecurityMode.RECOVERY_REQUIRED}
+                    or guard.installation_uid != binding.installation_uid or guard.owner_uid != binding.owner_uid
+                    or guard.authority_epoch > binding.prior_epoch
+                ):
+                    raise OwnerRecoveryRequiredError()
+                self._security.admit_recovery(guard.installation_uid)
+            self._journal.add(OperatorOperation(binding, snapshot.capability, now))
+            self._audit.append(AuditEntry(
+                uuid4(), AuditEventKind.BOOTSTRAP if mode is SecurityMode.BOOTSTRAP_PENDING else AuditEventKind.RECOVERY,
+                AuditActor.OPERATOR, None, AuditTarget.INSTALLATION, binding.installation_uid,
+                None, operation_uid, AuditOutcome.ADMITTED, AuditReason.ADMITTED,
+            ))
+            return binding
+
+    @staticmethod
+    def _require_pending_guard(binding: OperatorBinding, guard: InstallationSecurity | None) -> None:
+        """An exact retry may observe admission, not prepare again or replace the guard."""
+        if binding.mode is SecurityMode.BOOTSTRAP_PENDING and guard is None:
+            return
+        if (
+            guard is None or guard.mode is not SecurityMode.RECOVERY_PENDING
+            or guard.installation_uid != binding.installation_uid
+            or guard.owner_uid != binding.owner_uid or guard.authority_epoch > binding.prior_epoch
+            or binding.mode is not SecurityMode.RECOVERY_PENDING
+        ):
+            raise OwnerRecoveryRequiredError()

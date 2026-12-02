@@ -15,6 +15,7 @@ from src.backend.infrastructure.database.repositories.authorization_binding_repo
 from src.backend.infrastructure.database.repositories.owner_audit_repository import OwnerAuditRepository
 from src.backend.infrastructure.database.repositories.owner_ceremony_repository import OwnerCeremonyRepository
 from src.backend.infrastructure.database.repositories.owner_grant_repository import OwnerGrantRepository
+from src.backend.infrastructure.database.repositories.owner_operator_repository import OwnerOperatorRepository
 from src.backend.infrastructure.database.repositories.owner_security_repository import OwnerSecurityRepository
 from src.backend.infrastructure.database.repositories.owner_session_repository import OwnerSessionRepository
 from src.backend.infrastructure.database.repositories.project_repository import ProjectRepository
@@ -36,6 +37,7 @@ class RepositoryScope:
     owner_sessions: OwnerSessionRepository
     owner_ceremonies: OwnerCeremonyRepository
     owner_grants: OwnerGrantRepository
+    owner_operator: OwnerOperatorRepository
 
 
 class Database:
@@ -76,6 +78,7 @@ class Database:
                 AuthorizationBindingRepository(session), OwnerSecurityRepository(session),
                 OwnerAuditRepository(session), OwnerSessionRepository(session),
                 OwnerCeremonyRepository(session), OwnerGrantRepository(session),
+                OwnerOperatorRepository(session),
             )
         finally:
             transactions.close()

@@ -1,8 +1,11 @@
 """Measure actual database identity and read the singleton installation guard."""
 
-from sqlalchemy import select, text
+from uuid import UUID
+
+from sqlalchemy import select, text, update
 from sqlalchemy.orm import Session
 
+from src.backend.domain.errors.owner_security import OwnerRecoveryRequiredError
 from src.backend.domain.owner_security import DatabaseIdentity, InstallationSecurity, SecurityMode
 from src.backend.infrastructure.database.models.owner_security_record import InstallationSecurityRecord
 from src.backend.infrastructure.database.repositories._operations import operation
@@ -37,6 +40,17 @@ class OwnerSecurityRepository:
     def read_for_transition(self) -> InstallationSecurity | None:
         """Take the exclusive installation lock before a security transition."""
         return self._read(shared=False, exclusive=True)
+
+    def admit_recovery(self, installation_uid: UUID) -> None:
+        """Advance the guarded DB mode without changing its current authority epoch."""
+        table = InstallationSecurityRecord
+        with operation(self._session):
+            updated = self._session.scalar(update(table).where(
+                table.uid == installation_uid,
+                table.mode.in_((SecurityMode.READY.value, SecurityMode.RECOVERY_REQUIRED.value)),
+            ).values(mode=SecurityMode.RECOVERY_PENDING.value).returning(table.uid))
+            if updated is None:
+                raise OwnerRecoveryRequiredError()
 
     def _read(self, *, shared: bool, exclusive: bool) -> InstallationSecurity | None:
         """Map the guard and actual database identity under its requested lock."""

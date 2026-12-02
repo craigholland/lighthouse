@@ -1,6 +1,7 @@
 """Application-owned persistence port for the singleton Owner security guard."""
 
 from typing import Protocol
+from uuid import UUID
 
 from src.backend.domain.owner_security import DatabaseIdentity, InstallationSecurity
 
@@ -18,4 +19,9 @@ class OwnerSecurityStore(Protocol):
 
     def read_for_transition(self) -> InstallationSecurity | None:
         """Hold the exclusive installation guard while replacing authority."""
+        ...
+
+
+    def admit_recovery(self, installation_uid: UUID) -> None:
+        """Move a locked existing installation into recovery pending."""
         ...

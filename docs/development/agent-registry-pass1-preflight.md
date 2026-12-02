@@ -388,3 +388,21 @@ from the new authority value alone.
 Nine focused Windows control tests passed. The disposable PostgreSQL 17
 backend suite discovered 271 tests: 262 passed and nine external-deployment
 checks were skipped. No Windows credential or live state was touched.
+
+### Durable operator admission
+
+Migration 20261202_05 adds the protected operator journal without creating an
+Owner. It pins the operation, mode, installation and Owner identity, epoch,
+actual PostgreSQL identity and the capability verifier/expiry. The journal
+admits only one unresolved operation. A PostgreSQL transaction-scoped lock
+serializes bootstrap before an installation row exists. Recovery locks the existing
+installation guard, changes it to recovery pending and commits an admission audit
+with the journal insert. An exact retry only observes the same admission. No
+admission alone can activate a credential, issue a Session, or reopen the gate.
+
+In the disposable PostgreSQL 17 runtime-role suite, 274 tests were discovered:
+265 passed, and nine external-deployment checks were skipped. This included
+independent transactions contending for the bootstrap lock, schema/metadata
+agreement, invalid proof, admission and audit-rollback behavior and journal
+deletion/alteration denied to the nonsuperuser role. The ceremony, final outcome
+and operator executable are not yet wired in this checkpoint.
