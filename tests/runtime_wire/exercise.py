@@ -196,6 +196,7 @@ class Client:
         self.session_challenge(operation, "session_inspect", secret, live["uid"], expected=401)
         print(f"{self.platform}: create and replacement replies withheld after commit; "
               "original UUID, fence and expiry recovered; inspection did not renew", flush=True)
+        return replacement_result, fresh_secret
 
     def _edge_negatives(self):
         """Verify Caddy, not backend default routing, rejects these edge requests."""

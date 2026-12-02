@@ -86,3 +86,44 @@ RFC 9421 verifier: exact unchanged body and origin, redacted request
 representation, correct proof verification and local rejection of unapproved
 targets or missing Session secret. This is not CNG, Schannel, DPAPI, helper,
 journal or assembled Runtime-client acceptance.
+
+## Native protected-client checkpoint
+
+- Windows build 10.0.26200.0, PowerShell 7.6.9, .NET 10.0.14, Python 3.15.1.
+  The helper pins its three packaged source files and the native runtime/IPC
+  version. Private configuration uses inherited pipes, not arguments or logs.
+  The pinned [.NET ProtectedData implementation](https://github.com/dotnet/runtime/blob/v10.0.14/src/libraries/System.Security.Cryptography.ProtectedData/src/System/Security/Cryptography/ProtectedData.cs)
+  uses the no-UI flag for current-user DPAPI.
+- `pwsh -NoProfile -File tests/runtime_wire/journal.ps1 -JournalSource
+  src/backend/infrastructure/adapters/windows/RuntimeJournal.cs` passed the
+  synthetic DPAPI, stale revision, wrong-binding entropy, restart/readback,
+  lock, hardlink and tamper checks. The named fixture was removed. The first
+  compiler attempts lacked explicit ProtectedData, Claims, NonGeneric and Console
+  references; the pinned launcher now supplies the exact installed references.
+- With `LIGHTHOUSE_TEST_NATIVE_HELPER=1`, `build/dot-pass4-venv/Scripts/python.exe
+  -W error::ResourceWarning -m unittest tests.test_windows_runtime_journal -v`
+  passed concurrent **process** exclusion, durable restart, and the wrong-binding
+  negative case. Initial test operations succeeded but its cleanup callback
+  was synchronous and raised `no running event loop`; an async cleanup callback
+  fixed it. The final command checked the generated directories were absent.
+- `build/dot-pass4-venv/Scripts/python.exe -W error -m unittest
+  tests.test_runtime_journal_codec -v`: three passed. Rejects ambiguous/corrupt
+  typed records and preserves the original execution during unresolved replacement.
+- Existing disposable WSL `Ubuntu-22.04` mirrored stack:
+  `build/dot-pass4-venv/Scripts/python.exe -W error::ResourceWarning
+  -m tests.runtime_wire.run --distribution Ubuntu-22.04
+  --python-image lighthouse-dot69-restore-verifier:local --deps <fixture-deps>
+  --native-helper`. The cold WSL path lookup first timed out at ten seconds
+  before fixture creation. An isolated path/readiness check succeeded; rerun
+  passed. PostgreSQL 17.12 and Caddy 2.11.9 used an unpublished DB/backend and
+  IPv4 loopback-only Caddy. Native helper used non-exportable CNG and
+  Schannel for one original, nonrenewing signed inspection; wrong trust
+  root denied. Windows and Linux fixture clients recovered all four
+  deliberately lost post-commit creation/replacement responses. Paired
+  shutdown took 0.83 seconds; exact fixture leaves and three CNG keys,
+  containers and temporary files were removed; firewall scope was unchanged.
+
+This is custody/transport and legacy wire evidence, not the assembled
+protected Runtime lifecycle. Journal-driven enrollment/Session recovery,
+interruption tests, native observer, presence and remaining acceptance cases
+remain pending. No actual Agent host, model or G2/G3 action ran.

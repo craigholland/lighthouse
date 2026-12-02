@@ -13,7 +13,7 @@ Use the explicitly selected WSL distribution, for example:
 
 ```powershell
 wsl -d Ubuntu-22.04 -- docker build -f tests/linux.Dockerfile -t lighthouse-runtime-wire:fixture .
-python tests/runtime_wire/run.py --distribution Ubuntu-22.04 --python-image lighthouse-runtime-wire:fixture
+python -m tests.runtime_wire.run --distribution Ubuntu-22.04 --python-image lighthouse-runtime-wire:fixture
 ```
 
 An optional `--deps` directory overlays the matching Linux fixture-only pinned

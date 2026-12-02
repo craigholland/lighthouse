@@ -13,7 +13,7 @@ from threading import Thread
 from time import monotonic, sleep
 from uuid import uuid4
 
-from exercise import Client
+from tests.runtime_wire.exercise import Client
 
 SOURCE = Path(__file__).resolve().parent
 CHECKOUT = SOURCE.parents[1]
@@ -77,6 +77,7 @@ class Stack:
 
     def __init__(self, resources, workspace, options):
         self.resources, self.workspace, self.image = resources, workspace, options.python_image
+        self.native_helper = options.native_helper
         self.wsl = ("wsl", "-d", options.distribution, "--")
         self.tag = "lhwire-" + uuid4().hex[:12]
         self.password = self.tag + "-disposable"
@@ -258,11 +259,92 @@ class Stack:
         for platform, transport, spki_file in (
             ("windows", windows, "runtime.spki"), ("linux", tools, "linux.spki"),
         ):
-            Client(platform, transport, tools, targets[platform],
-                   (self.workspace / spki_file).read_bytes(), self.admin).run()
+            client = Client(platform, transport, tools, targets[platform],
+                            (self.workspace / spki_file).read_bytes(), self.admin)
+            descriptor, secret = client.run()
+            if platform == "windows" and self.native_helper:
+                self.check_native_helper(client, descriptor, secret)
         logs = self.docker("logs", self.backend)
         assert logs.stdout.count("Fixture withheld committed Session result") == 4
         print("Verified four post-commit losses: create and replacement per platform", flush=True)
+
+    def check_native_helper(self, client, descriptor, secret):
+        """Run a fresh signed current read through the pinned CNG/Schannel helper."""
+        import asyncio
+        from shutil import which
+
+        from cryptography import x509
+        from cryptography.hazmat.primitives.serialization import Encoding
+
+        from src.backend.domain.errors.runtime_client import RuntimeTransportUnconfirmedError
+        from src.backend.infrastructure.adapters.runtime_request_preparation import RuntimeRequestPreparation
+        from src.backend.infrastructure.adapters.windows.custody import WindowsMachineChannel
+        from src.backend.services.contracts.runtime_client import PreparedRuntimeRequest
+        from tests.runtime_wire.exercise import CHALLENGE, INSPECT, token
+
+        async def verify():
+            """Use only preexisting fixture identities and a fresh nonrenewing read."""
+            trusted = x509.load_pem_x509_certificate((self.workspace / "edge/ca.pem").read_bytes())
+            incorrect = x509.load_pem_x509_certificate((self.workspace / "edge/backend-ca.pem").read_bytes())
+            executable = which("pwsh")
+            if executable is None:
+                raise RuntimeError("Pinned test shell unavailable")
+            shell = Path(executable).resolve()
+            deadline = lambda: asyncio.get_running_loop().time() + 6
+            kwargs = dict(origin=self.origin, loopback=True, key_name=self.tag + "-runtime",
+                          runtime_digest=sha256(client.spki).hexdigest(), machine_digest=client.fingerprint)
+            intent = {**client.binding, "purpose": "session_inspect", "operation_uid": descriptor["operation_uid"],
+                      "execution_verifier": token(sha256(secret).digest()), "session_uid": descriptor["uid"]}
+            challenge_request = PreparedRuntimeRequest(
+                "POST", self.origin + CHALLENGE, json.dumps(intent, separators=(",", ":")).encode(),
+                (("Content-Type", "application/json"),),
+            )
+
+            wrong = await WindowsMachineChannel.open(shell, **kwargs, server_ca_der=incorrect.public_bytes(Encoding.DER),
+                                                     deadline=deadline())
+            try:
+                try:
+                    await wrong.send(challenge_request, deadline=deadline())
+                except RuntimeTransportUnconfirmedError:
+                    pass
+                else:
+                    raise AssertionError("Native helper accepted the untrusted server CA")
+            finally:
+                await wrong.close(deadline=deadline())
+
+            wire = await WindowsMachineChannel.open(shell, **kwargs, server_ca_der=trusted.public_bytes(Encoding.DER),
+                                                    deadline=deadline())
+            try:
+                assert (await wire.public_key(deadline=deadline())).spki == client.spki
+                received = await wire.send(challenge_request, deadline=deadline())
+                assert received.status == 200, received.status
+                challenge = json.loads(received.body)
+                assert challenge["purpose"] == "session_inspect" and challenge["result_session_uid"] == descriptor["uid"]
+                assert challenge["authentication_key_uid"] == client.binding["authentication_key_uid"]
+                assert challenge["audience"] == client.binding["audience"]
+                assert challenge["result_fence"] == descriptor["fence"]
+                request = {
+                    **client.binding, "purpose": "session_inspect", "operation_uid": descriptor["operation_uid"],
+                    "challenge_uid": challenge["challenge_uid"], "session_uid": descriptor["uid"],
+                    "session_fence": challenge["result_fence"],
+                }
+                codec = RuntimeRequestPreparation(self.origin, wire)
+                prepared = await codec.prepare(
+                    path=INSPECT, body=json.dumps(request, separators=(",", ":")).encode(),
+                    runtime_uid=client.binding["runtime_uid"], machine_fingerprint=client.fingerprint,
+                    key_id=client.binding["authentication_key_uid"], nonce=challenge["nonce"],
+                    issued_at=challenge["issued_at"], expires_at=challenge["expires_at"],
+                    execution_secret=secret, deadline=deadline(),
+                )
+                result = await wire.send(prepared, deadline=deadline())
+                assert result.status == 200, result.status
+                reply = json.loads(result.body)
+                assert reply["current"] and reply["session"] == descriptor
+            finally:
+                await wire.close(deadline=deadline())
+            print("Pinned native helper: CNG SPKI/signature, Schannel Caddy inspection, untrusted CA denied", flush=True)
+
+        asyncio.run(verify())
 
 
 def main():
@@ -271,6 +353,7 @@ def main():
     parser.add_argument("--distribution", required=True)
     parser.add_argument("--python-image", required=True)
     parser.add_argument("--deps", type=Path, help="Optional directory of pinned Linux fixture-only dependencies")
+    parser.add_argument("--native-helper", action="store_true", help="Check packaged Pass 4 helper in fixture only")
     args = parser.parse_args()
     if args.deps is not None and not args.deps.is_dir():
         parser.error("Pinned fixture dependency directory is absent")

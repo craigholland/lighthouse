@@ -1,3 +1,6 @@
 # PostgreSQL init hooks execute inside Linux even from a Windows checkout.
 docker/**/*.sh text eol=lf
 tests/**/*.sh text eol=lf
+# Exact source bytes are part of the pinned Windows Runtime helper profile.
+src/backend/infrastructure/adapters/windows/*.cs text eol=lf
+src/backend/infrastructure/adapters/windows/runtime-helper.ps1 text eol=lf
