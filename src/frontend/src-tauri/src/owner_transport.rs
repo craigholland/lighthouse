@@ -27,7 +27,7 @@ pub(super) struct Response {
 
 pub(super) struct OwnerTransport(Client);
 
-#[cfg(test)]
+#[cfg(feature = "owner-operator")]
 pub(super) enum OperatorStage {
     Begin,
     Register,
@@ -35,7 +35,7 @@ pub(super) enum OperatorStage {
     Receipt,
 }
 
-#[cfg(test)]
+#[cfg(feature = "owner-operator")]
 impl OperatorStage {
     fn path(self) -> &'static str {
         match self {
@@ -55,7 +55,7 @@ impl OwnerTransport {
     }
 
     pub fn with_timeout(path: &Path, timeout: Duration) -> Result<Self, TransportError> {
-        if !path.is_absolute() {
+        if !path.is_absolute() || super::owner_trust::verify_device_ca(path).is_err() {
             return Err(TransportError::TrustUnavailable);
         }
         let file = File::open(path).map_err(|_| TransportError::TrustUnavailable)?;
@@ -106,7 +106,7 @@ impl OwnerTransport {
         Self::response(request, MAX_RESPONSE)
     }
 
-    #[cfg(test)]
+    #[cfg(feature = "owner-operator")]
     pub fn operator(
         &self,
         stage: OperatorStage,

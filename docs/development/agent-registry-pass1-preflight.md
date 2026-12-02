@@ -447,3 +447,25 @@ deployment checks skipped. Windows offline Rust suite: sixteen passed. Native
 registration schema was compared with actual synthetic pinned verifier output.
 No Windows credential was created, and neither the private client nor backend
 was launched against a production endpoint.
+
+### Private Windows operator composition
+
+The separate feature-gated Windows operator, not a WebView command, verifies
+an elevated token and an unredirected visible console. Trust files live at
+the fixed system ProgramData location. The operator creates protected
+Administrators-owned directories/files with SYSTEM access and read-only
+ordinary access, refuses reparse points and ACL mismatches, and uses an
+exclusive operator lock plus same-directory flushed write-through replacement.
+Both the operator and normal desktop verify the protected location and ACL
+before loading the public pinned CA. The operator accepts no arguments;
+it requires explicit trust installation and either intentional bootstrap or
+current paper-authorized recovery. A new 256-bit paper code is confirmed
+through hidden input before enrollment. Only its verifier is saved. A held
+Finish is never repeated; only a matching receipt can finalize state.
+
+Offline locked Windows checks passed for both targets: 11 operator-oriented
+and 14 desktop-oriented tests, and native release-mode compiler checks.
+This did not execute the elevated operator, create a credential, run Windows
+Hello or modify the system trust directory. Restore coordination and recovery
+from an abandoned/lost private operation still require implementation and
+disposable acceptance before delivery.

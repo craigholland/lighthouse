@@ -1,0 +1,459 @@
+/*! Explicit first enrollment and private paper-authorized recovery. */
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::{fs, io::Read, path::PathBuf};
+use subtle::ConstantTimeEq;
+use time::{Duration, OffsetDateTime};
+use uuid::Uuid;
+use zeroize::Zeroizing;
+
+use super::{
+    operator_client::{DatabaseStamp, Mode, OperatorClient, Scope},
+    operator_host::{ControlDirectory, PrivateConsole},
+    operator_webauthn,
+    owner_trust::HostError,
+    owner_webauthn::assert_with_hello,
+};
+
+#[derive(Debug)]
+pub(super) enum WorkflowError {
+    Console,
+    Invalid,
+    Held,
+}
+
+impl From<HostError> for WorkflowError {
+    fn from(value: HostError) -> Self {
+        match value {
+            HostError::PrivateConsole => Self::Console,
+            HostError::ProtectedStorage => Self::Held,
+        }
+    }
+}
+
+impl WorkflowError {
+    pub fn public_message(&self) -> &'static str {
+        match self {
+            Self::Console => "A private elevated Windows console with no redirected handles is required.",
+            Self::Invalid => "Input was declined or did not match the selected operation.",
+            Self::Held => "The operation was not confirmed. Do not retry the write or delete a candidate credential.",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum RecordMode {
+    Ready,
+    RecoveryRequired,
+    BootstrapPending,
+    RecoveryPending,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Control {
+    version: u8,
+    installation_uid: Uuid,
+    owner_uid: Uuid,
+    authority_epoch: u64,
+    initialized: bool,
+    recovery_code_uid: Option<Uuid>,
+    recovery_code_verifier: Option<String>,
+    database: ControlDatabase,
+    mode: RecordMode,
+    pending_operation_uid: Option<Uuid>,
+    pending_authority_epoch: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    capability: Option<Capability>,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct ControlDatabase {
+    system_identifier: u64,
+    database_oid: u32,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Capability {
+    verifier: String,
+    expires_at: String,
+}
+
+impl Control {
+    fn checked(bytes: &[u8]) -> Result<Self, WorkflowError> {
+        let state: Self = serde_json::from_slice(bytes).map_err(|_| WorkflowError::Held)?;
+        if state.version != 1
+            || state.installation_uid.is_nil()
+            || state.owner_uid.is_nil()
+            || state.authority_epoch == 0
+            || state.authority_epoch >= i64::MAX as u64
+            || !state.initialized
+            || state.recovery_code_uid.is_none_or(|uid| uid.is_nil())
+            || state
+                .recovery_code_verifier
+                .as_deref()
+                .and_then(from_hex::<32>)
+                .is_none()
+            || state.database.system_identifier == 0
+            || state.database.database_oid == 0
+            || !matches!(state.mode, RecordMode::Ready | RecordMode::RecoveryRequired)
+            || state.pending_operation_uid.is_some()
+            || state.pending_authority_epoch.is_some()
+            || state.capability.is_some()
+        {
+            return Err(WorkflowError::Held);
+        }
+        Ok(state)
+    }
+
+    fn scope(&self, mode: Mode) -> Result<Scope, WorkflowError> {
+        Ok(Scope {
+            operation_uid: self.pending_operation_uid.ok_or(WorkflowError::Held)?,
+            installation_uid: self.installation_uid,
+            owner_uid: self.owner_uid,
+            mode,
+            prior_epoch: self.authority_epoch,
+            next_epoch: self.pending_authority_epoch.ok_or(WorkflowError::Held)?,
+            database: DatabaseStamp {
+                system_identifier: self.database.system_identifier.to_string(),
+                database_oid: self.database.database_oid,
+            },
+        })
+    }
+
+    fn start(&mut self, mode: Mode, capability: &[u8; 32]) -> Result<(), WorkflowError> {
+        self.pending_operation_uid = Some(Uuid::new_v4());
+        self.pending_authority_epoch = Some(match mode {
+            Mode::BootstrapPending => self.authority_epoch,
+            Mode::RecoveryPending => self
+                .authority_epoch
+                .checked_add(1)
+                .filter(|epoch| *epoch <= i64::MAX as u64)
+                .ok_or(WorkflowError::Held)?,
+        });
+        self.mode = match mode {
+            Mode::BootstrapPending => RecordMode::BootstrapPending,
+            Mode::RecoveryPending => RecordMode::RecoveryPending,
+        };
+        self.capability = Some(Capability {
+            verifier: digest_hex(capability),
+            expires_at: expiry()?,
+        });
+        Ok(())
+    }
+
+    fn save(&self, host: &ControlDirectory, replace: bool) -> Result<(), WorkflowError> {
+        let bytes = serde_json::to_vec(self).map_err(|_| WorkflowError::Held)?;
+        host.write_control(&bytes, replace).map_err(Into::into)
+    }
+
+    fn ready(&mut self, epoch: u64, uid: Uuid, paper: &[u8; 32]) {
+        self.mode = RecordMode::Ready;
+        self.initialized = true;
+        self.authority_epoch = epoch;
+        self.recovery_code_uid = Some(uid);
+        self.recovery_code_verifier = Some(digest_hex(paper));
+        self.pending_operation_uid = None;
+        self.pending_authority_epoch = None;
+        self.capability = None;
+    }
+}
+
+pub(super) fn operate() -> Result<(), WorkflowError> {
+    let console = PrivateConsole::open()?;
+    let action = console.read(
+        "Lighthouse private operator. Enter PROVISION-TRUST, BOOTSTRAP or RECOVER: ",
+        false,
+    )?;
+    match action.as_str() {
+        "PROVISION-TRUST" => provision(&console),
+        "BOOTSTRAP" => enroll(&console, Mode::BootstrapPending),
+        "RECOVER" => enroll(&console, Mode::RecoveryPending),
+        _ => Err(WorkflowError::Invalid),
+    }
+}
+
+fn provision(console: &PrivateConsole) -> Result<(), WorkflowError> {
+    let path = PathBuf::from(
+        console
+            .read(
+                "Absolute path to the public backend CA certificate: ",
+                false,
+            )?
+            .as_str(),
+    );
+    if !path.is_absolute() {
+        return Err(WorkflowError::Invalid);
+    }
+    let expected = console.read(
+        "Known SHA-256 fingerprint of this exact deployment PEM file: ",
+        false,
+    )?;
+    let expected = from_hex::<32>(&expected).ok_or(WorkflowError::Invalid)?;
+    let mut bytes = Vec::new();
+    fs::File::open(path)
+        .map_err(|_| WorkflowError::Invalid)?
+        .take(32769)
+        .read_to_end(&mut bytes)
+        .map_err(|_| WorkflowError::Invalid)?;
+    if bytes.len() > 32768
+        || !bool::from(Sha256::digest(&bytes).as_slice().ct_eq(&expected))
+        || !one_certificate(&bytes)
+        || reqwest::Certificate::from_pem(&bytes).is_err()
+    {
+        return Err(WorkflowError::Invalid);
+    }
+    let confirmation = console.read(
+        "To create only the protected trust directory and public CA, enter INSTALL: ",
+        false,
+    )?;
+    if confirmation.as_str() != "INSTALL" {
+        return Err(WorkflowError::Invalid);
+    }
+    let host = ControlDirectory::open(console, true)?;
+    if host.read_control()?.is_some() {
+        return Err(WorkflowError::Held);
+    }
+    host.install_ca(&bytes)?;
+    console.say("Protected public CA installed; no Owner was enrolled.\r\n")?;
+    Ok(())
+}
+
+fn one_certificate(bytes: &[u8]) -> bool {
+    let Ok(text) = std::str::from_utf8(bytes) else {
+        return false;
+    };
+    let text = text.trim();
+    let Some(pem) = text
+        .strip_prefix("-----BEGIN CERTIFICATE-----")
+        .and_then(|value| value.strip_suffix("-----END CERTIFICATE-----"))
+    else {
+        return false;
+    };
+    !pem.trim().is_empty()
+        && pem
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/' | b'=' | b'\r' | b'\n'))
+}
+
+fn enroll(console: &PrivateConsole, mode: Mode) -> Result<(), WorkflowError> {
+    let host = ControlDirectory::open(console, false)?;
+    let ca = host.ca()?;
+    let current = host.read_control()?;
+    let database = match mode {
+        Mode::BootstrapPending if current.is_none() => read_stamp(console)?,
+        Mode::BootstrapPending => return Err(WorkflowError::Held),
+        Mode::RecoveryPending => {
+            let state = Control::checked(current.as_deref().ok_or(WorkflowError::Held)?)?;
+            let paper = console.read("Current paper recovery code (hidden): ", true)?;
+            let paper = decode_paper(&paper)?;
+            let selected = from_hex::<32>(state.recovery_code_verifier.as_deref().unwrap_or(""))
+                .ok_or(WorkflowError::Held)?;
+            if !bool::from(Sha256::digest(&*paper).as_slice().ct_eq(&selected)) {
+                return Err(WorkflowError::Invalid);
+            }
+            if state.mode == RecordMode::RecoveryRequired {
+                read_stamp(console)?
+            } else {
+                state.database
+            }
+        }
+    };
+    let mut state = match current.as_deref() {
+        Some(bytes) => Control::checked(bytes)?,
+        None => Control {
+            version: 1,
+            installation_uid: Uuid::new_v4(),
+            owner_uid: Uuid::new_v4(),
+            authority_epoch: 1,
+            initialized: false,
+            recovery_code_uid: None,
+            recovery_code_verifier: None,
+            database: ControlDatabase {
+                system_identifier: 0,
+                database_oid: 0,
+            },
+            mode: RecordMode::BootstrapPending,
+            pending_operation_uid: None,
+            pending_authority_epoch: None,
+            capability: None,
+        },
+    };
+    state.database = database;
+    let confirm = console.read("This will enroll a new Windows Hello credential and replace prior authority if recovering. Enter ENROLL: ", false)?;
+    if confirm.as_str() != "ENROLL" {
+        return Err(WorkflowError::Invalid);
+    }
+    let paper = random_secret()?;
+    let printed = paper_form(&paper);
+    console.say("Write this new recovery code on paper. Do not copy it to a file or chat:\r\n")?;
+    console.say(&printed)?;
+    let copied = console.read(
+        "\r\nRe-enter the new paper code (hidden) to confirm custody: ",
+        true,
+    )?;
+    if !bool::from(decode_paper(&copied)?.as_slice().ct_eq(paper.as_slice())) {
+        return Err(WorkflowError::Invalid);
+    }
+    let recovery = Uuid::new_v4();
+    let capability = random_secret()?;
+    state.start(mode, &capability)?;
+    let scope = state.scope(mode)?;
+    let client =
+        OperatorClient::new(&ca, scope.clone(), capability).map_err(|_| WorkflowError::Held)?;
+    state.save(&host, current.is_some())?;
+    enroll_candidate(console, &client, scope.owner_uid, recovery)?;
+    state.ready(scope.next_epoch, recovery, &paper);
+    state.save(&host, true)?;
+    console.say("Owner authority confirmed. Sign in from the Lighthouse desktop.\r\n")?;
+    Ok(())
+}
+
+fn enroll_candidate(
+    console: &PrivateConsole,
+    client: &OperatorClient,
+    owner: Uuid,
+    recovery: Uuid,
+) -> Result<(), WorkflowError> {
+    let options = client.begin().map_err(|_| WorkflowError::Held)?;
+    let registration = operator_webauthn::register(console.hwnd, owner, options)
+        .map_err(|_| WorkflowError::Held)?;
+    let assertion = client
+        .register(registration)
+        .map_err(|_| WorkflowError::Held)?;
+    let assertion = assert_with_hello(console.hwnd, assertion).map_err(|_| WorkflowError::Held)?;
+    if client.finish(assertion.credential, recovery).is_err() {
+        // A read-only receipt can resolve a dropped acknowledgement; never replay Finish.
+        client.receipt(recovery).map_err(|_| WorkflowError::Held)?;
+    }
+    Ok(())
+}
+
+fn read_stamp(console: &PrivateConsole) -> Result<ControlDatabase, WorkflowError> {
+    let system = console.read(
+        "Measured PostgreSQL system identifier (unsigned decimal): ",
+        false,
+    )?;
+    let oid = console.read("Measured current database OID (unsigned decimal): ", false)?;
+    let system_identifier = system
+        .parse::<u64>()
+        .ok()
+        .filter(|&value| value > 0 && value.to_string() == *system)
+        .ok_or(WorkflowError::Invalid)?;
+    let database_oid = oid
+        .parse::<u32>()
+        .ok()
+        .filter(|&value| value > 0 && value.to_string() == *oid)
+        .ok_or(WorkflowError::Invalid)?;
+    Ok(ControlDatabase {
+        system_identifier,
+        database_oid,
+    })
+}
+
+fn random_secret() -> Result<Zeroizing<[u8; 32]>, WorkflowError> {
+    let mut bytes = Zeroizing::new([0u8; 32]);
+    getrandom::fill(bytes.as_mut()).map_err(|_| WorkflowError::Held)?;
+    Ok(bytes)
+}
+
+fn expiry() -> Result<String, WorkflowError> {
+    let expires = OffsetDateTime::now_utc()
+        .checked_add(Duration::seconds(895))
+        .ok_or(WorkflowError::Held)?;
+    Ok(format!(
+        "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}Z",
+        expires.year(),
+        u8::from(expires.month()),
+        expires.day(),
+        expires.hour(),
+        expires.minute(),
+        expires.second()
+    ))
+}
+
+fn hex(bytes: &[u8]) -> String {
+    const DIGITS: &[u8; 16] = b"0123456789abcdef";
+    let mut value = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        value.push(DIGITS[(byte >> 4) as usize] as char);
+        value.push(DIGITS[(byte & 15) as usize] as char);
+    }
+    value
+}
+
+fn digest_hex(value: &[u8]) -> String {
+    hex(&Sha256::digest(value))
+}
+
+fn from_hex<const N: usize>(value: &str) -> Option<[u8; N]> {
+    if value.len() != N * 2
+        || !value
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    {
+        return None;
+    }
+    let mut result = [0u8; N];
+    for (i, byte) in result.iter_mut().enumerate() {
+        *byte = u8::from_str_radix(&value[2 * i..2 * i + 2], 16).ok()?;
+    }
+    Some(result)
+}
+
+fn paper_form(value: &[u8; 32]) -> Zeroizing<String> {
+    let payload = Zeroizing::new(hex(value));
+    let check = hex(&Sha256::digest(value)[..4]);
+    let mut form = Zeroizing::new(String::with_capacity(80));
+    for group in payload.as_bytes().chunks_exact(8) {
+        form.push_str(std::str::from_utf8(group).unwrap_or_default());
+        form.push('-');
+    }
+    form.push_str(&check);
+    form
+}
+
+fn decode_paper(value: &str) -> Result<Zeroizing<[u8; 32]>, WorkflowError> {
+    let joined = Zeroizing::new(value.replace('-', ""));
+    if joined.len() != 72 || !joined.is_ascii() {
+        return Err(WorkflowError::Invalid);
+    }
+    let payload = Zeroizing::new(from_hex::<32>(&joined[..64]).ok_or(WorkflowError::Invalid)?);
+    let checksum = from_hex::<4>(&joined[64..]).ok_or(WorkflowError::Invalid)?;
+    if !bool::from(Sha256::digest(&*payload)[..4].ct_eq(&checksum))
+        || !bool::from(paper_form(&payload).as_bytes().ct_eq(value.as_bytes()))
+    {
+        return Err(WorkflowError::Invalid);
+    }
+    Ok(payload)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn paper_code_checksum_and_grouping() {
+        let code = [42u8; 32];
+        let rendered = paper_form(&code);
+        assert_eq!(*decode_paper(&rendered).unwrap(), code);
+        assert!(decode_paper(&rendered.replace('-', "")).is_err());
+        let altered = format!("0{}", &rendered[1..]);
+        assert!(decode_paper(&altered).is_err());
+    }
+
+    #[test]
+    fn only_one_pem_block_may_become_public_ca() {
+        let sample = b"-----BEGIN CERTIFICATE-----\nZm9v\n-----END CERTIFICATE-----";
+        assert!(one_certificate(sample));
+        assert!(!one_certificate(
+            &[sample.as_slice(), sample.as_slice()].concat()
+        ));
+        assert!(!one_certificate(
+            &[sample.as_slice(), b"\n-----BEGIN PRIVATE KEY-----"].concat()
+        ));
+    }
+}
