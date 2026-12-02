@@ -77,6 +77,26 @@ HTTPS, automatic issuance, OCSP dependency, VPN, router forwarding or UPnP.
 Configured names are not discovered automatically. DNS failure does not fall back
 to another server. Docker/host administrators remain trusted.
 
+## Agent Registry Pass 3 candidate
+
+The base configuration remains health-only. The explicitly selected
+[Compose override](../../compose.runtime.yaml) uses the separate
+[Runtime Caddyfile](../../docker/caddy/Caddyfile.runtime) and starts one backend
+process supervising 8000 (Owner) and 8001 (Runtime). Do not add this override to
+the running installation. See the [approved route and custody design](agent-registry-pass3-design.md#machine-pki-proxy-identity-and-route-contract).
+No live health, enrollment, credential, firewall or deployment approval follows
+from structural or disposable tests.
+
+For a named candidate with a synthetic-only environment, resolve the two Compose
+files and pipe the JSON to the local structural checker with
+`--runtime-candidate`. This checks identical Caddy LAN/loopback destination ports,
+continued Owner-only loopback publication, that 8001 and storage remain unpublished,
+and that the proxy key never reaches the backend. It does not change network
+settings or replace a real TLS proof. The backend receives the public Machine CA
+and exact public Caddy client leaf; Caddy alone mounts the corresponding key. The
+candidate uses the configured LAN HTTPS authority for signing and verified
+loopback Caddy transport, never an alternate localhost signing origin.
+
 ## Exact remote HTTP surface
 
 Only these bare, case-sensitive request targets pass, after mandatory mTLS:

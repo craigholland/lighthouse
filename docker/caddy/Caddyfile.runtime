@@ -1,0 +1,149 @@
+{
+	admin unix//run/caddy/admin.sock
+	persist_config off
+	auto_https off
+	ocsp_stapling off
+	grace_period 5s
+	servers {
+		protocols h1 h2
+		timeouts {
+			read_header 5s
+			read_body 5s
+			write 30s
+			idle 30s
+		}
+		max_header_size 16384
+	}
+	log default {
+		format filter {
+			wrap json
+			fields {
+				request>headers delete
+				request>uri delete
+				request>host delete
+				request>tls delete
+				resp_headers delete
+			}
+		}
+	}
+}
+
+# Opt-in Pass 3 candidate; the base Caddyfile remains health-only.
+(runtime_upstream) {
+	reverse_proxy backend:8001 {
+		header_up -*
+		header_up Host 127.0.0.1
+		header_up User-Agent ""
+		import {args[0]}
+		import {args[1]}
+		transport http {
+			tls
+			tls_server_name backend
+			tls_trust_pool file /run/secrets/backend_ca
+			tls_client_auth /run/secrets/proxy_client_certificate /run/secrets/proxy_client_key
+			versions 1.1
+			compression off
+			dial_timeout 3s
+			response_header_timeout 20s
+			read_timeout 20s
+			write_timeout 5s
+		}
+	}
+}
+
+(runtime_fields) {
+	header_up Signature {http.request.header.Signature}
+	header_up Signature-Input {http.request.header.Signature-Input}
+	header_up Content-Digest {http.request.header.Content-Digest}
+	header_up Content-Type {http.request.header.Content-Type}
+	header_up Lighthouse-Runtime {http.request.header.Lighthouse-Runtime}
+	header_up Lighthouse-Machine-Certificate {http.request.tls.client.fingerprint}
+}
+
+(with_execution_secret) {
+	header_up Authorization {http.request.header.Authorization}
+}
+
+(no_fields) {
+	# Deliberately omit optional caller fields.
+}
+
+
+https://{$LIGHTHOUSE_LAN_HOST}:{$LIGHTHOUSE_LAN_HTTPS_PORT:8443} {
+	tls {$LIGHTHOUSE_CADDY_CERTIFICATE:/run/secrets/lan_certificate} {$LIGHTHOUSE_CADDY_KEY:/run/secrets/lan_private_key} {
+		protocols tls1.2
+		client_auth {
+			mode require_and_verify
+			trust_pool file {$LIGHTHOUSE_CADDY_CLIENT_CA:/run/secrets/lan_client_ca}
+			verifier leaf {
+				folder {$LIGHTHOUSE_CADDY_ALLOWED_CLIENTS:/run/lighthouse/clients}
+			}
+		}
+	}
+	log {
+		output file /var/log/caddy/access.json {
+			mode 0600
+			roll_size 10MiB
+			roll_keep 5
+			roll_keep_for 720h
+		}
+		format filter {
+			wrap json
+			fields {
+				request>headers delete
+				request>uri delete
+				request>host delete
+				request>tls delete
+				resp_headers delete
+			}
+		}
+	}
+	log_append machine_certificate_sha256 {http.request.tls.client.fingerprint}
+	log_append tls_resumed {http.request.tls.resumed}
+	log_append tls_version {http.request.tls.version}
+	header {
+		Cache-Control no-store
+		X-Content-Type-Options nosniff
+		-Server
+	}
+
+	# Match the raw original target, not Caddy's normalized path matcher.
+	@health expression `{http.request.method} == "GET" && {http.request.orig_uri} in ["/health/live", "/health/ready"]`
+	@runtime expression `{http.request.method} == "POST" && {http.request.orig_uri} in ["/runtime/v1/challenges", "/runtime/v1/enrollments", "/runtime/v1/enrollments/complete", "/runtime/v1/sessions", "/runtime/v1/operations/recover", "/runtime/v1/sessions/inspect"]`
+	@encoded header Content-Encoding *
+	@trailer header Trailer *
+	@te header TE *
+	@with_execution_secret header Authorization *
+	handle @health {
+		log_append path {http.request.orig_uri}
+		request_body {
+			max_size 4096
+		}
+		import runtime_upstream no_fields no_fields
+	}
+	handle @runtime {
+		log_append path {http.request.orig_uri}
+		route {
+			respond @encoded "Unsupported request framing." 400
+			respond @trailer "Unsupported request framing." 400
+			respond @te "Unsupported request framing." 400
+			request_body {
+				max_size 16384
+			}
+			handle @with_execution_secret {
+				import runtime_upstream runtime_fields with_execution_secret
+			}
+			handle {
+				import runtime_upstream runtime_fields no_fields
+			}
+		}
+	}
+	handle {
+		log_append path [rejected]
+		respond "Not found." 404
+	}
+	handle_errors {
+		header Cache-Control no-store
+		respond "Request unavailable." {err.status_code}
+	}
+}
