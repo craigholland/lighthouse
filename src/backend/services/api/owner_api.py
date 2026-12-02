@@ -3,6 +3,7 @@
 import base64
 import binascii
 import json
+import re
 from pathlib import Path
 from uuid import UUID
 
@@ -15,12 +16,14 @@ from src.backend.domain.errors.owner_security import (
     OwnerAuthorizationError, OwnerHeldOperationError, OwnerRecoveryRequiredError,
 )
 from src.backend.domain.errors.persistence import PersistenceError
+from src.backend.domain.owner_audit import AuditEventKind, AuditTarget
 from src.backend.domain.owner_grant import OwnerOperation
 from src.backend.infrastructure.adapters.owner_control import ProtectedOwnerControlFile
 from src.backend.infrastructure.adapters.owner_webauthn import OwnerWebAuthn
 from src.backend.services.owner_fresh_verification import OwnerFreshVerification
 from src.backend.services.owner_login import OwnerLogin
-from src.backend.services.owner_session_authority import OwnerSessionAuthority
+from src.backend.services.owner_session_authority import OwnerSessionAuthority, digest_owner_bearer
+from src.backend.services.owner_write_fence import OwnerSessionFence, OwnerWriteFence
 
 _HEALTH = frozenset({"/health/live", "/health/ready"})
 _OWNER_ROUTES = frozenset({
@@ -98,6 +101,42 @@ def _operation(data: dict) -> OwnerOperation:
     )
 
 
+def is_fenced_write(path: str) -> bool:
+    """Admit only the individually integrated administrative write routes."""
+    return path in {"/api/projects", "/api/github/authorizations"} or re.fullmatch(
+        r"/api/github/authorizations/[^/]{1,128}/registration", path,
+    ) is not None
+
+
+def is_session_workflow(path: str) -> bool:
+    """Allow only existing authenticated steps with their own side-effect controls."""
+    return re.fullmatch(
+        r"/api/(?:github/authorizations/[^/]{1,128}/(?:poll|cancel|candidates/refresh)"
+        r"|repo-accounts/[0-9a-f-]{36}/(?:repositories|authorization/check))", path,
+    ) is not None
+
+
+async def write_arguments(request: Request) -> tuple[str, OwnerOperation]:
+    """Read the bounded raw body buffered by the existing CSRF boundary."""
+    values = request.headers.getlist("x-lighthouse-operation")
+    try:
+        uid = UUID(values[0]) if len(values) == 1 else None
+    except ValueError:
+        raise OwnerAuthorizationError() from None
+    raw_path = request.scope.get("raw_path", b"")
+    path = request.url.path
+    if (
+        uid is None or uid.int == 0 or str(uid) != values[0]
+        or request.scope.get("query_string") or raw_path != path.encode("utf-8")
+        or request.method != "POST" or not is_fenced_write(path)
+    ):
+        raise OwnerAuthorizationError()
+    body = await request.body()
+    if len(body) > 4096:
+        raise OwnerAuthorizationError()
+    return _bearer(request), OwnerOperation.from_request(uid, request.method, path, body)
+
+
 class OwnerApi:
     """Compose request-local services for the native loopback transport."""
 
@@ -106,6 +145,31 @@ class OwnerApi:
         self._database = database
         self._control = ProtectedOwnerControlFile(control_path)
         self._verifier = OwnerWebAuthn()
+
+    def session_fence(self, scope, request: Request) -> OwnerSessionFence:
+        """Construct a request-local guard for an implicit credential update."""
+        return OwnerSessionFence(OwnerSessionAuthority(
+            self._control, scope.owner_security, scope.owner_sessions, scope.owner_audit,
+            scope.transactions,
+        ), digest_owner_bearer(_bearer(request)))
+
+    def admit_write(
+        self, scope, bearer: str, operation: OwnerOperation,
+        kind: AuditEventKind, target: AuditTarget,
+    ) -> OwnerWriteFence:
+        """Claim fresh authority in the same worker graph used by the later write."""
+        authority = OwnerSessionAuthority(
+            self._control, scope.owner_security, scope.owner_sessions, scope.owner_audit,
+            scope.transactions,
+        )
+        grants = OwnerFreshVerification(
+            authority, scope.owner_sessions, scope.owner_grants, scope.owner_ceremonies,
+            self._verifier, scope.owner_audit, scope.transactions,
+        )
+        receipt = grants.claim(bearer, operation)
+        return OwnerWriteFence(
+            authority, grants, scope.transactions, receipt, digest_owner_bearer(bearer), kind, target,
+        )
 
     def invoke(self, action: str, bearer: str | None, arguments: dict):
         """Open and close the SQL graph on the same synchronous worker."""
@@ -160,6 +224,8 @@ def configure_owner_api(app: FastAPI, control_path: Path, *, owner_api=None) -> 
     Existing mutations are held closed here until individually fenced.
     """
     api = owner_api if owner_api is not None else OwnerApi(app.state.database, control_path)
+    if owner_api is None:
+        app.state.owner_write_api = api
 
     @app.middleware("http")
     async def owner_boundary(request: Request, call_next):
@@ -180,7 +246,10 @@ def configure_owner_api(app: FastAPI, control_path: Path, *, owner_api=None) -> 
             return _deny(401, "Valid Owner authorization is required.")
         except (OwnerRecoveryRequiredError, PersistenceError, OSError):
             return _deny(503, "Owner authorization is unavailable or requires recovery.")
-        if request.method != "GET":
+        if request.method != "GET" and not (
+            owner_api is None and request.method == "POST"
+            and (is_fenced_write(path) or is_session_workflow(path))
+        ):
             return _deny(503, "This operation requires the integrated Owner write fence.")
         response = await call_next(request)
         response.headers.update(_CACHE)

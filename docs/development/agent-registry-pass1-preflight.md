@@ -321,3 +321,23 @@ cases skipped, no failures or errors. An isolated real Caddy instance using
 the exact candidate Caddyfile and a synthetic TLS backend passed both health
 GETs, denied query/admin/other methods, stripped the caller authorization
 header, and was cleaned up with its bridge. No permanent config was applied.
+
+## Administrative workflow checkpoint
+
+Project Save and Repo Account Save now claim the exact raw HTTPS body and
+operation before vault/provider work, resample protected control outside SQL,
+and revalidate the current Session and claimed grant in their final write
+transaction. Success audit and grant outcome commit with the domain write.
+Authorization initiation also claims before the provider call and records
+its observed outcome separately. Existing authenticated workflow steps are
+admitted by explicit path. Retained credential refresh validates current
+Owner authority before claim and again before returning the binding to ready;
+failure compensation cannot install a stale ready state.
+
+The full disposable Linux PG17 suite discovered 266 tests: 257 passed,
+nine deployment cases skipped. The actual Project HTTP workflow denied a
+changed byte and a replay, committed its success audit, and denied a second
+Project write after Session revocation during fake provider observation. The
+observed provider call held zero database connections. Existing Repo Account
+generation and compensation regressions passed; native packaged workflows,
+interactive Hello, protected enrollment and restore acceptance remain pending.
