@@ -167,6 +167,44 @@ class RuntimeEnrollmentPostgresTests(PostgresTestCase):
             self.assertEqual(c.scalar(text("SELECT count(*) FROM audit_events WHERE kind='enrollment_activate'")),1)
 
 
+    def test_candidate_history_after_cutoff_returns_no_descriptor(self):
+        """Keep candidate proofs bound while releasing no post-retention result bytes."""
+        self.observe_activate()
+        auth = self.initial_credential()
+        private = ec.generate_private_key(ec.SECP256R1())
+        spki = private.public_key().public_bytes(
+            serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo,
+        )
+        fp = sha256(spki).hexdigest()
+        graph = {k: str(v) for k, v in self.graph.items()} | {
+            "authority_epoch": 1, "audience": f"urn:lighthouse:installation:{self.installation}:runtime:v1",
+            "operation_uid": str(uuid4()),
+        }
+        submit = self.message("/runtime/v1/enrollments", graph | {
+            "authorization_uid": str(auth.uid), "credential": auth.credential,
+            "public_spki": base64.b64encode(spki).decode(),
+        })
+        self.assertEqual(submit.status_code, 200)
+        # Age only the synthetic fixture's pending receipt, leaving PKI and the
+        # one-use token/proof deadlines valid on their independent timelines.
+        with self.connection() as db:
+            db.execute(text("""UPDATE runtime_authentication_operations
+                SET created_at=clock_timestamp()-interval '3 minutes',
+                    recovery_expires_at=clock_timestamp()-interval '1 minute'
+                WHERE uid=:uid"""), {"uid": graph["operation_uid"]})
+        body = graph | {"fingerprint": fp, "purpose": "operation_recovery"}
+        fresh = self.message("/runtime/v1/challenges", body)
+        self.assertEqual(fresh.status_code, 200)
+        self.assertEqual(self.signed(fresh.json(), "operation_recovery",
+                                    ec.generate_private_key(ec.SECP256R1()), fp).status_code, 401)
+        outcome = self.signed(fresh.json(), "operation_recovery", private, fp)
+        self.assertEqual((outcome.status_code, outcome.json()),
+                         (410, {"code": "runtime_result_retention_elapsed"}))
+        self.assertEqual(self.signed(fresh.json(), "operation_recovery", private, fp).status_code, 401)
+        with self.connection() as db:
+            self.assertEqual(db.scalar(text("SELECT state FROM runtime_authentication_keys")), "candidate")
+            self.assertEqual(db.scalar(text("SELECT count(*) FROM runtime_sessions")), 0)
+
     def test_revoking_exact_pending_credential_blocks_candidate_activation(self):
         self.observe_activate()
         auth = self.initial_credential()

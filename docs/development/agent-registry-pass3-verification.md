@@ -61,3 +61,37 @@ dependencies via the fixture-only `--deps` overlay.
 
 No commands in the fixture enroll real agents, modify live data or trust,
 publish a backend listener, widen a firewall or use production credentials.
+
+## Finite recovery retention
+
+Session recovery checks the exact key, Machine certificate, binding and execution
+secret during the configured window. After cutoff, a fresh key-bound proof of
+the same operation returns only HTTP 410 with the fixed retention code. No
+expired Session UID, fence or lease is returned; no execution secret is accepted
+as authority after cutoff. Enrollment recovery applies the same receipt-only
+boundary to its original candidate key and Machine binding.
+
+The paired process runs bounded expiry-only sweeps while the installation is
+admitted. The runtime role can invoke a fixed security-definer function but
+cannot write verifier columns directly. PostgreSQL guards reject early removal,
+replacement, rehydration or changes to terminal evidence. The sweeps clear
+expired recovery/nonce verifiers, keep operation/Session identifiers and outcome
+history, and never close or create a Session, change a fence or grant access.
+A fixed cutoff protects responses even if maintenance is delayed or held.
+
+## Final candidate regression
+
+- Disposable PostgreSQL 17.12: 347 tests discovered, 338 passed, nine external
+  OpenBao integration tests skipped. This includes one-way verifier expiry,
+  signed historical Session and enrollment receipts, and actual PostgreSQL
+  advisory-lock wait expiry without nonce consumption or fence advancement.
+- Frontend: 173 tests passed; TypeScript and Vite production build passed.
+- Native: 34 offline Rust tests passed (14 private-operator, 20 workspace).
+  These do not launch native authentication or a real Owner ceremony.
+- Both assembled clients passed again after adding retention. Caddy published
+  only disposable loopback port 64229; backend/DB ports remained unpublished.
+  All four post-commit responses were withheld and recovered. The paired
+  service stopped in 0.87 seconds; test containers, networks, TLS files,
+  added leaves and CNG keys were removed and firewall/source scope was unchanged.
+- Structural Caddy checks, tracked active Markdown local targets and Git
+  whitespace passed; the historical Git subtree stayed byte-for-byte unchanged.

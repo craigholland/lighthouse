@@ -109,8 +109,12 @@ class RuntimeSessions:
                                         now, now+timedelta(minutes=15), now+timedelta(hours=24), proposal)
             self._store.add_operation(existing)
             return existing
-        if (existing.binding != authority.binding or not compare_digest(existing.execution_verifier, verifier)
+        if (existing.binding != authority.binding
                 or existing.proposal.expected_fence.authority_epoch != authority.fence.authority_epoch):
+            raise _reject()
+        if request.purpose is RuntimeProofPurpose.OPERATION_RECOVERY and now >= existing.recovery_expires_at:
+            return existing
+        if existing.execution_verifier is None or not compare_digest(existing.execution_verifier, verifier):
             raise _reject()
         if request.purpose in _NEW or request.purpose is RuntimeProofPurpose.SESSION_REPLACE:
             required = _NEW.get(request.purpose, SessionMode.REPLACE)
@@ -124,10 +128,7 @@ class RuntimeSessions:
             if (slot is None or existing.result_session_uid != request.session_uid
                     or slot.uid != request.session_uid or not _current(slot, authority, now)):
                 raise _reject()
-        elif request.purpose is RuntimeProofPurpose.OPERATION_RECOVERY:
-            if now >= existing.recovery_expires_at:
-                raise _reject()
-        else:
+        elif request.purpose is not RuntimeProofPurpose.OPERATION_RECOVERY:
             raise _reject()
         return existing
 
@@ -154,7 +155,10 @@ class RuntimeSessions:
             if data.purpose is RuntimeProofPurpose.SESSION_INSPECT:
                 expires = min(expires, slot.lease_expires_at)
             elif data.purpose is RuntimeProofPurpose.OPERATION_RECOVERY:
-                expires = min(expires, op.recovery_expires_at)
+                if now < op.recovery_expires_at:
+                    expires = min(expires, op.recovery_expires_at)
+                else:
+                    history = None
             else:
                 expires = min(expires, op.proposal_expires_at)
                 if data.purpose is RuntimeProofPurpose.SESSION_REPLACE:
@@ -190,18 +194,21 @@ class RuntimeSessions:
     def _proof(self, data: SignedSessionInput, proof: VerifiedRuntimeProof, authority: ActiveRuntimeAuthority,
                op: SessionOperation, challenge: RuntimeChallenge, now: datetime) -> None:
         """Match cryptographic evidence to the still-live, exact stored challenge."""
+        historical = data.purpose is RuntimeProofPurpose.OPERATION_RECOVERY and now >= op.recovery_expires_at
         if (data.purpose not in _EVENT or data.purpose is not challenge.purpose
                 or data.operation_uid != challenge.operation_uid or op.binding != authority.binding
                 or challenge.binding != authority.binding or challenge.authority_epoch != data.authority_epoch
                 or proof.runtime_uid != data.runtime_uid or proof.key_id != str(data.authentication_key_uid)
                 or proof.machine_fingerprint != authority.machine_fingerprint or proof.execution_verifier is None
-                or not compare_digest(proof.execution_verifier, op.execution_verifier)
+                or (not historical and (op.execution_verifier is None
+                                        or not compare_digest(proof.execution_verifier, op.execution_verifier)))
                 or challenge.consumed_at is not None or challenge.invalidated_at is not None
                 or not challenge.issued_at <= now < challenge.expires_at
                 or not authority.certificate_not_before <= now < authority.certificate_not_after
                 or proof.created != int(challenge.issued_at.timestamp())
                 or proof.expires != int(challenge.expires_at.timestamp())
                 or now.timestamp() >= proof.expires
+                or challenge.nonce_verifier is None
                 or not compare_digest(sha256(decode_256(proof.nonce)).digest(), challenge.nonce_verifier)):
             raise _reject()
 
@@ -246,7 +253,11 @@ class RuntimeSessions:
                 raise _reject()
             if data.purpose is RuntimeProofPurpose.OPERATION_RECOVERY:
                 if now >= op.recovery_expires_at:
-                    raise _reject()
+                    if data.session_uid is not None or data.session_fence is not None:
+                        raise _reject()
+                    if op.outcome is None:
+                        self._terminal(op.uid, RuntimeOperationOutcome.EXPIRED, now, None)
+                    return SessionDecisionView(outcome=None, historical=True)
             elif history is None or slot is None or slot.uid != history.uid or not _current(history,current,now):
                 raise _reject()
             if history is None:
@@ -276,7 +287,8 @@ class RuntimeSessions:
                 raise _reject()
             return SessionDecisionView(outcome=None, proposal_operation_uid=op.uid,
                                        proposal=SessionProposalView.model_validate(op.proposal))
-        if data.purpose not in _FINAL or _FINAL[data.purpose] is not op.mode:
+        if (data.purpose not in _FINAL or _FINAL[data.purpose] is not op.mode
+                or op.execution_verifier is None or proof.execution_verifier is None):
             raise _reject()
         if op.mode is SessionMode.REPLACE and (op.verified_at is None or approval_deadline is None):
             raise _reject()

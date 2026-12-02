@@ -50,7 +50,7 @@ class RuntimeChallenge:
     binding: RuntimeBinding
     authority_epoch: int
     purpose: RuntimeProofPurpose
-    nonce_verifier: bytes = field(repr=False)
+    nonce_verifier: bytes | None = field(repr=False)
     issued_at: datetime
     expires_at: datetime
     consumed_at: datetime | None = None
@@ -64,7 +64,7 @@ class SessionOperation:
     uid: UUID
     binding: RuntimeBinding
     mode: SessionMode
-    execution_verifier: bytes = field(repr=False)
+    execution_verifier: bytes | None = field(repr=False)
     created_at: datetime
     proposal_expires_at: datetime
     recovery_expires_at: datetime

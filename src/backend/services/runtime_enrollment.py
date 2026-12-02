@@ -314,7 +314,9 @@ class RuntimeEnrollment:
             now = self._proofs.now()
             self._cert_current(cert,data.machine_uid,fingerprint,now)
             cap = item.recovery_expires_at if data.purpose is RuntimeProofPurpose.OPERATION_RECOVERY else item.proof_expires_at
-            expires = min(now+timedelta(seconds=60),cap,cert.leaf.not_after)
+            expires = min(now+timedelta(seconds=60),cert.leaf.not_after)
+            if data.purpose is not RuntimeProofPurpose.OPERATION_RECOVERY or now < cap:
+                expires = min(expires,cap)
             if int(now.timestamp()) >= int(expires.timestamp()) or any(
                 a>=b for a,b in zip(self._proofs.challenge_counts(item.binding,now),(30,120,4,256),strict=True)
             ):
@@ -329,7 +331,7 @@ class RuntimeEnrollment:
             return EnrollmentChallengeView(**data.model_dump(),challenge_uid=saved.uid,nonce=encode_256(raw),
                                            issued_at=int(now.timestamp()),expires_at=int(expires.timestamp()))
 
-    def settle(self, request: SignedEnrollmentInput, proof: VerifiedRuntimeProof, *, verified_spki: bytes) -> EnrollmentResultView:
+    def settle(self, request: SignedEnrollmentInput, proof: VerifiedRuntimeProof, *, verified_spki: bytes) -> EnrollmentResultView | None:
         """Consume the exact proof, then either recover or activate within one write scope."""
         data = SignedEnrollmentInput.model_validate(request)
         with self._scope() as ctx:
@@ -346,13 +348,14 @@ class RuntimeEnrollment:
                     or proof.execution_verifier is not None or verified_spki != item.public_spki
                     or proof.created != int(ch.issued_at.timestamp()) or proof.expires != int(ch.expires_at.timestamp())
                     or now.timestamp() >= proof.expires
+                    or ch.nonce_verifier is None
                     or not compare_digest(sha256(decode_256(proof.nonce)).digest(),ch.nonce_verifier)
                     or not self._proofs.consume(ch.uid,now)):
                 raise _reject()
             if data.purpose is RuntimeProofPurpose.OPERATION_RECOVERY:
-                if now >= item.recovery_expires_at:
-                    raise _reject()
                 self._record(item,AuditEventKind.RUNTIME_RESULT_RECOVER,verified=True)
+                if now >= item.recovery_expires_at:
+                    return None
                 return _candidate_view(item,data.association_uid,transition.state if transition else None)
             if (item.transition_uid is not None
                     and data.purpose is RuntimeProofPurpose.TRANSITION_PROOF):

@@ -202,6 +202,7 @@ class SessionDecisionView(ProtocolModel):
 
     outcome: RuntimeOperationOutcome | None
     session: RuntimeSessionView | None = None
+    historical: bool = Field(default=False, exclude_if=lambda value: not value)
     current: bool = False
     proposal_operation_uid: Uid | None = None
     proposal: SessionProposalView | None = None

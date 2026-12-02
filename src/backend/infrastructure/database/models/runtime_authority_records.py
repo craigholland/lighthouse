@@ -283,8 +283,10 @@ class RuntimeAuthenticationOperationRecord(Base):
             name="profile",
         ),
         CheckConstraint(
-            "((purpose IN ('session_create','session_replace') AND execution_verifier IS NOT NULL AND "
-            "octet_length(execution_verifier) = 32 AND association_uid IS NOT NULL AND authorization_uid IS NULL AND "
+            "((purpose IN ('session_create','session_replace') AND ("
+            "(execution_verifier IS NOT NULL AND octet_length(execution_verifier) = 32) OR "
+            "(execution_verifier IS NULL AND outcome IS NOT NULL AND resolved_at IS NOT NULL)) "
+            "AND association_uid IS NOT NULL AND authorization_uid IS NULL AND "
             "expected_counter IS NOT NULL AND expected_counter >= 0 AND proposed_counter IS NOT NULL AND "
             "proposed_counter = expected_counter + 1 AND proposed_session_uid IS NOT NULL) OR (purpose IN "
             "('enrollment','transition') AND authorization_uid IS NOT NULL AND execution_verifier IS NULL AND "
@@ -303,6 +305,8 @@ class RuntimeAuthenticationOperationRecord(Base):
             name="receipt",
         ),
         Index("ix_runtime_operations_runtime", "runtime_uid"),
+        Index("ix_runtime_operations_retention", "recovery_expires_at", "uid",
+              postgresql_where=text("execution_verifier IS NOT NULL")),
     )
 
     uid: Mapped[UUID] = mapped_column(PostgreSQLUUID(as_uuid=True), primary_key=True)
@@ -368,13 +372,15 @@ class RuntimeAuthenticationChallengeRecord(Base):
         CheckConstraint(
             "purpose IN "
             "('enrollment_complete','transition_proof','session_create','session_replacement_proposal','session_repla"
-            "ce','operation_recovery','session_inspect') AND authority_epoch > 0 AND octet_length(nonce_verifier)=32 "
+            "ce','operation_recovery','session_inspect') AND authority_epoch > 0 AND ((nonce_verifier IS NOT NULL AND octet_length(nonce_verifier)=32) OR (nonce_verifier IS NULL AND (consumed_at IS NOT NULL OR invalidated_at IS NOT NULL))) "
             "AND expires_at > issued_at AND expires_at <= issued_at + interval '60 seconds' AND (consumed_at IS NULL "
             "OR consumed_at >= issued_at AND consumed_at < expires_at) AND (invalidated_at IS NULL OR invalidated_at "
             ">= issued_at) AND (consumed_at IS NULL OR invalidated_at IS NULL)",
             name="profile",
         ),
         Index("ix_runtime_challenges_operation", "operation_uid"),
+        Index("ix_runtime_challenges_retention", "expires_at", "uid",
+              postgresql_where=text("nonce_verifier IS NOT NULL")),
         Index("ix_runtime_challenges_admission", "machine_certificate_uid", "issued_at"),
     )
 
@@ -387,7 +393,7 @@ class RuntimeAuthenticationChallengeRecord(Base):
     authority_epoch: Mapped[int] = mapped_column(BigInteger)
     operation_uid: Mapped[UUID] = mapped_column(PostgreSQLUUID(as_uuid=True))
     purpose: Mapped[str] = mapped_column(Text)
-    nonce_verifier: Mapped[bytes] = mapped_column(LargeBinary)
+    nonce_verifier: Mapped[bytes | None] = mapped_column(LargeBinary)
     issued_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     consumed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

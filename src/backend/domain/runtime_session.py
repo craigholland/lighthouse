@@ -56,7 +56,7 @@ class RuntimeSession:
     operation_uid: UUID
     binding: RuntimeBinding
     fence: RuntimeFence
-    execution_verifier: bytes = field(repr=False)
+    execution_verifier: bytes | None = field(repr=False)
     created_at: datetime
     lease_expires_at: datetime
     terminated_at: datetime | None = None

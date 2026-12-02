@@ -3,7 +3,7 @@
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
-from sqlalchemy import and_, exists, func, insert, select, update
+from sqlalchemy import and_, exists, func, insert, select, text, update
 from sqlalchemy.orm import Session
 
 from src.backend.domain.runtime_operation import (
@@ -151,6 +151,13 @@ class SqlRuntimeSessionStore:
                 _Challenge.consumed_at.is_(None), _Challenge.invalidated_at.is_(None),
             ).values(consumed_at=now).returning(_Challenge.uid)
             return self._db.scalar(query) is not None
+
+    def redact_expired_verifiers(self) -> None:
+        """Run the migration's bounded one-way redaction under the current transaction."""
+        with operation(self._db):
+            self._db.execute(text("SET LOCAL statement_timeout = '750ms'"))
+            self._db.execute(text("SET LOCAL lock_timeout = '250ms'"))
+            self._db.execute(text("SELECT public.lighthouse_expire_runtime_verifiers()"))
 
     def invalidate_pending(self, operation_uid: UUID, now: datetime) -> None:
         """End every currently outstanding proof belonging to the exact operation."""

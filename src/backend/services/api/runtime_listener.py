@@ -120,12 +120,14 @@ class ListenerPair:
         self, owner: ListenerBinding, runtime: ListenerBinding, *,
         dispose: Callable[[], None], log_level: str = "warning",
         startup_timeout: float = 8, shutdown_timeout: float = 6,
+        maintenance: Callable[[], None] | None = None,
     ) -> None:
         """Capture separate route/SSL configurations without binding either socket."""
         if owner.port == runtime.port or not (0 < startup_timeout <= 30 and 3 <= shutdown_timeout <= 30):
             raise ListenerFailure("Invalid two-listener process configuration")
         self._bindings = (owner, runtime)
         self._dispose = dispose
+        self._maintenance = maintenance
         self._log_level = log_level
         self._startup_timeout = startup_timeout
         self._shutdown_timeout = shutdown_timeout
@@ -181,6 +183,18 @@ class ListenerPair:
                 failed.set()
                 self._ready.clear()
 
+    def _maintain(self, failed: Event) -> None:
+        """Run bounded expiry-only sweeps without sharing a listener Session."""
+        if self._maintenance is None:
+            return
+        try:
+            while not (self._stopping.is_set() or failed.is_set()):
+                self._maintenance()
+                self._stopping.wait(10)
+        except (Exception, SystemExit):
+            failed.set()
+            self._ready.clear()
+
     def run(self, *, install_signals: bool = True) -> None:
         """Serve both listeners or fail closed, with a single bounded drain.
 
@@ -209,6 +223,10 @@ class ListenerPair:
                     raise ListenerFailure("Listener pair could not start")
                 if not self._stopping.is_set():
                     self._ready.set()
+                    if self._maintenance is not None:
+                        thread = Thread(target=self._maintain, args=(failed,), name="runtime-retention", daemon=True)
+                        thread.start()
+                        workers.append(thread)
                 while not self._stopping.wait(.025):
                     if failed.is_set():
                         raise ListenerFailure("Listener stopped unexpectedly")

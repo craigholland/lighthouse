@@ -232,6 +232,8 @@ class RuntimeSessionHttp:
             proof = self._verifier.verify(wire,key_id=str(command.authentication_key_uid),
                                           public_spki=spki,needs_execution_secret=True)
             result = service.settle(command,proof,verified_public_spki=spki)
+        if result.historical:
+            return _error(410,"runtime_result_retention_elapsed")
         payload = result.model_dump(mode="json", exclude={"proposal_operation_uid", "proposal"}
                                     if result.proposal is None else None)
         if command.purpose is RuntimeProofPurpose.OPERATION_RECOVERY:
@@ -279,5 +281,7 @@ class RuntimeSessionHttp:
             proof = self._verifier.verify(wire,key_id=command.fingerprint,public_spki=spki,
                                           needs_execution_secret=False)
             result = service.settle(command,proof,verified_spki=spki)
+        if result is None:
+            return _error(410,"runtime_result_retention_elapsed")
         status = 202 if command.purpose is RuntimeProofPurpose.OPERATION_RECOVERY and result.outcome is None else 200
         return JSONResponse(result.model_dump(mode="json"),status_code=status,headers=_NO_CACHE)

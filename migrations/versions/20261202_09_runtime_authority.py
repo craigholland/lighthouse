@@ -302,8 +302,10 @@ def upgrade() -> None:
             name=op.f("ck_runtime_authentication_operations_profile"),
         ),
         sa.CheckConstraint(
-            "((purpose IN ('session_create','session_replace') AND execution_verifier IS NOT NULL AND "
-            "octet_length(execution_verifier) = 32 AND association_uid IS NOT NULL AND authorization_uid IS NULL AND "
+            "((purpose IN ('session_create','session_replace') AND ("
+            "(execution_verifier IS NOT NULL AND octet_length(execution_verifier) = 32) OR "
+            "(execution_verifier IS NULL AND outcome IS NOT NULL AND resolved_at IS NOT NULL)) "
+            "AND association_uid IS NOT NULL AND authorization_uid IS NULL AND "
             "expected_counter IS NOT NULL AND expected_counter >= 0 AND proposed_counter IS NOT NULL AND "
             "proposed_counter = expected_counter + 1 AND proposed_session_uid IS NOT NULL) OR (purpose IN "
             "('enrollment','transition') AND authorization_uid IS NOT NULL AND execution_verifier IS NULL AND "
@@ -335,7 +337,7 @@ def upgrade() -> None:
         sa.Column("authority_epoch", sa.BigInteger(), nullable=False),
         sa.Column("operation_uid", sa.Uuid(), nullable=False),
         sa.Column("purpose", sa.Text(), nullable=False),
-        sa.Column("nonce_verifier", sa.LargeBinary(), nullable=False),
+        sa.Column("nonce_verifier", sa.LargeBinary(), nullable=True),
         sa.Column("issued_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("expires_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("consumed_at", sa.DateTime(timezone=True), nullable=True),
@@ -369,7 +371,7 @@ def upgrade() -> None:
         sa.CheckConstraint(
             "purpose IN "
             "('enrollment_complete','transition_proof','session_create','session_replacement_proposal','session_repla"
-            "ce','operation_recovery','session_inspect') AND authority_epoch > 0 AND octet_length(nonce_verifier)=32 "
+            "ce','operation_recovery','session_inspect') AND authority_epoch > 0 AND ((nonce_verifier IS NOT NULL AND octet_length(nonce_verifier)=32) OR (nonce_verifier IS NULL AND (consumed_at IS NOT NULL OR invalidated_at IS NOT NULL))) "
             "AND expires_at > issued_at AND expires_at <= issued_at + interval '60 seconds' AND (consumed_at IS NULL "
             "OR consumed_at >= issued_at AND consumed_at < expires_at) AND (invalidated_at IS NULL OR invalidated_at "
             ">= issued_at) AND (consumed_at IS NULL OR invalidated_at IS NULL)",
@@ -465,6 +467,7 @@ def upgrade() -> None:
     _registry_close_profile(expanded=True)
     _upgrade_audit()
     _install_one_way_guards()
+    _install_retention()
     _grant_runtime()
 
 
@@ -505,13 +508,33 @@ def _install_one_way_guards() -> None:
         CREATE FUNCTION public.runtime_authority_history_once() RETURNS trigger
         LANGUAGE plpgsql AS $history$
         BEGIN
+            IF TG_OP = 'INSERT' THEN
+                IF TG_TABLE_NAME = 'runtime_authentication_challenges' THEN
+                    IF NEW.nonce_verifier IS NULL THEN
+                        RAISE EXCEPTION 'New Runtime challenge requires its verifier' USING ERRCODE = '23514';
+                    END IF;
+                ELSIF NEW.purpose IN ('session_create', 'session_replace') AND NEW.execution_verifier IS NULL THEN
+                    RAISE EXCEPTION 'New Runtime operation requires its verifier' USING ERRCODE = '23514';
+                END IF;
+                RETURN NEW;
+            END IF;
             IF TG_TABLE_NAME = 'agent_runtimes' THEN
                 IF NEW.fence_counter < OLD.fence_counter OR NEW.fence_counter - OLD.fence_counter > 1 THEN
                     RAISE EXCEPTION 'Runtime fence must advance one step' USING ERRCODE = '23514';
                 END IF;
             ELSIF TG_TABLE_NAME = 'runtime_authentication_challenges' THEN
-                IF OLD.consumed_at IS NOT NULL OR OLD.invalidated_at IS NOT NULL OR
-                   (NEW.consumed_at IS NULL AND NEW.invalidated_at IS NULL) THEN
+                IF NEW.nonce_verifier IS DISTINCT FROM OLD.nonce_verifier THEN
+                    IF OLD.nonce_verifier IS NULL OR NEW.nonce_verifier IS NOT NULL
+                       OR OLD.expires_at > pg_catalog.clock_timestamp()
+                       OR (to_jsonb(NEW) - ARRAY['nonce_verifier', 'invalidated_at']) IS DISTINCT FROM
+                          (to_jsonb(OLD) - ARRAY['nonce_verifier', 'invalidated_at'])
+                       OR (OLD.invalidated_at IS NOT NULL AND NEW.invalidated_at IS DISTINCT FROM OLD.invalidated_at)
+                       OR (OLD.consumed_at IS NOT NULL AND NEW.invalidated_at IS NOT NULL)
+                       OR (OLD.consumed_at IS NULL AND NEW.invalidated_at IS NULL) THEN
+                        RAISE EXCEPTION 'Runtime nonce redaction is irreversible and expiry-bound' USING ERRCODE = '23514';
+                    END IF;
+                ELSIF OLD.consumed_at IS NOT NULL OR OLD.invalidated_at IS NOT NULL OR
+                      (NEW.consumed_at IS NULL AND NEW.invalidated_at IS NULL) THEN
                     RAISE EXCEPTION 'Runtime challenge is terminal' USING ERRCODE = '23514';
                 END IF;
             ELSIF TG_TABLE_NAME = 'runtime_sessions' THEN
@@ -526,7 +549,18 @@ def _install_one_way_guards() -> None:
                     RAISE EXCEPTION 'Enrollment use and revocation are irreversible' USING ERRCODE = '23514';
                 END IF;
             ELSIF TG_TABLE_NAME = 'runtime_authentication_operations' THEN
-                IF OLD.outcome IS NOT NULL OR
+                IF NEW.execution_verifier IS DISTINCT FROM OLD.execution_verifier THEN
+                    IF OLD.execution_verifier IS NULL OR NEW.execution_verifier IS NOT NULL
+                       OR OLD.recovery_expires_at > pg_catalog.clock_timestamp()
+                       OR (to_jsonb(NEW) - ARRAY['execution_verifier', 'outcome', 'resolved_at']) IS DISTINCT FROM
+                          (to_jsonb(OLD) - ARRAY['execution_verifier', 'outcome', 'resolved_at'])
+                       OR (OLD.outcome IS NOT NULL AND (NEW.outcome, NEW.resolved_at)
+                           IS DISTINCT FROM (OLD.outcome, OLD.resolved_at))
+                       OR (OLD.outcome IS NULL AND (NEW.outcome IS DISTINCT FROM 'expired'
+                           OR NEW.resolved_at IS NULL OR NEW.resolved_at < OLD.recovery_expires_at)) THEN
+                        RAISE EXCEPTION 'Runtime verifier redaction is irreversible and expiry-bound' USING ERRCODE = '23514';
+                    END IF;
+                ELSIF OLD.outcome IS NOT NULL OR
                    (OLD.original_challenge_uid IS NOT NULL AND
                     OLD.original_challenge_uid IS DISTINCT FROM NEW.original_challenge_uid) OR
                    (OLD.verified_at IS NOT NULL AND OLD.verified_at IS DISTINCT FROM NEW.verified_at) OR
@@ -565,7 +599,10 @@ def _install_one_way_guards() -> None:
     """)
     for name in (*_TABLES, "agent_runtimes"):
         if name not in ("runtime_credential_retirements","runtime_recovery_receipts"):
-            op.execute(f"CREATE TRIGGER runtime_history_once BEFORE UPDATE ON public.{name} "
+            events = ("INSERT OR UPDATE" if name in (
+                "runtime_authentication_challenges", "runtime_authentication_operations",
+            ) else "UPDATE")
+            op.execute(f"CREATE TRIGGER runtime_history_once BEFORE {events} ON public.{name} "
                        "FOR EACH ROW EXECUTE FUNCTION public.runtime_authority_history_once()")
 
 
@@ -594,10 +631,50 @@ def _audit_attribution(*, expanded: bool) -> None:
         op.create_check_constraint(op.f("ck_audit_events_" + suffix), "audit_events", condition, schema="public")
 
 
+def _install_retention() -> None:
+    """Grant one finite redaction capability without writable secret columns."""
+    op.create_index("ix_runtime_operations_retention", "runtime_authentication_operations",
+                    ["recovery_expires_at", "uid"], schema="public",
+                    postgresql_where=sa.text("execution_verifier IS NOT NULL"))
+    op.create_index("ix_runtime_challenges_retention", "runtime_authentication_challenges",
+                    ["expires_at", "uid"], schema="public",
+                    postgresql_where=sa.text("nonce_verifier IS NOT NULL"))
+    op.execute("""
+        CREATE FUNCTION public.lighthouse_expire_runtime_verifiers() RETURNS void
+        LANGUAGE plpgsql SECURITY DEFINER
+        SET search_path = pg_catalog, pg_temp AS $retention$
+        DECLARE boundary timestamptz := pg_catalog.clock_timestamp();
+        BEGIN
+            WITH due AS (
+                SELECT uid FROM public.runtime_authentication_operations
+                WHERE execution_verifier IS NOT NULL AND recovery_expires_at <= boundary
+                ORDER BY recovery_expires_at, uid LIMIT 128 FOR UPDATE SKIP LOCKED
+            )
+            UPDATE public.runtime_authentication_operations AS op
+            SET execution_verifier = NULL, outcome = coalesce(op.outcome, 'expired'),
+                resolved_at = coalesce(op.resolved_at, boundary)
+            FROM due WHERE op.uid = due.uid;
+
+            WITH due AS (
+                SELECT uid FROM public.runtime_authentication_challenges
+                WHERE nonce_verifier IS NOT NULL AND expires_at <= boundary
+                ORDER BY expires_at, uid LIMIT 512 FOR UPDATE SKIP LOCKED
+            )
+            UPDATE public.runtime_authentication_challenges AS challenge
+            SET nonce_verifier = NULL, invalidated_at = CASE
+                WHEN challenge.consumed_at IS NULL THEN coalesce(challenge.invalidated_at, boundary)
+                ELSE challenge.invalidated_at END
+            FROM due WHERE challenge.uid = due.uid;
+        END $retention$;
+    """)
+    op.execute("REVOKE ALL ON FUNCTION public.lighthouse_expire_runtime_verifiers() FROM PUBLIC")
+
+
 def _grant_runtime() -> None:
     """Allow reads, appends and only explicitly mutable lifecycle columns."""
     op.execute("""DO $grant_runtime$ BEGIN
         IF EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname='lighthouse_runtime') THEN
+            GRANT EXECUTE ON FUNCTION public.lighthouse_expire_runtime_verifiers() TO lighthouse_runtime;
             GRANT UPDATE (fence_counter) ON public.agent_runtimes TO lighthouse_runtime;
             GRANT SELECT, INSERT ON public.runtime_authentication_keys TO lighthouse_runtime;
             GRANT UPDATE (state, proven_at, activated_at, revoked_at)
@@ -651,6 +728,7 @@ def downgrade() -> None:
         op.drop_column("audit_events", name, schema="public")
     for key in ("fk_runtime_operation_original_challenge", "fk_runtime_operation_original_result"):
         op.drop_constraint(key, "runtime_authentication_operations", schema="public", type_="foreignkey")
+    op.execute("DROP FUNCTION public.lighthouse_expire_runtime_verifiers()")
     for name in reversed(_TABLES):
         op.drop_table(name, schema="public")
     op.execute("DROP TRIGGER runtime_history_once ON public.agent_runtimes")

@@ -19,6 +19,7 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from http_message_signatures import HTTPMessageSigner, MappingKeyResolver
 from fastapi.testclient import TestClient
 from sqlalchemy import text
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.engine import make_url
 
 from src.backend.domain.errors.persistence import PersistenceError
@@ -223,6 +224,68 @@ class RuntimeSessionPostgresTests(PostgresTestCase):
             self.assertTrue(db.scalar(text(
                 "SELECT invalidated_at IS NOT NULL FROM runtime_authentication_challenges WHERE uid=:uid"
             ), {"uid": old.challenge_uid}))
+
+    def test_finite_retention_redacts_verifiers_but_preserves_signed_history_tombstone(self):
+        """Exercise the real runtime-role cleanup and irreversible PostgreSQL guards."""
+        from src.backend.domain.runtime_operation import RuntimeChallenge
+        from src.backend.infrastructure.database.repositories.runtime_sessions import SqlRuntimeSessionStore
+        op, secret = uuid4(), b"r" * 32
+        boundary = datetime.now(UTC) + timedelta(seconds=5)
+        original_add = SqlRuntimeSessionStore.add_operation
+
+        def use_short_fixture_window(repository, value):
+            return original_add(repository, replace(value, recovery_expires_at=boundary))
+
+        with patch.object(SqlRuntimeSessionStore, "add_operation", use_short_fixture_window):
+            issued = self.issue(op, secret)
+        created = self.settle(self.sign(issued, secret)).session
+        expired_challenge, hash_bytes = uuid4(), b"n" * 32
+        with self.test_runtime.open() as scope, scope.transactions.transaction():
+            original = scope.runtime_sessions.operation(op, lock=False)
+            now = scope.runtime_sessions.now()
+            scope.runtime_sessions.add_challenge(RuntimeChallenge(
+                expired_challenge, op, original.binding, self.epoch, RuntimeProofPurpose.OPERATION_RECOVERY,
+                hash_bytes, now - timedelta(seconds=2), now - timedelta(seconds=1),
+            ))
+            scope.runtime_sessions.redact_expired_verifiers()
+        with self.connection() as db:
+            self.assertIsNotNone(db.scalar(text(
+                "SELECT execution_verifier FROM runtime_authentication_operations WHERE uid=:uid"
+            ), {"uid": op}))
+            self.assertEqual(db.execute(text("""SELECT nonce_verifier, invalidated_at IS NOT NULL
+                FROM runtime_authentication_challenges WHERE uid=:uid"""), {"uid": expired_challenge}).one(), (None, True))
+        with self.assertRaises(DBAPIError), self.test_runtime.engine.begin() as connection:
+            connection.execute(text("UPDATE runtime_authentication_operations SET execution_verifier=NULL WHERE uid=:uid"),
+                               {"uid": op})
+        sleep(max(0, (boundary - datetime.now(UTC)).total_seconds()) + .05)
+        with self.test_runtime.open() as scope, scope.transactions.transaction():
+            scope.runtime_sessions.redact_expired_verifiers()
+            scope.runtime_sessions.redact_expired_verifiers()
+            original = scope.runtime_sessions.operation(op, lock=False)
+            self.assertIsNone(original.execution_verifier)
+            self.assertEqual(original.result_session_uid, created.uid)
+            self.assertEqual(original.outcome, RuntimeOperationOutcome.COMMITTED)
+        with self.assertRaises(DBAPIError), self.connection() as db:
+            db.execute(text("""UPDATE runtime_authentication_operations SET execution_verifier=:hash
+                WHERE uid=:uid"""), {"hash": hash_bytes, "uid": op})
+        with self.assertRaises(DBAPIError), self.connection() as db:
+            db.execute(text("""UPDATE runtime_authentication_challenges SET nonce_verifier=:hash
+                WHERE uid=:uid"""), {"hash": hash_bytes, "uid": expired_challenge})
+        archived = self.issue(op, secret, RuntimeProofPurpose.OPERATION_RECOVERY)
+        self.assertIsNone(archived.result_session_uid)
+        _, wire = self.sign(archived, secret)
+        with TestClient(create_runtime_app(self.test_runtime, self.control, self.origin),
+                        base_url="https://127.0.0.1") as client:
+            fields = {key.decode(): value.decode() for key, value in wire.headers}
+            result = client.post(wire.raw_target.decode(), headers=fields, content=wire.body)
+            self.assertEqual((result.status_code, result.json()), (410, {"code": "runtime_result_retention_elapsed"}))
+            replay = client.post(wire.raw_target.decode(), headers=fields, content=wire.body)
+            self.assertEqual(replay.status_code, 401)
+        with self.assertRaises(RuntimeProofError):
+            self.issue(op, b"x" * 32)
+        with self.connection() as db:
+            self.assertEqual(db.scalar(text("SELECT count(*) FROM runtime_sessions")), 1)
+            self.assertEqual(db.scalar(text("SELECT fence_counter FROM agent_runtimes")), 1)
 
     def test_create_resamples_proof_expiry_after_real_registry_lock_wait(self):
         """A valid, already verified signature cannot acquire a lease after waiting past expiry."""
