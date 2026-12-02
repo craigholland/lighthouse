@@ -38,6 +38,17 @@ against development `f3b693dc1bddc9254dee89acfcf9a43157bd437d`. The
   audit entries and one terminal operation receipt commit together; confirmed
   failure is separately accounted for after rollback. No automatic request replay.
 
+## Registry service boundary
+
+Registry creation, reads, lifecycle and association operations accept validated
+service models, including native UUID targets and explicit lifecycle actions.
+They return frozen views (or tuples of views for inventories and history).
+Domain and repository values remain native; HTTP only binds the path and exact
+request body and serializes the resulting views. Mutation output is validated
+inside the same transaction, before the successful receipt. If output validation
+fails, the mutation and its child audit roll back together. The inherited failure
+receipt is recorded separately and the same request cannot replay.
+
 ## Owner API
 
 All paths below are under `/api`. UUID path/body values are canonical nonzero
@@ -109,3 +120,16 @@ PostgreSQL/OpenBao restore ran for Pass 2.
   (17 desktop and 12 operator tests). No real Hello prompt was requested by Pass 2.
 - Git whitespace and 134 changed-document relative paths (not fragments) passed;
   the specification and historical archive are unchanged.
+
+
+### PR #72 review follow-up
+
+- Disposable PostgreSQL 17.12 and Python 3.15.1: 295 tests passed, nine
+  external TLS OpenBao checks skipped, and dependency integrity passed.
+  Standalone tests cover all three new native values and the public Registry
+  service without HTTP. The real PostgreSQL regression demonstrates that an
+  invalid service output rolls back retirement, its association closure and
+  child audit, records failure, and cannot replay the consumed grant.
+- The new production Python callable docstrings and this document's local
+  links were checked. Frontend, native, schema and deployment behavior were
+  not changed in this follow-up.

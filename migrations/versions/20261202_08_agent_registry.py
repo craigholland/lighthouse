@@ -19,6 +19,7 @@ _ASSOCIATIONS = "runtime_machine_associations"
 
 
 def _identity_columns():
+    """Create fresh Alembic columns for one Registry identity; do not reuse columns across tables."""
     return (
         sa.Column("uid", UUID(as_uuid=True), primary_key=True),
         sa.Column("name", sa.Text(), nullable=False),

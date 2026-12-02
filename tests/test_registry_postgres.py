@@ -213,6 +213,31 @@ class RegistryPostgresTests(PostgresTestCase):
         with self.connection() as db:
             self.assertEqual(db.scalar(text("SELECT count(*) FROM audit_events WHERE kind='association_close'")), 0)
 
+    def test_invalid_service_output_rolls_back_mutation_child_audit_and_never_replays(self):
+        _, _, machine, history, original = self.graph()
+        # A native row can exist without meeting the validated service representation.
+        with self.connection() as db:
+            db.execute(text("UPDATE machines SET name=' Invalid ' WHERE uid=:uid"), {"uid": machine["uid"]})
+        path, body = f"/api/machines/{machine['uid']}/retire", b"{}"
+        headers = self.approve(path, body)
+        response = self.client.post(path, content=body, headers=headers)
+        self.assertEqual(response.status_code, 503, response.text)
+        self.assertEqual(response.json(), {"code": "registry_storage_unconfirmed"})
+        self.assertEqual(self.inventory(history), [original])
+        with self.connection() as db:
+            state = db.execute(text("SELECT status, retired_at FROM machines WHERE uid=:uid"),
+                               {"uid": machine["uid"]}).one()
+            self.assertEqual(tuple(state), ("active", None))
+            audit = db.execute(text("""
+                SELECT kind, outcome FROM audit_events WHERE operation_uid=:uid ORDER BY kind
+            """), {"uid": headers["X-Lighthouse-Operation"]}).all()
+            self.assertEqual([tuple(row) for row in audit],
+                             [("grant_consumed", "admitted"), ("machine_retire", "failed")])
+            db.execute(text("UPDATE machines SET name='Repaired fixture' WHERE uid=:uid"), {"uid": machine["uid"]})
+        replay = self.client.post(path, content=body, headers=headers)
+        self.assertEqual(replay.status_code, 409, replay.text)
+        self.assertEqual(self.inventory(history), [original])
+
     def test_machine_can_host_multiple_runtimes_and_retirement_is_historical(self):
         agent, runtime, machine, path, original = self.graph()
         other, _ = self.mutate(f"/api/agents/{agent['uid']}/runtimes", {"name": "Second"})

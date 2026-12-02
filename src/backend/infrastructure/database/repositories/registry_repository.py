@@ -1,6 +1,7 @@
 """Persist Registry data through the existing worker-local Session."""
 
 from datetime import UTC, datetime
+from typing import TypeVar
 from uuid import UUID
 
 from sqlalchemy import func, insert, select, text, update
@@ -15,10 +16,14 @@ from src.backend.infrastructure.database.models.registry_records import AgentRec
 from src.backend.infrastructure.database.repositories._operations import operation
 
 
+IdentityRecord = TypeVar("IdentityRecord", AgentRecord, RuntimeRecord, MachineRecord)
+
+
 class SqlRegistryRepository:
     """Map native values to bounded SQL operations without opening or committing transactions."""
 
-    def __init__(self, session: Session):
+    def __init__(self, session: Session) -> None:
+        """Use the Session supplied by the worker-owned transaction graph."""
         self._session = session
 
     def serialize(self) -> None:
@@ -26,28 +31,33 @@ class SqlRegistryRepository:
         with operation(self._session):
             self._session.execute(text("SELECT pg_catalog.pg_advisory_xact_lock(1279870792, 2)"))
 
-    def _one(self, table, uid, lock):
+    def _one(self, table: type[IdentityRecord], uid: UUID, lock: bool) -> IdentityRecord | None:
+        """Select one exact row; lock only when the caller owns the Registry write fence."""
         statement = select(table).where(table.uid == uid)
         with operation(self._session):
             return self._session.scalars(statement.with_for_update() if lock else statement).one_or_none()
 
     @staticmethod
-    def _agent(r):
+    def _agent(r: AgentRecord) -> Agent:
+        """Detach logical Agent metadata from its persistence row."""
         return Agent(r.uid, r.name, r.description, RegistryStatus(r.status))
 
     @staticmethod
-    def _runtime(r):
+    def _runtime(r: RuntimeRecord) -> AgentRuntime:
+        """Detach Runtime metadata without changing its parent reference."""
         return AgentRuntime(r.uid, r.agent_uid, r.name, r.description, RuntimeStatus(r.status))
 
     @staticmethod
-    def _machine(r):
+    def _machine(r: MachineRecord) -> Machine:
+        """Detach lifecycle metadata and normalize stored instants to UTC."""
         return Machine(
             r.uid, r.name, r.registered_at.astimezone(UTC), r.description, r.operating_system,
             RegistryStatus(r.status), r.retired_at.astimezone(UTC) if r.retired_at else None,
         )
 
     @staticmethod
-    def _association(r):
+    def _association(r: AssociationRecord) -> RuntimeMachineAssociation:
+        """Detach the full interval with its immutable identities and UTC times."""
         return RuntimeMachineAssociation(
             r.uid, r.runtime_uid, r.machine_uid, r.started_at.astimezone(UTC),
             r.ended_at.astimezone(UTC) if r.ended_at else None,
@@ -86,13 +96,20 @@ class SqlRegistryRepository:
         row = self._one(MachineRecord, uid, lock)
         return self._machine(row) if row is not None else None
 
-    def _insert_identity(self, table, value, **extra):
+    def _insert_identity(
+        self, table: type[AgentRecord | RuntimeRecord | MachineRecord],
+        value: Agent | AgentRuntime | Machine, **extra: object,
+    ) -> None:
+        """Insert common identity metadata plus explicit per-record attributes."""
         with operation(self._session):
             self._session.execute(insert(table).values(
                 uid=value.uid, name=value.name, description=value.description, status=value.status.value, **extra,
             ))
 
-    def _set_status(self, table, uid, status):
+    def _set_status(
+        self, table: type[AgentRecord | RuntimeRecord], uid: UUID, status: RegistryStatus | RuntimeStatus,
+    ) -> None:
+        """Change only status for the exact Agent or Runtime locked by the caller."""
         with operation(self._session):
             self._session.execute(update(table).where(table.uid == uid).values(status=status.value))
 
