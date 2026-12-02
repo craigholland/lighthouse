@@ -3,14 +3,15 @@
 Status: approved with Craig's 2026-12-02 release of Issue #73 for bounded Pass 3
 implementation/disposable tests; no implementation or production client is
 supplied by this document. Production operations remain separately gated.
-Pass 4 D1–D5 and the autonomous Connector are now Owner-approved; the extension
-below separates those decisions from pending A–C recommendations. **Issue #75 and
+All nine Pass 4 decisions are Owner-approved: D1–D5, autonomous Connector and
+A1/B1/C1. The final design/handoff is prepared; only explicit implementation release
+remains pending. **Issue #75 and
 G1/G2/G3 remain CLOSED.** This contract is design, not a shipped Connector.
 Date: 2026-12-02. Codex owns the design/review; Dot implements the approved Pass 3
 backend and test harness. The [Pass 3 brief](agent-registry-pass3-design.md) owns
 protocol policy, exact routes, Session proposals, recovery and acceptance. The
 [Owner handoff](agent-registry-pass3-handoff.md) and
-[current specification v2.4](../architecture/agent-registry-identity.md) remain
+[current specification v2.5](../architecture/agent-registry-identity.md) remain
 authoritative; its version note preserves immutable v2.3 for the original Pass 3 scope.
 
 Pass 4 consumes this provider-independent boundary. Pass 3 must not implement
@@ -221,7 +222,7 @@ Session beyond 24 hours; absent original material cannot bypass the cutoff.
 
 | Operation | Contract |
 | --- | --- |
-| Presence challenge, `/runtime/v1/challenges`, purpose `heartbeat` | Exact authority/Session/integration, execution verifier, stable parent intent, expected/proposed heartbeat sequence and sample identity. A1 below recommends exact issuance replay/status; no renewal or Session-slot reservation. |
+| Presence challenge, `/runtime/v1/challenges`, purpose `heartbeat` | Exact authority/Session/integration, execution verifier, stable parent intent, expected/proposed heartbeat sequence and sample identity. Approved A1 requires exact issuance replay/status; no renewal or Session-slot reservation. |
 | Signed `/runtime/v1/heartbeats` | Echo exact challenge/intent/sequence/binding, typed observations and original secret in signed Authorization. Final server transaction revalidates current authority/time and consumes once; only committed success renews current lease. |
 | Recovery challenge, same challenge route, purpose `heartbeat_recovery` | Original parent plus stable recovery-attempt identity; fresh independent proof for genuinely new recovery, idempotent exact retry under A1. No mutation, closure or renewal just by issuance. |
 | Signed `/runtime/v1/heartbeats/recover` | Original committed receipt with original acceptance/expiry, serialized `not_accepted`, or explicit superseded/unavailable result. Never creates Session, extends lease, changes fence or invents original success. |
@@ -229,22 +230,177 @@ Session beyond 24 hours; absent original material cannot bypass the cutoff.
 
 Dedicated presence admission is approved: 600 issuances per certificate/global per
 rolling minute; 1,200 signed attempts per certificate/global; 400 global open
-presence proofs. Exact retries under A1 would consume no new-issuance credit/slot;
+presence proofs. Exact retries under A1 consume no new-issuance credit/slot;
 new recovery proofs do. The four-open Runtime/certificate bound remains combined.
 Legacy 30/120 issuance, 60/240 attempts and 256 global proof allowance stay separate.
 Do not relabel a legacy operation to use presence capacity. No Runtime quota,
 budget increase or fairness guarantee follows from this contract.
 
-The [design wire table and transaction](agent-registry-pass4-design.md#6-heartbeat-wire-and-serialized-transaction)
-own exact fields/limits (4 KiB observation, 16 KiB request), post-lock PG time and
-authority races. Metadata/proofs/journal are not extra server authority. The
+The exact field/fingerprint/status reference below complements the
+[design transaction](agent-registry-pass4-design.md#6-heartbeat-wire-and-serialized-transaction).
+The observation is bounded to 4 KiB and the complete request to 16 KiB. Retain
+post-lock PG time and all authority-race checks. Metadata/proofs/journal are not extra server authority. The
 100-concurrent target, including shared certificate, is required future acceptance
 with explicit load/recovery/legacy contention; it is not measured performance.
 
-## 8. Issuance uncertainty and protected journal — A1 pending review
 
-A1 is the [explicit technical recommendation](agent-registry-pass4-design.md#65-clarification-a--idempotent-presence-challenge-issuance-recommendation),
-not yet Owner-approved implementation policy. It specifies:
+### 7.1 Strict typed presence issuance input
+
+This is a presence-only extension; existing Pass 3 request shapes and UUIDv4
+validators are unchanged. Reject unknown/duplicate fields, lossy numbers, NaN,
+noncanonical UUID/base64/digest values and mismatched binding. All listed fields
+are required, including explicit nulls for inapplicable recovery fields.
+
+| Fields | Type and exact relationship |
+| --- | --- |
+| `purpose` | `heartbeat` or `heartbeat_recovery`; route remains exact POST `/runtime/v1/challenges`. |
+| `installation_uid`, `authority_epoch`, `audience` | Exact configured installation UUIDv4, positive signed-64-bit epoch and existing fixed Runtime audience. |
+| `runtime_uid`, `authentication_key_uid`, `machine_uid`, `machine_certificate_uid`, `association_uid`, `integration_uid` | Exact current UUIDv4 authority/binding, no substitution of another key/leaf/context. |
+| `operation_uid`, `session_uid`, `session_fence` | Original Session operation/Session UUIDv4; typed fence `{authority_epoch,counter}`. Fence epoch equals body epoch; positive current counter, no new proposal/fence increment. |
+| `execution_verifier` | Canonical unpadded base64url SHA-256 of the original 32-byte execution secret. The raw secret is never in the body; signed submission/recovery still carries it only in Authorization. |
+| `intent_number`, `intent_uid` | Number 1..2^63-1 and exactly `uuid5(session_uid, "lighthouse-presence-intent-v1:" + decimal(intent_number))`. Canonical lower-case UUIDv5, public transient correlation only. |
+| `expected_sequence`, `proposed_sequence` | Accepted heartbeat sequence snapshot and exactly expected+1, signed-64-bit nonnegative/positive respectively. Sequence exhaustion holds, never wraps. |
+| `sample_uid` | UUIDv4 of the frozen observation envelope; distinct from per-dimension sample IDs. |
+| `recovery_number`, `recovery_uid` | Both null for `heartbeat`. For recovery: 1..2^63-1 and exactly `uuid5(intent_uid, "lighthouse-presence-recovery-v1:" + decimal(recovery_number))`. Parent fields/sample/sequence remain original. |
+
+Numbers use shortest ordinary decimal integer JSON tokens (no float/exponent or
+booleans). `decimal(n)` has no sign/leading zero for positive counters. UUID strings
+use lower-case hyphenated canonical form. Transient UUIDv5 never replaces a
+persistent entity/operation/challenge UUIDv4. Normalize a valid equivalent input
+representation before fingerprinting; do not accept an invalid representation
+merely because it could be coerced. No caller-selected origin or algorithm.
+
+Canonical fingerprint layout is the following **ordered JSON array**, not an
+implementation-selected dictionary ordering:
+
+```json
+[
+  "lighthouse-presence-issuance-v1", "<purpose>",
+  "<installation_uid>", 1, "<audience>",
+  "<runtime_uid>", "<authentication_key_uid>", "<machine_uid>",
+  "<machine_certificate_uid>", "<association_uid>", "<integration_uid>",
+  "<operation_uid>", "<session_uid>", 1, 1, "<execution_verifier>",
+  1, "<intent_uid>", 0, 1, "<sample_uid>", null, null
+]
+```
+
+The two numbers after Session UID are fence epoch/counter; after verifier come
+intent number/UID, expected/proposed heartbeat sequence, sample UID and recovery
+number/UID. Use standard JSON serialization of the validated values with
+`ensure_ascii=True`, `separators=(",", ":")`, `allow_nan=False`, no newline/BOM,
+then SHA-256 of those ASCII bytes; wire digest is lower-case hex. RFC signing
+continues using the **actual raw request bytes**, not this array. This array is
+idempotency identification only, no custom cryptographic authentication scheme.
+
+The server computes the fingerprint; a caller-supplied digest is not authoritative.
+For recovery, derive its parent fingerprint by using the same fields with purpose
+`heartbeat` and the two recovery fields null. This makes a delayed original issuance
+match the exact original parent; a recovery request cannot rebase its sample/sequence.
+The journal retains those exact typed fields/fingerprints before sending anything.
+
+### 7.2 Response, terminal status and signed echo
+
+New issuance and exact replay both return HTTP 200 with `status=issued`, complete
+validated input echo, `request_fingerprint`, `challenge_uid` (UUIDv4), `nonce`
+(canonical base64url 32 public random bytes), original `issued_at`/`expires_at`
+(server integer Unix seconds). Echoed times also supply RFC signature parameters.
+No response flag, read time or retry changes that deadline or creates authority.
+The Connector verifies the complete echo, derivations, fingerprint and intended
+binding before retaining/signing it. Never infer success from transport alone.
+
+Retained terminal issuance returns HTTP 200 with `status=consumed|expired|closed`,
+the original identity/input fingerprint and known public challenge/times; `nonce`
+is null. If signed recovery closed a parent whose issuance never committed, its
+`challenge_uid` and times are null as well: no original descriptor is fabricated.
+A terminal status discloses no heartbeat receipt; use fresh signed recovery.
+
+Older detailed history returns HTTP 410 with only
+`code=retired_intent_details_unavailable` and the requested public intent/recovery
+identity. This is neither success nor failure proof; never mint a replacement or
+advance local intent ownership from 410. Reconcile through the existing signed
+Session/recovery contract, otherwise hold. Current invalid authority takes
+precedence over replay/status disclosure. No cached response bypasses readiness,
+current key/cert/association/fence or lease checks.
+
+Conflicting retained identity/content or invalid next counter uses sanitized
+409 `presence_intent_conflict`; malformed input 422, exceeded body 413, new-proof
+admission exhaustion 429, invalid proof/authority 401 and storage/commit uncertainty
+503. These new presence codes do not alter legacy routes/errors. Exact replay
+lookup is after current authority/time validation and before **new** budget/slot
+allocation, so a valid cached descriptor remains replayable when issuance is full.
+For an exact retained terminal status, match the original fingerprint/sequence;
+normal progress of accepted sequence does not rewrite that input or hide its
+Consumed status. A genuinely new heartbeat intent requires expected sequence to
+equal current accepted sequence; recovery/status of an original parent does not
+require that historical expected value to equal today's sequence.
+Bound ingress/queues/timeouts: zero new-issuance cost does not mean zero HTTP/DB cost.
+
+Signed heartbeat echoes the same normal issuance input, adds `challenge_uid` and
+the frozen `observation`; the envelope's `observation.sample_uid` supplies the
+issuance `sample_uid` (no conflicting second sample ID). The example in the design
+uses this nested representation. Echo `execution_verifier` as a hash only; the
+verifier derived from signed Authorization must also equal it and stored state.
+Recovery fields remain explicit null on heartbeat. Signed recovery echoes all its
+recovery issuance fields plus `challenge_uid`; it carries no replacement observation.
+RFC nonce/times/key/target/digest/secret binding and final one-use checks are unchanged.
+
+Successful heartbeat returns HTTP 200 with the original operation/Session/binding/
+fence, intent UID/number/fingerprint, accepted sequence/sample UID, server
+`accepted_at`, resulting `current_lease_expires_at` and Owner mode/version snapshot
+at that acceptance. Acceptance/lease timestamps preserve the existing Pass 3 UTC
+datetime wire encoding and exact database instant; only signature challenge times
+use integer Unix seconds. Persist before treating success as confirmed. That accepted receipt
+is immutable even if current lease later renews. It is distinct from both original
+Session receipt and current read projection. A recovered mode/lease snapshot never
+overwrites a newer current projection; current inspection labels those separately.
+
+Signed recovery returns HTTP 200 with `outcome=accepted` and that exact retained
+receipt; `outcome=not_accepted` with the closed intent/watermark and **no** success
+receipt; or `outcome=superseded_receipt_unavailable` without an invented receipt.
+All outcomes are nonrenewing. When the accepted parent is targeted, its expected
+sequence is the **original** value, not necessarily today's accepted sequence;
+the server matches the exact parent/receipt rather than rejecting legitimate
+recovery because its mutation already incremented the sequence. Original-result
+expiry remains original; a separate current inspection can report current authority.
+
+### 7.3 Three counters and bounded retention
+
+Heartbeat sequence starts at zero and increments only with accepted renewal.
+Intent numbers start at one and close sequentially; a signed nonacceptance may
+advance the closed-intent watermark **without** advancing heartbeat sequence.
+Only the next unclosed intent may be pending. Unsigned issuance cannot close it,
+advance the watermark/lease/fence or reserve a Session slot. Old intent numbers
+at/below the closed watermark never become new work, even after descriptor pruning.
+
+Recovery numbers are independent, start at one for each parent and advance only
+to request a genuinely new proof after the previous proof is terminal/expired.
+Their issuance high-water is bookkeeping, **not** the signed closed-intent watermark.
+No counter wraps. Rollback leaves every related counter/window/descriptor unchanged.
+Closure and heartbeat sequence are checked atomically under the existing authority
+serialization with fresh post-lock PG time. Refuse future/skipped parent numbers.
+
+Keep one pending and one latest-closed parent metadata descriptor, the latest accepted
+heartbeat receipt, current recovery descriptor/number and monotonic watermarks in
+the existing Session-owned presence record. These descriptors hold references/
+fingerprint/status/times only; the public raw nonce lives **only** in the ephemeral
+presence proof-cache row and is joined for a usable replay response. Live proofs remain in the bounded
+400-proof cache and combined four-open pair bound; no permanent per-pulse rows or
+ever-growing UUID set. Public nonce is retained only while its proof is usable;
+redact at consumption, expiry, closure or invalidation, including established TLS
+and restoration races. Retained terminal descriptor/status has no raw nonce.
+Before replacing a bounded descriptor, retire its exact detail explicitly; its
+number still rejects replay via the watermark. Never overwrite the latest accepted
+receipt with an unrelated nonacceptance. The original Session history remains.
+Application/protected-trust exports exclude raw nonce. Future logical PG backup
+must exclude data from this ephemeral presence-proof cache; preserve its schema
+and all authority/history. Do not copy raw nonce into Session descriptors or any
+other exported row. Restoration fences/invalidation remain required regardless of
+cache exclusion; no old backup can restore a usable Session.
+
+## 8. Approved A1 — issuance uncertainty and protected journal
+
+A1 is [approved protocol policy](agent-registry-pass4-design.md#65-approved-a1--idempotent-presence-challenge-issuance).
+It specifies:
 
 - Before issuance, atomically persist parent intent number/derived stable UID,
   complete binding, expected sequence/sample and canonical typed request fingerprint.
@@ -280,7 +436,7 @@ exclusive process lock, expected-version atomic replacement/flush/readback and
 fail-closed corrupt/missing material remain mandatory. No plaintext secret or
 private key export. A process/OS interruption does not grant new Session authority.
 
-## 9. Observation, generations and authority — B1/C1 pending review
+## 9. Approved B1/C1 — observation, generations and authority
 
 Five dimensions: authoritative Connection State; reported Connector Health;
 Agent-Context Availability (Available/Unavailable/Unknown); observed OperationalState
@@ -300,23 +456,25 @@ age/current lease. A new health sample cannot refresh old context/execution fact
 Observation pruning (256 meaningful changes/Runtime, seven days) excludes manifests,
 verification, audit and authority history. Heartbeat never reruns a capability test.
 
-B1 recommends separate `observer_generation_uid` (fresh local UUIDv4 each IPC
+Approved B1 requires separate `observer_generation_uid` (fresh local UUIDv4 each IPC
 connection/subscription) and nullable actual `context_generation_uid` with evidence/
 source. Initial Codex metadata has no reliable incarnation witness: report null/
 unknown, never derive it from thread/tree ID, timestamps, PID or reconnect. Reconnect
 discards stale queued samples, obtains a fresh read and does not claim the Agent
 was replaced. Current Available/Busy observations remain possible; D5 profiles
 requiring unknown actual context generation are Inconclusive, with historical
-results retained. B1's initial acceptance limit requires explicit Craig review.
+results retained. Craig has explicitly accepted this initial integration limit;
+do not implement a speculative context witness or require a known incarnation.
 
-C1 recommends accepting Machine-certificate/installation admission as a shared
+Craig approved C1, accepting Machine-certificate/installation admission as a shared
 availability failure domain for Lighthouse 1.0, with no new Runtime quota. Claimed
 Runtime UIDs before signature are not trustworthy fair-share identities. A valid
 sibling can exhaust shared limits; post-signature attribution alone does not
-protect earlier issuance/crypto admission. C1 requires Craig's risk acceptance;
-do not implement pre-crypto claimed-UID quotas or an unapproved scheduler.
+protect earlier issuance/crypto admission. This is accepted Lighthouse 1.0
+availability risk, not shared authority: each Runtime keeps its own identity/key/
+secret/Session/fence/authorization. Do not implement Runtime quotas, an additional
+authenticated allocator or a fairness scheduler; never claim availability isolation.
 
-Both recommendations are detailed in the design. D1–D5 remain approved, while A1,
-B1 and C1 are explicit final-review blockers. Only Craig can resolve/release the
-final Issue #75 handoff. No G1, G2, G3, live Agent or production operation is released
+All nine decisions are approved and detailed in the design. No D/A/B/C decision
+remains open. Only Craig can release the final Issue #75 handoff after review. No G1, G2, G3, live Agent or production operation is released
 by this contract extension.

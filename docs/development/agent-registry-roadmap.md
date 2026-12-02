@@ -1,4 +1,4 @@
-# Agent Registry Repository Investigation and Proposed Roadmap
+# Agent Registry Repository Investigation and Roadmap
 
 Status: Pass 1 merged through [PR 70](https://github.com/craigholland/lighthouse/pull/70).
 Its independent security review and documented acceptance gaps remain outstanding.
@@ -13,13 +13,14 @@ through [PR #74](https://github.com/craigholland/lighthouse/pull/74) at
 tests with nine external OpenBao skips, 35 native tests and actual Windows/Linux
 Runtime wire evidence. Production enrollment and actual Agent integration were
 not established; Pass 1 operational acceptance gaps remain.
-Pass 4 now has a proposed [investigation](agent-registry-pass4-investigation.md),
+Pass 4 has a consolidated [investigation](agent-registry-pass4-investigation.md),
 [technical design](agent-registry-pass4-design.md) and
 [gated handoff](agent-registry-pass4-handoff.md). Craig accepted a separate App
-Server context as the first Codex target. Craig has now approved D1–D5 and the
-autonomous Connector; specification v2.4 records the amendment with immutable
-v2.3 traceability. A1/B1/C1 final-review choices and implementation release remain
-pending; creating or merging the design PR does not release the Issue.
+Server context as the first Codex target. Craig has now approved all nine decisions
+(D1–D5, autonomous Connector,
+A1/B1/C1). Specification v2.5 preserves immutable v2.3/v2.4 traceability.
+No architecture decision remains open; explicit implementation release is pending.
+Creating or merging the design PR does not release the Issue.
 Production operations, Pass 4 implementation and Pass 5 remain unauthorized.
 
 Original investigation: 2026-12-01. Status updated: 2026-12-02.
@@ -28,7 +29,7 @@ Lead Engineer: Codex. Implementation Engineer: Dot.
 ## Baseline and scope
 
 This roadmap implements the Owner's Agent Registry and Identity Architecture
-[Specification v2.4](../architecture/agent-registry-identity.md) through five passes.
+[Specification v2.5](../architecture/agent-registry-identity.md) through five passes.
 It incorporates Craig's approved trusted-local-agent amendment to Section 2.5 and
 preserves the current Windows workflow without separate accounts/logon sessions.
 It preserves the current PostgreSQL,
@@ -45,7 +46,7 @@ the locally stale development checkout were not used as implementation authority
 The original Owner-supplied v2.2 specification has SHA256
 `38690F9686A3F7275B989F5A6D4522BE46F04A72472E01B2288EA46D5EBF3688`.
 The repository's historical v2.3 records Craig's trusted-local-agent amendment;
-active v2.4 adds the approved Pass 4 decisions and links that unchanged prior text.
+active v2.5 includes all nine approved Pass 4 decisions and links unchanged v2.3/v2.4.
 Provide the current versioned specification with the final approved handoff. The original
 uploaded v2.2 remains unchanged. The bounded Pass 1 assignment and its technical
 preflight are recorded in the [handoff record](agent-registry-pass1-preflight.md).
@@ -339,8 +340,9 @@ Pass 4 consumes this implementation rather than redefining Session authority.
 
 ## Pass 4 Runtime Integration Operations and Presence
 
-**Current status:** D1–D5 and autonomous Connector approved; A1/B1/C1 final review
-and explicit Issue release pending. Implementation/G1/G2/G3 gates closed.
+**Current status:** all nine decisions approved; final design and Dot handoff
+prepared. Only Craig's final review and explicit Issue release remain.
+Implementation/G1/G2/G3 gates closed.
 The [technical design](agent-registry-pass4-design.md) identifies the renewable
 lease/original-receipt split, Session-lifetime verifier, bounded pulse proof storage,
 protected client journal, exact local Codex observation, capability/evidence policy
@@ -366,14 +368,14 @@ Connector owns Session manager/heartbeat/observer/journal/diagnostics independen
 of the desktop. Heartbeat is internal, not another deployed service. It cannot
 control the independently operated Agent host.
 
-Final-review blockers are explicit: **A1** idempotent issuance with stable
-presence-only transient UUIDv5/counters, bounded public-nonce replay cache and
-older-detail 410; **B1** unknown actual Codex context generation versus observer
-reconnect, with Inconclusive dependent applicability; **C1** shared certificate/
-installation admission as an accepted 1.0 availability failure domain without a
-new per-Runtime quota. These recommendations are not Owner-approved by D1–D5.
-Resolve them before releasing Dot; no nonce retry, context witness or scheduler
-may be invented as a fallback. See design and client contract for exact consequences.
+A1/B1/C1 are **approved**, not final-review policy blockers: stable Session-local
+UUIDv5/counters, idempotent issuance and bounded nonce/terminal detail; distinct
+observer versus Unknown actual Codex context generation with Inconclusive dependent
+verification; certificate/installation shared availability failure domain for 1.0,
+without Runtime fairness quotas. Independent identity/key/secret/Session/fence/
+authorization remain. The exact typed protocol and nine ordered internal slices
+are in the client contract/handoff; no alternative scheduler or witness is delegated
+to Dot. One coherent implementation PR still requires explicit Issue #75 release.
 
 **Depends on:** Pass 3's authenticated transport, signing, Session and lease rules,
 and the selected real Agent integration. Provider/Agent operation stays outside
@@ -465,7 +467,7 @@ revocation and restoration. Perform current specification Section 24.13.1 before
 reconciliation, including restart during recovery and failed reconciliation.
 Preserve existing account/Project/provider workflows and network isolation.
 
-**Handoff:** the complete Agent Registry meets v2.4. Communication Core remains a
+**Handoff:** the complete Agent Registry meets v2.5. Communication Core remains a
 separate Owner-directed initiative. Craig approves final acceptance and merges;
 the team stops at this milestone.
 

@@ -70,13 +70,15 @@ GitHub/account/Project workflow and PostgreSQL operator/verification steps.
   proof of the paired listener and exact Caddy path, with acceptance limits.
   Pass 4 is design preparation only: [investigation](agent-registry-pass4-investigation.md),
   [consolidated design](agent-registry-pass4-design.md) and
-  [gated handoff](agent-registry-pass4-handoff.md). Craig approved D1–D5 and the
-  autonomous Machine-local background Connector, including heartbeat independent
-  of the desktop; there is no separate heartbeat service. Specification v2.4 records
-  the approved semantics and immutable v2.3 traceability. A1 issuance replay/identity/
-  bounded retention, B1 unknown context-generation acceptance and C1 shared-certificate
-  risk acceptance remain final-review blockers. Craig must resolve those and
-  explicitly release Issue #75. Actual Agent operations/activation retain
+  [gated handoff](agent-registry-pass4-handoff.md). All nine Owner decisions are
+  approved: D1–D5, autonomous Connector and A1/B1/C1. Specification v2.5 preserves
+  immutable v2.3/v2.4 traceability. The Machine-local background Connector owns
+  internal heartbeat independent of the desktop. Approved idempotency/UUIDv5/cache,
+  honest Unknown actual Codex generation and accepted shared-certificate availability
+  risk are settled architecture, not pending policy. Final design and nine-slice
+  Dot handoff are prepared; Craig's final review and explicit Issue #75 release
+  remain required. No implementation is authorized.
+  Actual Agent operations/activation retain
   their own approval gates; no executable behavior is supplied by these documents.
   Approved decisions include dedicated bounded presence budgets/
   sizing, separate Owner ParticipationMode and explicit Busy/specification

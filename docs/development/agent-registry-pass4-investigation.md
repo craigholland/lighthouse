@@ -2,13 +2,14 @@
 
 Date: 2026-12-02. Investigator: Codex, Lead Engineer / Technical Architect.
 Status: **design preparation only; implementation is not authorized**.
-Current decision status: **D1–D5 and autonomous Connector approved; A1/B1/C1
-recommendations await final review; G1/G2/G3 remain closed.** Sections 1–7 retain
-dated evidence/proposal history; §8 records final consolidation and supersedes
-their earlier pending-decision wording.
+Current decision status: **all nine decisions approved; final design and Dot
+handoff prepared; only Craig's final review and explicit Issue release remain.
+Implementation/G1/G2/G3 stay closed.** Sections 1–8 retain dated evidence/proposal
+history; §9 records final approved architecture and supersedes all earlier
+pending-decision wording. Historical recommendations are not current blockers.
 Read with the [consolidated design](agent-registry-pass4-design.md) and
 [gated Dot handoff](agent-registry-pass4-handoff.md). The Owner's Pass 4 assignment
-and [Specification v2.4](../architecture/agent-registry-identity.md) govern scope;
+and [Specification v2.5](../architecture/agent-registry-identity.md) govern scope;
 the specification links unchanged historical v2.3 at its immutable commit.
 
 ## 1. Verified baseline
@@ -358,7 +359,7 @@ checker invocation incorrectly forced `core.autocrlf=false`, treating existing
 CRLF lines as whitespace; it was corrected to honor repository normalization and
 the same checks passed. No application test failure or source fix is implied.
 
-## 8. Final design consolidation — approved decisions and A–C evidence
+## 8. Historical design consolidation at 1681d40 — A–C evidence
 
 Craig's **Pass 4 Final Design Consolidation**, supplied 2026-12-02, explicitly
 approves D1–D5 and the autonomous Machine-local Connector. Source document SHA-256:
@@ -521,3 +522,124 @@ assertion required an explicit CLOSED statement in the development contract; tha
 wording was clarified and the checks passed. The 23 rows above record manual
 design review, not 23 runtime tests. Exact checked SHA is recorded on GitHub. A1/B1/C1
 and explicit Issue release remain blockers, so this table does not release Dot.
+
+## 9. Final approved architecture and implementation preparation
+
+Craig's **Pass 4 Final Architecture Consolidation**, supplied 2026-12-02,
+explicitly approves **all nine decisions**: D1–D5, autonomous Connector, A1/B1/C1.
+Source instruction SHA-256:
+`102590b239a050ff68ffe7bdbfc1eb19d5f25ae48c21bef011be177a0cb04d5d`.
+This is provenance of the supplied instructions, not a new approval credential.
+No D/A/B/C decision remains unresolved and no material contradiction was found.
+Only final Owner review and explicit Issue #75 release remain; Dot/G1/G2/G3 are
+not released by this document. This supersedes the pending choices in historical §8.
+
+### Current observations, specification and contract
+
+Starting design head `1681d4094bced9b9559583b428fcbbff05d1929c` was clean.
+Re-fetched development remains `e5688cd7941134833ac6102fa8d2d4ab15c07ac4`; Alembic
+has one head `20261202_09`. The executable source is unchanged from the previously
+inspected Pass 3 baseline. No App Server/schema-generation process, real credential,
+provider login, Agent execution, live heartbeat or host/deployment operation ran.
+Earlier disposable IPC/DPAPI/native/wire evidence retains its exact original
+scope/versions/limits; no new actual integration acceptance is claimed.
+
+Active specification is now **v2.5**. It preserves the exact v2.3 commit/digest and
+adds an immutable reference/digest for approved v2.4 at `1681d40`. Normative A1/B1/C1
+summaries refer to the detailed client protocol instead of duplicating its whole
+serialization. Historical v2.3/v2.4 text is not rewritten. All seven current docs
+record nine approved decisions, accepted limits and the still-closed release gate.
+
+The client contract is now the exact presence protocol reference: required fields/
+nulls/types, 23-value fingerprint array and deterministic JSON/ASCII encoding,
+standard transient UUIDv5 derivations, exact echo/status/error rules, retained
+terminal/410 semantics and signed recovery. It separates accepted heartbeat sequence,
+signed closed-intent watermark and recovery proof number; their distinct advancement
+conditions were made explicit without changing the approved architecture. Existing
+Pass 3 protocol sections remain byte-for-byte equivalent after newline normalization.
+
+Bounded Session descriptors contain no raw nonce. Only the ephemeral proof-cache
+row retains it while usable; terminal transition redacts it. This makes the approved
+no-export requirement implementable: application/trust exports and future logical
+PG dump data exclude that cache's raw nonce, preserving schema/history/authority.
+The future implementation updates backup fixtures/runbook and tests a synthetic
+canary. No deployed backup command is changed by this design task.
+
+### Calculations and accepted limitations
+
+Pure `final-architecture-calculations.py` ran on Python 3.15 using public dummy
+identifiers/verifier, standard UUIDv5 and deterministic JSON/SHA-256. It confirms
+the 23-field layout/determinism and six capacity cases, not a production client,
+nonce protocol test or performance result. Private JSON records instruction digest,
+calculated UUID/fingerprint and results. No new package/test framework was added.
+
+Approved capacity stays 100 concurrent Runtimes, all sharing a certificate included:
+400 normal issues/minute +200 recovery =600; signed-attempt ceiling 1,200, presence
+proof bound 400 plus reserved legacy 256, four open per pair combined. Issuance
+retries consume zero additional issue/slots, while still costing HTTP/DB work.
+Normal pulse flow remains three SQL scopes, about **20/sec** at 100 Runtimes.
+A1's Session descriptor update adds one logical row mutation to the earlier
+five-row estimate: now about **six per normal pulse / 2,400 per minute** at 100,
+plus pruning/state changes. One Runtime: 5,760 pulses / about 34,560 logical
+mutations daily. Historical §7's older 2,000/minute estimate is explicitly superseded
+for the final design. WAL/latency/CPU/physical storage still need actual measurement.
+
+Accepted B1 limit: initial Codex actual context generation Unknown/null, separately
+from observer reconnect; current Available/Busy can be reported, but required unknown
+verification factors remain Inconclusive. Do not implement a speculative witness.
+Accepted C1 limit: shared certificate **and installation** admission can be exhausted
+by one noisy/compromised Runtime, causing siblings to expire. No Runtime quota/fair
+scheduler or availability-isolation claim. This is availability risk only: independent
+Runtime identity/key/secret/Session/fence/authorization stay intact. Linux production
+Connector remains deferred beyond Pass 4 and Lighthouse 1.0.
+
+### Prepared implementation boundary
+
+The handoff now defines nine dependency-ordered internal slices on one coherent
+Dot feature branch/PR: foundation/binding/current-presence schema; Windows custody/
+journal/Pass 3 recovery; A1/admission; renewal/current authority; autonomous Codex
+Connector; five states/Owner mode; capabilities; assembled UI/restoration/backup;
+integrated regression and separately approved actual integration. It names native
+values/errors, consuming Protocols, concrete entity constraints/grants, migration
+backfill/lifetime rules, exact protocol reference, UI/API/audit behavior, acceptance
+and stop conditions. Dot implements approved architecture; it is not delegated
+choice of nonce retry, generation witness, quota or extra infrastructure.
+
+### Final 20-point architecture consistency review
+
+This table records manual documentation review, not executable tests.
+
+| Owner check | Final document result |
+| --- | --- |
+| 1 | D1–D5 approved consistently, with their original limits intact. |
+| 2 | Autonomous Machine-local Connector owns internal heartbeat/observer/journal, independent of desktop. |
+| 3 | A1 typed fingerprint, exact retry, signed recovery and closed-watermark semantics agree in design/client/handoff. |
+| 4 | B1 observer and actual-context identities distinct; initial Codex null/Unknown, no fabricated witness. |
+| 5 | C1 certificate/installation availability risk explicitly accepted, without shared authorization. |
+| 6 | No Runtime fairness quota, scheduler or authenticated allocation infrastructure. |
+| 7 | Presence 600/1,200/400 and legacy 30/120,60/240,256 unchanged; combined four-open pair cap. |
+| 8 | Original Pass 3 authentication, enrollment, Machine trust, secret/key custody, immutable receipt and recovery preserved. |
+| 9 | Immutable v2.3 reference/digest unchanged. |
+| 10 | Active v2.5 records all approvals; v2.4 also retained immutably. |
+| 11 | Owner-only consequential writes, fresh authority, atomic audit and lost-response reconciliation remain. |
+| 12 | Five dimensions, observed Busy and persistent Owner mode remain separate; no work inferred. |
+| 13 | Capability verification/publication never grants role/permission/Owner authority. |
+| 14 | Four-profile change-driven applicability distinct from three-observation freshness/retention. |
+| 15 | Protected recovery invalidates stale presence/trust/accepted evidence and preserves mode restrictions. |
+| 16 | Linux production Connector deferred beyond Pass 4/1.0; backend Linux/wire tests preserved. |
+| 17 | No extra heartbeat microservice, database, rate service or generic orchestration/evidence framework. |
+| 18 | No Pass 5 role persistence, messaging or WorkAssignment implementation. |
+| 19 | Complete nine-slice handoff, explicit entity/contracts/API/migration/UI/security and acceptance/stop boundaries. |
+| 20 | Local target/anchor/JSON/fence/whitespace/scope/history checks run and reported at the final SHA on GitHub. |
+
+Final documentation validation passed **115 local targets/anchors**, **two JSON
+examples**, code fences, whitespace, seven-file scope, both immutable history
+digests and unchanged original Pass 3 client protocol sections. Six capacity
+calculations and the 23-field canonical-array calculation passed. The 20 table
+rows above are manual design-review findings, not runtime tests. The exact final
+checked commit is recorded on Issue #75 and draft PR #76.
+
+No performance, native custody or actual Agent integration is claimed by this
+review. The acceptance matrix still requires real PG/wire/native and separately
+approved G2 actual-context evidence. Implementation, G1/G2/G3, production changes
+and PR merge remain unauthorized. Stop at Craig's final design-review/release gate.
