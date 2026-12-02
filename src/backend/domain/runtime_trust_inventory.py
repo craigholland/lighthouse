@@ -1,0 +1,64 @@
+"""Describe the public trust facts retained independently of a PostgreSQL backup."""
+
+from dataclasses import dataclass
+from datetime import datetime
+from enum import StrEnum
+from uuid import UUID
+
+from src.backend.domain.owner_security import DatabaseIdentity
+
+INVENTORY_MAX_BYTES = 4 * 1024 * 1024
+INVENTORY_MAX_ENTRIES = 16_384
+
+
+class TrustKind(StrEnum):
+    """Enumerate only public trust and lifecycle record categories."""
+
+    RUNTIME_KEY = "runtime_key"
+    MACHINE_CERTIFICATE = "machine_certificate"
+    AGENT = "agent"
+    RUNTIME = "runtime"
+    MACHINE = "machine"
+    ASSOCIATION = "association"
+    RETIRED_KEY = "retired_key"
+    RETIRED_CERTIFICATE = "retired_certificate"
+
+
+@dataclass(frozen=True, slots=True)
+class TrustEntry:
+    """Retain identity/closed state or a public fingerprint, never secret material."""
+
+    kind: TrustKind
+    uid: UUID
+    state: str
+    fingerprint: str | None = None
+    epoch: int | None = None
+    runtime_uid: UUID | None = None
+    machine_uid: UUID | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class RuntimeTrustInventory:
+    """Bind a complete export to a captured source and an exact protected operation."""
+
+    installation_uid: UUID
+    owner_uid: UUID
+    source_database: DatabaseIdentity
+    source_epoch: int
+    operation_uid: UUID
+    restore_intent_uid: UUID | None
+    recovery_operation_uid: UUID | None
+    captured_at: datetime
+    entries: tuple[TrustEntry, ...]
+    allowlist: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class RuntimeRecoveryReceipt:
+    """Attest to the protected export and count honestly unavailable historical rows."""
+
+    operation_uid: UUID
+    inventory_digest: str
+    authority_epoch: int
+    recovered_at: datetime
+    missing_records: int

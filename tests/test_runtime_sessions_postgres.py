@@ -2,8 +2,9 @@
 
 import base64
 import json
+from dataclasses import replace
 from concurrent.futures import ThreadPoolExecutor
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from threading import Barrier
 from types import SimpleNamespace
@@ -24,7 +25,9 @@ from src.backend.domain.errors.registry import RegistryConflictError
 from src.backend.domain.registry_lifecycle import LifecycleAction, RuntimeStatus
 from src.backend.domain.errors.runtime_proof import RuntimeProofError
 from src.backend.domain.errors.runtime_session import RuntimeSessionConflictError
-from src.backend.domain.owner_security import ReadyOwnerControl
+from src.backend.domain.owner_operator import OperatorBinding, OperatorOperation
+from src.backend.domain.owner_security import OperatorCapability, ReadyOwnerControl, SecurityMode
+from src.backend.domain.runtime_trust_inventory import RuntimeTrustInventory, TrustEntry, TrustKind
 from src.backend.domain.runtime_operation import RuntimeOperationOutcome, RuntimeProofPurpose
 from src.backend.infrastructure.adapters.runtime_signatures import ALGORITHM, TAG, RuntimeSignatureVerifier, RuntimeWireRequest
 from src.backend.infrastructure.database.sqlalchemy.session import Database
@@ -33,6 +36,7 @@ from src.backend.services.models.runtime_sessions import SessionChallengeInput, 
 from src.backend.services.runtime_sessions import RuntimeSessions
 from src.backend.services.runtime_enrollment import RuntimeEnrollment
 from src.backend.services.models.runtime_enrollment import PrepareTransition
+from src.backend.services.models.runtime_trust_inventory import inventory_bytes, parse_inventory
 from src.backend.services.models.registry import AssociateMachine, CloseAssociation, LifecycleChange, RegistryTarget
 from src.backend.services.registry_service import RegistryService
 from tests.postgres_fixtures import PostgresTestCase
@@ -639,3 +643,76 @@ class RuntimeSessionPostgresTests(PostgresTestCase):
                                        {"uid":expired.candidate_key_uid}),"revoked")
             self.assertEqual(db.scalar(text("SELECT fence_counter FROM agent_runtimes")),0)
             self.assertEqual(db.scalar(text("SELECT outcome FROM runtime_authentication_operations")),"expired")
+
+    def _inventory(self, scope, operation, restore=None):
+        """Snapshot public facts only after the inherited durable admission fence."""
+        scope.owner_operator.serialize()
+        guard = scope.owner_security.read_for_transition()
+        scope.owner_security.admit_recovery(guard.installation_uid)
+        scope.registry.serialize()
+        now = scope.owner_sessions.now()
+        binding = OperatorBinding(operation,guard.installation_uid,guard.owner_uid,1,2,guard.database,
+                                  SecurityMode.RECOVERY_PENDING)
+        scope.owner_operator.add(OperatorOperation(binding,OperatorCapability(b"v"*32,now+timedelta(minutes=2)),now))
+        return RuntimeTrustInventory(guard.installation_uid,guard.owner_uid,guard.database,1,
+            restore or operation,restore,operation,now,scope.runtime_trust.entries(),())
+
+    def test_recovery_without_restore_rejects_partial_inventory_then_retires_all_prior_authority(self):
+        secret = b"a"*32
+        self.settle(self.sign(self.issue(uuid4(),secret),secret))
+        self.issue(uuid4(),b"b"*32)
+        op = uuid4()
+        with self.test_runtime.open() as scope, scope.transactions.transaction():
+            inventory = self._inventory(scope,op)
+        encoded = inventory_bytes(inventory)
+        checked,digest = parse_inventory(encoded)
+        self.assertEqual(checked,inventory)
+        self.assertNotIn(base64.b64encode(self.der),encoded)
+        from src.backend.domain.errors.owner_security import OwnerRecoveryRequiredError
+        with self.test_runtime.open() as scope, self.assertRaises(OwnerRecoveryRequiredError):
+            with scope.transactions.transaction():
+                scope.owner_security.read_for_transition()
+                scope.registry.serialize()
+                scope.runtime_trust.reconcile(replace(inventory,entries=inventory.entries[:-1]),
+                    epoch=2,operation_uid=op,digest=digest,now=scope.owner_sessions.now())
+        with self.test_runtime.open() as scope, scope.transactions.transaction():
+            scope.owner_security.read_for_transition()
+            scope.registry.serialize()
+            now = scope.owner_sessions.now()
+            result = scope.runtime_trust.reconcile(checked,epoch=2,operation_uid=op,digest=digest,now=now)
+            self.assertEqual(result.missing_records,0)
+            self.assertEqual(scope.runtime_trust.receipt(op),result)
+            self.assertEqual(scope.runtime_trust.cutoff(2),now)
+        with self.connection() as db:
+            self.assertEqual(db.scalar(text("SELECT status FROM agent_runtimes")),"suspended")
+            self.assertEqual(db.scalar(text("SELECT fence_counter FROM agent_runtimes")),2)
+            self.assertEqual(db.scalar(text("SELECT close_reason FROM runtime_machine_associations")),"recovery")
+            self.assertEqual(db.scalar(text("SELECT termination_reason FROM runtime_sessions")),"owner_epoch_recovery")
+            self.assertEqual(db.scalar(text("SELECT state FROM runtime_authentication_keys")),"revoked")
+            self.assertEqual(db.scalar(text("SELECT state FROM machine_certificates")),"revoked")
+            self.assertEqual(db.scalar(text("SELECT count(*) FROM runtime_credential_retirements")),2)
+            self.assertEqual(db.scalar(text("SELECT count(*) FROM runtime_authentication_operations WHERE outcome='revoked'")),1)
+            self.assertEqual(db.scalar(text("SELECT mode FROM installation_security")),"recovery_pending")
+
+    def test_restore_reconciliation_preserves_missing_public_denies_and_terminal_lifecycle(self):
+        op, original = uuid4(), uuid4()
+        with self.test_runtime.open() as scope, scope.transactions.transaction():
+            backup = self._inventory(scope,op,original)
+        agent = next(v for v in backup.entries if v.kind is TrustKind.AGENT)
+        absent = TrustEntry(TrustKind.RETIRED_KEY,uuid4(),"revoked","f"*64,1)
+        current = replace(backup,entries=tuple(replace(v,state="retired") if v==agent else v
+            for v in backup.entries)+(absent,),allowlist=("e"*64,))
+        checked,digest = parse_inventory(inventory_bytes(current))
+        with self.test_runtime.open() as scope, scope.transactions.transaction():
+            scope.owner_security.read_for_transition()
+            scope.registry.serialize()
+            result = scope.runtime_trust.reconcile(checked,epoch=2,operation_uid=op,digest=digest,
+                                                   now=scope.owner_sessions.now())
+            self.assertEqual(result.missing_records,1)
+            self.assertTrue(scope.runtime_enrollment.fingerprint_retired("runtime_key","f"*64))
+            self.assertTrue(scope.runtime_enrollment.fingerprint_retired("machine_certificate","e"*64))
+        with self.connection() as db:
+            self.assertEqual(db.scalar(text("SELECT status FROM agents")),"retired")
+            self.assertEqual(db.scalar(text("SELECT count(*) FROM runtime_authentication_keys")),1)
+            self.assertEqual(db.scalar(text("SELECT count(*) FROM runtime_credential_retirements")),4)
+            self.assertEqual(db.scalar(text("SELECT source_operation_uid FROM runtime_recovery_receipts")),original)

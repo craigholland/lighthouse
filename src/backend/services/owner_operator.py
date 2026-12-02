@@ -13,6 +13,9 @@ from src.backend.domain.owner_audit import (
 )
 from src.backend.domain.owner_operator import OperatorBinding, OperatorOperation
 from src.backend.domain.owner_security import InstallationSecurity, ProtectedOwnerState, SecurityMode
+from src.backend.domain.runtime_trust_inventory import RuntimeTrustInventory
+from src.backend.services.contracts.registry_repository import RegistryRepository
+from src.backend.services.contracts.runtime_trust_store import RuntimeTrustStore
 from src.backend.services.contracts.owner_audit_repository import OwnerAuditStore
 from src.backend.services.contracts.owner_operator import OperatorControlReader, OperatorJournal
 from src.backend.services.contracts.owner_security_repository import OwnerSecurityStore
@@ -90,6 +93,24 @@ class OwnerOperator:
             raise OwnerHeldOperationError()
         self._require_pending_guard(binding, guard)
         return active, now
+
+    def trust_inventory(self, uid: UUID, proof: bytes, *, trust: RuntimeTrustStore,
+                        registry: RegistryRepository) -> RuntimeTrustInventory:
+        """Capture trust after the non-restore pending guard, never from an older restored epoch."""
+        self.prepare(uid,proof,mode=SecurityMode.RECOVERY_PENDING)
+        snapshot = self._control.read_protected()
+        with self._transactions.transaction():
+            op,_ = self.current(snapshot,uid,proof)
+            guard = self._security.read()
+            if guard is None or guard.authority_epoch != op.binding.prior_epoch:
+                raise OwnerRecoveryRequiredError()
+            registry.serialize()
+            current,now = self.current(snapshot,uid,proof)
+            if current!=op:
+                raise OwnerHeldOperationError()
+            b = op.binding
+            return RuntimeTrustInventory(b.installation_uid,b.owner_uid,b.database,b.prior_epoch,uid,None,uid,
+                                         now,trust.entries(),())
 
     def abandon_expired(self, uid: UUID, proof: bytes) -> OperatorBinding:
         """Retire only an expired uncommitted operation; never reopen ordinary access."""

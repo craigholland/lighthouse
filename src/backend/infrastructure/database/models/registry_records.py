@@ -68,7 +68,7 @@ class AssociationRecord(Base):
         CheckConstraint(
             "(ended_at IS NULL AND close_reason IS NULL) OR "
             "(ended_at IS NOT NULL AND ended_at >= started_at AND close_reason IS NOT NULL "
-            "AND close_reason IN ('explicit','reassigned','runtime_retired','machine_retired'))",
+            "AND close_reason IN ('explicit','reassigned','runtime_retired','machine_retired','recovery'))",
             name="valid_interval",
         ),
         Index("uq_registry_one_open_machine_per_runtime", "runtime_uid", unique=True,

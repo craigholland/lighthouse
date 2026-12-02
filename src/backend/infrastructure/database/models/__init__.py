@@ -28,6 +28,7 @@ from src.backend.infrastructure.database.models.runtime_authority_records import
     RuntimeAuthenticationChallengeRecord,
     RuntimeSessionRecord,
     RuntimeCredentialRetirementRecord,
+    RuntimeRecoveryRecord,
 )
 
-__all__ = ["RuntimeAuthenticationKeyRecord", "MachineCertificateRecord", "RuntimeKeyTransitionRecord", "EnrollmentAuthorizationRecord", "RuntimeAuthenticationOperationRecord", "RuntimeAuthenticationChallengeRecord", "RuntimeSessionRecord", "RuntimeCredentialRetirementRecord", "AgentRecord", "AssociationRecord", "MachineRecord", "RuntimeRecord", "OwnerOperatorRecord", "OwnerGrantRecord", "OwnerAuthenticatorRecord", "OwnerLoginChallengeRecord", "OwnerSessionRecord", "InstallationSecurityRecord", "OwnerAuditRecord", "OwnerRecord", "AuthorizationBindingRecord", "ProjectRecord", "RepoAccountRecord"]
+__all__ = ["RuntimeRecoveryRecord", "RuntimeAuthenticationKeyRecord", "MachineCertificateRecord", "RuntimeKeyTransitionRecord", "EnrollmentAuthorizationRecord", "RuntimeAuthenticationOperationRecord", "RuntimeAuthenticationChallengeRecord", "RuntimeSessionRecord", "RuntimeCredentialRetirementRecord", "AgentRecord", "AssociationRecord", "MachineRecord", "RuntimeRecord", "OwnerOperatorRecord", "OwnerGrantRecord", "OwnerAuthenticatorRecord", "OwnerLoginChallengeRecord", "OwnerSessionRecord", "InstallationSecurityRecord", "OwnerAuditRecord", "OwnerRecord", "AuthorizationBindingRecord", "ProjectRecord", "RepoAccountRecord"]

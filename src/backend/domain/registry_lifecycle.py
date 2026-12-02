@@ -35,3 +35,4 @@ class AssociationCloseReason(StrEnum):
     REASSIGNED = "reassigned"
     RUNTIME_RETIRED = "runtime_retired"
     MACHINE_RETIRED = "machine_retired"
+    RECOVERY = "recovery"

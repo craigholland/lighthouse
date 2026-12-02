@@ -72,6 +72,10 @@ the same adapter, with test-owned fakes and actual disposable TLS vault tests.
   preserves a rotation interval or closes and replaces it during migration; it
   revokes prior authority and never creates a Session. The transition receipt
   remains readable to reconcile an uncertain activation.
+  [Protected recovery](../../docs/development/agent-registry-pass3-design.md#9-restoration-and-current-revocation-information)
+  uses a bounded public inventory, independent of database/credential backups.
+  Reconciliation retires prior Runtime authority, retains deny fingerprints and
+  records the exact inventory digest without fabricating missing history.
 - `ProjectService(repository, transactions)`: create with model or full keyword
   fields through one canonical path; get/list; immutable descriptive update; delete.
 - `RepoAccountService(repository, transactions)`: create/get/list owner metadata.

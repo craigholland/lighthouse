@@ -17,6 +17,7 @@ _TABLES = (
     "runtime_authentication_challenges",
     "runtime_sessions",
     "runtime_credential_retirements",
+    "runtime_recovery_receipts",
 )
 
 
@@ -460,9 +461,42 @@ def upgrade() -> None:
         "runtime_sessions", ["result_session_uid", "uid"], ["uid", "operation_uid"],
         source_schema="public", referent_schema="public",
     )
+    _create_recovery_receipts()
+    _registry_close_profile(expanded=True)
     _upgrade_audit()
     _install_one_way_guards()
     _grant_runtime()
+
+
+def _create_recovery_receipts() -> None:
+    """Bind public trust retirement to the exact committed protected Owner action."""
+    op.create_table("runtime_recovery_receipts",
+        sa.Column("uid",sa.Uuid(),primary_key=True),
+        sa.Column("installation_uid",sa.Uuid(),nullable=False),
+        sa.Column("source_operation_uid",sa.Uuid(),nullable=False),
+        sa.Column("inventory_digest",sa.Text(),nullable=False),
+        sa.Column("authority_epoch",sa.BigInteger(),nullable=False,unique=True),
+        sa.Column("recovered_at",sa.DateTime(timezone=True),nullable=False),
+        sa.Column("missing_records",sa.Integer(),nullable=False),
+        sa.ForeignKeyConstraint(["uid"],["public.owner_operator_operations.uid"],
+                                name="fk_runtime_recovery_operator"),
+        sa.CheckConstraint("inventory_digest ~ '^[0-9a-f]{64}$' AND authority_epoch > 1 AND missing_records >= 0",
+                           name=op.f("ck_runtime_recovery_receipts_profile")),
+        schema="public",
+    )
+
+
+def _registry_close_profile(*, expanded: bool) -> None:
+    """Distinguish conservative recovery closure from ordinary association changes."""
+    table = "runtime_machine_associations"
+    name = op.f("ck_runtime_machine_associations_valid_interval")
+    reasons = "'explicit','reassigned','runtime_retired','machine_retired'"
+    if expanded:
+        reasons += ",'recovery'"
+    op.drop_constraint(name,table,schema="public",type_="check")
+    op.create_check_constraint(name,table,
+        "(ended_at IS NULL AND close_reason IS NULL) OR (ended_at IS NOT NULL AND ended_at >= started_at "
+        f"AND close_reason IS NOT NULL AND close_reason IN ({reasons}))",schema="public")
 
 
 def _install_one_way_guards() -> None:
@@ -530,7 +564,7 @@ def _install_one_way_guards() -> None:
         END $history$;
     """)
     for name in (*_TABLES, "agent_runtimes"):
-        if name != "runtime_credential_retirements":
+        if name not in ("runtime_credential_retirements","runtime_recovery_receipts"):
             op.execute(f"CREATE TRIGGER runtime_history_once BEFORE UPDATE ON public.{name} "
                        "FOR EACH ROW EXECUTE FUNCTION public.runtime_authority_history_once()")
 
@@ -586,7 +620,8 @@ def _grant_runtime() -> None:
             GRANT SELECT, INSERT ON public.runtime_sessions TO lighthouse_runtime;
             GRANT UPDATE (terminated_at, termination_reason)
                 ON public.runtime_sessions TO lighthouse_runtime;
-            GRANT SELECT, INSERT ON public.runtime_credential_retirements TO lighthouse_runtime;
+            GRANT SELECT, INSERT ON public.runtime_credential_retirements, public.runtime_recovery_receipts
+                TO lighthouse_runtime;
         END IF;
     END $grant_runtime$""")
 
@@ -609,6 +644,7 @@ def downgrade() -> None:
             RAISE EXCEPTION 'Runtime audit history must be preserved';
         END IF;
     END $history$""")
+    _registry_close_profile(expanded=False)
     _audit_attribution(expanded=False)
     for name in ("runtime_uid", "machine_uid", "authentication_key_uid",
                  "machine_certificate_uid", "association_uid", "runtime_session_uid"):

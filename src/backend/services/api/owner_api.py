@@ -19,6 +19,7 @@ from src.backend.domain.errors.persistence import PersistenceError
 from src.backend.domain.owner_audit import AuditEventKind, AuditTarget
 from src.backend.domain.owner_grant import OwnerOperation
 from src.backend.domain.owner_operator import OperatorReceipt
+from src.backend.services.models.runtime_trust_inventory import inventory_bytes
 from src.backend.domain.owner_security import ReadyOwnerControl, SecurityMode
 from src.backend.infrastructure.adapters.owner_control import ProtectedOwnerControlFile
 from src.backend.infrastructure.adapters.owner_webauthn import OwnerWebAuthn
@@ -39,6 +40,7 @@ _OPERATOR = {
     "/api/owner/operator/finish": ("finish", {"operation_uid", "credential", "recovery_code_uid"}),
     "/api/owner/operator/restore-prepare": ("restore_prepare", {"operation_uid"}),
     "/api/owner/operator/restore-status": ("restore_status", {"operation_uid"}),
+    "/api/owner/operator/runtime-trust-inventory": ("runtime_trust", {"operation_uid","source"}),
     "/api/owner/operator/abandon": ("abandon", {"operation_uid"}),
     "/api/owner/operator/receipt": ("receipt", {"operation_uid"}),
 }
@@ -212,6 +214,20 @@ class OwnerApi:
                 raise OwnerAuthorizationError()
             credential = json.dumps(arguments["credential"], separators=(",", ":")).encode()
         with self._database.open() as scope:
+            if action == "runtime_trust":
+                if arguments["source"] == "restore":
+                    inventory = OwnerRestoreFence(
+                        self._control,self._restore_intent,scope.owner_security,scope.owner_sessions,
+                        scope.owner_audit,scope.transactions,
+                    ).trust_inventory(uid,proof,trust=scope.runtime_trust,registry=scope.registry)
+                elif arguments["source"] == "recovery":
+                    inventory = OwnerOperator(
+                        self._control,scope.owner_security,scope.owner_operator,scope.owner_sessions,
+                        scope.owner_audit,scope.transactions,
+                    ).trust_inventory(uid,proof,trust=scope.runtime_trust,registry=scope.registry)
+                else:
+                    raise OwnerAuthorizationError()
+                return json.loads(inventory_bytes(inventory))
             if action in {"restore_prepare", "restore_status"}:
                 fence = OwnerRestoreFence(
                     self._control, self._restore_intent, scope.owner_security,

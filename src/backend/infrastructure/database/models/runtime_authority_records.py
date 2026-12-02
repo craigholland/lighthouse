@@ -3,7 +3,7 @@
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import BigInteger, Boolean, CheckConstraint, DateTime, ForeignKeyConstraint, Index, LargeBinary, Text, UniqueConstraint, text
+from sqlalchemy import BigInteger, Boolean, CheckConstraint, DateTime, ForeignKeyConstraint, Index, Integer, LargeBinary, Text, UniqueConstraint, text
 from sqlalchemy.dialects.postgresql import UUID as PostgreSQLUUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -472,3 +472,21 @@ class RuntimeCredentialRetirementRecord(Base):
     source_epoch: Mapped[int] = mapped_column(BigInteger)
     retired_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     reason: Mapped[str] = mapped_column(Text)
+
+class RuntimeRecoveryRecord(Base):
+    """Retain only the audit digest and measurement of one completed recovery."""
+
+    __tablename__ = "runtime_recovery_receipts"
+    __table_args__ = (
+        ForeignKeyConstraint(["uid"],["owner_operator_operations.uid"],name="fk_runtime_recovery_operator"),
+        CheckConstraint("inventory_digest ~ '^[0-9a-f]{64}$' AND authority_epoch > 1 AND missing_records >= 0",
+                        name="profile"),
+    )
+
+    uid: Mapped[UUID] = mapped_column(PostgreSQLUUID(as_uuid=True),primary_key=True)
+    installation_uid: Mapped[UUID] = mapped_column(PostgreSQLUUID(as_uuid=True))
+    source_operation_uid: Mapped[UUID] = mapped_column(PostgreSQLUUID(as_uuid=True))
+    inventory_digest: Mapped[str] = mapped_column(Text)
+    authority_epoch: Mapped[int] = mapped_column(BigInteger,unique=True)
+    recovered_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    missing_records: Mapped[int] = mapped_column(Integer)

@@ -11,6 +11,9 @@ from src.backend.domain.owner_audit import (
     AuditActor, AuditEntry, AuditEventKind, AuditOutcome, AuditReason, AuditTarget,
 )
 from src.backend.domain.owner_security import InstallationSecurity, ProtectedOwnerState, SecurityMode
+from src.backend.domain.runtime_trust_inventory import RuntimeTrustInventory
+from src.backend.services.contracts.registry_repository import RegistryRepository
+from src.backend.services.contracts.runtime_trust_store import RuntimeTrustStore
 from src.backend.services.contracts.owner_audit_repository import OwnerAuditStore
 from src.backend.services.contracts.owner_operator import OperatorControlReader
 from src.backend.services.contracts.owner_security_repository import OwnerSecurityStore
@@ -64,6 +67,25 @@ class OwnerRestoreFence:
             ):
                 raise OwnerHeldOperationError()
             return guard
+
+    def trust_inventory(self, uid: UUID, proof: bytes, *, trust: RuntimeTrustStore,
+                        registry: RegistryRepository) -> RuntimeTrustInventory:
+        """Capture only the exact fenced database after the committed restore latch."""
+        current,intent = self._authorize(uid,proof)
+        if current.mode is not SecurityMode.RECOVERY_REQUIRED:
+            raise OwnerHeldOperationError()
+        with self._transactions.transaction():
+            guard = self._matched_guard(current,lock=True)
+            if guard.mode is not SecurityMode.RECOVERY_REQUIRED or not self._audit.has_restore_latch(
+                uid,guard.installation_uid,
+            ):
+                raise OwnerHeldOperationError()
+            registry.serialize()
+            now = self._clock.now()
+            require_operator_binding(intent,uid,proof,mode=SecurityMode.RECOVERY_PENDING,
+                                     database=guard.database,now=now)
+            return RuntimeTrustInventory(guard.installation_uid,guard.owner_uid,guard.database,
+                                         guard.authority_epoch,uid,uid,None,now,trust.entries(),())
 
     def _authorize(self, uid: UUID, proof: bytes) -> tuple[ProtectedOwnerState, ProtectedOwnerState]:
         """Read both bounded records before taking any database transaction."""
