@@ -72,7 +72,7 @@ class OwnerRestoreFence:
                         registry: RegistryRepository) -> RuntimeTrustInventory:
         """Capture only the exact fenced database after the committed restore latch."""
         current,intent = self._authorize(uid,proof)
-        if current.mode is not SecurityMode.RECOVERY_REQUIRED:
+        if current.mode is not SecurityMode.RECOVERY_REQUIRED or current.restore_intent_uid != uid:
             raise OwnerHeldOperationError()
         with self._transactions.transaction():
             guard = self._matched_guard(current,lock=True)
@@ -95,6 +95,7 @@ class OwnerRestoreFence:
         if (
             current.mode not in {SecurityMode.READY, SecurityMode.RECOVERY_REQUIRED}
             or intent.mode is not SecurityMode.RECOVERY_PENDING or intent.pending_operation_uid != uid
+            or current.restore_intent_uid not in (None,uid) or intent.restore_intent_uid is not None
             or cap is None or len(proof) != 32 or not compare_digest(sha256(proof).digest(), cap.verifier)
             or intent.database != current.database or intent.owner_uid != current.owner_uid
             or intent.installation_uid != current.installation_uid or intent.authority_epoch != current.authority_epoch

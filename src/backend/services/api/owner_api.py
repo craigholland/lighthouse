@@ -19,6 +19,8 @@ from src.backend.domain.errors.persistence import PersistenceError
 from src.backend.domain.owner_audit import AuditEventKind, AuditTarget
 from src.backend.domain.owner_grant import OwnerOperation
 from src.backend.domain.owner_operator import OperatorReceipt
+from src.backend.infrastructure.adapters.runtime_trust_inventory import ProtectedRuntimeTrustFile
+from src.backend.services.runtime_trust_recovery import RuntimeTrustRecovery
 from src.backend.services.models.runtime_trust_inventory import inventory_bytes
 from src.backend.domain.owner_security import ReadyOwnerControl, SecurityMode
 from src.backend.infrastructure.adapters.owner_control import ProtectedOwnerControlFile
@@ -142,7 +144,8 @@ def _operator_receipt(receipt: OperatorReceipt) -> dict:
             "mode": binding.mode.value, "prior_epoch": binding.prior_epoch, "next_epoch": binding.next_epoch,
             "database": {"system_identifier": str(binding.database.system_identifier),
                          "database_oid": binding.database.database_oid},
-            "recovery_code_uid": str(receipt.recovery_code_uid), "committed_at": receipt.committed_at.isoformat()}
+            "recovery_code_uid": str(receipt.recovery_code_uid), "committed_at": receipt.committed_at.isoformat(),
+            **({"runtime_inventory_digest":receipt.runtime_inventory_digest} if receipt.runtime_inventory_digest else {})}
 
 
 def _operation(data: dict) -> OwnerOperation:
@@ -198,6 +201,8 @@ class OwnerApi:
         self._database = database
         self._control = ProtectedOwnerControlFile(control_path)
         self._restore_intent = ProtectedOwnerControlFile(control_path.with_name("restore-intent.json"))
+        self._runtime_restore = ProtectedRuntimeTrustFile(control_path.with_name("runtime-trust-restore.json"))
+        self._runtime_recovery = ProtectedRuntimeTrustFile(control_path.with_name("runtime-trust-recovery.json"))
         self._verifier = OwnerWebAuthn()
 
     def invoke_operator(self, action: str, proof: bytes, arguments: dict) -> dict:
@@ -252,6 +257,8 @@ class OwnerApi:
             service = OwnerEnrollment(
                 self._control, scope.owner_security, scope.owner_operator, scope.owner_sessions,
                 scope.owner_audit, scope.transactions, scope.owner_ceremonies, self._verifier,
+                runtime_recovery=RuntimeTrustRecovery(scope.runtime_trust,scope.registry,
+                                                       self._runtime_recovery,self._runtime_restore),
             )
             if action == "begin":
                 return {"options": json.loads(service.begin(uid, proof, mode=mode))}

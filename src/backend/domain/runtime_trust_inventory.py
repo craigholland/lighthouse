@@ -22,6 +22,8 @@ class TrustKind(StrEnum):
     ASSOCIATION = "association"
     RETIRED_KEY = "retired_key"
     RETIRED_CERTIFICATE = "retired_certificate"
+    RETIRED_MACHINE_KEY = "retired_machine_key"
+    RETIRED_ISSUER_SERIAL = "retired_issuer_serial"
 
 
 @dataclass(frozen=True, slots=True)
@@ -35,6 +37,8 @@ class TrustEntry:
     epoch: int | None = None
     runtime_uid: UUID | None = None
     machine_uid: UUID | None = None
+    leaf_key_fingerprint: str | None = None
+    issuer_serial_digest: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

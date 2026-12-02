@@ -8,6 +8,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from src.backend.domain.errors.owner_security import OwnerRecoveryRequiredError
+from src.backend.domain.machine_certificate import issuer_serial_digest
 from src.backend.domain.runtime_trust_inventory import (
     INVENTORY_MAX_ENTRIES, RuntimeRecoveryReceipt, RuntimeTrustInventory, TrustEntry, TrustKind,
 )
@@ -44,7 +45,8 @@ class SqlRuntimeTrustStore:
                 .order_by(Key.uid)),
             (TrustKind.MACHINE_CERTIFICATE,
                 select(Certificate.uid,Certificate.state,Certificate.fingerprint,Certificate.authority_epoch,
-                       Certificate.machine_uid).order_by(Certificate.uid)),
+                       Certificate.machine_uid,Certificate.public_key_fingerprint,Certificate.issuer_fingerprint,
+                       Certificate.serial).order_by(Certificate.uid)),
             (None, select(Tombstone.uid,Tombstone.kind,Tombstone.fingerprint,Tombstone.source_epoch)
                 .order_by(Tombstone.uid)),
         )
@@ -65,9 +67,12 @@ class SqlRuntimeTrustStore:
         if kind is TrustKind.RUNTIME_KEY:
             return TrustEntry(kind,row[0],row[1],row[2],row[3],runtime_uid=row[4])
         if kind is TrustKind.MACHINE_CERTIFICATE:
-            return TrustEntry(kind,row[0],row[1],row[2],row[3],machine_uid=row[4])
+            return TrustEntry(kind,row[0],row[1],row[2],row[3],machine_uid=row[4],
+                leaf_key_fingerprint=row[5],issuer_serial_digest=issuer_serial_digest(row[6],row[7]))
         if kind is None:
-            kind = TrustKind.RETIRED_KEY if row[1]=="runtime_key" else TrustKind.RETIRED_CERTIFICATE
+            kind = {"runtime_key":TrustKind.RETIRED_KEY,"machine_certificate":TrustKind.RETIRED_CERTIFICATE,
+                    "machine_public_key":TrustKind.RETIRED_MACHINE_KEY,
+                    "machine_issuer_serial":TrustKind.RETIRED_ISSUER_SERIAL}[row[1]]
             return TrustEntry(kind,row[0],"revoked",row[2],row[3])
         return TrustEntry(kind,row[0],row[1])
 
@@ -75,13 +80,19 @@ class SqlRuntimeTrustStore:
     def _retirements(inventory: RuntimeTrustInventory, resident: tuple[TrustEntry,...]) -> dict[tuple[str,str],int]:
         """Collect every earlier public credential, including allowlisted leaves and cumulative tombstones."""
         values = {("machine_certificate",fp):inventory.source_epoch for fp in inventory.allowlist}
-        key_kinds = (TrustKind.RUNTIME_KEY,TrustKind.RETIRED_KEY)
-        cert_kinds = (TrustKind.MACHINE_CERTIFICATE,TrustKind.RETIRED_CERTIFICATE)
+        kinds = {
+            TrustKind.RUNTIME_KEY:"runtime_key",TrustKind.RETIRED_KEY:"runtime_key",
+            TrustKind.MACHINE_CERTIFICATE:"machine_certificate",TrustKind.RETIRED_CERTIFICATE:"machine_certificate",
+            TrustKind.RETIRED_MACHINE_KEY:"machine_public_key",TrustKind.RETIRED_ISSUER_SERIAL:"machine_issuer_serial",
+        }
         for row in (*resident,*inventory.entries):
-            if row.kind in key_kinds+cert_kinds:
-                kind = "runtime_key" if row.kind in key_kinds else "machine_certificate"
-                identity = (kind,row.fingerprint)
-                values[identity] = min(values.get(identity,row.epoch),row.epoch)
+            if row.kind in kinds:
+                identities = [(kinds[row.kind],row.fingerprint)]
+                if row.kind is TrustKind.MACHINE_CERTIFICATE:
+                    identities += [("machine_public_key",row.leaf_key_fingerprint),
+                                   ("machine_issuer_serial",row.issuer_serial_digest)]
+                for identity in identities:
+                    values[identity] = min(values.get(identity,row.epoch),row.epoch)
         if len(values)>INVENTORY_MAX_ENTRIES:
             raise OwnerRecoveryRequiredError()
         return values
@@ -121,8 +132,9 @@ class SqlRuntimeTrustStore:
         for row in inventory.entries:
             existing = prior.get((row.kind,row.uid))
             if existing is not None and (
-                row.fingerprint,row.epoch,row.runtime_uid,row.machine_uid
-            ) != (existing.fingerprint,existing.epoch,existing.runtime_uid,existing.machine_uid):
+                row.fingerprint,row.epoch,row.runtime_uid,row.machine_uid,row.leaf_key_fingerprint,row.issuer_serial_digest
+            ) != (existing.fingerprint,existing.epoch,existing.runtime_uid,existing.machine_uid,
+                  existing.leaf_key_fingerprint,existing.issuer_serial_digest):
                 raise OwnerRecoveryRequiredError()
 
     def _retire(self, now: datetime) -> None:

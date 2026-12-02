@@ -40,6 +40,10 @@ class RuntimeEnrollmentStore(Protocol):
         """Activate exactly the still-registered leaf; never revive a prior leaf."""
         ...
 
+    def certificate_generation_cutoff(self, epoch: int) -> datetime | None:
+        """Find the earliest valid issuance time after exceptional Owner recovery."""
+        ...
+
     def fingerprint_retired(self, kind: str, fingerprint: str) -> bool:
         """Consult permanent retired trust evidence, including missing backup rows."""
         ...

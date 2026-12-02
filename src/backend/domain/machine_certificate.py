@@ -3,7 +3,13 @@
 from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
+from hashlib import sha256
 from uuid import UUID
+
+
+def issuer_serial_digest(issuer: str, serial: str) -> str:
+    """Bind the canonical public issuer ID and serial without exposing the certificate."""
+    return sha256(f"{issuer}:{serial}".encode("ascii")).hexdigest()
 
 
 class MachineCertificateState(StrEnum):

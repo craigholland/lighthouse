@@ -7,6 +7,7 @@ use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
+use super::operator_inventory::TrustInventory;
 use super::{
     operator_client::{DatabaseStamp, Mode, OperatorClient, Scope},
     operator_host::{ControlDirectory, PrivateConsole},
@@ -65,6 +66,8 @@ struct Control {
     pending_operation_uid: Option<Uuid>,
     pending_authority_epoch: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    restore_intent_uid: Option<Uuid>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     capability: Option<Capability>,
 }
 
@@ -103,6 +106,9 @@ impl Control {
             || state.pending_operation_uid.is_some()
             || state.pending_authority_epoch.is_some()
             || state.capability.is_some()
+            || state
+                .restore_intent_uid
+                .is_some_and(|uid| uid.is_nil() || state.mode == RecordMode::Ready)
         {
             return Err(WorkflowError::Held);
         }
@@ -158,6 +164,7 @@ impl Control {
         self.recovery_code_verifier = Some(digest_hex(paper));
         self.pending_operation_uid = None;
         self.pending_authority_epoch = None;
+        self.restore_intent_uid = None;
         self.capability = None;
     }
 }
@@ -252,7 +259,19 @@ fn prepare_restore(console: &PrivateConsole) -> Result<(), WorkflowError> {
     let paper = verify_current_paper(console, &current)?;
     let cached = host.read_restore_intent()?;
     if current.mode == RecordMode::RecoveryRequired && cached.is_none() {
-        console.say("The durable external restore latch is already set. Verify all writers stopped before replacing state.\r\n")?;
+        let bytes = host.read_inventory(true)?.ok_or(WorkflowError::Held)?;
+        let capture = TrustInventory::decode(&bytes).map_err(|_| WorkflowError::Held)?;
+        if !capture.latched_capture(
+            current.installation_uid,
+            current.owner_uid,
+            current.authority_epoch,
+            current.database.system_identifier,
+            current.database.database_oid,
+            current.restore_intent_uid,
+        ) {
+            return Err(WorkflowError::Held);
+        }
+        console.say("The durable restore latch and current Runtime trust inventory are confirmed. Verify all writers stopped before replacing state.\r\n")?;
         return Ok(());
     }
     let confirm = console.read(
@@ -281,7 +300,7 @@ fn prepare_restore(console: &PrivateConsole) -> Result<(), WorkflowError> {
         }
     };
     let scope = intent.scope(Mode::RecoveryPending)?;
-    let client = OperatorClient::new(&ca, scope, proof).map_err(|_| WorkflowError::Held)?;
+    let client = OperatorClient::new(&ca, scope.clone(), proof).map_err(|_| WorkflowError::Held)?;
     let intent_bytes = match cached {
         Some(bytes) => {
             // An interrupted invocation may only observe the committed exact outcome.
@@ -302,9 +321,32 @@ fn prepare_restore(console: &PrivateConsole) -> Result<(), WorkflowError> {
         }
     };
     current.mode = RecordMode::RecoveryRequired;
+    current.restore_intent_uid = Some(scope.operation_uid);
     current.save(&host, true)?;
+    let existing = host
+        .read_inventory(true)?
+        .map(|raw| TrustInventory::decode(&raw).map_err(|_| WorkflowError::Held))
+        .transpose()?;
+    if !existing
+        .as_ref()
+        .is_some_and(|capture| capture.restore_capture_matches(&scope, true))
+    {
+        if existing
+            .as_ref()
+            .is_some_and(|capture| !capture.stale_for(&scope))
+        {
+            return Err(WorkflowError::Held);
+        }
+        let mut capture = client
+            .trust_inventory(true)
+            .map_err(|_| WorkflowError::Held)?;
+        capture
+            .observe_allowlist()
+            .map_err(|_| WorkflowError::Held)?;
+        host.write_inventory(true, &capture.encode().map_err(|_| WorkflowError::Held)?)?;
+    }
     host.clear_restore_intent(&intent_bytes)?;
-    console.say("Database guard and durable external latch confirmed. No restore was performed. Stop and verify all writers before using the separate-volume restore runbook.\r\n")?;
+    console.say("Database guard, durable external latch, and current Runtime trust inventory confirmed. No restore was performed. Stop and verify all writers before using the separate-volume restore runbook.\r\n")?;
     Ok(())
 }
 
@@ -312,6 +354,10 @@ fn matching_restore_intent(current: &Control, candidate: &Control, proof: &[u8; 
     candidate.version == 1
         && candidate.initialized
         && candidate.mode == RecordMode::RecoveryPending
+        && candidate.restore_intent_uid.is_none()
+        && current
+            .restore_intent_uid
+            .is_none_or(|uid| candidate.pending_operation_uid == Some(uid))
         && candidate.installation_uid == current.installation_uid
         && candidate.owner_uid == current.owner_uid
         && candidate.authority_epoch == current.authority_epoch
@@ -429,8 +475,9 @@ fn confirm_enrollment(console: &PrivateConsole) -> Result<(), WorkflowError> {
         let client = OperatorClient::new(&host.ca()?, intent.scope.clone(), proof)
             .map_err(|_| WorkflowError::Held)?;
         // This command never issues an authenticator prompt or repeats a write.
+        let digest = inventory_digest(&host, &intent.scope, state.restore_intent_uid)?;
         client
-            .receipt(intent.recovery_code_uid)
+            .receipt(intent.recovery_code_uid, digest.as_deref())
             .map_err(|_| WorkflowError::Held)?;
         state.ready(intent.scope.next_epoch, intent.recovery_code_uid, &paper);
         state.save(&host, true)?;
@@ -537,6 +584,7 @@ fn enroll(console: &PrivateConsole, mode: Mode) -> Result<(), WorkflowError> {
             mode: RecordMode::BootstrapPending,
             pending_operation_uid: None,
             pending_authority_epoch: None,
+            restore_intent_uid: None,
             capability: None,
         },
     };
@@ -572,7 +620,17 @@ fn enroll(console: &PrivateConsole, mode: Mode) -> Result<(), WorkflowError> {
     // No enrollment request can run unless both protected records were persisted.
     host.write_enrollment_intent(&staged)?;
     state.save(&host, current.is_some())?;
-    enroll_candidate(console, &client, scope.owner_uid, recovery)?;
+    if mode == Mode::RecoveryPending {
+        capture_for_recovery(&host, &client, &scope, state.restore_intent_uid)?;
+    }
+    let digest = inventory_digest(&host, &scope, state.restore_intent_uid)?;
+    enroll_candidate(
+        console,
+        &client,
+        scope.owner_uid,
+        recovery,
+        digest.as_deref(),
+    )?;
     state.ready(scope.next_epoch, recovery, &paper);
     state.save(&host, true)?;
     host.clear_enrollment_intent(&staged)?;
@@ -580,11 +638,61 @@ fn enroll(console: &PrivateConsole, mode: Mode) -> Result<(), WorkflowError> {
     Ok(())
 }
 
+fn capture_for_recovery(
+    host: &ControlDirectory,
+    client: &OperatorClient,
+    scope: &Scope,
+    restore_uid: Option<Uuid>,
+) -> Result<(), WorkflowError> {
+    let captured = host
+        .read_inventory(true)?
+        .map(|raw| TrustInventory::decode(&raw).map_err(|_| WorkflowError::Held))
+        .transpose()?;
+    let inventory = match (restore_uid, captured) {
+        (Some(expected), Some(capture)) => capture
+            .bind_restore(scope, expected)
+            .map_err(|_| WorkflowError::Held)?,
+        (Some(_), None) => return Err(WorkflowError::Held),
+        (None, Some(capture)) if !capture.stale_for(scope) => return Err(WorkflowError::Held),
+        (None, _) => {
+            let mut capture = client
+                .trust_inventory(false)
+                .map_err(|_| WorkflowError::Held)?;
+            capture
+                .observe_allowlist()
+                .map_err(|_| WorkflowError::Held)?;
+            capture
+        }
+    };
+    if !inventory.is_final_for(scope, restore_uid) {
+        return Err(WorkflowError::Held);
+    }
+    host.write_inventory(false, &inventory.encode().map_err(|_| WorkflowError::Held)?)?;
+    Ok(())
+}
+
+fn inventory_digest(
+    host: &ControlDirectory,
+    scope: &Scope,
+    restore_uid: Option<Uuid>,
+) -> Result<Option<String>, WorkflowError> {
+    if scope.mode == Mode::BootstrapPending {
+        return Ok(None);
+    }
+    let raw = host.read_inventory(false)?.ok_or(WorkflowError::Held)?;
+    let inventory = TrustInventory::decode(&raw).map_err(|_| WorkflowError::Held)?;
+    if !inventory.is_final_for(scope, restore_uid) {
+        return Err(WorkflowError::Held);
+    }
+    Ok(Some(digest_hex(&raw)))
+}
+
 fn enroll_candidate(
     console: &PrivateConsole,
     client: &OperatorClient,
     owner: Uuid,
     recovery: Uuid,
+    digest: Option<&str>,
 ) -> Result<(), WorkflowError> {
     let options = client.begin().map_err(|_| WorkflowError::Held)?;
     let registration = operator_webauthn::register(console.hwnd, owner, options)
@@ -593,9 +701,14 @@ fn enroll_candidate(
         .register(registration)
         .map_err(|_| WorkflowError::Held)?;
     let assertion = assert_with_hello(console.hwnd, assertion).map_err(|_| WorkflowError::Held)?;
-    if client.finish(assertion.credential, recovery).is_err() {
+    if client
+        .finish(assertion.credential, recovery, digest)
+        .is_err()
+    {
         // A read-only receipt can resolve a dropped acknowledgement; never replay Finish.
-        client.receipt(recovery).map_err(|_| WorkflowError::Held)?;
+        client
+            .receipt(recovery, digest)
+            .map_err(|_| WorkflowError::Held)?;
     }
     Ok(())
 }

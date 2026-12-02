@@ -83,9 +83,13 @@ def decode_protected_owner_state(data: bytes) -> ProtectedOwnerState:
         raise ValueError("Unsupported Owner control record.")
     mode = SecurityMode(value.get("mode"))
     pending = mode in _PENDING
-    if value.keys() != (_FIELDS | {"capability"} if pending else _FIELDS):
+    required = _FIELDS | {"capability"} if pending else _FIELDS
+    restored = "restore_intent_uid" in value
+    if value.keys() != (required | {"restore_intent_uid"} if restored else required):
         raise ValueError("Invalid Owner control fields.")
-    if mode is SecurityMode.UNINITIALIZED:
+    if mode is SecurityMode.UNINITIALIZED or restored and mode not in (
+        SecurityMode.RECOVERY_REQUIRED,SecurityMode.RECOVERY_PENDING,
+    ):
         raise ValueError("Uninitialized authority cannot be used.")
     epoch = _uint(value["authority_epoch"], 2**63 - 1)
     bootstrap = mode is SecurityMode.BOOTSTRAP_PENDING
@@ -119,6 +123,7 @@ def decode_protected_owner_state(data: bytes) -> ProtectedOwnerState:
         ),
         mode, recovery_uid, recovery_verifier, operation, pending_epoch,
         _capability(value["capability"]) if pending else None,
+        _uuid(value["restore_intent_uid"]) if restored else None,
     )
 
 

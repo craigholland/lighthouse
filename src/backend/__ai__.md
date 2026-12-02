@@ -75,7 +75,13 @@ the same adapter, with test-owned fakes and actual disposable TLS vault tests.
   [Protected recovery](../../docs/development/agent-registry-pass3-design.md#9-restoration-and-current-revocation-information)
   uses a bounded public inventory, independent of database/credential backups.
   Reconciliation retires prior Runtime authority, retains deny fingerprints and
-  records the exact inventory digest without fabricating missing history.
+  records the exact inventory digest without fabricating missing history. The
+  private Windows operator observes the approved public leaf directory identified
+  by its explicit Windows `LIGHTHOUSE_ALLOWED_CLIENTS_DIRECTORY` binding to the
+  same Caddy allowlist, without changing or reloading Caddy. Missing protected
+  capture holds recovery closed; the original digest is checked before ready.
+  New Machine leaves must follow the recorded cutoff and cannot reuse prior
+  public key or issuer/serial identities.
 - `ProjectService(repository, transactions)`: create with model or full keyword
   fields through one canonical path; get/list; immutable descriptive update; delete.
 - `RepoAccountService(repository, transactions)`: create/get/list owner metadata.

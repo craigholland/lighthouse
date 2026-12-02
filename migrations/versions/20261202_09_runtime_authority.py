@@ -445,7 +445,7 @@ def upgrade() -> None:
         sa.Column("reason", sa.Text(), nullable=False),
         sa.UniqueConstraint("kind", "fingerprint", name="uq_runtimecredentialretirement_1"),
         sa.CheckConstraint(
-            "kind IN ('runtime_key','machine_certificate') AND fingerprint ~ '^[0-9a-f]{64}$' AND source_epoch > 0 "
+            "kind IN ('runtime_key','machine_certificate','machine_public_key','machine_issuer_serial') AND fingerprint ~ '^[0-9a-f]{64}$' AND source_epoch > 0 "
             "AND reason IN ('owner_recovery','database_restore')",
             name=op.f("ck_runtime_credential_retirements_profile"),
         ),

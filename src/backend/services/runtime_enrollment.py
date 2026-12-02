@@ -11,7 +11,7 @@ from uuid import UUID, uuid4
 
 from src.backend.domain.errors.runtime_proof import RuntimeProofError
 from src.backend.domain.errors.runtime_session import RuntimeSessionConflictError
-from src.backend.domain.machine_certificate import MachineCertificate, MachineCertificateState, MachineLeaf
+from src.backend.domain.machine_certificate import MachineCertificate, MachineCertificateState, MachineLeaf, issuer_serial_digest
 from src.backend.domain.errors.registry import RegistryConflictError, RegistryNotFoundError
 from src.backend.domain.registry_lifecycle import AssociationCloseReason
 from src.backend.domain.runtime_key_transition import RuntimeKeyTransition, TransitionKind, TransitionState
@@ -111,8 +111,13 @@ class RuntimeEnrollment:
                     raise RuntimeSessionConflictError()
                 fence.require_final(context)
                 now = self._proofs.now()
+                cutoff = self._store.certificate_generation_cutoff(context.authority_epoch)
                 if (not leaf.not_before <= now < leaf.not_after
-                        or self._store.fingerprint_retired("machine_certificate",leaf.fingerprint)):
+                        or cutoff is not None and leaf.not_before < cutoff
+                        or self._store.fingerprint_retired("machine_certificate",leaf.fingerprint)
+                        or self._store.fingerprint_retired("machine_public_key",leaf.public_key_fingerprint)
+                        or self._store.fingerprint_retired("machine_issuer_serial",
+                            issuer_serial_digest(leaf.issuer_fingerprint,leaf.serial))):
                     raise RuntimeSessionConflictError()
                 cert = MachineCertificate(uuid4(),machine_uid,leaf,context.authority_epoch,
                                           MachineCertificateState.REGISTERED,now)

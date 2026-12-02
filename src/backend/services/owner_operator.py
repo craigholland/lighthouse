@@ -97,8 +97,12 @@ class OwnerOperator:
     def trust_inventory(self, uid: UUID, proof: bytes, *, trust: RuntimeTrustStore,
                         registry: RegistryRepository) -> RuntimeTrustInventory:
         """Capture trust after the non-restore pending guard, never from an older restored epoch."""
-        self.prepare(uid,proof,mode=SecurityMode.RECOVERY_PENDING)
         snapshot = self._control.read_protected()
+        if snapshot.restore_intent_uid is not None:
+            raise OwnerRecoveryRequiredError()
+        self.prepare(uid,proof,mode=SecurityMode.RECOVERY_PENDING)
+        if self._control.read_protected()!=snapshot:
+            raise OwnerHeldOperationError()
         with self._transactions.transaction():
             op,_ = self.current(snapshot,uid,proof)
             guard = self._security.read()

@@ -20,7 +20,7 @@ from src.backend.infrastructure.database.models.runtime_authority_records import
     EnrollmentAuthorizationRecord as Authorization, MachineCertificateRecord as Certificate,
     RuntimeAuthenticationChallengeRecord as Challenge, RuntimeAuthenticationKeyRecord as Key,
     RuntimeAuthenticationOperationRecord as Operation, RuntimeCredentialRetirementRecord as Retirement,
-    RuntimeKeyTransitionRecord as Transition, RuntimeSessionRecord as RuntimeSession,
+    RuntimeKeyTransitionRecord as Transition, RuntimeRecoveryRecord as Recovery, RuntimeSessionRecord as RuntimeSession,
 )
 from src.backend.infrastructure.database.repositories._operations import operation
 
@@ -85,6 +85,11 @@ class SqlRuntimeEnrollmentStore:
                 Certificate.uid == uid,Certificate.state == "registered",
                 Certificate.observed_at.is_not(None),
             ).values(state="active",activated_at=now).returning(Certificate.uid)) is not None
+
+    def certificate_generation_cutoff(self, epoch: int) -> datetime | None:
+        """Return the measured exceptional recovery cutoff for this generation."""
+        with operation(self._db):
+            return self._db.scalar(select(Recovery.recovered_at).where(Recovery.authority_epoch==epoch))
 
     def fingerprint_retired(self, kind: str, fingerprint: str) -> bool:
         """Deny cumulative public trust identities preserved outside the restored database."""

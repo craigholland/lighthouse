@@ -24,13 +24,16 @@ class TrustEntryView(ProtocolModel):
     epoch: Epoch | None = None
     runtime_uid: Uid | None = None
     machine_uid: Uid | None = None
+    leaf_key_fingerprint: Fingerprint | None = None
+    issuer_serial_digest: Fingerprint | None = None
 
     @model_validator(mode="after")
     def shape(self) -> Self:
         """Do not let a lifecycle row masquerade as an issued credential."""
         kind = self.kind
         issued = kind in (TrustKind.RUNTIME_KEY, TrustKind.MACHINE_CERTIFICATE)
-        tombstone = kind in (TrustKind.RETIRED_KEY, TrustKind.RETIRED_CERTIFICATE)
+        tombstone = kind in (TrustKind.RETIRED_KEY, TrustKind.RETIRED_CERTIFICATE,
+                             TrustKind.RETIRED_MACHINE_KEY, TrustKind.RETIRED_ISSUER_SERIAL)
         needs_runtime = kind in (TrustKind.RUNTIME_KEY, TrustKind.ASSOCIATION)
         needs_machine = kind in (TrustKind.MACHINE_CERTIFICATE, TrustKind.ASSOCIATION)
         statuses = {
@@ -42,18 +45,23 @@ class TrustEntryView(ProtocolModel):
             TrustKind.ASSOCIATION: ("open","closed"),
             TrustKind.RETIRED_KEY: ("revoked",),
             TrustKind.RETIRED_CERTIFICATE: ("revoked",),
+            TrustKind.RETIRED_MACHINE_KEY: ("revoked",),
+            TrustKind.RETIRED_ISSUER_SERIAL: ("revoked",),
         }
         if (self.state not in statuses[kind]
                 or (self.fingerprint is not None) != (issued or tombstone)
                 or (self.epoch is not None) != (issued or tombstone)
                 or (self.runtime_uid is not None) != needs_runtime
-                or (self.machine_uid is not None) != needs_machine):
+                or (self.machine_uid is not None) != needs_machine
+                or (self.leaf_key_fingerprint is not None) != (kind is TrustKind.MACHINE_CERTIFICATE)
+                or (self.issuer_serial_digest is not None) != (kind is TrustKind.MACHINE_CERTIFICATE)):
             raise ValueError("Invalid public trust inventory item")
         return self
 
     def native(self) -> TrustEntry:
         """Convert validated public metadata into a native snapshot row."""
-        return TrustEntry(self.kind,self.uid,self.state,self.fingerprint,self.epoch,self.runtime_uid,self.machine_uid)
+        return TrustEntry(self.kind,self.uid,self.state,self.fingerprint,self.epoch,self.runtime_uid,self.machine_uid,
+                          self.leaf_key_fingerprint,self.issuer_serial_digest)
 
 
 class RuntimeTrustInventoryView(ProtocolModel):
@@ -101,7 +109,9 @@ class RuntimeTrustInventoryView(ProtocolModel):
             source_epoch=value.source_epoch,operation_uid=value.operation_uid,restore_intent_uid=value.restore_intent_uid,
             recovery_operation_uid=value.recovery_operation_uid,captured_at=value.captured_at,
             entries=tuple(TrustEntryView(kind=e.kind,uid=e.uid,state=e.state,fingerprint=e.fingerprint,
-                epoch=e.epoch,runtime_uid=e.runtime_uid,machine_uid=e.machine_uid) for e in value.entries),
+                epoch=e.epoch,runtime_uid=e.runtime_uid,machine_uid=e.machine_uid,
+                leaf_key_fingerprint=e.leaf_key_fingerprint,issuer_serial_digest=e.issuer_serial_digest)
+                for e in value.entries),
             allowlist=value.allowlist)
 
 

@@ -59,7 +59,9 @@ class RuntimeTrustInventoryTests(unittest.TestCase):
             restore_path.write_bytes(inventory_bytes(captured))
             final = replace(captured,recovery_operation_uid=self.binding.operation_uid)
             final_path.write_bytes(inventory_bytes(final))
-            self.assertEqual(recovery.prepare(self.binding)[0],final)
-            final_path.write_bytes(inventory_bytes(replace(final,allowlist=("a"*64,))))
             with self.assertRaises(OwnerRecoveryRequiredError):
                 recovery.prepare(self.binding)
+            self.assertEqual(recovery.prepare(self.binding,uid)[0],final)
+            final_path.write_bytes(inventory_bytes(replace(final,allowlist=("a"*64,))))
+            with self.assertRaises(OwnerRecoveryRequiredError):
+                recovery.prepare(self.binding,uid)

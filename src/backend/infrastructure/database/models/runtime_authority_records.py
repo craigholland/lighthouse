@@ -459,7 +459,7 @@ class RuntimeCredentialRetirementRecord(Base):
     __table_args__ = (
         UniqueConstraint("kind", "fingerprint", name="uq_runtimecredentialretirement_1"),
         CheckConstraint(
-            "kind IN ('runtime_key','machine_certificate') AND fingerprint ~ '^[0-9a-f]{64}$' AND source_epoch > 0 "
+            "kind IN ('runtime_key','machine_certificate','machine_public_key','machine_issuer_serial') AND fingerprint ~ '^[0-9a-f]{64}$' AND source_epoch > 0 "
             "AND reason IN ('owner_recovery','database_restore')",
             name="profile",
         ),

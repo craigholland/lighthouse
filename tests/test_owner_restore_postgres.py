@@ -168,6 +168,11 @@ class OwnerRestorePostgresTests(PostgresTestCase):
                 with self.connection() as connection:
                     connection.execute(text("UPDATE owner_authenticators SET revoked_at = now()"))
                     connection.execute(text("UPDATE installation_security SET authority_epoch = 2"))
+                    connection.execute(text("""
+                        INSERT INTO runtime_credential_retirements
+                            (uid,kind,fingerprint,source_operation_uid,source_epoch,retired_at,reason)
+                        VALUES (:uid,'runtime_key',repeat('f',64),:op,1,now(),'owner_recovery')
+                        """),{"uid":uuid4(),"op":uuid4()})
                 ready = ready | {"authority_epoch": 2}
                 publish(control, ready)
                 proof = bytes(range(32))
@@ -175,9 +180,17 @@ class OwnerRestorePostgresTests(PostgresTestCase):
                 publish(folder / "restore-intent.json", intent)
                 self.assert_status(operation(original, "restore-prepare", intent, proof), 200)
                 self.assert_status(original.get(session_path, headers=stale_headers), 503)
-                latch = ready | {"mode": "recovery_required"}
+                latch = ready | {"mode":"recovery_required","restore_intent_uid":intent["pending_operation_uid"]}
                 publish(control, latch)
                 self.assert_status(operation(original, "restore-status", intent, proof), 200)
+                denied = operation(original,"runtime-trust-inventory",intent,bytes(32),source="restore")
+                self.assert_status(denied,401)
+                exported = operation(original,"runtime-trust-inventory",intent,proof,source="restore")
+                self.assert_status(exported,200)
+                captured = exported.json() | {"allowlist":["e"*64]}
+                self.assertEqual(captured["restore_intent_uid"],intent["pending_operation_uid"])
+                self.assertIsNone(captured["recovery_operation_uid"])
+                publish(folder/"runtime-trust-restore.json",captured)
             self.admin_client("pg_restore", target_name, "--dbname", target_name,
                               "--exit-on-error", "--single-transaction", archive)
             restored, cold_start = self.client(target_name, control)
@@ -221,10 +234,17 @@ class OwnerRestorePostgresTests(PostgresTestCase):
                 self.assert_status(result, 200)
                 current.challenge = base64.urlsafe_b64decode(result.json()["options"]["challenge"] + "=")
                 new_paper = str(uuid4())
+                candidate = json.loads(current.assertion())
+                self.assert_status(operation(restarted,"finish",recovery,proof,
+                    credential=candidate,recovery_code_uid=new_paper),503)
+                inventory = folder/"runtime-trust-recovery.json"
+                publish(inventory,captured | {"recovery_operation_uid":recovery["pending_operation_uid"]})
                 result = operation(restarted, "finish", recovery, proof,
-                                   credential=json.loads(current.assertion()), recovery_code_uid=new_paper)
+                                   credential=candidate, recovery_code_uid=new_paper)
                 self.assert_status(result, 200)
                 receipt = result.json()
+                self.assertEqual(receipt["runtime_inventory_digest"],sha256(inventory.read_bytes()).hexdigest())
+                self.assertEqual(operation(restarted,"receipt",recovery,proof).json(),receipt)
                 self.assertEqual((receipt["owner_uid"], receipt["installation_uid"], receipt["next_epoch"],
                                   receipt["database"]["database_oid"], receipt["database"]["system_identifier"],
                                   receipt["recovery_code_uid"]),
@@ -249,10 +269,15 @@ class OwnerRestorePostgresTests(PostgresTestCase):
                     self.assert_status(response, 200)
                 self.assertEqual(agent.json()["uid"], str(registry_agent))
                 self.assertEqual(machine.json()["uid"], str(registry_machine))
-                self.assertEqual(runtime.json()["status"], "pending_enrollment")
+                self.assertEqual(runtime.json()["status"],"suspended")
+                self.assertEqual(agent.json()["status"],"suspended")
+                self.assertEqual(machine.json()["status"],"suspended")
+                self.assertEqual(history.json()[0]["close_reason"],"recovery")
                 self.assertEqual(history.json()[0]["uid"], str(registry_history))
                 self.assertEqual(history.json()[0]["machine_uid"], str(registry_machine))
             with restored.open() as graph, graph.transactions.transaction(read_only=True):
                 self.assertIsNotNone(graph.owner_sessions.by_verifier(digest_owner_bearer(bearer)).revoked_at)
                 self.assertIsNone(graph.owner_ceremonies.credential(owner, old.id))
                 self.assertEqual(graph.owner_ceremonies.active_credentials(owner), (current.id,))
+                self.assertTrue(graph.runtime_enrollment.fingerprint_retired("runtime_key","f"*64))
+                self.assertTrue(graph.runtime_enrollment.fingerprint_retired("machine_certificate","e"*64))

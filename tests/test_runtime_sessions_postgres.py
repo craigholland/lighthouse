@@ -683,6 +683,8 @@ class RuntimeSessionPostgresTests(PostgresTestCase):
             self.assertEqual(result.missing_records,0)
             self.assertEqual(scope.runtime_trust.receipt(op),result)
             self.assertEqual(scope.runtime_trust.cutoff(2),now)
+            self.assertEqual(scope.runtime_enrollment.certificate_generation_cutoff(2),now)
+            self.assertTrue(scope.runtime_enrollment.fingerprint_retired("machine_public_key","c"*64))
         with self.connection() as db:
             self.assertEqual(db.scalar(text("SELECT status FROM agent_runtimes")),"suspended")
             self.assertEqual(db.scalar(text("SELECT fence_counter FROM agent_runtimes")),2)
@@ -690,7 +692,7 @@ class RuntimeSessionPostgresTests(PostgresTestCase):
             self.assertEqual(db.scalar(text("SELECT termination_reason FROM runtime_sessions")),"owner_epoch_recovery")
             self.assertEqual(db.scalar(text("SELECT state FROM runtime_authentication_keys")),"revoked")
             self.assertEqual(db.scalar(text("SELECT state FROM machine_certificates")),"revoked")
-            self.assertEqual(db.scalar(text("SELECT count(*) FROM runtime_credential_retirements")),2)
+            self.assertEqual(db.scalar(text("SELECT count(*) FROM runtime_credential_retirements")),4)
             self.assertEqual(db.scalar(text("SELECT count(*) FROM runtime_authentication_operations WHERE outcome='revoked'")),1)
             self.assertEqual(db.scalar(text("SELECT mode FROM installation_security")),"recovery_pending")
 
@@ -714,5 +716,5 @@ class RuntimeSessionPostgresTests(PostgresTestCase):
         with self.connection() as db:
             self.assertEqual(db.scalar(text("SELECT status FROM agents")),"retired")
             self.assertEqual(db.scalar(text("SELECT count(*) FROM runtime_authentication_keys")),1)
-            self.assertEqual(db.scalar(text("SELECT count(*) FROM runtime_credential_retirements")),4)
+            self.assertEqual(db.scalar(text("SELECT count(*) FROM runtime_credential_retirements")),6)
             self.assertEqual(db.scalar(text("SELECT source_operation_uid FROM runtime_recovery_receipts")),original)
