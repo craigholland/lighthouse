@@ -9,4 +9,6 @@ from src.backend.infrastructure.database.models.owner_security_record import Ins
 
 from src.backend.infrastructure.database.models.owner_session_record import OwnerSessionRecord
 
-__all__ = ["OwnerSessionRecord", "InstallationSecurityRecord", "OwnerAuditRecord", "OwnerRecord", "AuthorizationBindingRecord", "ProjectRecord", "RepoAccountRecord"]
+from src.backend.infrastructure.database.models.owner_ceremony_record import OwnerAuthenticatorRecord, OwnerLoginChallengeRecord
+
+__all__ = ["OwnerAuthenticatorRecord", "OwnerLoginChallengeRecord", "OwnerSessionRecord", "InstallationSecurityRecord", "OwnerAuditRecord", "OwnerRecord", "AuthorizationBindingRecord", "ProjectRecord", "RepoAccountRecord"]

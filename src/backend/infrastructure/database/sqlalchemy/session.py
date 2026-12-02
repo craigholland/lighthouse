@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from src.backend.domain.errors.persistence import PersistenceError
 from src.backend.infrastructure.database.repositories.authorization_binding_repository import AuthorizationBindingRepository
 from src.backend.infrastructure.database.repositories.owner_audit_repository import OwnerAuditRepository
+from src.backend.infrastructure.database.repositories.owner_ceremony_repository import OwnerCeremonyRepository
 from src.backend.infrastructure.database.repositories.owner_security_repository import OwnerSecurityRepository
 from src.backend.infrastructure.database.repositories.owner_session_repository import OwnerSessionRepository
 from src.backend.infrastructure.database.repositories.project_repository import ProjectRepository
@@ -32,6 +33,7 @@ class RepositoryScope:
     owner_security: OwnerSecurityRepository
     owner_audit: OwnerAuditRepository
     owner_sessions: OwnerSessionRepository
+    owner_ceremonies: OwnerCeremonyRepository
 
 
 class Database:
@@ -71,6 +73,7 @@ class Database:
                 transactions, ProjectRepository(session), RepoAccountRepository(session),
                 AuthorizationBindingRepository(session), OwnerSecurityRepository(session),
                 OwnerAuditRepository(session), OwnerSessionRepository(session),
+                OwnerCeremonyRepository(session),
             )
         finally:
             transactions.close()

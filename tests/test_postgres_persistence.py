@@ -90,6 +90,7 @@ class PostgresPersistenceTests(PostgresTestCase):
             entities = {
                 "repo_accounts", "repo_account_authorizations", "projects",
                 "owners", "installation_security", "audit_events", "owner_sessions",
+                "owner_authenticators", "owner_login_challenges",
             }
             self.assertEqual(set(inspector.get_table_names(schema="public")),
                              entities | {"alembic_version"})

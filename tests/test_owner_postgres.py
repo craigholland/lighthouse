@@ -1,6 +1,7 @@
 """Actual disposable PostgreSQL checks for the Owner storage boundary."""
 
 import base64
+import json
 import os
 import unittest
 from datetime import UTC, datetime, timedelta
@@ -21,6 +22,8 @@ from src.backend.domain.owner_security import ReadyOwnerControl, SecurityMode
 from src.backend.domain.owner_session import OwnerSession
 from src.backend.domain.repo_account import RepoAccount
 from src.backend.infrastructure.database.sqlalchemy.session import Database
+from src.backend.infrastructure.adapters.owner_webauthn import OwnerWebAuthn
+from src.backend.services.owner_login import OwnerLogin
 from src.backend.services.owner_session_authority import OwnerSessionAuthority, digest_owner_bearer
 from tests.postgres_fixtures import ROOT, PostgresTestCase
 
@@ -155,6 +158,72 @@ class OwnerPostgresTests(PostgresTestCase):
                     SELECT kind, actor_uid, session_uid, operation_uid FROM public.audit_events
                 """)).one()
                 self.assertEqual(tuple(logged), ("logout", guard.owner_uid, session.uid, operation))
+
+    def test_actual_signature_consumption_and_session_issue(self):
+        from tests import test_owner_webauthn as synthetic
+
+        fixture = synthetic.OwnerWebAuthnTests()
+        fixture.setUp()
+        fixture.uid = self.owner_uid
+        credential = fixture.register()
+        with self.runtime.engine.begin() as connection:
+            connection.execute(text("UPDATE public.installation_security SET mode = 'ready'"))
+        with self.connection() as operator:
+            operator.execute(text("""
+                INSERT INTO public.owner_authenticators
+                    (uid, owner_uid, credential_id, public_key, sign_count)
+                VALUES (:uid, :owner, :id, :key, :count)
+            """), {"uid": uuid4(), "owner": self.owner_uid, "id": credential.credential_id,
+                    "key": credential.public_key, "count": credential.sign_count})
+        with self.runtime.open() as graph:
+            with graph.transactions.transaction(read_only=True):
+                guard = graph.owner_security.read()
+
+            class Control:
+                def read_ready(inner):
+                    self.assertEqual(self.runtime.engine.pool.checkedout(), 0)
+                    return ReadyOwnerControl(
+                        guard.installation_uid, guard.owner_uid, guard.authority_epoch, guard.database,
+                    )
+
+            class MeasuredVerifier(OwnerWebAuthn):
+                def verify_assertion(inner, *args):
+                    self.assertEqual(self.runtime.engine.pool.checkedout(), 0)
+                    return super().verify_assertion(*args)
+
+            login = OwnerLogin(
+                Control(), graph.owner_security, graph.owner_sessions, graph.owner_ceremonies,
+                MeasuredVerifier(), graph.owner_audit, graph.transactions,
+            )
+            bad = login.begin()
+            fixture.challenge = base64.urlsafe_b64decode(json.loads(bad.options_json)["challenge"] + "=")
+            with self.assertRaises(OwnerAuthorizationError):
+                login.finish(bad.challenge_uid, fixture.id, fixture.assertion(flags=1))
+            with self.assertRaises(OwnerAuthorizationError):
+                login.finish(bad.challenge_uid, fixture.id, fixture.assertion())
+
+            good = login.begin()
+            fixture.challenge = base64.urlsafe_b64decode(json.loads(good.options_json)["challenge"] + "=")
+            signed = fixture.assertion(handle=synthetic._encoded(self.owner_uid.bytes))
+            issued = login.finish(good.challenge_uid, fixture.id, signed)
+            with self.assertRaises(OwnerAuthorizationError):
+                login.finish(good.challenge_uid, fixture.id, signed)
+            with graph.transactions.transaction(read_only=True):
+                self.assertEqual(
+                    graph.owner_sessions.by_verifier(digest_owner_bearer(issued.bearer)).uid,
+                    issued.session_uid,
+                )
+                self.assertIsNotNone(graph.owner_ceremonies.challenge(good.challenge_uid).consumed_at)
+                self.assertEqual(graph.owner_ceremonies.credential(self.owner_uid, fixture.id).sign_count, 1)
+        with self.runtime.engine.begin() as connection:
+            results = connection.execute(text("""
+                SELECT kind, outcome, actor FROM public.audit_events ORDER BY occurred_at
+            """)).all()
+            self.assertEqual([tuple(row) for row in results], [
+                ("login", "denied", "unverified"),
+                ("challenge_consumed", "succeeded", "owner"),
+                ("login", "succeeded", "owner"),
+            ])
 
     def test_runtime_audit_is_append_only_and_failure_rolls_back_state(self):
         event = AuditEntry(

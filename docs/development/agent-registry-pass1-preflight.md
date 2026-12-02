@@ -257,3 +257,30 @@ epoch and revocation denial, replacement with the actual runtime role, explicit
 idle updates, no checked-out connection during control read, and audited
 logout. It did not perform Windows Hello, final application integration or
 protected restore acceptance.
+
+## Owner WebAuthn login checkpoint
+
+The pinned WebAuthn 3.0.1 adapter verifies signed ES256 registration and assertions
+for the exact packaged origin/RP and requires both user presence and verification.
+Registration uses none attestation (no provenance claim); the adapter rejects
+backed-up or multi-device credentials and assertions from a different origin,
+RP, challenge, key, or Owner handle. The cached Linux verification image was
+extended with the pinned public binary-wheel closure; pip check passed there and
+in a disposable Windows Python 3.15.1 environment.
+
+Migration `20261202_03` persists Owner public keys and two-minute login challenges.
+The service caps issuance at eight per Owner per window, reserves one attempt
+per challenge before verification, releases the connection for crypto, then
+revalidates the installation, expiry and credential counter. Consumption, counter
+advance, replacement Session, and audit commit together. The bearer is not stored
+in PostgreSQL and is returned only after commit. A failed cryptographic proof is
+recorded as unverified without logging the proof. Protected initial enrollment,
+fresh-operation grants, and all HTTP/native routes remain unwired in this checkpoint.
+
+Three synthetic ES256 adapter tests passed on Windows. The disposable Linux PG17
+suite discovered 260 tests, 251 passed, nine external deployment cases skipped,
+zero errors or failures. The real nonsuperuser role exercised challenge replay
+denial, failed user verification, one-time attempt reservation, signed login and
+digest-only Session issuance. The fixture created an ephemeral key in memory and
+registered only its public material in disposable PostgreSQL. No Windows Hello
+ceremony, live rollout, or protected restore was performed.
