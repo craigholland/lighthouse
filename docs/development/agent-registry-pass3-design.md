@@ -1,21 +1,21 @@
 # Pass 3 Technical Design and Security Decision Brief
 
-Status: **Conservative Owner recovery policy approved by Craig on 2026-12-02;
-acceptance refinements incorporated. Implementation gate closed, ready for
-Craig's explicit release of the final documentation commit.**
+Status: **Approved for Pass 3 implementation by Craig on 2026-12-02.
+Issue #73's implementation gate is released for Dot. Production provisioning
+and live operational changes remain unauthorized.**
 Date: 2026-12-02.
 Author: Codex, Lead Engineer. Dot owns implementation and Codex its independent review.
 
-The [Owner handoff](agent-registry-pass3-handoff.md) authorizes investigation and
-design. Its Stage 1 says: **"Stop after producing this brief. Do not modify
-application code or migrations until Craig approves the technical design."** No application
-code, migration, production credential, enrollment or live deployment is authorized
-by this document. The approved recovery decision is recorded in Section 9.
-Craig has requested these refinements before separately releasing implementation;
-the policy approval does not release that gate. Production provisioning and
-activation remain separately authorized operations.
+The [Owner handoff](agent-registry-pass3-handoff.md) required design approval before
+application code or migrations. Craig has now explicitly released
+[Issue #73](https://github.com/craigholland/lighthouse/issues/73) for Dot to implement
+the technical design and refinements at approved revision
+`1f01a8e7f6da358429e50027f04dea4338747979`. This status update records that release
+without changing those technical decisions. The bounded code, migrations and
+disposable tests below are authorized; production credentials, enrollment,
+provisioning, deployment and live operational changes remain separately gated.
 
-## 1. Baseline and decisions for approval
+## 1. Baseline and approved decisions
 
 [PR #72](https://github.com/craigholland/lighthouse/pull/72) merged into
 `development` at `dfa83675b26e55c3177b4ef3c4b164f1782395f6`. That is the investigated
@@ -26,7 +26,7 @@ development head. Its source tree equals the independently reviewed final head
 unchanged. The [investigation and evidence](agent-registry-pass3-investigation.md)
 record actual source findings, probes and inherited acceptance limits.
 
-| Decision | Recommendation |
+| Decision | Approved selection |
 | --- | --- |
 | Runtime proof | RFC 9421 HTTP Message Signatures, RFC 9530 SHA-256 Content-Digest, and ECDSA P-256/SHA-256. An explicit Lighthouse application profile supplies authorization and replay policy. |
 | Libraries | Add `http-message-signatures==3.0.0` and its `http-sf==1.5.0` dependency; retain the existing `cryptography==50.0.2` and other pins. No framework or dependency manager. |
@@ -36,7 +36,7 @@ record actual source findings, probes and inherited acceptance limits.
 | Owner recovery — approved decision | Every exceptional Owner recovery advancing the protected epoch retires all previously issued Runtime authentication keys and Machine certificates, invalidates Runtime Sessions/outstanding enrollment, and requires explicit reactivation, new Machine certificates and fresh Runtime enrollment, even without database restoration. Routine login/logout/fresh verification do not trigger this. Reuse protected control/epoch and public recovery inventory; no second recovery credential or Runtime epoch. |
 | Delivery | One Dot feature branch/PR to `development`, with internal dependency-ordered slices and source review. No production enrollment, Connector, heartbeat, assignment or messaging work. |
 
-Approval includes the concrete policies, routes, custody levels, persistence and
+Craig's implementation release includes the policies, routes, custody levels, persistence and
 acceptance obligations below. A failed platform prerequisite or architectural
 conflict returns to Codex/Craig; it does not permit weaker verification or a custom
 cryptographic protocol.
@@ -618,7 +618,8 @@ revoked and historical records are retained.
 and fresh verification do not trigger the policy. This is an approved architectural
 decision, not an implementation preference or merely a restore-test option. It
 does not authorize production provisioning, a live recovery or any operational
-change; the overall implementation gate still requires Craig's separate release.
+change. Craig subsequently released the bounded implementation through Issue #73;
+the production restrictions remain in effect.
 
 ### Recovery and restoration mechanics
 
@@ -691,9 +692,8 @@ its Caddy leaf removal is pending; it must never regain Runtime participation.
 
 ## 10. Implementation sequence, review and acceptance
 
-The Owner-approved policy and requested acceptance refinements are incorporated;
-**implementation is not released**. Dot may implement only after Craig explicitly
-releases the final documentation revision and Issue #73 gate. Use one feature branch
+Craig has approved the design/refinements and **released Issue #73 for Dot's
+bounded Pass 3 implementation and disposable tests**. Use one feature branch
 `dot/agent-registry-pass3` and one coherent PR against `development`; import these
 design/handoff documents at their reviewed documentation SHA. Update actual
 backend/frontend/Docker contracts and operator/Caddy/Registry docs with behavior,

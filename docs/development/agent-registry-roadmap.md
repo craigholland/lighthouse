@@ -5,13 +5,14 @@ Its independent security review and documented acceptance gaps remain outstandin
 Pass 2 is independently reviewed and merged through
 [PR 72](https://github.com/craigholland/lighthouse/pull/72), at
 `dfa83675b26e55c3177b4ef3c4b164f1782395f6`.
-Craig's [Pass 3 handoff](agent-registry-pass3-handoff.md) authorizes investigation
-and technical design only. The [Pass 3 brief](agent-registry-pass3-design.md)
-records his approved conservative Owner recovery policy. The requested KEVEN-local,
-Session challenge and [Runtime client contract](agent-registry-runtime-client-contract.md)
-refinements are incorporated; the implementation gate awaits his explicit release
-of the final documentation commit. [Source/capability evidence](agent-registry-pass3-investigation.md)
-remains separate from acceptance. Passes 4–5 remain sequencing guidance.
+Craig released [Issue #73](https://github.com/craigholland/lighthouse/issues/73)
+on 2026-12-02 for Dot's bounded Pass 3 implementation and disposable tests. The
+[Pass 3 brief](agent-registry-pass3-design.md), including the approved recovery
+policy, KEVEN-local/Session challenge refinements and
+[Runtime client contract](agent-registry-runtime-client-contract.md), is approved
+at technical revision `1f01a8e7f6da358429e50027f04dea4338747979`.
+[Source/capability evidence](agent-registry-pass3-investigation.md) remains separate
+from acceptance. Production operations and Passes 4–5 remain unauthorized.
 
 Original investigation: 2026-12-01. Status updated: 2026-12-02.
 Lead Engineer: Codex. Implementation Engineer: Dot.

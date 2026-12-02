@@ -1,7 +1,8 @@
 # Runtime client contract for Pass 3 and Pass 4
 
-Status: design contract prepared for Craig's release of the Pass 3 implementation
-gate; no implementation or production client is supplied by this document.
+Status: approved with Craig's 2026-12-02 release of Issue #73 for bounded Pass 3
+implementation/disposable tests; no implementation or production client is
+supplied by this document. Production operations remain separately gated.
 Date: 2026-12-02. Codex owns the design/review; Dot implements the approved Pass 3
 backend and test harness. The [Pass 3 brief](agent-registry-pass3-design.md) owns
 protocol policy, exact routes, Session proposals, recovery and acceptance. The

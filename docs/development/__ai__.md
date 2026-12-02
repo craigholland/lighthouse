@@ -59,10 +59,10 @@ GitHub/account/Project workflow and PostgreSQL operator/verification steps.
   and [Lead investigation](agent-registry-pass2-investigation.md) define the scope.
   See the [Pass 2 Registry contract](agent-registry-pass2.md) for implemented behavior and verification limits.
   Pass 2 is merged. The [Pass 3 handoff](agent-registry-pass3-handoff.md),
-  [proposed security design](agent-registry-pass3-design.md) and
-  [investigation/evidence](agent-registry-pass3-investigation.md) cover design only;
-  its conservative Owner recovery policy is approved and the refinements are
-  incorporated, but Craig's explicit implementation-gate release is still required.
+  [approved security design](agent-registry-pass3-design.md) and
+  [investigation/evidence](agent-registry-pass3-investigation.md) define the scope.
+  Craig released Issue #73 for Dot's bounded implementation and disposable tests
+  on 2026-12-02; production operations remain separately gated.
   The [Runtime client contract](agent-registry-runtime-client-contract.md) defines
   the provider-independent boundary for the Pass 3 harness and future Pass 4 adapters.
 

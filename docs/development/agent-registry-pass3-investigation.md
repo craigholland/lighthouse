@@ -232,3 +232,14 @@ in this documentation increment. The previous standalone capability results reta
 their original scope; the new acceptance requirements remain to be demonstrated
 after Craig releases implementation. Final documentation/GitHub checks belong to
 the exact refinement commit recorded in Issue #73.
+
+## Owner implementation release — 2026-12-02
+
+Craig explicitly directed Codex to activate Issue #73 so Dot can begin. This
+releases implementation and disposable testing of the technical design/refinements
+at `1f01a8e7f6da358429e50027f04dea4338747979`, including the approved recovery
+policy and client contract. The subsequent documentation status update records
+that authorization without changing technical scope or executing implementation.
+Issue #73 records the release and exact documentation import sequence. Production
+provisioning, actual Agent enrollment, live deployment/operational changes and
+Pass 4 remain unauthorized. Codex independently reviews; Craig retains merge authority.
