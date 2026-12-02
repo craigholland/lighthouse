@@ -9,6 +9,14 @@ from src.backend.infrastructure.configuration import RuntimeSettings
 from src.backend.services.api.__main__ import main
 
 
+_TLS = {
+    key: str(Path.cwd() / "synthetic" / name)
+    for key, name in (("LIGHTHOUSE_API_CERT_FILE", "cert.pem"),
+                      ("LIGHTHOUSE_API_KEY_FILE", "key.pem"),
+                      ("LIGHTHOUSE_OWNER_CONTROL_FILE", "owner.json"))
+}
+
+
 class RuntimeConfigurationTests(unittest.TestCase):
     def test_native_url_and_safe_representation_keep_loopback_default(self):
         settings=RuntimeSettings.from_environment(environment={
@@ -67,19 +75,20 @@ class RuntimeConfigurationTests(unittest.TestCase):
                 RuntimeSettings.from_environment(environment=base|{key:value})
 
     def test_cli_uses_one_worker_and_preserves_native_default(self):
-        with patch.dict('os.environ',{'LIGHTHOUSE_DATABASE_URL':'postgresql+psycopg://fixture/lighthousedb'},clear=True),\
+        with patch.dict('os.environ',{'LIGHTHOUSE_DATABASE_URL':'postgresql+psycopg://fixture/lighthousedb'} | _TLS,clear=True),\
              patch('sys.argv',['lighthouse']),patch('src.backend.services.api.__main__.create_app') as factory,\
              patch('src.backend.services.api.__main__.uvicorn.run') as run:
             main()
         self.assertEqual(run.call_args.kwargs['host'],'127.0.0.1')
         self.assertEqual(run.call_args.kwargs['workers'],1)
+        self.assertEqual(run.call_args.kwargs['ssl_certfile'], _TLS['LIGHTHOUSE_API_CERT_FILE'])
         self.assertFalse(run.call_args.kwargs['access_log'])
         self.assertFalse(run.call_args.kwargs['proxy_headers'])
         self.assertEqual(factory.call_args.kwargs['settings'].database_url.database,'lighthousedb')
 
     def test_cli_honors_explicit_container_bind_and_port(self):
         with patch.dict('os.environ',{'LIGHTHOUSE_DATABASE_URL':'postgresql+psycopg://fixture/lighthousedb',
-                        'LIGHTHOUSE_API_HOST':'0.0.0.0'},clear=True),\
+                        'LIGHTHOUSE_API_HOST':'0.0.0.0'} | _TLS,clear=True),\
              patch('sys.argv',['lighthouse','--port','8100']),patch('src.backend.services.api.__main__.create_app'),\
              patch('src.backend.services.api.__main__.uvicorn.run') as run:
             main()

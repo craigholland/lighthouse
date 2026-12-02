@@ -23,7 +23,7 @@ from src.backend.services.repo_account_registration import RepoAccountRegistrati
 from src.backend.services.repo_account_service import RepoAccountService
 from src.backend.services.account_authorization import AccountAuthorizationService
 
-ORIGINS = {"http://127.0.0.1:1420", "http://localhost:1420", "http://tauri.localhost", "tauri://localhost"}
+ORIGINS = {"http://127.0.0.1:1420", "http://localhost:1420", "http://tauri.localhost", "https://tauri.localhost", "tauri://localhost"}
 BOOTSTRAP = "/api/github/configuration"
 
 

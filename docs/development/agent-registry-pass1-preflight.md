@@ -302,3 +302,22 @@ exercise now also checks wrong method, refusal before verification, distinct
 digests for equivalent JSON, repeat claim, failed local transaction rollback
 and rejection of final writes after Session revocation. This is not evidence
 that native or administrative HTTP routes already enforce the grant.
+
+## Owner HTTPS transport checkpoint
+
+The production module entry point now requires absolute server-certificate,
+key and protected control paths, runs Uvicorn with TLS and proxy headers
+disabled, and installs the Owner boundary. Native session and fresh-proof
+routes have bounded exact JSON, sanitized errors and no-store. Protected
+reads require a current Owner bearer. Existing write workflows are held
+closed until each has an in-transaction final authorization fence; this
+checkpoint is not releasable. Legacy service test assembly is not a production
+entry point. The Docker readiness probe pins only the backend CA. Caddy
+continues to admit the same two bare health GETs, sending them over verified
+HTTPS and having no access to the backend key or Owner control record.
+
+A disposable PG17 suite ran 265 tests: 256 passed, nine optional deployment
+cases skipped, no failures or errors. An isolated real Caddy instance using
+the exact candidate Caddyfile and a synthetic TLS backend passed both health
+GETs, denied query/admin/other methods, stripped the caller authorization
+header, and was cleaned up with its bridge. No permanent config was applied.

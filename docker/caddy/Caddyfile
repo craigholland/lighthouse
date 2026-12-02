@@ -78,6 +78,9 @@ https://{$LIGHTHOUSE_LAN_HOST}:{$LIGHTHOUSE_LAN_HTTPS_PORT:8443} {
 			header_up -*
 			header_up Host 127.0.0.1
 			transport http {
+				tls
+				tls_server_name backend
+				tls_trust_pool file /run/secrets/backend_ca
 				dial_timeout 3s
 				response_header_timeout 20s
 				read_timeout 20s
