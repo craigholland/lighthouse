@@ -4,6 +4,7 @@ import base64
 import json
 import os
 import unittest
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
@@ -13,16 +14,18 @@ from sqlalchemy import text
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import DBAPIError
 
-from src.backend.domain.errors.owner_security import OwnerAuthorizationError
+from src.backend.domain.errors.owner_security import OwnerAuthorizationError, OwnerHeldOperationError
 from src.backend.domain.errors.persistence import PersistenceError
 from src.backend.domain.owner_audit import (
     AuditActor, AuditEntry, AuditEventKind, AuditOutcome, AuditReason, AuditTarget,
 )
+from src.backend.domain.owner_grant import OwnerOperation
 from src.backend.domain.owner_security import ReadyOwnerControl, SecurityMode
 from src.backend.domain.owner_session import OwnerSession
 from src.backend.domain.repo_account import RepoAccount
 from src.backend.infrastructure.database.sqlalchemy.session import Database
 from src.backend.infrastructure.adapters.owner_webauthn import OwnerWebAuthn
+from src.backend.services.owner_fresh_verification import OwnerFreshVerification
 from src.backend.services.owner_login import OwnerLogin
 from src.backend.services.owner_session_authority import OwnerSessionAuthority, digest_owner_bearer
 from tests.postgres_fixtures import ROOT, PostgresTestCase
@@ -225,6 +228,50 @@ class OwnerPostgresTests(PostgresTestCase):
                 ("login", "succeeded", "owner"),
             ])
 
+        account_uid = uuid4()
+        with self.runtime.open() as graph:
+            authority = OwnerSessionAuthority(
+                Control(), graph.owner_security, graph.owner_sessions, graph.owner_audit,
+                graph.transactions,
+            )
+            grants = OwnerFreshVerification(
+                authority, graph.owner_sessions, graph.owner_grants, graph.owner_ceremonies,
+                MeasuredVerifier(), graph.owner_audit, graph.transactions,
+            )
+            operation = OwnerOperation.from_request(uuid4(), "POST", "/api/projects", b'{"test": 1}')
+            with self.assertRaises(OwnerAuthorizationError):
+                grants.claim(issued.bearer, operation)
+            options = json.loads(grants.begin(issued.bearer, operation))
+            fixture.challenge = base64.urlsafe_b64decode(options["challenge"] + "=")
+            proof = fixture.assertion(count=2)
+            with self.assertRaises(OwnerAuthorizationError):
+                grants.finish(issued.bearer, replace(operation, method="DELETE"), fixture.id, proof)
+            grants.finish(issued.bearer, operation, fixture.id, proof)
+            with self.assertRaises(OwnerAuthorizationError):
+                grants.claim(issued.bearer, OwnerOperation.from_request(
+                    operation.uid, "POST", "/api/projects", b'{"test":1}',
+                ))
+            receipt = grants.claim(issued.bearer, operation)
+            with self.assertRaises(OwnerHeldOperationError):
+                grants.claim(issued.bearer, operation)
+            control = authority.read_control()
+            digest = digest_owner_bearer(issued.bearer)
+            with self.assertRaisesRegex(RuntimeError, "rollback"), graph.transactions.transaction():
+                grants.require_claim_in_scope(control, digest, receipt)
+                graph.accounts.add(RepoAccount(account_uid, 101, "fixture", "user", ""))
+                grants.complete_in_scope(
+                    receipt, AuditEventKind.REPO_ACCOUNT_SAVE, AuditTarget.REPO_ACCOUNT,
+                    account_uid, AuditOutcome.SUCCEEDED, AuditReason.COMPLETED,
+                )
+                raise RuntimeError("rollback")
+            with graph.transactions.transaction(read_only=True):
+                self.assertIsNone(graph.owner_grants.get_by_operation(operation.uid).outcome)
+                self.assertIsNone(graph.accounts.get(account_uid))
+            authority.logout(issued.bearer, uuid4())
+            control = authority.read_control()
+            with self.assertRaises(OwnerAuthorizationError), graph.transactions.transaction():
+                grants.require_claim_in_scope(control, digest, receipt)
+
     def test_runtime_audit_is_append_only_and_failure_rolls_back_state(self):
         event = AuditEntry(
             uuid4(), AuditEventKind.BOOTSTRAP, AuditActor.OPERATOR, None,
@@ -287,7 +334,7 @@ class OwnerUpgradeTests(PostgresTestCase):
             self.assertEqual(tuple(project), (
                 project_uid, account_uid, 5502, "fixture/legacy", "keep", "still here",
             ))
-            for table in ("owners", "installation_security", "audit_events", "owner_sessions"):
+            for table in ("owners", "installation_security", "audit_events", "owner_sessions", "owner_grants", "owner_authenticators", "owner_login_challenges"):
                 self.assertEqual(connection.scalar(text(f"SELECT count(*) FROM public.{table}")), 0)
 
 

@@ -284,3 +284,21 @@ denial, failed user verification, one-time attempt reservation, signed login and
 digest-only Session issuance. The fixture created an ephemeral key in memory and
 registered only its public material in disposable PostgreSQL. No Windows Hello
 ceremony, live rollout, or protected restore was performed.
+
+## Fresh operation checkpoint
+
+Migration `20261202_04` persists step-up verification separately from login.
+A two-minute grant binds canonical Owner Session and epoch to the operation
+UUID, exact method/path and SHA-256 of the original body bytes. The proof
+reserves one verification attempt, verifies the enrolled key outside SQL,
+and records verification and counter change together. Claim is one-way and
+audited; repeats require reconciliation instead of rerunning an effect. Final
+local writes can revalidate the claimed grant and current authority and commit
+the actual outcome and audit with the write.
+
+The disposable PG17 run discovered 260 backend tests, of which 251 passed
+and nine external deployment checks skipped. The signed synthetic credential
+exercise now also checks wrong method, refusal before verification, distinct
+digests for equivalent JSON, repeat claim, failed local transaction rollback
+and rejection of final writes after Session revocation. This is not evidence
+that native or administrative HTTP routes already enforce the grant.

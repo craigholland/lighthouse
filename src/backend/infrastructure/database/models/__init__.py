@@ -11,4 +11,6 @@ from src.backend.infrastructure.database.models.owner_session_record import Owne
 
 from src.backend.infrastructure.database.models.owner_ceremony_record import OwnerAuthenticatorRecord, OwnerLoginChallengeRecord
 
-__all__ = ["OwnerAuthenticatorRecord", "OwnerLoginChallengeRecord", "OwnerSessionRecord", "InstallationSecurityRecord", "OwnerAuditRecord", "OwnerRecord", "AuthorizationBindingRecord", "ProjectRecord", "RepoAccountRecord"]
+from src.backend.infrastructure.database.models.owner_grant_record import OwnerGrantRecord
+
+__all__ = ["OwnerGrantRecord", "OwnerAuthenticatorRecord", "OwnerLoginChallengeRecord", "OwnerSessionRecord", "InstallationSecurityRecord", "OwnerAuditRecord", "OwnerRecord", "AuthorizationBindingRecord", "ProjectRecord", "RepoAccountRecord"]
