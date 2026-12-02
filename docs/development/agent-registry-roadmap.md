@@ -1,8 +1,9 @@
 # Agent Registry Repository Investigation and Proposed Roadmap
 
-Status: Pass 1 authorized by Craig's [implementation handoff](agent-registry-pass1-handoff.md).
-Implementation has not started. Passes 2–5 remain sequencing guidance and are not
-authorized by this handoff.
+Status: Pass 1 merged through [PR 70](https://github.com/craigholland/lighthouse/pull/70).
+Its independent security review and documented acceptance gaps remain outstanding.
+Craig has authorized Pass 2 through the [Pass 2 handoff](agent-registry-pass2-handoff.md).
+Passes 3–5 remain sequencing guidance; their implementation is not authorized.
 
 Date: 2026-12-01. Lead Engineer: Codex. Implementation Engineer: Dot.
 
@@ -468,14 +469,18 @@ No CI result is claimed.
 
 ## Approval and next action
 
-Craig's implementation handoff authorizes Pass 1 with Owner-protected administration
-reads and the selected [technical design](agent-registry-pass1-design.md). Dot performs
-bounded technical preflight, then implements one coherent Pass 1 feature branch from
-verified current development. Codex leads security and transaction review and
-independently reviews the exact final implementation head. Carry the adapter and
-proxy compatibility findings into later Owner-authorized passes; no Runtime adapter
-is implemented in Pass 1.
+Pass 1 is integrated at `f3b693dc1bddc9254dee89acfcf9a43157bd437d` with Alembic
+head `20261202_07`. Merge is not independent security-review evidence or live activation.
+Preserve the [Pass 1 evidence and limitations](agent-registry-pass1-preflight.md).
 
-Live activation is separately authorized. Interactive Windows Hello ceremonies also
-require explicit approval after their test harness is ready. Craig retains acceptance
-and merge authority. Stop after Pass 1; this handoff does not authorize Pass 2.
+Craig's Pass 2 handoff authorizes the persistent Registry, lifecycle, historical
+Machine associations and Owner API/UI. Dot implements one coherent feature branch
+from verified current development; the [Lead investigation](agent-registry-pass2-investigation.md)
+records actual reuse points and baseline checks. Codex independently reviews actual
+code, transaction/concurrency behavior and the exact final implementation head.
+Craig accepts and merges. The Pass 2 review must examine the inherited Owner/audit
+boundaries it consumes; it does not retroactively establish full Pass 1 acceptance.
+
+Live changes remain separately authorized. No Runtime enrollment/authentication,
+presence, connectors or role assignments belong to Pass 2. Stop when its PR is ready
+for Craig's review; do not start Pass 3 without explicit authorization.
