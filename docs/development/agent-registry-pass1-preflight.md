@@ -149,3 +149,59 @@ Final evidence must identify exact commands, OS/interpreter/library versions,
 checked source head, actual SQL role, executed cases and unexecuted cases. Unit/fake
 results do not establish Windows ACLs, native authentication, PostgreSQL concurrency,
 actual TLS or restoration acceptance. No CI evidence is claimed.
+
+## Dot's bounded preflight on KEVEN
+
+The Dot GitHub App independently verified development at
+`9e69ea208e9db821aa05ff8169b46c3781f8eb77` and imported its direct documentation
+child `102461097ac66d3022d923c0233d977eb033fb38` unchanged. Git whitespace and 73
+relative link paths in the changed documentation passed. Fragment targets were
+not part of that link-path check.
+
+- **Packaged origin and native interop.** An offline release probe built on
+  Windows with Rust/Cargo 1.93.0, Tauri 2.13.0 and Windows crate 0.62.2. The
+  packaged main window reported `https://tauri.localhost/` via IPC with
+  `useHttpsScheme: true`, consistent with the selected `tauri.localhost` RP ID.
+  The `Win32_Foundation` and `Win32_Networking_WindowsWebServices` features
+  compiled the native WebAuthn registration, assertion and cleanup symbols.
+  Noninteractive Windows API v9 reported a user-verifying platform authenticator
+  available. This is not evidence of credential creation, signature verification
+  or acceptance of the RP by Windows Hello during a real ceremony.
+- **Pinned Windows HTTPS.** A Reqwest 0.13.5 probe with defaults off and Rustls
+  used a configured CA as its only root, an exact loopback HTTPS request target,
+  no proxies and no redirects. The valid TLS peer received a synthetic marker even
+  with an ambient proxy configured. Wrong CA, wrong host, expiry, missing chain,
+  plaintext peer, alternate destination and explicit HTTP did not receive a
+  marker. A verified peer's redirect was returned without a second request.
+  Ports were ephemeral and no production CA or credentials were used.
+- **Caddy HTTPS health upstream.** Ubuntu-22.04 WSL and Docker Engine 29.0.0
+  ran the cached Caddy candidate on an isolated internal bridge with the pinned
+  CPython 3.15.1 image as its synthetic backend. With a public backend CA and
+  verified upstream name, the two bare health GETs went through client mTLS and
+  HTTPS upstream; the admin path, query and non-GET were denied and the caller
+  Authorization header did not reach the backend. The first test fixture had
+  unreadable synthetic keys; the corrected rerun passed. No host ports were
+  published, and the containers and bridge were removed. This did not install
+  permanent Caddy configuration or exercise the application's final Compose stack.
+- **Protected Windows record and WSL visibility.** With Craig's explicit UAC
+  approval, a disposable ProgramData directory and both record versions were
+  owned by Administrators, with a protected ACL. The actual unelevated token
+  could read but could not open for write, create a sibling, change owner, or
+  change the ACL. The first observer stopped on the expected WSL write error
+  before it could verify the replacement; the timed-out operator cleaned up.
+  The corrected rerun on the same Windows profile passed with container
+  UID/GID 10001:10001. It read version 1, rejected a write as read-only, and saw
+  the elevated operator's flushed atomic replacement both in the existing
+  directory mount and after starting a separate container with a fresh mount.
+  The probe directory and container were removed. This does not establish
+  durability across Windows/WSL restart or abrupt power loss. No live service
+  restarted and no interactive Windows Hello operation ran.
+## Initial implementation checkpoint
+
+The ready-only control-file reader and native database/control comparison are
+a foundation, not an activated authentication path. Five synthetic tests in
+tests/test_owner_control.py passed on Windows and Ubuntu-22.04 WSL using the
+pinned Linux container, both with CPython 3.15.1. Run with
+python -B -m unittest discover -s tests -p test_owner_control.py -v.
+Those tests do not prove application wiring, authorization, audit or recovery
+transactions. The real platform checks above are separate evidence.
