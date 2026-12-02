@@ -1,0 +1,101 @@
+"""Check native Pass 4 state and strict typed presence issuance with synthetic inputs."""
+
+from dataclasses import FrozenInstanceError
+from datetime import UTC, datetime, timedelta
+import unittest
+from uuid import UUID, uuid4
+
+from pydantic import ValidationError
+
+from src.backend.domain.runtime_presence import (
+    MAX_SEQUENCE,
+    ConnectionState,
+    ContextAvailability,
+    OperationalState,
+    PresenceIntent,
+    observation_fresh_until,
+    project_connection,
+)
+from src.backend.services.models.runtime_presence import PresenceIssuanceInput
+
+
+def heartbeat_body() -> dict:
+    """Provide deterministic public test identities and a synthetic hash."""
+    keys = (
+        "installation_uid", "runtime_uid", "authentication_key_uid", "machine_uid",
+        "machine_certificate_uid", "association_uid", "integration_uid", "operation_uid",
+        "session_uid", "sample_uid",
+    )
+    body = {key: f"00000000-0000-4000-8000-{i:012x}" for i, key in enumerate(keys, 1)}
+    return {
+        **body, "purpose": "heartbeat", "audience": "test.example",
+        "authority_epoch": 2, "session_fence": {"authority_epoch": 2, "counter": 3},
+        "intent_number": 1, "intent_uid": str(PresenceIntent(UUID(body["session_uid"]), 1).uid),
+        "execution_verifier": "A" * 43, "expected_sequence": 0, "proposed_sequence": 1,
+        "recovery_number": None, "recovery_uid": None,
+    }
+
+
+class RuntimePass4FoundationTests(unittest.TestCase):
+    """Verify the foundation in isolation without claiming runtime readiness."""
+
+    def test_identity_and_exact_fingerprint(self) -> None:
+        body = heartbeat_body()
+        claim = PresenceIssuanceInput.model_validate(body)
+        self.assertEqual(str(claim.native_intent().uid), "8641ff08-186a-570c-a02d-9e50d6d36a99")
+        self.assertEqual(claim.fingerprint(), "44e1452cb95634ea8089194847f1d334c135e82384cbd4d23aef1ae2caf49d5e")
+        self.assertEqual(claim.fingerprint(parent=True), claim.fingerprint())
+        with self.assertRaises(FrozenInstanceError):
+            claim.native_intent().number = 2
+
+    def test_recovery_has_exact_parent_and_separate_fingerprint(self) -> None:
+        body = heartbeat_body()
+        parent = PresenceIssuanceInput.model_validate(body)
+        uid = PresenceIntent(parent.session_uid, parent.intent_number, 2).recovery_uid
+        recovery = PresenceIssuanceInput.model_validate({
+            **body, "purpose": "heartbeat_recovery", "recovery_number": 2, "recovery_uid": str(uid),
+        })
+        self.assertNotEqual(recovery.fingerprint(), parent.fingerprint())
+        self.assertEqual(recovery.fingerprint(parent=True), parent.fingerprint())
+
+    def test_reject_lossy_numbers_and_invalid_echoes(self) -> None:
+        body = heartbeat_body()
+        for overrides in (
+            {"intent_number": True}, {"intent_number": 1.0}, {"intent_number": "1"},
+            {"unknown": 0}, {"sample_uid": str(uuid4()).upper()},
+            {"session_fence": {"authority_epoch": 1, "counter": 3}},
+            {"intent_uid": str(uuid4())}, {"execution_verifier": "A" * 42 + "B"},
+            {"proposed_sequence": 2}, {"expected_sequence": MAX_SEQUENCE},
+            {"recovery_number": 1}, {"purpose": "heartbeat_recovery"},
+        ):
+            with self.subTest(overrides=overrides), self.assertRaises(ValidationError):
+                PresenceIssuanceInput.model_validate({**body, **overrides})
+        del body["recovery_uid"]
+        with self.assertRaises(ValidationError):
+            PresenceIssuanceInput.model_validate(body)
+
+    def test_authority_overrides_lease_and_exact_expiry_is_not_connected(self) -> None:
+        now = datetime(2026, 12, 2, tzinfo=UTC)
+        self.assertEqual(project_connection(
+            authority_current=False, open_session=True, lease_expires_at=now + timedelta(seconds=1), now=now,
+        ), ConnectionState.DISCONNECTED)
+        self.assertEqual(project_connection(
+            authority_current=True, open_session=True, lease_expires_at=now, now=now,
+        ), ConnectionState.SESSION_EXPIRED)
+        self.assertEqual(project_connection(
+            authority_current=True, open_session=True, lease_expires_at=now + timedelta(microseconds=1), now=now,
+        ), ConnectionState.CONNECTED)
+
+    def test_observation_age_and_lease_are_independent_bounds(self) -> None:
+        now = datetime(2026, 12, 2, tzinfo=UTC)
+        self.assertEqual(observation_fresh_until(
+            lease_expires_at=now + timedelta(seconds=60), accepted_at=now, reported_age=timedelta(seconds=12),
+        ), now + timedelta(seconds=18))
+        self.assertEqual(observation_fresh_until(
+            lease_expires_at=now + timedelta(seconds=3), accepted_at=now, reported_age=timedelta(0),
+        ), now + timedelta(seconds=3))
+        self.assertEqual(observation_fresh_until(
+            lease_expires_at=now + timedelta(seconds=3), accepted_at=now, reported_age=timedelta(seconds=40),
+        ), now)
+        self.assertEqual((ContextAvailability.AVAILABLE.value, OperationalState.AWAITING_INPUT.value),
+                         ("available", "awaiting_input"))
