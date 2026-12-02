@@ -27,6 +27,10 @@ impl OwnerTransport {
     /// Load only the operator-configured public CA. Never load machine roots or proxies.
     /// Construction, requests and drop belong to a native blocking worker.
     pub fn from_ca(path: &Path) -> Result<Self, TransportError> {
+        Self::with_timeout(path, Duration::from_secs(75))
+    }
+
+    pub fn with_timeout(path: &Path, timeout: Duration) -> Result<Self, TransportError> {
         if !path.is_absolute() {
             return Err(TransportError::TrustUnavailable);
         }
@@ -43,7 +47,7 @@ impl OwnerTransport {
             .redirect(Policy::none())
             .retry(reqwest::retry::never())
             .connect_timeout(Duration::from_secs(4))
-            .timeout(Duration::from_secs(75))
+            .timeout(timeout)
             .build()
             .map_err(|_| TransportError::TrustUnavailable)?;
         Ok(Self(client))

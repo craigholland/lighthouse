@@ -1,15 +1,23 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-#[cfg(all(windows, test))]
+#[cfg(windows)]
 mod owner_action;
-#[cfg(all(windows, test))]
+#[cfg(windows)]
+mod owner_broker;
+#[cfg(windows)]
+mod owner_desktop;
+#[cfg(windows)]
 mod owner_transport;
-#[cfg(all(windows, test))]
+#[cfg(windows)]
 mod owner_webauthn;
 
+#[cfg(windows)]
 fn main() {
-    tauri::Builder::default()
-        .plugin(tauri_plugin_opener::init())
-        .run(tauri::generate_context!())
-        .expect("Lighthouse desktop shell failed");
+    owner_desktop::run();
+}
+
+#[cfg(not(windows))]
+fn main() {
+    // No non-Windows platform authentication, development fallback or arbitrary IPC.
+    eprintln!("Lighthouse Owner sign-in requires the Windows desktop application.");
 }

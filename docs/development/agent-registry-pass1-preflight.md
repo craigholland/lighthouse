@@ -352,3 +352,23 @@ network-disabled Linux container. The Windows tests never opened an
 authenticator prompt. The TLS client and typed operations are not yet reachable
 from frontend IPC at this checkpoint. Packaged application composition, Windows
 lock/suspend handling and Owner-assisted native acceptance remain unverified.
+
+### Packaged Owner broker composition
+
+The Windows application now has a locked initial Workspace, an explicit Owner
+sign-in command, fixed-origin native navigation and IPC, native-only bearer
+and CSRF handling, and operation-bound fresh verification for administrative
+writes. Tests cover origin, stale session generations, exact request bytes,
+native confirmation text and lock/logoff/suspend message classification. A
+Windows lock/suspend notification discards the native bearer and requests
+revocation; it never grants access on unlock/resume. The frontend drops its
+Workspace subtree when locked and ignores late sign-in replies. Browser
+preview remains locked. The production asset check found the native IPC calls
+and no direct loopback HTTP transport or frontend CSRF handling.
+
+On the isolated Windows checkout: thirteen Rust unit tests and 162 frontend
+tests passed; frontend type checking and Vite production build passed. Native
+release-mode compilation with Tauri's custom protocol passed offline. No
+Windows Hello prompt, real account operation, suspend or restart was performed.
+Packaged interactive and disposable cross-store operator verification remains
+separate from these unit/compiler checks.

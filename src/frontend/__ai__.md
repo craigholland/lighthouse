@@ -55,21 +55,29 @@ workflow state, presentation and application navigation have focused owners.
   from its authorizer. Preserve labels/login fallback, exact external ID display,
   cached navigation and fresh details. Existing device flow retains explicit owner
   selection/Save, expiry/cancel and lost-response recovery without broad restructuring.
-- `api/localSession.ts` owns the existing protected loopback transport and one
-  in-memory CSRF cache. No browser storage/provider secrets. Session rejection
-  clears cache for the next explicit action, never automatic POST replay.
-- Metadata GETs stay read-only. Preserve Origin/CSRF, bounded JSON, no-store and
-  cancellation. Safe external links retain encoded HTTPS GitHub prefixes, browser
-  noopener/noreferrer and native scoped opener; no arbitrary URL opening.
-- Tauri owns only the window/scoped opener. No Python startup, filesystem/database
-  or shell capability. Preserve CSP, hosts, native permissions and explicit origins.
+- React mounts the protected Workspace only after explicit packaged Windows Owner
+  sign-in, discards it on lock and ignores stale results. Browser/Vite previews
+  remain locked and do not proxy or contact the backend.
+- The packaged Windows Tauri broker admits only the exact main HTTPS app origin
+  and typed local operations. It holds the Owner bearer and CSRF metadata in
+  Rust process memory and trusts only the operator-protected backend CA over
+  verified numeric loopback HTTPS. No redirects, ambient proxy, HTTP fallback,
+  implicit Save replay, arbitrary path, credential or shell passthrough.
+- Administrative grant initiation and Save use native target confirmation and
+  fresh platform verification before submitting the exact committed bytes.
+  Ordinary metadata reads, polling and discovery do not silently renew idle
+  activity. Retain bounded cancellation and no automatic POST replay.
+- The scoped external opener still accepts only known encoded HTTPS GitHub
+  links; it is not an HTTP client and never receives local credentials.
 
 ## Allowed Dependencies
 
 Existing React/ReactDOM 19.3.1, Tauri API/opener, Tailwind 4.3.5, TypeScript 7.0.2,
 Vite 8.4.0, Tauri CLI 2.13.0 and existing Vitest/Testing Library/jsdom. package.json
 and lockfiles remain authoritative. Node 24.13+; native Windows needs Rust 1.93,
-MSVC and WebView2. No dependency, packaging or permission expansion.
+MSVC and WebView2. Rust pins the narrowly featured Reqwest and Windows bindings
+and their reviewed locked dependencies. No extra runtime process or arbitrary
+permission expansion.
 
 ## Public API / Key Exports
 
@@ -99,7 +107,8 @@ MSVC and WebView2. No dependency, packaging or permission expansion.
 | `src/views/AddProject.tsx` | Add Project screen presentation. |
 | `src/components/RepositoryChoices.tsx` | Search, scrollable exact-ID radios/status. |
 | `src/components/`, `src/views/` | Navigation, existing account/Project views and placeholders. |
-| `src/api/localSession.ts` | Shared bounded protected transport/CSRF cache. |
+| `src/api/localSession.ts`, `src/api/nativeTransport.ts` | Typed, bounded native requests and curated errors. |
+| `src/OwnerGate.tsx`, `src-tauri/src/owner_*.rs` | Owner sign-in gate, native-only Session and verified local transport. |
 | `src/api/externalIdentity.ts` | Exact decimal and canonical UUID wire shapes. |
 | `src/api/projectRegistration.ts` | Protected Project workflow transport. |
 | `src/api/projects.ts`, `src/api/repoAccounts.ts`, `src/api/github.ts` | Existing metadata/device clients. |
@@ -117,10 +126,11 @@ orchestration, tray, installers, sidecars and auto-update remain absent. Native
 evidence is Windows-specific. Start the API separately (native Python or the local Compose backend); ports
 remain 8000/1420. Protected GitHub operations use OpenBao; while sealed they fail safely;
 metadata/Add Project navigation retain their existing transport and security.
-Alternate ports require matching proxy/built URL, CORS/Origin and CSP.
-The Caddy LAN candidate is health-only and is not a frontend transport. Tauri
-continues to use 127.0.0.1:8000 without machine certificates or CSP/Origin changes;
-no remote desktop administration or Agent identity is introduced.
+The Caddy LAN candidate is health-only and is not a frontend transport. The
+native broker uses HTTPS on exactly 127.0.0.1:8000. It reads the public backend
+CA from the operator-protected Lighthouse Owner control directory under the
+system ProgramData known folder. Do not place private keys there for the UI or
+make that trust directory writable to the ordinary application user.
 
 ## Cross-Folder Contracts
 
