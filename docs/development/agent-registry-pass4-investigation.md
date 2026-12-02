@@ -73,16 +73,18 @@ Paths in this table are relative to the repository root.
    cancel or rebase an approved replacement.
 4. **Append-only proofs versus routine traffic.** Reusing the historical challenge
    table for every heartbeat would retain thousands of rows daily per Runtime.
-   Use bounded one-use presence challenges and shared durable issuance budgets,
-   retaining the same cryptographic profile and admission limits.
+   Use bounded one-use presence challenges. The follow-up recommends dedicated
+   presence admission instead of the original shared budgets, retaining the same
+   cryptographic profile and all legacy limits; see §7 and design D2.
 5. **Current metadata queries.** `runtime_metadata_store.leases()` directly evaluates
    the original lease. Its projection and every other eligibility consumer must use
    one shared current-lease rule; a green UI alone cannot make a Session valid.
 6. **Operational semantics before WorkAssignment.** The specification describes Busy
    in terms of work that this pass must not persist. Recommend an explicitly approved
    Pass 4 interpretation using observed provider execution, without creating an
-   assignment or claiming useful progress. Paused and Draining need equally honest
-   provenance and support limits; see design decisions D3 and D5.
+   assignment or claiming useful progress. The follow-up proposes a formal
+   OperationalState/ParticipationMode split and explicit v2.3 clarification; Paused
+   requires supported evidence. See design decisions D3 and D5.
 7. **Current contracts describe earlier deployment limits.** The base health-only
    Caddy contract, native Owner path and no-sidecar frontend rule must not be silently
    broadened. The new Connector is a separately operated, explicitly approved outer
@@ -195,11 +197,156 @@ until Craig approves the decisions and explicitly releases that Issue.
 
 ## 6. Design-delivery verification
 
-The five changed/new files are documentation only: investigation, design, handoff,
-roadmap and development local contract. Checked 99 local Markdown targets/anchors,
-balanced code fences and Git whitespace; archive tree matches the reviewed merge.
+The original five-file package at `9542ec1b284dce871d720267d357312cb61ee286`
+was documentation only: investigation, design, handoff, roadmap and development
+local contract. It checked 99 local Markdown targets/anchors, balanced code fences
+and Git whitespace; archive tree matched the reviewed merge.
 No application source, migration, dependency or deployment file changed. The probe
 results above are current investigation evidence; implementation regression and
 actual Agent acceptance remain the handoff's future obligations. Delivery commit
 and the gated Issue/PR are recorded together on GitHub rather than embedding a
 self-referential commit hash in these files.
+
+## 7. Follow-up design review — evidence and calculations
+
+The Owner requested review of capacity, participation intent, verification
+freshness, platform portability and capability/attestation semantics. This is
+**another design-only revision**, not approval of D1–D5 or release of G1/G2/G3.
+The design/handoff retain those gates. The already accepted separate App Server
+context is not reopened. No Agent process, model request or provider login ran
+for this follow-up; earlier empty-host observations above remain attributed to
+their original probes.
+
+### Actual source observations, not proposed behavior
+
+Re-fetched development: still `e5688cd7941134833ac6102fa8d2d4ab15c07ac4`.
+Alembic still one head `20261202_09`. Working design parent is `9542ec1`.
+Read the current eight requested documents, the relevant v2.3 identity/trust/
+capability/presence/role boundaries, Pass 3 security/client/recovery contracts and
+the following concrete code. These findings revalidate source rather than infer
+implementation from the previous Pass 4 proposal:
+
+| Source | Revalidated finding |
+| --- | --- |
+| `services/runtime_sessions.py:issue_challenge` | Reads current protected admission and serializes Registry; final fresh PG time, shared `(30,120,4,256)` count limits; Session inspection challenges shortened by lease. |
+| `services/runtime_enrollment.py:challenge` | Candidate/enrollment/transition recovery uses the same challenge store/count limits, exact candidate and observed Machine leaf, with own expiry checks. |
+| `infrastructure/database/repositories/runtime_sessions.py:challenge_counts` | Recent issuance counts all purposes/consumed challenges in one exact rolling minute; outstanding count is Runtime **and** certificate plus installation-wide, not one four-slot budget for the whole Machine. |
+| `services/api/runtime_session_api.py:_ProofRate, dispatch` | One process-local locked monotonic deque at 60/cert, 240/global; charges signed submissions, enrollment upload and certificate probe. Ordinary challenge issuance bypasses it. A second deque samples denial audit at 2/cert, 24/global. Attempt counters reset on restart. |
+| `infrastructure/adapters/runtime_signatures.py` and Session final proof handling | Maintained RFC verifier, exact signed body/target/coverage/algorithm/key/nonce/times, execution-secret hash and TLS-derived leaf. Final transaction checks current tuple/fence/nonce/time and consumes once. Rate admission is not authentication. |
+| `migrations/versions/20261202_09_runtime_authority.py` and authority records | Retained historical challenge identities with certificate/issued-time and nonce-retention indexes; cleanup redacts, not deletes history. Existing Session immutable receipt/24-hour verifier issue remains as previously reported. |
+| Runtime domain/service models, current Registry UI | No implemented operational enum/ParticipationMode/capability manifests. Proposed new status APIs need an explicit v2.3 amendment, not a compatibility shim for an existing wire consumer. Existing lifecycle/authentication behavior remains. |
+
+Existing rolling counts are correct for low-volume control operations but would
+continually scan/count pulse history if reused for every heartbeat. The shared
+signature deque would also block growth even if only issuance were separated.
+Registry serialization/current authority checks can be reused, but throughput
+under one shared Registry lock has **not** been measured for the new workload.
+
+### Calculations
+
+Pure Python 3.15 arithmetic was run using private `review-calculations.py` with
+`review-calculations.json` results and SHA256 identities of the six inspected
+source/migration files, beside the original private design evidence. It uses no
+database, socket, key or provider. Exact parent `9542ec1` and production baseline
+`e5688cd` are recorded in that output. Command:
+
+```powershell
+.\.venv\Scripts\python.exe <private-evidence-directory>\review-calculations.py
+```
+
+| Runtimes | Normal pulse issues and valid signatures/minute, each | Legacy issue headroom global / one shared certificate | Proposed dedicated 600 issue headroom, either scope | Proposed issues with 50% extra recovery |
+| --- | ---: | ---: | ---: | ---: |
+| 1 | 4 | 116 / 26 | 596 | 6 |
+| 5 | 20 | 100 / 10 | 580 | 30 |
+| 10 | 40 | 80 / -10 | 560 | 60 |
+| 25 | 100 | 20 / -70 | 500 | 150 |
+| 50 | 200 | -80 / -170 | 400 | 300 |
+| 100 | 400 | -280 / -370 | 200 | 600 |
+
+Legacy signature-only theoretical ceilings are 15/certificate and 60/global,
+while shared issuance limits reach 7/certificate and 30/global with no other
+demand. Consumed challenge issuance is still charged. For N Runtimes, additional
+recovery fraction p and other issue demand L, `4*N*(1+p)+L` must fit each shared
+budget. Other operations and rejected proofs lower available headroom. Multiple
+Runtimes sharing a Machine certificate are therefore a real bottleneck.
+
+The proposed separate profile at 100 Runtimes admits 400 normal issues/proofs,
+200 extra recovery issues and up to 1,200 signed attempts per minute at both scopes;
+all legacy operations keep 30/120 issuance, 60/240 attempt and 256 global open limits.
+Presence has its own 400 global open slots, with the four-open Runtime/certificate
+bound still combined. Total possible open proofs 656. All-one-certificate case is
+explicitly included; no unstated seven-Runtime Machine restriction survives.
+
+At 100, normal pulse processing implies about 20 SQL transactions/second (issuance,
+pre-signature public-material read and final acceptance are separate scopes) and
+2,000 row mutations/minute before pruning/state changes. At one Runtime there
+are 5,760 pulses/day and about 28,800 mutations, but no permanently appended pulse
+rows/audit. These are design row-operation estimates, **not measured WAL, latency,
+CPU or throughput**. Two hundred Runtimes exceed this profile; even a larger
+1,200/minute headroom profile would need real load evidence. One hundred Session
+creations sharing a certificate still need at least four legacy batches, roughly
+three minutes from first to last batch before other demand. Dedicated presence
+preserves that control capacity rather than accelerating initial enrollment.
+
+### External documentation versus local evidence
+
+Official [Add-Type documentation](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.utility/add-type)
+supports source-defined in-memory .NET classes/PInvoke. The earlier native probe
+ran with installed PowerShell 7.6.9/.NET 10.0.14. This supports a no-SDK runtime
+candidate, **not** an already verified production helper package or Windows
+PowerShell 5.1 compatibility. Exact helper source/runtime/IPC pinning and actual
+native tests remain required; the platform-neutral contract must not expose it.
+
+Official [Secret Service documentation](https://specifications.freedesktop.org/secret-service/latest-single/)
+describes secret storage and lock/unlock; it does not expose native signing or
+guarantee a selected implementation's custody policy. Official
+[systemd credential documentation](https://systemd.io/CREDENTIALS/)
+provides a headless encrypted-credential candidate with TPM/host-key and memory
+delivery options. Neither was installed, unlocked or tested here. They identify
+concrete future Linux mechanisms, not acceptance or a requirement to add systemd
+to Lighthouse. Encrypted software keys remain exportable to the authorized process;
+a plain 0600 PEM is not automatically equivalent to Windows non-exportable CNG.
+
+### Engineering recommendations and assumptions
+
+- **D1:** neutral core with orthogonal provider/platform adapters; implement/test
+  Windows first, preserve backend Linux and fixture evidence, separately gate
+  production Linux/macOS custody. Keep the accepted independent Owner host/context.
+- **D2:** separate fresh-challenge presence class is the smallest compatible
+  extension. Session-bound nonce chains could reduce writes, but add recovery and
+  protocol complexity. Propose 100 concurrent/all-shared target +50% issue headroom,
+  fixed bounded cache/windows, unchanged legacy controls, actual load/saturation
+  acceptance. Target, limits and latency criterion remain Craig decisions.
+- **D3:** move Draining to Owner-only ParticipationMode; make Busy explicitly
+  observed execution and future WorkAssignment independent. Requires approval of
+  a v2.3 amendment; none has been silently made. Preserve mode/role reservations
+  through lifecycle/recovery and disclose external Agent-control limits.
+- **D4:** explicit integration/Agent claim kinds; bounded adapter facts/proposals,
+  Owner publication and acceptance with separate producer/verifier/attesting
+  authority. Reuse one atomic immutable result/acceptance record, not an evidence
+  engine. Integration success is not a business-capability demonstration.
+- **D5:** no universal 24-hour verification expiry; named method-specific,
+  change-driven scope validity, latest-failure suppression, unknown required factors
+  inconclusive. Observation freshness and retention remain separate proposed rules.
+  This leaves unobserved provider changes as a stated limit, not a guaranteed
+  timeless capability or excuse for a ceremonial daily re-attestation.
+
+The [design](agent-registry-pass4-design.md) records evidence, alternatives,
+tradeoffs, exact invalidation/state matrices and remaining Owner choices for every
+decision. D4/D5 are coupled; D1 supplies provenance and D2 capacity must be verified
+on its real implementation. Recovery capture v2 additionally preserves participation
+mode/latest result summaries. PostgreSQL stays the only authoritative server store;
+no Redis, verification service, generic architecture research or Pass 5 work.
+
+This revision changes the same five documentation files only. Local target/anchor,
+fence, arithmetic, scope and whitespace checks are rerun and the exact final
+commit/results recorded on Issue #75 and draft PR #76. The approved specification,
+client contract, production source, migrations, locks/dependencies and deployment
+remain unchanged. Full application/native/load tests were not run: no new executable
+behavior exists to test and G1 remains closed.
+
+The follow-up checks found 100 local targets/anchors, one valid JSON example and
+six capacity cases; scope/archive and Git whitespace passed. An initial private
+checker invocation incorrectly forced `core.autocrlf=false`, treating existing
+CRLF lines as whitespace; it was corrected to honor repository normalization and
+the same checks passed. No application test failure or source fix is implied.

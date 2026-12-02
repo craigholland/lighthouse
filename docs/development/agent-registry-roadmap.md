@@ -346,6 +346,19 @@ and versioned recovery extension. See its D1–D5 decisions and the
 Agent execution/provisioning requires a separate concrete approval even after
 implementation release. The Pass 5 boundary below is unchanged.
 
+The follow-up design review proposes dedicated bounded heartbeat issuance/attempt
+budgets with a **100-concurrent-Runtime target, including a shared Machine
+certificate**, while reserving unchanged Pass 3 control-operation limits. It
+proposes a formal v2.3 clarification separating observed operation (Busy means
+observed execution) from Owner-only Normal/Draining ParticipationMode. No
+WorkAssignment or occupancy change follows. Capability claims explicitly distinguish
+integration support from Agent ability; evidence producer, verifier and Owner
+attestation differ. Method-specific change-driven validity replaces an arbitrary
+universal 24-hour verification ceiling; per-dimension observation freshness stays
+separate. The Connector contracts remain provider/platform-neutral with Windows
+first and Linux custody separately accepted. These are **proposed D1–D5 choices**,
+not an approved specification amendment, measured capacity or implementation release.
+
 **Depends on:** Pass 3's authenticated transport, signing, Session and lease rules,
 and the selected real Agent integration. Provider/Agent operation stays outside
 the Lighthouse backend's execution ownership.
@@ -363,18 +376,25 @@ Use the Pass 3 key/Session/fence checks for every renewal and state update. Samp
 fresh PG time after locking; a delayed request must not renew an expired Session.
 Apply the specified 15-second heartbeat/60-second lease, with the four-miss count
 diagnostic only. Busy/draining and loss of Agent context never fabricate connection
-validity or release role reservations. Heartbeats do not prove work progress.
+validity or release role reservations. With D3 approved, Draining is the independent
+Owner participation mode, not a Runtime-reported execution state. Heartbeats do not
+prove work progress or refresh capability verification. Future new-work admission
+must consume mode atomically; Communication Core remains outside these five passes.
 
 **Migrations:** immutable Agent/Runtime manifest revisions, verification evidence
 and justified integration metadata; add operational/last-observation fields to
 their actual owners. Enforce revision uniqueness and schema/manifest identity.
 Capabilities never grant permissions. Extend restoration to current verification
-applicability and ensure restored observations cannot manufacture presence.
+applicability and ensure restored observations cannot manufacture presence or clear
+Draining. Bounded current capture includes mode and capability/result summaries;
+the same protected Owner epoch/recovery control remains authoritative.
 
 **Acceptance:** PG renewal/expiry races and lock-wait expiration; separate
 Connector failure and Agent-context failure while Connector remains alive;
 manifest revision immutability and stale evidence; UI shows unavailable/unknown
-honestly. Demonstrate the actual Owner-selected Codex integration with correct
+honestly. After D2 approval, measure the selected capacity/shared-certificate and
+recovery load against actual PG/wire, bounded storage and legacy admission; arithmetic
+alone is not performance evidence. Demonstrate the actual Owner-selected Codex integration with correct
 Runtime, Session, key, context status and operational reporting. Fakes support
 negative-path tests but do not satisfy real integration acceptance. Any controlled
 Agent activity needed for the demonstration receives its concrete live approval.

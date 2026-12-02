@@ -73,6 +73,11 @@ GitHub/account/Project workflow and PostgreSQL operator/verification steps.
   [gated handoff](agent-registry-pass4-handoff.md). Craig must approve the decisions
   and explicitly release implementation. Actual Agent operations/activation retain
   their own approval gates; no executable behavior is supplied by these documents.
+  The follow-up revision keeps D1–D5 proposed: dedicated bounded presence budgets/
+  sizing, separate Owner ParticipationMode and explicit Busy/specification
+  clarification, method-specific verification applicability, neutral contracts
+  with Windows-first custody, and distinct declaration/evidence/Owner attestation.
+  None changes the approved specification or opens G1/G2/G3 by implication.
 
 ## Known Gaps / Future-State Notes
 
