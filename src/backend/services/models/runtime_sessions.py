@@ -3,7 +3,7 @@
 import base64
 from datetime import datetime
 import re
-from typing import Annotated, Self
+from typing import Annotated, Literal, Self
 from uuid import UUID
 
 from pydantic import AwareDatetime, BaseModel, BeforeValidator, ConfigDict, Field, model_validator
@@ -153,9 +153,23 @@ class SignedSessionInput(SessionBindingInput):
     purpose: RuntimeProofPurpose
     operation_uid: Uid
     challenge_uid: Uid
+    mode: Literal["create", "prepare-replacement", "replace"] | None = None
     proposal: SessionProposalView | None = None
     session_uid: Uid | None = None
     session_fence: FenceView | None = None
+
+
+    @model_validator(mode="after")
+    def exact_mode(self) -> Self:
+        """Bind the signed mode to the independently issued challenge purpose."""
+        expected = {
+            RuntimeProofPurpose.SESSION_CREATE: "create",
+            RuntimeProofPurpose.SESSION_REPLACEMENT_PROPOSAL: "prepare-replacement",
+            RuntimeProofPurpose.SESSION_REPLACE: "replace",
+        }.get(self.purpose)
+        if self.mode != expected:
+            raise ValueError("Invalid Session operation mode")
+        return self
 
 
 class RuntimeSessionView(ProtocolModel):
@@ -189,3 +203,5 @@ class SessionDecisionView(ProtocolModel):
     outcome: RuntimeOperationOutcome | None
     session: RuntimeSessionView | None = None
     current: bool = False
+    proposal_operation_uid: Uid | None = None
+    proposal: SessionProposalView | None = None

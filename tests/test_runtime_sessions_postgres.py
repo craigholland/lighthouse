@@ -115,7 +115,11 @@ class RuntimeSessionPostgresTests(PostgresTestCase):
         proposal = challenge.model_dump(include=set(fields)) if challenge.proposed_session_uid is not None else None
         data = SignedSessionInput(**self.binding, authority_epoch=self.epoch, audience=self.audience,
                                   operation_uid=challenge.operation_uid, challenge_uid=challenge.challenge_uid,
-                                  purpose=challenge.purpose, proposal=proposal,
+                                  purpose=challenge.purpose, proposal=proposal, mode={
+                                      RuntimeProofPurpose.SESSION_CREATE: "create",
+                                      RuntimeProofPurpose.SESSION_REPLACEMENT_PROPOSAL: "prepare-replacement",
+                                      RuntimeProofPurpose.SESSION_REPLACE: "replace",
+                                  }.get(challenge.purpose),
                                   session_uid=challenge.result_session_uid, session_fence=challenge.result_fence)
         if extra:
             data = data.model_copy(update=extra)
@@ -211,6 +215,78 @@ class RuntimeSessionPostgresTests(PostgresTestCase):
             self.assertEqual(db.scalar(text("SELECT fence_counter FROM agent_runtimes")),0)
             self.assertIsNone(db.scalar(text("SELECT outcome FROM runtime_authentication_operations")))
             self.assertIsNone(db.scalar(text("SELECT consumed_at FROM runtime_authentication_challenges")))
+
+    def test_replacement_requires_exact_signed_mode_then_swaps_the_approved_slot_once(self):
+        """Prove preparation, exact approval and recovery without replacing old authority early."""
+        old_op, old_secret = uuid4(), b"a" * 32
+        old = self.settle(self.sign(self.issue(old_op, old_secret), old_secret)).session
+        op, secret = uuid4(), b"b" * 32
+        prepare = RuntimeProofPurpose.SESSION_REPLACEMENT_PROPOSAL
+        activate = RuntimeProofPurpose.SESSION_REPLACE
+        challenge = self.issue(op, secret, prepare, old.uid)
+        with TestClient(create_runtime_app(self.test_runtime, self.control, self.origin),
+                        base_url="https://127.0.0.1") as client:
+            for wrong in (None, "create", "replace"):
+                _, wire = self.sign(challenge, secret, extra={"mode": wrong})
+                reply = client.post(wire.raw_target.decode(), content=wire.body,
+                                    headers={k.decode(): v.decode() for k, v in wire.headers})
+                self.assertEqual(reply.status_code, 422)
+            _, wire = self.sign(challenge, secret)
+            reply = client.post(wire.raw_target.decode(), content=wire.body,
+                                headers={k.decode(): v.decode() for k, v in wire.headers})
+            self.assertEqual(reply.status_code, 202)
+            payload = reply.json()
+            self.assertEqual(payload["proposal_operation_uid"], str(op))
+            self.assertEqual(payload["proposal"]["expected_session_uid"], str(old.uid))
+            self.assertEqual(payload["proposal"]["proposed_session_uid"], str(challenge.proposed_session_uid))
+            self.assertIsNone(payload["session"])
+            self.assertFalse(payload["current"])
+            self.assertNotIn("execution_verifier", reply.text)
+        with self.assertRaises(RuntimeProofError):
+            self.issue(op, secret, activate, old.uid)
+        self.assertTrue(self.settle(self.sign(
+            self.issue(old_op, old_secret, RuntimeProofPurpose.SESSION_INSPECT, old.uid), old_secret,
+        )).current)
+
+        # Seed a disposable, synthetic consumed Owner grant; exercise the real
+        # proposal/final-CAS logic without interactive Owner verification.
+        session_uid, grant = uuid4(), uuid4()
+        values = dict(session=session_uid, grant=grant, owner=self.owner_uid,
+                      operation=uuid4(), verifier=b"s" * 32)
+        with self.connection() as db:
+            db.execute(text("""INSERT INTO owner_sessions(uid,owner_uid,authority_epoch,verifier,
+                             created_at,last_activity_at) VALUES (:session,:owner,1,:verifier,
+                             statement_timestamp(),statement_timestamp())"""), values)
+            db.execute(text("""INSERT INTO owner_grants(uid,operation_uid,session_uid,epoch,method,path,
+                body_digest,challenge,issued_at,expires_at,attempted_at,verified_at,claimed_at,outcome)
+                VALUES (:grant,:operation,:session,1,'POST','/synthetic',:verifier,:verifier,
+                statement_timestamp(),statement_timestamp()+interval '2 minutes',
+                statement_timestamp(),statement_timestamp(),statement_timestamp(),'succeeded')"""), values)
+        fence = Mock()
+        fence.prepare_final.return_value = self.control.value
+        fence.receipt = SimpleNamespace(principal=SimpleNamespace(session_uid=session_uid), grant_uid=grant)
+        with self.test_runtime.open() as scope:
+            service = self.service(scope)
+            proposal = self.sign(challenge, secret)[0].proposal
+            with self.assertRaises(RuntimeSessionConflictError):
+                service.approve(op, proposal.model_copy(update={"proposed_session_uid": uuid4()}), fence)
+            service.approve(op, proposal, fence)
+        fence.record_success.assert_called_once_with(op)
+
+        with self.assertRaises(RuntimeProofError):
+            self.settle(self.sign(self.issue(op,secret,activate,old.uid), b"x" * 32))
+        armed = self.sign(self.issue(op,secret,activate,old.uid),secret)
+        result = self.settle(armed)
+        self.assertEqual(result.session.uid, challenge.proposed_session_uid)
+        self.assertEqual(result.session.fence.counter, old.fence.counter + 1)
+        with self.assertRaises(RuntimeProofError):
+            self.settle(armed)
+        recovered = self.settle(self.sign(self.issue(op,secret,RuntimeProofPurpose.OPERATION_RECOVERY),secret))
+        self.assertEqual(recovered,result)
+        with self.connection() as db:
+            self.assertEqual(db.scalar(text("SELECT count(*) FROM runtime_sessions WHERE terminated_at IS NULL")),1)
+            self.assertEqual(db.scalar(text("SELECT termination_reason FROM runtime_sessions WHERE uid=:uid"),
+                                       {"uid":old.uid}),"replacement")
 
     def test_metadata_observes_exact_current_lease_and_public_proposal_without_verifier(self):
         uid, secret = uuid4(),b"x"*32

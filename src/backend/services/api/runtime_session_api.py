@@ -201,9 +201,12 @@ class RuntimeSessionHttp:
             proof = self._verifier.verify(wire,key_id=str(command.authentication_key_uid),
                                           public_spki=spki,needs_execution_secret=True)
             result = service.settle(command,proof,verified_public_spki=spki)
-        payload = result.model_dump(mode="json")
+        payload = result.model_dump(mode="json", exclude={"proposal_operation_uid", "proposal"}
+                                    if result.proposal is None else None)
         if command.purpose is RuntimeProofPurpose.OPERATION_RECOVERY:
             status = 202 if result.outcome is None else 200
+        elif command.purpose is RuntimeProofPurpose.SESSION_REPLACEMENT_PROPOSAL:
+            status = 202
         elif result.outcome is RuntimeOperationOutcome.STALE:
             status = 409
         else:

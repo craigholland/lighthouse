@@ -265,10 +265,12 @@ class RuntimeSessions:
         if data.purpose is RuntimeProofPurpose.SESSION_REPLACEMENT_PROPOSAL:
             if (op.mode is not SessionMode.REPLACE or slot is None
                     or slot.uid != op.proposal.expected_session_uid or not _current(slot,current,now)
+                    or slot.lease_expires_at != op.proposal.expected_session_lease_expires_at
                     or current.fence != op.proposal.expected_fence or now >= op.proposal_expires_at
                     or not self._store.verify_replacement(op.uid, now)):
                 raise _reject()
-            return SessionDecisionView(outcome=None)
+            return SessionDecisionView(outcome=None, proposal_operation_uid=op.uid,
+                                       proposal=SessionProposalView.model_validate(op.proposal))
         if data.purpose not in _FINAL or _FINAL[data.purpose] is not op.mode:
             raise _reject()
         if op.mode is SessionMode.REPLACE and (op.verified_at is None or approval_deadline is None):

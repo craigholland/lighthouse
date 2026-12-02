@@ -61,6 +61,15 @@ the backend's domain/service boundaries. Define production consuming Protocols
 only where the approved implementation actually needs injection; this document
 does not authorize speculative packages or a generic adapter registry.
 
+On the signed `POST /runtime/v1/sessions` body the required wire mode is
+`create`, `prepare-replacement` or `replace` respectively. It must agree with
+the independently issued challenge purpose (`session_create`,
+`session_replacement_proposal` or `session_replace`). Sign the full exact
+proposal echo, including the observed old lease for replacement. A verified
+prepare returns HTTP 202 and the public `proposal_operation_uid` and `proposal`;
+it returns no active Session or execution verifier. Recovery and inspection
+do not use a mutation mode.
+
 ## 3. Immutable request and result representations
 
 A prepared outbound request consists of exact uppercase method, approved absolute
