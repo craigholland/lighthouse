@@ -52,6 +52,10 @@ GitHub/account/Project workflow and PostgreSQL operator/verification steps.
 - [OpenBao](openbao.md): TLS, restricted authentication, manual custody and coordinated recovery.
 - [Caddy](caddy.md): health-only mTLS candidate, manual leaf custody/revocation and gated host ingress.
 - [Pass 4 evidence](caddy-pass4-verification.md): isolated, physical-client and permanent-deployment results and limits.
+- Agent Registry planning: [five-pass roadmap](agent-registry-roadmap.md),
+  [Pass 1 design](agent-registry-pass1-design.md), [Owner handoff](agent-registry-pass1-handoff.md)
+  and [preflight record](agent-registry-pass1-preflight.md). Pass 1 implementation
+  is authorized; these documents do not claim implemented Owner authentication.
 
 ## Known Gaps / Future-State Notes
 
