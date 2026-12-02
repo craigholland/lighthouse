@@ -44,6 +44,10 @@ class RuntimeEnrollmentStore(Protocol):
         """Find the earliest valid issuance time after exceptional Owner recovery."""
         ...
 
+    def confirm_network_revocation(self, uid: UUID, observed_at: datetime) -> bool:
+        """Append one external observation for an already application-revoked exact leaf."""
+        ...
+
     def fingerprint_retired(self, kind: str, fingerprint: str) -> bool:
         """Consult permanent retired trust evidence, including missing backup rows."""
         ...

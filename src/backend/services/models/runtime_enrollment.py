@@ -7,7 +7,7 @@ from uuid import UUID
 
 from pydantic import Field, model_validator
 
-from src.backend.domain.machine_certificate import MachineCertificateState
+from src.backend.domain.machine_certificate import MachineCertificate, MachineCertificateState
 from src.backend.domain.runtime_enrollment import EnrollmentTarget, RuntimeKeyState
 from src.backend.domain.runtime_key_transition import (
     RuntimeKeyTransition, SourceKeyState, TransitionKind, TransitionSource, TransitionState,
@@ -124,6 +124,26 @@ class MachineCertificateView(ProtocolModel):
     state: MachineCertificateState
     observed_at: datetime | None
     not_after: datetime
+    not_before: datetime
+    issuer_fingerprint: Fingerprint
+    public_key_fingerprint: Fingerprint
+    serial: str
+    authority_epoch: Epoch
+    registered_at: datetime
+    activated_at: datetime | None
+    revoked_at: datetime | None
+    network_revocation_observed_at: datetime | None
+
+    @classmethod
+    def from_certificate(cls, cert: MachineCertificate) -> Self:
+        """Map only public identity and separately observed admission/revocation."""
+        leaf = cert.leaf
+        return cls(uid=cert.uid,machine_uid=cert.machine_uid,fingerprint=leaf.fingerprint,state=cert.state,
+            observed_at=cert.observed_at,not_after=leaf.not_after,not_before=leaf.not_before,
+            issuer_fingerprint=leaf.issuer_fingerprint,public_key_fingerprint=leaf.public_key_fingerprint,
+            serial=leaf.serial,authority_epoch=cert.authority_epoch,registered_at=cert.registered_at,
+            activated_at=cert.activated_at,revoked_at=cert.revoked_at,
+            network_revocation_observed_at=cert.network_revocation_observed_at)
 
 class PrepareTransition(ProtocolModel):
     """Require the exact source state the Owner saw, plus a distinct approved destination."""

@@ -91,6 +91,13 @@ class SqlRuntimeEnrollmentStore:
         with operation(self._db):
             return self._db.scalar(select(Recovery.recovered_at).where(Recovery.authority_epoch==epoch))
 
+    def confirm_network_revocation(self, uid: UUID, observed_at: datetime) -> bool:
+        """Write a single recorded negative probe without changing certificate authority."""
+        with operation(self._db):
+            return self._db.scalar(update(Certificate).where(Certificate.uid==uid,Certificate.state=="revoked",
+                Certificate.revoked_at<=observed_at,Certificate.network_revocation_observed_at.is_(None),
+            ).values(network_revocation_observed_at=observed_at).returning(Certificate.uid)) is not None
+
     def fingerprint_retired(self, kind: str, fingerprint: str) -> bool:
         """Deny cumulative public trust identities preserved outside the restored database."""
         with operation(self._db):
@@ -251,8 +258,11 @@ class SqlRuntimeEnrollmentStore:
             query = query.with_for_update().execution_options(populate_existing=True)
         with operation(self._db):
             row = self._db.scalar(query)
-        if row is None:
-            return None
+        return self.as_transition(row) if row is not None else None
+
+    @staticmethod
+    def as_transition(row: Transition) -> RuntimeKeyTransition:
+        """Map public transition intent and terminal state for readers and writers."""
         source = TransitionSource(row.source_key_uid, SourceKeyState(row.source_key_state) if row.source_key_state else None,
                                   row.source_association_uid, row.source_association_open)
         return RuntimeKeyTransition(row.uid, row.runtime_uid, source, row.machine_uid, row.machine_certificate_uid,

@@ -1,0 +1,293 @@
+//! Finite Runtime and Machine intents for the trusted native broker.
+
+use super::owner_action::{uuid, Confirmation, InvalidAction, Request};
+use serde::Deserialize;
+use serde_json::json;
+
+#[derive(Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct EnrollmentTarget {
+    pub runtime_uid: String,
+    pub machine_uid: String,
+    pub machine_certificate_uid: String,
+    pub association_uid: Option<String>,
+}
+
+#[derive(Clone, Copy, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum TransitionKind {
+    Rotate,
+    Migrate,
+    ForceMigrate,
+}
+impl TransitionKind {
+    fn wire(self) -> &'static str {
+        match self {
+            Self::Rotate => "rotate",
+            Self::Migrate => "migrate",
+            Self::ForceMigrate => "force_migrate",
+        }
+    }
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum KeyState {
+    Active,
+    Revoked,
+}
+impl KeyState {
+    fn wire(&self) -> &'static str {
+        match self {
+            Self::Active => "active",
+            Self::Revoked => "revoked",
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct TransitionPlan {
+    pub target: EnrollmentTarget,
+    pub kind: TransitionKind,
+    pub source_key_uid: Option<String>,
+    pub source_key_state: Option<KeyState>,
+    pub source_association_open: Option<bool>,
+    pub reason: String,
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
+pub(super) enum RuntimeAction {
+    Authentication {
+        runtime_uid: String,
+    },
+    Certificates {
+        machine_uid: String,
+    },
+    Certificate {
+        uid: String,
+    },
+    Operation {
+        uid: String,
+    },
+    Transition {
+        uid: String,
+    },
+    Issue {
+        target: EnrollmentTarget,
+    },
+    PrepareTransition {
+        plan: TransitionPlan,
+    },
+    RegisterCertificate {
+        machine_uid: String,
+        certificate_chain: String,
+    },
+    ActivateCertificate {
+        uid: String,
+    },
+    RevokeCertificate {
+        uid: String,
+    },
+    ConfirmRevocation {
+        uid: String,
+        fingerprint: String,
+        observed_at: String,
+    },
+    RevokeAuthorization {
+        uid: String,
+    },
+    RevokeKey {
+        uid: String,
+    },
+    ApproveReplacement {
+        uid: String,
+    },
+    ActivateTransition {
+        uid: String,
+    },
+    CancelTransition {
+        uid: String,
+    },
+}
+
+impl RuntimeAction {
+    pub fn request(self) -> Result<Request, InvalidAction> {
+        let path = match self {
+            Self::Authentication { runtime_uid } => format!("/api/runtimes/{}/authentication",uid(&runtime_uid)?),
+            Self::Certificates { machine_uid } => format!("/api/machines/{}/certificates",uid(&machine_uid)?),
+            Self::Certificate { uid: value } => format!("/api/machine-certificates/{}",uid(&value)?),
+            Self::Operation { uid: value } => format!("/api/runtime-authentication-operations/{}",uid(&value)?),
+            Self::Transition { uid: value } => format!("/api/runtime-key-transitions/{}",uid(&value)?),
+            Self::Issue { target } => {
+                target.check()?;
+                if target.association_uid.is_none() { return Err(InvalidAction); }
+                let path = format!("/api/runtimes/{}/enrollment-authorizations",target.runtime_uid);
+                let body = json!({"runtime_uid":target.runtime_uid,"machine_uid":target.machine_uid,
+                    "machine_certificate_uid":target.machine_certificate_uid,"association_uid":target.association_uid});
+                return Request::post(path,body,Some(Confirmation::RuntimeEnrollment {
+                    target,transition:false,details:vec![],
+                }));
+            }
+            Self::PrepareTransition { plan } => return plan.request(),
+            Self::RegisterCertificate { machine_uid,certificate_chain } => {
+                let machine = uid(&machine_uid)?;
+                if certificate_chain.is_empty() || certificate_chain.len()>32768 || !certificate_chain.is_ascii()
+                    || !certificate_chain.starts_with("-----BEGIN CERTIFICATE-----")
+                    || certificate_chain.contains("PRIVATE KEY") { return Err(InvalidAction); }
+                return Request::post(format!("/api/machines/{machine}/certificates"),
+                    json!({"certificate_chain":certificate_chain}),
+                    Some(Confirmation::RuntimeChange {
+                        label:"Register this public certificate chain for the selected Machine?",
+                        details:vec![machine.to_string()],
+                    }));
+            }
+            Self::ActivateCertificate { uid: value } => return step("machine-certificates",&value,"activate","Activate the witnessed Machine certificate?"),
+            Self::RevokeCertificate { uid: value } => return step("machine-certificates",&value,"revoke","Revoke application authority for this Machine certificate? This does not change Caddy."),
+            Self::ConfirmRevocation { uid: value,fingerprint,observed_at } => {
+                let leaf = uid(&value)?;
+                if !fingerprint_bytes(&fingerprint) || observed_at.len()>64
+                    || time::OffsetDateTime::parse(&observed_at,&time::format_description::well_known::Rfc3339).is_err() {
+                    return Err(InvalidAction);
+                }
+                return Request::post(format!("/api/machine-certificates/{leaf}/revocation-confirmations"),
+                    json!({"fingerprint":fingerprint,"observed_at":observed_at,"result":"fresh_tls_connection_rejected"}),
+                    Some(Confirmation::RuntimeChange {
+                        label:"Record your observation that a fresh TLS connection using this exact revoked leaf was rejected?",
+                        details:vec![leaf.to_string(),fingerprint,observed_at],
+                    }));
+            }
+            Self::RevokeAuthorization { uid: value } => return step("enrollment-authorizations",&value,"revoke","Revoke this one-time enrollment authorization?"),
+            Self::RevokeKey { uid: value } => return step("runtime-authentication-keys",&value,"revoke","Revoke this Runtime authentication key and its dependent authority?"),
+            Self::ApproveReplacement { uid: value } => {
+                let operation = uid(&value)?;
+                return Request::post(format!("/api/runtime-authentication-operations/{operation}/authorize-replacement"),
+                    json!({}),Some(Confirmation::RuntimeReplacement{uid:value}));
+            }
+            Self::ActivateTransition { uid: value } => return step("runtime-key-transitions",&value,"activate","Activate this proven Runtime transition and invalidate the old authority?"),
+            Self::CancelTransition { uid: value } => return step("runtime-key-transitions",&value,"cancel","Cancel this pending Runtime transition and revoke its candidate key?"),
+        };
+        Ok(Request::get(path))
+    }
+}
+
+impl EnrollmentTarget {
+    fn check(&self) -> Result<(), InvalidAction> {
+        uid(&self.runtime_uid)?;
+        uid(&self.machine_uid)?;
+        uid(&self.machine_certificate_uid)?;
+        if let Some(value) = &self.association_uid {
+            uid(value)?;
+        }
+        Ok(())
+    }
+}
+
+impl TransitionPlan {
+    fn request(self) -> Result<Request, InvalidAction> {
+        self.target.check()?;
+        if let Some(key) = &self.source_key_uid {
+            uid(key)?;
+        }
+        if self.source_key_uid.is_some() != self.source_key_state.is_some()
+            || self.target.association_uid.is_some() != self.source_association_open.is_some()
+            || self.reason.is_empty()
+            || self.reason.trim() != self.reason
+            || self.reason.chars().count() > 512
+            || self.reason.chars().any(char::is_control)
+            || (self.kind != TransitionKind::ForceMigrate
+                && (!matches!(self.source_key_state, Some(KeyState::Active))
+                    || self.source_association_open != Some(true)))
+        {
+            return Err(InvalidAction);
+        }
+        let key_state = self.source_key_state.as_ref().map(KeyState::wire);
+        let path = format!("/api/runtimes/{}/key-transitions", self.target.runtime_uid);
+        let body = json!({"runtime_uid":self.target.runtime_uid,"kind":self.kind.wire(),
+            "source_key_uid":self.source_key_uid,"source_key_state":key_state,
+            "source_association_uid":self.target.association_uid,"source_association_open":self.source_association_open,
+            "machine_uid":self.target.machine_uid,"machine_certificate_uid":self.target.machine_certificate_uid,
+            "reason":self.reason});
+        let details = vec![
+            format!("Intent: {}", self.kind.wire()),
+            format!(
+                "Source key: {} ({})",
+                self.source_key_uid.as_deref().unwrap_or("none"),
+                key_state.unwrap_or("none")
+            ),
+            format!("Source interval open: {:?}", self.source_association_open),
+            self.reason,
+        ];
+        Request::post(
+            path,
+            body,
+            Some(Confirmation::RuntimeEnrollment {
+                target: self.target,
+                transition: true,
+                details,
+            }),
+        )
+    }
+}
+
+fn step(
+    resource: &str,
+    value: &str,
+    action: &str,
+    label: &'static str,
+) -> Result<Request, InvalidAction> {
+    let value = uid(value)?;
+    Request::post(
+        format!("/api/{resource}/{value}/{action}"),
+        json!({}),
+        Some(Confirmation::RuntimeChange {
+            label,
+            details: vec![value.to_string()],
+        }),
+    )
+}
+
+fn fingerprint_bytes(value: &str) -> bool {
+    value.len() == 64
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+pub(super) fn uid(value: &str) -> Result<&str, InvalidAction> {
+    if uuid(value)?.as_bytes()[14] != b'4'
+        || !matches!(value.as_bytes()[19], b'8' | b'9' | b'a' | b'b')
+    {
+        return Err(InvalidAction);
+    }
+    Ok(value)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_exact_runtime_paths_and_typed_approval_intents_are_accepted() {
+        let id = uuid::Uuid::new_v4().to_string();
+        let request = RuntimeAction::ApproveReplacement { uid: id.clone() }
+            .request()
+            .unwrap();
+        assert_eq!(
+            request.path,
+            format!("/api/runtime-authentication-operations/{id}/authorize-replacement")
+        );
+        assert!(
+            matches!(request.confirmation,Some(Confirmation::RuntimeReplacement {uid}) if uid==id)
+        );
+        assert!(serde_json::from_value::<RuntimeAction>(json!({
+            "action":"approve_replacement","uid":id,"proposal":{"counter":1},
+        }))
+        .is_err());
+        assert!(RuntimeAction::Certificate {
+            uid: "abc/?".into()
+        }
+        .request()
+        .is_err());
+    }
+}

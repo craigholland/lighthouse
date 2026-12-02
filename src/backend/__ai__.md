@@ -71,7 +71,11 @@ the same adapter, with test-owned fakes and actual disposable TLS vault tests.
   destination leaf without opening a second interval. Fresh Owner activation
   preserves a rotation interval or closes and replaces it during migration; it
   revokes prior authority and never creates a Session. The transition receipt
-  remains readable to reconcile an uncertain activation.
+  remains readable to reconcile an uncertain activation. Native Owner metadata
+  reads the exact current lease binding and bounded 128-row recent histories
+  without selecting secret/verifier fields or renewing Owner idle time.
+  Application revocation and an Owner-reported external fresh TLS rejection are
+  preserved separately; Lighthouse does not reload Caddy.
   [Protected recovery](../../docs/development/agent-registry-pass3-design.md#9-restoration-and-current-revocation-information)
   uses a bounded public inventory, independent of database/credential backups.
   Reconciliation retires prior Runtime authority, retains deny fingerprints and

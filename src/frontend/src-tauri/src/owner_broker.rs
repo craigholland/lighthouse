@@ -19,11 +19,13 @@ use windows::{
 use zeroize::Zeroizing;
 
 use super::{
+    enrollment_clipboard::{self, ClipboardMarker},
     owner_action::{
         uuid, Action, Confirmation, RegistryConfirmation, Request, Subject, Transition,
     },
     owner_transport::{OwnerTransport, Response, TransportError},
     owner_webauthn::assert_with_hello,
+    runtime_owner_action::{uid as runtime_uid, EnrollmentTarget},
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -58,6 +60,8 @@ pub(super) struct PublicResponse {
 struct State {
     generation: u64,
     bearer: Option<Zeroizing<String>>,
+    enrollment: Option<(Uuid, Zeroizing<String>)>,
+    clipboard: Option<ClipboardMarker>,
 }
 
 struct Lease {
@@ -80,6 +84,42 @@ struct LoginChallenge {
 #[derive(Deserialize)]
 struct FreshChallenge {
     options: Value,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct IssuedEnrollment {
+    uid: String,
+    runtime_uid: String,
+    machine_uid: String,
+    machine_certificate_uid: String,
+    association_uid: Option<String>,
+    transition_uid: Option<String>,
+    expires_at: String,
+    credential: Zeroizing<String>,
+}
+
+impl IssuedEnrollment {
+    fn checked(&self, target: &EnrollmentTarget, transition: bool) -> Result<(), BrokerError> {
+        runtime_uid(&self.uid).map_err(|_| BrokerError::Unconfirmed)?;
+        if let Some(value) = &self.transition_uid {
+            runtime_uid(value).map_err(|_| BrokerError::Unconfirmed)?;
+        }
+        let expiry = enrollment_expiry(&self.expires_at)?;
+        let now = time::OffsetDateTime::now_utc();
+        if self.runtime_uid != target.runtime_uid
+            || self.machine_uid != target.machine_uid
+            || self.machine_certificate_uid != target.machine_certificate_uid
+            || self.association_uid != target.association_uid
+            || self.transition_uid.is_some() != transition
+            || !canonical_token(&self.credential)
+            || expiry <= now
+            || expiry > now + time::Duration::minutes(16)
+        {
+            return Err(BrokerError::Unconfirmed);
+        }
+        Ok(())
+    }
 }
 
 #[derive(Serialize)]
@@ -201,7 +241,14 @@ impl OwnerBroker {
     pub fn lock_local(&self) -> Option<Zeroizing<String>> {
         let mut state = self.state.lock().ok()?;
         state.generation = state.generation.wrapping_add(1);
-        state.bearer.take()
+        state.enrollment = None;
+        let clipboard = state.clipboard.take();
+        let bearer = state.bearer.take();
+        drop(state);
+        if let Some(marker) = clipboard {
+            marker.clear();
+        }
+        bearer
     }
 
     pub fn revoke_taken(&self, bearer: Zeroizing<String>) -> bool {
@@ -298,14 +345,21 @@ impl OwnerBroker {
             return Ok(None);
         }
         state.generation = state.generation.wrapping_add(1);
-        Ok(state.bearer.take())
+        state.enrollment = None;
+        let clipboard = state.clipboard.take();
+        let bearer = state.bearer.take();
+        drop(state);
+        if let Some(marker) = clipboard {
+            marker.clear();
+        }
+        Ok(bearer)
     }
 
     fn send_action(
         &self,
         client: &OwnerTransport,
         lease: &Lease,
-        request: Request,
+        mut request: Request,
         window: HWND,
     ) -> Result<PublicResponse, BrokerError> {
         self.check_generation(lease.generation, true)?;
@@ -328,6 +382,26 @@ impl OwnerBroker {
         } else {
             None
         };
+        if let Some(Confirmation::RuntimeReplacement { uid }) = &request.confirmation {
+            let receipt: Value = checked_json(client.send(
+                Method::GET,
+                &format!("/api/runtime-authentication-operations/{uid}"),
+                None,
+                Some(&lease.bearer),
+                Some(&config.csrf_token),
+                None,
+            )?)?;
+            let (proposal, details) = replacement_proposal(uid, receipt)?;
+            request = Request::post(
+                request.path,
+                proposal,
+                Some(Confirmation::RuntimeChange {
+                    label: "Authorize this exact execution to replace the current Runtime Session?",
+                    details,
+                }),
+            )
+            .map_err(|_| BrokerError::Invalid)?;
+        }
         let operation = if let Some(ref target) = request.confirmation {
             let text = confirmation_text(client, lease, &config.csrf_token, target)?;
             self.check_generation(lease.generation, true)?;
@@ -348,6 +422,14 @@ impl OwnerBroker {
             Some(&config.csrf_token),
             operation.as_deref(),
         )?;
+        if let Some(Confirmation::RuntimeEnrollment {
+            ref target,
+            transition,
+            ..
+        }) = request.confirmation
+        {
+            return self.present_enrollment(lease, response, window, target, transition);
+        }
         self.check_generation(lease.generation, true)?;
         if response.status == StatusCode::UNAUTHORIZED {
             return Err(BrokerError::Locked);
@@ -357,6 +439,82 @@ impl OwnerBroker {
             retry_after: response.retry_after,
             body: response.body,
         })
+    }
+
+    fn present_enrollment(
+        &self,
+        lease: &Lease,
+        response: Response,
+        window: HWND,
+        target: &EnrollmentTarget,
+        transition: bool,
+    ) -> Result<PublicResponse, BrokerError> {
+        // Never expose any response body, including a failed or stale response, to the WebView.
+        let raw = Zeroizing::new(response.body);
+        self.check_generation(lease.generation, true)?;
+        if response.status == StatusCode::UNAUTHORIZED {
+            return Err(BrokerError::Locked);
+        }
+        if response.status != StatusCode::OK {
+            return Err(BrokerError::Unconfirmed);
+        }
+        let issued: IssuedEnrollment =
+            serde_json::from_str(&raw).map_err(|_| BrokerError::Unconfirmed)?;
+        drop(raw);
+        issued.checked(target, transition)?;
+        let slot = Uuid::new_v4();
+        {
+            let mut state = self.state.lock().map_err(|_| BrokerError::Locked)?;
+            if state.generation != lease.generation || state.bearer.is_none() {
+                return Err(BrokerError::Locked);
+            }
+            state.enrollment = Some((slot, issued.credential));
+        }
+        // No plaintext in the dialog: Windows' standard dialog-copy gesture copies only this metadata.
+        let prompt = format!("Copy the one-time Runtime credential now?\n\nRuntime: {}\nMachine: {}\nAuthorization: {}\nExpires: {}\n\nThe credential cannot be retrieved later. Windows clipboard history and cloud sync are excluded where supported. Other local software could still read the clipboard.",
+            issued.runtime_uid,issued.machine_uid,issued.uid,issued.expires_at);
+        let selected = confirm(window, &prompt);
+        let clipboard_state = {
+            let mut state = self.state.lock().map_err(|_| BrokerError::Locked)?;
+            if state.generation != lease.generation || state.bearer.is_none() {
+                return Err(BrokerError::Locked);
+            }
+            let (_, secret) = state
+                .enrollment
+                .take()
+                .filter(|(id, _)| *id == slot)
+                .ok_or(BrokerError::Locked)?;
+            if enrollment_expiry(&issued.expires_at)? <= time::OffsetDateTime::now_utc() {
+                "expired"
+            } else if selected? {
+                match enrollment_clipboard::copy(window, &secret) {
+                    Ok(marker) => {
+                        state.clipboard = Some(marker);
+                        if std::thread::Builder::new()
+                            .spawn(move || {
+                                std::thread::sleep(std::time::Duration::from_secs(30));
+                                marker.clear();
+                            })
+                            .is_err()
+                        {
+                            marker.clear();
+                            state.clipboard = None;
+                            "failed"
+                        } else {
+                            "copied"
+                        }
+                    }
+                    Err(()) => "failed",
+                }
+            } else {
+                "discarded"
+            }
+        };
+        Ok(PublicResponse {status:200,retry_after:None,
+            body:json!({"uid":issued.uid,"runtime_uid":issued.runtime_uid,"machine_uid":issued.machine_uid,
+                "machine_certificate_uid":issued.machine_certificate_uid,"association_uid":issued.association_uid,
+                "expires_at":issued.expires_at,"transition_uid":issued.transition_uid,
+                "clipboard_status":clipboard_state}).to_string()})
     }
 
     fn fresh(
@@ -468,6 +626,29 @@ fn confirmation_text(
 ) -> Result<String, BrokerError> {
     match target {
         Confirmation::Registry(target) => registry_confirm(client, lease, csrf, target),
+        Confirmation::RuntimeReplacement{..} => Err(BrokerError::Unconfirmed),
+        Confirmation::RuntimeChange{label,details} => {
+            let values = details.iter().map(|value|native_display_size(value,512)).collect::<Result<Vec<_>,_>>()?;
+            Ok(format!("{label}\n\n{}",values.join("\n")))
+        },
+        Confirmation::RuntimeEnrollment{target,transition,details} => {
+            let runtime: Value = checked_json(client.send(Method::GET,&format!("/api/runtimes/{}",target.runtime_uid),
+                None,Some(&lease.bearer),Some(csrf),None)?)?;
+            let machine: Value = checked_json(client.send(Method::GET,&format!("/api/machines/{}",target.machine_uid),
+                None,Some(&lease.bearer),Some(csrf),None)?)?;
+            let runtime_name = runtime["name"].as_str().ok_or(BrokerError::Unconfirmed)?;
+            let machine_name = machine["name"].as_str().ok_or(BrokerError::Unconfirmed)?;
+            if runtime["uid"] != target.runtime_uid || machine["uid"] != target.machine_uid {
+                return Err(BrokerError::Unconfirmed);
+            }
+            let prompt = if *transition {"Prepare this Runtime key transition and issue a one-time candidate credential?"}
+                         else {"Issue a one-time Runtime enrollment credential?"};
+            let details = details.iter().map(|value|native_display_size(value,512)).collect::<Result<Vec<_>,_>>()?;
+            Ok(format!("{prompt}\n\nRuntime: {} ({})\nMachine: {} ({})\nCertificate: {}\nSource association: {}\n{}",
+                native_display(runtime_name)?,target.runtime_uid,native_display(machine_name)?,
+                target.machine_uid,target.machine_certificate_uid,target.association_uid.as_deref().unwrap_or("none"),
+                details.join("\n")))
+        },
         Confirmation::StartAuthorization => Ok("Start a new GitHub authorization grant for Lighthouse?".into()),
         Confirmation::SaveProject { account_uid, repository_id, name } => Ok(format!(
             "Save a Lighthouse project?\n\nProject: {}\nRepository ID: {repository_id}\nRepo Account UID: {account_uid}",
@@ -606,8 +787,72 @@ fn registry_confirm(
 }
 
 /// Reject control and bidi-format characters instead of displaying a changed target.
+fn replacement_proposal(uid: &str, item: Value) -> Result<(Value, Vec<String>), BrokerError> {
+    // Only the operation identity came from the WebView. Read exact numeric fences natively.
+    if item["uid"] != uid
+        || item["purpose"] != "session_replace"
+        || item["verified_at"].is_null()
+        || !item["outcome"].is_null()
+        || !item["approval_expires_at"].is_null()
+    {
+        return Err(BrokerError::Unconfirmed);
+    }
+    let proposal = &item["proposal"];
+    let before = proposal["expected_fence"]["counter"]
+        .as_u64()
+        .ok_or(BrokerError::Unconfirmed)?;
+    let after = proposal["proposed_fence"]["counter"]
+        .as_u64()
+        .ok_or(BrokerError::Unconfirmed)?;
+    let epoch = item["authority_epoch"]
+        .as_u64()
+        .ok_or(BrokerError::Unconfirmed)?;
+    if before.checked_add(1) != Some(after)
+        || proposal["expected_fence"]["authority_epoch"] != epoch
+        || proposal["proposed_fence"]["authority_epoch"] != epoch
+    {
+        return Err(BrokerError::Unconfirmed);
+    }
+    let public_uid = |row: &Value, name: &str| -> Result<String, BrokerError> {
+        let value = row[name].as_str().ok_or(BrokerError::Unconfirmed)?;
+        runtime_uid(value)
+            .map(str::to_owned)
+            .map_err(|_| BrokerError::Unconfirmed)
+    };
+    let previous = public_uid(proposal, "expected_session_uid")?;
+    let result = public_uid(proposal, "proposed_session_uid")?;
+    let runtime = public_uid(&item, "runtime_uid")?;
+    let deadline = proposal["expected_session_lease_expires_at"]
+        .as_str()
+        .ok_or(BrokerError::Unconfirmed)?;
+    enrollment_expiry(deadline)?;
+    let exact = json!({"expected_session_uid":previous,"expected_session_lease_expires_at":deadline,
+        "expected_fence":{"authority_epoch":epoch,"counter":before},
+        "proposed_session_uid":result,"proposed_fence":{"authority_epoch":epoch,"counter":after}});
+    Ok((
+        exact,
+        vec![
+            format!("Runtime: {runtime}"),
+            format!("Operation: {uid}"),
+            format!("Current Session: {previous}"),
+            format!("Proposed Session: {result}"),
+            format!("Lease observed through: {deadline}"),
+            format!("Epoch {epoch}, fence {before} to {after}"),
+        ],
+    ))
+}
+
+fn enrollment_expiry(value: &str) -> Result<time::OffsetDateTime, BrokerError> {
+    time::OffsetDateTime::parse(value, &time::format_description::well_known::Rfc3339)
+        .map_err(|_| BrokerError::Unconfirmed)
+}
+
 fn native_display(value: &str) -> Result<&str, BrokerError> {
-    if value.chars().count() > 200 || value.chars().any(|c| {
+    native_display_size(value, 200)
+}
+
+fn native_display_size(value: &str, limit: usize) -> Result<&str, BrokerError> {
+    if value.chars().count() > limit || value.chars().any(|c| {
         c.is_control() || matches!(c, '\u{061c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
     }) {
         Err(BrokerError::Invalid)
@@ -635,6 +880,26 @@ fn confirm(window: HWND, text: &str) -> Result<bool, BrokerError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn replacement_proposal_preserves_values_above_javascript_safe_integer() {
+        let (uid, runtime, previous, next) = (
+            Uuid::new_v4(),
+            Uuid::new_v4(),
+            Uuid::new_v4(),
+            Uuid::new_v4(),
+        );
+        let before = (1u64 << 53) + 1;
+        let item = json!({"uid":uid,"runtime_uid":runtime,"purpose":"session_replace",
+            "verified_at":"2026-12-02T00:00:00Z","outcome":null,"approval_expires_at":null,"authority_epoch":9,
+            "proposal":{"expected_session_uid":previous,"expected_session_lease_expires_at":"2026-12-02T00:00:25Z",
+                "proposed_session_uid":next,"expected_fence":{"authority_epoch":9,"counter":before},
+                "proposed_fence":{"authority_epoch":9,"counter":before+1}}});
+        let (proposal, summary) = replacement_proposal(&uid.to_string(), item.clone()).unwrap();
+        assert_eq!(proposal["expected_fence"]["counter"].as_u64(), Some(before));
+        assert!(summary.last().unwrap().contains(&before.to_string()));
+        assert!(replacement_proposal(&Uuid::new_v4().to_string(), item).is_err());
+    }
 
     #[test]
     fn locked_or_replaced_session_rejects_old_lease_and_late_errors() {

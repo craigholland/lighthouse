@@ -196,6 +196,32 @@ class RegistryPostgresTests(PostgresTestCase):
             self.assertEqual(record.verifier,sha256(decode_256(credential)).digest())
             self.assertIsNone(record.consumed_at)
             self.assertEqual(db.scalar(text("SELECT count(*) FROM runtime_authentication_keys")),0)
+        read = f"/api/runtimes/{runtime['uid']}/authentication"
+        self.assertEqual(self.client.get(read).status_code,401)
+        self.assertEqual(self.client.get(read+"?ignored=1",headers=self.headers).status_code,422)
+        metadata = self.client.get(read,headers=self.headers)
+        self.assertEqual(metadata.status_code,200,metadata.text)
+        self.assertNotIn(credential,metadata.text)
+        self.assertNotIn("verifier",metadata.text.casefold())
+        self.assertEqual(metadata.json()["authorizations"][0]["uid"],result.json()["uid"])
+        self.assertEqual(metadata.json()["sessions"],[])
+        listed = self.client.get(register,headers=self.headers)
+        self.assertEqual(listed.status_code,200,listed.text)
+        self.assertEqual(listed.json()[0]["serial"],certificate["serial"])
+        leaf_path = f"/api/machine-certificates/{certificate['uid']}"
+        self.new_session()
+        self.mutate(leaf_path+"/revoke",{})
+        view = self.client.get(leaf_path,headers=self.headers).json()
+        self.assertEqual(view["state"],"revoked")
+        self.assertIsNone(view["network_revocation_observed_at"])
+        with self.connection() as db:
+            observed_at = db.scalar(text("SELECT clock_timestamp()")).isoformat()
+        self.new_session()
+        self.mutate(leaf_path+"/revocation-confirmations",{
+            "fingerprint":certificate["fingerprint"],"observed_at":observed_at,
+            "result":"fresh_tls_connection_rejected",
+        })
+        self.assertIsNotNone(self.client.get(leaf_path,headers=self.headers).json()["network_revocation_observed_at"])
 
     def test_lifecycle_and_reassignment_preserve_history_and_audit_cascade(self):
         agent, runtime, machine, history, original = self.graph()

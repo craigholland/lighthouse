@@ -6,6 +6,7 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import FastAPI, Request
+from fastapi.encoders import jsonable_encoder
 from pydantic import Field, ValidationError
 from starlette.concurrency import run_in_threadpool
 from starlette.responses import JSONResponse
@@ -21,6 +22,8 @@ from src.backend.infrastructure.database.sqlalchemy.session import Database, Rep
 from src.backend.services.api.owner_api import _fields, write_arguments
 from src.backend.services.contracts.owner_control import OwnerControlReader
 from src.backend.services.models.runtime_enrollment import EnrollmentTargetInput, PrepareTransition
+from src.backend.services.models.runtime_metadata import NetworkRevocationObservation
+from src.backend.services.runtime_metadata import RuntimeMetadata
 from src.backend.services.models.runtime_sessions import ProtocolModel, SessionProposalView, canonical_v4
 from src.backend.services.runtime_enrollment import RuntimeEnrollment
 from src.backend.services.runtime_sessions import RuntimeSessions
@@ -32,6 +35,7 @@ _ACTIONS = {
     "activate": (AuditEventKind.MACHINE_CERTIFICATE_ACTIVATE,AuditTarget.MACHINE_CERTIFICATE),
     "revoke": (AuditEventKind.ENROLLMENT_REVOKE,AuditTarget.RUNTIME_AUTHORIZATION),
     "revoke_cert": (AuditEventKind.MACHINE_CERTIFICATE_REVOKE,AuditTarget.MACHINE_CERTIFICATE),
+    "confirm_revocation": (AuditEventKind.MACHINE_CERTIFICATE_NETWORK_OBSERVED,AuditTarget.MACHINE_CERTIFICATE),
     "revoke_key": (AuditEventKind.RUNTIME_KEY_REVOKE,AuditTarget.RUNTIME_KEY),
     "replace": (AuditEventKind.RUNTIME_REPLACEMENT_APPROVE,AuditTarget.RUNTIME_OPERATION),
     "prepare_transition": (AuditEventKind.RUNTIME_KEY_TRANSITION,AuditTarget.RUNTIME_TRANSITION),
@@ -90,6 +94,8 @@ class RuntimeOwnerHttp:
             return self._leaf.verify(encoded,now=datetime.now(UTC))
         if action == "replace":
             return SessionProposalView.model_validate(data)
+        if action == "confirm_revocation":
+            return NetworkRevocationObservation.model_validate(data)
         EmptyBody.model_validate(data)
         return None
 
@@ -121,6 +127,8 @@ class RuntimeOwnerHttp:
                         return enrollment.register(uid,command,fence).model_dump(mode="json")
                     if action == "activate":
                         return enrollment.activate(uid,fence).model_dump(mode="json")
+                    if action == "confirm_revocation":
+                        return enrollment.confirm_network_revocation(uid,command,fence).model_dump(mode="json")
                     if action == "revoke":
                         enrollment.revoke(uid,fence)
                     elif action in ("revoke_cert","revoke_key"):
@@ -152,6 +160,7 @@ class RuntimeOwnerHttp:
             "/api/machine-certificates/{uid}/activate":"activate",
             "/api/enrollment-authorizations/{uid}/revoke":"revoke",
             "/api/machine-certificates/{uid}/revoke":"revoke_cert",
+            "/api/machine-certificates/{uid}/revocation-confirmations":"confirm_revocation",
             "/api/runtime-authentication-keys/{uid}/revoke":"revoke_key",
             "/api/runtime-authentication-operations/{uid}/authorize-replacement":"replace",
             "/api/runtimes/{uid}/key-transitions":"prepare_transition",
@@ -166,13 +175,27 @@ class RuntimeOwnerHttp:
                 return await self._write(request,action)
             return route
 
-        app.add_api_route("/api/runtime-key-transitions/{uid}",self._read_transition,
-                          methods=["GET"],name="runtime_owner_transition")
+        reads = {
+            "/api/runtimes/{uid}/authentication":"authentication",
+            "/api/machines/{uid}/certificates":"certificates",
+            "/api/machine-certificates/{uid}":"certificate",
+            "/api/runtime-authentication-operations/{uid}":"operation",
+            "/api/runtime-key-transitions/{uid}":"transition",
+        }
+        for path,reader in reads.items():
+            app.add_api_route(path,self._read_handler(reader),methods=["GET"],name="runtime_owner_"+reader)
         for path,action in routes.items():
             app.add_api_route(path,handler(action),methods=["POST"],name="runtime_owner_"+action)
 
-    def _read_transition(self, request: Request) -> JSONResponse:
-        """Retrieve nonsecret transition history through an exact current Owner read."""
+    def _read_handler(self, reader: str):
+        """Bind one synchronous worker-local public read before exposing the path."""
+        def handler(request: Request) -> JSONResponse:
+            """Read only the registered resource without renewing Owner authority."""
+            return self._read(request,reader)
+        return handler
+
+    def _read(self, request: Request, reader: str) -> JSONResponse:
+        """Retrieve nonsecret metadata through an exact current Owner read."""
         try:
             owner = getattr(request.app.state,"owner_write_api",None)
             if owner is None:
@@ -182,12 +205,18 @@ class RuntimeOwnerHttp:
                 raise ValueError()
             uid = canonical_v4(request.path_params["uid"])
             with self._db.open() as scope:
-                value = self._enrollment(scope).read_transition(uid,owner.session_fence(scope,request))
-            return JSONResponse(value.model_dump(mode="json"),headers=_NO_CACHE)
+                fence = owner.session_fence(scope,request)
+                if reader == "transition":
+                    value = self._enrollment(scope).read_transition(uid,fence)
+                else:
+                    metadata = RuntimeMetadata(scope.runtime_metadata,scope.runtime_enrollment,
+                                               scope.registry,scope.transactions)
+                    value = getattr(metadata,reader)(uid,fence)
+            return JSONResponse(jsonable_encoder(value),headers=_NO_CACHE)
         except OwnerAuthorizationError:
             return _reply("owner_authorization_required",401)
         except RegistryNotFoundError:
-            return _reply("runtime_transition_not_found",404)
+            return _reply("runtime_metadata_not_found",404)
         except OwnerRecoveryRequiredError:
             return _reply("owner_recovery_required",503)
         except PersistenceError:

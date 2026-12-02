@@ -63,6 +63,7 @@ class AuditEventKind(StrEnum):
     MACHINE_CERTIFICATE_OBSERVE = "machine_certificate_observe"
     MACHINE_CERTIFICATE_ACTIVATE = "machine_certificate_activate"
     MACHINE_CERTIFICATE_REVOKE = "machine_certificate_revoke"
+    MACHINE_CERTIFICATE_NETWORK_OBSERVED = "machine_certificate_network_observed"
     RUNTIME_KEY_REVOKE = "runtime_key_revoke"
     RUNTIME_KEY_TRANSITION = "runtime_key_transition"
     RUNTIME_AUTHORITY_RETIRE = "runtime_authority_retire"

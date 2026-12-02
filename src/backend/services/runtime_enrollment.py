@@ -34,6 +34,7 @@ from src.backend.services.models.runtime_enrollment import (
     PrepareTransition, SignedEnrollmentInput, TransitionView,
 )
 from src.backend.services.models.runtime_sessions import decode_256, encode_256
+from src.backend.services.models.runtime_metadata import NetworkRevocationObservation
 from src.backend.services.owner_admission import require_ready_installation
 from src.backend.services.owner_write_fence import OwnerSessionFence, OwnerWriteFence
 
@@ -45,8 +46,7 @@ def _reject() -> RuntimeProofError:
 
 def _certificate_view(cert: MachineCertificate) -> MachineCertificateView:
     """Return only immutable public identity and distinct authority/observation facts."""
-    return MachineCertificateView(uid=cert.uid,machine_uid=cert.machine_uid,fingerprint=cert.leaf.fingerprint,
-                                  state=cert.state,observed_at=cert.observed_at,not_after=cert.leaf.not_after)
+    return MachineCertificateView.from_certificate(cert)
 
 
 def _candidate_view(candidate: EnrollmentCandidate, association_uid: UUID | None,
@@ -379,6 +379,29 @@ class RuntimeEnrollment:
             AuditTarget.RUNTIME_OPERATION,item.operation_uid,None,item.operation_uid,AuditOutcome.SUCCEEDED,
             AuditReason.COMPLETED,b.runtime_uid,b.machine_uid,b.authentication_key_uid,
             b.machine_certificate_uid,b.association_uid))
+
+    def confirm_network_revocation(self, uid: UUID, evidence: NetworkRevocationObservation,
+                                   fence: OwnerWriteFence) -> MachineCertificateView:
+        """Record the Owner's external negative probe, never reload or inspect Caddy."""
+        try:
+            data = NetworkRevocationObservation.model_validate(evidence)
+            context = fence.prepare_final()
+            with self._transactions.transaction():
+                fence.require_final(context)
+                self._registry.serialize()
+                row = self._store.certificate(uid,lock=True)
+                fence.require_final(context)
+                now = self._proofs.now()
+                if (row is None or row.revoked_at is None or row.leaf.fingerprint!=data.fingerprint
+                        or not max(now-timedelta(minutes=15),row.revoked_at)<=data.observed_at<=now
+                        or not self._store.confirm_network_revocation(uid,data.observed_at)):
+                    raise RuntimeSessionConflictError()
+                result = _certificate_view(replace(row,network_revocation_observed_at=data.observed_at))
+                fence.record_success(uid)
+                return result
+        except Exception as exc:
+            fence.record_failure(exc)
+            raise
 
     def revoke_public_authority(
         self, uid: UUID, *, machine_certificate: bool, fence: OwnerWriteFence,

@@ -35,6 +35,7 @@ from src.backend.services.api.runtime_app import create_runtime_app
 from src.backend.services.models.runtime_sessions import SessionChallengeInput, SessionChallengeView, SignedSessionInput, encode_256
 from src.backend.services.runtime_sessions import RuntimeSessions
 from src.backend.services.runtime_enrollment import RuntimeEnrollment
+from src.backend.services.runtime_metadata import RuntimeMetadata
 from src.backend.services.models.runtime_enrollment import PrepareTransition
 from src.backend.services.models.runtime_trust_inventory import inventory_bytes, parse_inventory
 from src.backend.services.models.registry import AssociateMachine, CloseAssociation, LifecycleChange, RegistryTarget
@@ -210,6 +211,26 @@ class RuntimeSessionPostgresTests(PostgresTestCase):
             self.assertEqual(db.scalar(text("SELECT fence_counter FROM agent_runtimes")),0)
             self.assertIsNone(db.scalar(text("SELECT outcome FROM runtime_authentication_operations")))
             self.assertIsNone(db.scalar(text("SELECT consumed_at FROM runtime_authentication_challenges")))
+
+    def test_metadata_observes_exact_current_lease_and_public_proposal_without_verifier(self):
+        uid, secret = uuid4(),b"x"*32
+        self.settle(self.sign(self.issue(uid,secret),secret))
+        fence = Mock()
+        fence.prepare_final.return_value = self.control.value
+        with self.test_runtime.open() as scope:
+            metadata = RuntimeMetadata(scope.runtime_metadata,scope.runtime_enrollment,scope.registry,scope.transactions)
+            view = metadata.authentication(self.binding["runtime_uid"],fence)
+            self.assertTrue(view.sessions[0].current)
+            result = metadata.operation(uid,fence)
+            self.assertEqual(result.uid,uid)
+            self.assertEqual(result.proposal.proposed_fence.counter,1)
+            self.assertNotIn("verifier",view.model_dump_json())
+        self._revoke_authority(self.binding["machine_certificate_uid"],certificate=True)
+        with self.test_runtime.open() as scope:
+            metadata = RuntimeMetadata(scope.runtime_metadata,scope.runtime_enrollment,scope.registry,scope.transactions)
+            view = metadata.authentication(self.binding["runtime_uid"],fence)
+            self.assertFalse(view.sessions[0].current)
+            self.assertEqual(view.sessions[0].termination_reason,"certificate_revoked")
 
     def test_current_certificate_revocation_denies_earlier_proof(self):
         op, secret = uuid4(), b"t"*32
