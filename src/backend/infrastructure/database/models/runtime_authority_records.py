@@ -233,6 +233,10 @@ class RuntimeAuthenticationOperationRecord(Base):
 
     __tablename__ = "runtime_authentication_operations"
     __table_args__ = (
+        ForeignKeyConstraint(["integration_uid", "runtime_uid"], ["runtime_integrations.uid", "runtime_integrations.runtime_uid"],
+                             name="fk_runtime_operation_exact_integration"),
+        CheckConstraint("integration_uid IS NULL OR purpose IN ('session_create','session_replace')",
+                        name="session_integration"),
         ForeignKeyConstraint(
             ["original_challenge_uid", "uid"],
             ["runtime_authentication_challenges.uid", "runtime_authentication_challenges.operation_uid"],
@@ -318,6 +322,7 @@ class RuntimeAuthenticationOperationRecord(Base):
     authority_epoch: Mapped[int] = mapped_column(BigInteger)
     authorization_uid: Mapped[UUID | None] = mapped_column(PostgreSQLUUID(as_uuid=True))
     purpose: Mapped[str] = mapped_column(Text)
+    integration_uid: Mapped[UUID | None] = mapped_column(PostgreSQLUUID(as_uuid=True))
     execution_verifier: Mapped[bytes | None] = mapped_column(LargeBinary)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     proposal_expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))

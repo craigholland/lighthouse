@@ -11,6 +11,7 @@ from src.backend.domain.runtime_operation import (
 )
 from src.backend.domain.runtime_session import RuntimeBinding, RuntimeFence, RuntimeSession, SessionMode, SessionProposal
 from src.backend.domain.runtime_presence import RuntimeSessionPresence
+from src.backend.services.contracts.runtime_integration import RuntimeIntegrationStore
 from src.backend.services.contracts.runtime_presence_store import RuntimePresenceStore
 from src.backend.infrastructure.database.models.registry_records import AgentRecord, AssociationRecord, MachineRecord, RuntimeRecord
 from src.backend.infrastructure.database.models.runtime_authority_records import (
@@ -40,10 +41,11 @@ def _bound_values(binding: RuntimeBinding, epoch: int) -> dict[str, UUID | int]:
 class SqlRuntimeSessionStore:
     """Use the same worker-local Session as Registry, installation and audit."""
 
-    def __init__(self, session: Session, presence: RuntimePresenceStore) -> None:
+    def __init__(self, session: Session, presence: RuntimePresenceStore, integrations: RuntimeIntegrationStore) -> None:
         """Keep the explicit worker Session and its same-transaction projection store."""
         self._db = session
         self._presence = presence
+        self._integrations = integrations
 
     def authority(self, binding: RuntimeBinding, *, lock: bool) -> ActiveRuntimeAuthority | None:
         """Return a single exact active graph, excluding retired public fingerprints."""
@@ -69,8 +71,10 @@ class SqlRuntimeSessionStore:
             row = self._db.execute(query).one_or_none()
         if row is None:
             return None
+        integration = self._integrations.current(binding.runtime_uid, lock=lock)
         return ActiveRuntimeAuthority(binding, RuntimeFence(row.authority_epoch, row.fence_counter),
-                                      row.fingerprint, row.public_spki, row.not_before, row.not_after)
+                                      row.fingerprint, row.public_spki, row.not_before, row.not_after,
+                                      None if integration is None else integration.uid)
 
     def now(self) -> datetime:
         """Sample actual time rather than a transaction-start statement constant."""
@@ -94,7 +98,7 @@ class SqlRuntimeSessionStore:
                 row.execution_verifier, row.created_at, row.proposal_expires_at, row.recovery_expires_at, proposal,
                 row.original_challenge_uid, row.verified_at, row.approved_owner_session_uid,
                 row.approved_owner_grant_uid, row.approval_expires_at,
-                RuntimeOperationOutcome(row.outcome) if row.outcome else None, row.resolved_at, row.result_session_uid,
+                RuntimeOperationOutcome(row.outcome) if row.outcome else None, row.resolved_at, row.result_session_uid, row.integration_uid,
             )
 
     def add_operation(self, value: SessionOperation) -> None:
@@ -105,6 +109,7 @@ class SqlRuntimeSessionStore:
                 uid=value.uid, **_bound_values(value.binding, p.expected_fence.authority_epoch),
                 purpose="session_create" if value.mode is SessionMode.CREATE else "session_replace",
                 execution_verifier=value.execution_verifier, created_at=value.created_at,
+                integration_uid=value.integration_uid,
                 proposal_expires_at=value.proposal_expires_at, recovery_expires_at=value.recovery_expires_at,
                 expected_session_uid=p.expected_session_uid,
                 expected_session_lease_expires_at=p.expected_session_lease_expires_at,
@@ -179,20 +184,20 @@ class SqlRuntimeSessionStore:
             result = self._db.execute(query).one_or_none()
             if result is None:
                 return None
-            row, verifier = result
+            row, verifier, integration_uid = result
             return RuntimeSession(row.uid, row.operation_uid, _binding(row),
                                   RuntimeFence(row.authority_epoch, row.fence_counter), verifier,
-                                  row.created_at, row.lease_expires_at, row.terminated_at)
+                                  row.created_at, row.lease_expires_at, row.terminated_at, integration_uid)
 
     def active_slot(self, runtime_uid: UUID) -> RuntimeSession | None:
         """Lock exactly the unclosed slot, leaving lease interpretation to fresh policy."""
-        return self._session_value(select(_Session, _Operation.execution_verifier).where(
+        return self._session_value(select(_Session, _Operation.execution_verifier, _Operation.integration_uid).where(
             _Session.runtime_uid == runtime_uid, _Session.terminated_at.is_(None),
         ), lock=True)
 
     def result_session(self, session_uid: UUID, *, lock: bool) -> RuntimeSession | None:
         """Read one exact Session including historical closure, never a different active slot."""
-        return self._session_value(select(_Session, _Operation.execution_verifier).where(
+        return self._session_value(select(_Session, _Operation.execution_verifier, _Operation.integration_uid).where(
             _Session.uid == session_uid,
         ), lock=lock)
 
@@ -234,7 +239,7 @@ class SqlRuntimeSessionStore:
                 created_at=value.created_at, lease_expires_at=value.lease_expires_at,
             ))
             self._presence.add(RuntimeSessionPresence(
-                uuid4(), value.uid, value.binding.runtime_uid, None, value.fence,
+                uuid4(), value.uid, value.binding.runtime_uid, value.integration_uid, value.fence,
                 value.lease_expires_at, value.execution_verifier,
             ))
 

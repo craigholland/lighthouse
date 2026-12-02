@@ -60,3 +60,4 @@ class RuntimeSession:
     created_at: datetime
     lease_expires_at: datetime
     terminated_at: datetime | None = None
+    integration_uid: UUID | None = None

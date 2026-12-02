@@ -106,10 +106,10 @@ class RuntimeSessionPostgresTests(PostgresTestCase):
         return RuntimeSessions(scope.runtime_sessions, scope.registry, scope.owner_security, self.control,
                                scope.owner_sessions, scope.owner_audit, scope.transactions)
 
-    def issue(self, op, secret, purpose=RuntimeProofPurpose.SESSION_CREATE, session_uid=None):
+    def issue(self, op, secret, purpose=RuntimeProofPurpose.SESSION_CREATE, session_uid=None, *, integration_uid=None):
         cmd = SessionChallengeInput(**self.binding, authority_epoch=self.epoch, audience=self.audience, purpose=purpose,
                                     operation_uid=op, execution_verifier=encode_256(sha256(secret).digest()),
-                                    session_uid=session_uid)
+                                    session_uid=session_uid, integration_uid=integration_uid)
         with self.test_runtime.open() as scope:
             return self.service(scope).issue_challenge(cmd,self.certificate)
 
@@ -124,7 +124,8 @@ class RuntimeSessionPostgresTests(PostgresTestCase):
                                       RuntimeProofPurpose.SESSION_REPLACEMENT_PROPOSAL: "prepare-replacement",
                                       RuntimeProofPurpose.SESSION_REPLACE: "replace",
                                   }.get(challenge.purpose),
-                                  session_uid=challenge.result_session_uid, session_fence=challenge.result_fence)
+                                  session_uid=challenge.result_session_uid, session_fence=challenge.result_fence,
+                                  integration_uid=challenge.integration_uid)
         if extra:
             data = data.model_copy(update=extra)
         target = {RuntimeProofPurpose.OPERATION_RECOVERY:"/runtime/v1/operations/recover",
@@ -202,6 +203,49 @@ class RuntimeSessionPostgresTests(PostgresTestCase):
                     "SELECT invalidated_at IS NOT NULL FROM runtime_authentication_challenges WHERE uid=:uid"
                 ), {"uid": extra.challenge_uid}))
 
+
+
+    def test_bound_session_requires_the_exact_signed_integration(self):
+        """Never let an omitted or different revision inherit Runtime authority."""
+        bound, owner_session, owner_grant, owner_operation = (uuid4() for _ in range(4))
+        with self.connection() as db:
+            fields = dict(runtime=self.binding["runtime_uid"], owner=self.owner_uid, session=owner_session,
+                          grant=owner_grant, operation=owner_operation, bound=bound, environment=uuid4())
+            db.execute(text("""
+                INSERT INTO owner_sessions(uid,owner_uid,authority_epoch,verifier,created_at,last_activity_at)
+                VALUES (:session,:owner,1,decode(repeat('ab',32),'hex'),statement_timestamp(),statement_timestamp())
+            """), fields)
+            db.execute(text("""
+                INSERT INTO owner_grants(uid,operation_uid,session_uid,epoch,method,path,body_digest,challenge,
+                                         issued_at,expires_at)
+                VALUES (:grant,:operation,:session,1,'POST','/fixture',decode(repeat('cd',32),'hex'),
+                        decode(repeat('ef',32),'hex'),statement_timestamp(),statement_timestamp()+interval '1 minute')
+            """), fields)
+            db.execute(text("""
+                INSERT INTO runtime_integrations(uid,runtime_uid,agent_uid,adapter_id,adapter_version,
+                            protocol_profile_digest,configuration_fingerprint,environment_uid,context_id,
+                            owner_operation_uid,bound_at)
+                SELECT :bound,r.uid,r.agent_uid,'fixture','test',repeat('1',64),repeat('2',64),:environment,
+                       'synthetic',:operation,statement_timestamp() FROM agent_runtimes AS r WHERE r.uid=:runtime
+            """), fields)
+        op, secret = uuid4(), b"v" * 32
+        for supplied in (None, uuid4()):
+            with self.assertRaises(RuntimeProofError):
+                self.issue(op, secret, integration_uid=supplied)
+        challenge = self.issue(op, secret, integration_uid=bound)
+        self.assertEqual(challenge.integration_uid, bound)
+        for substituted in (None, uuid4()):
+            with self.assertRaises(RuntimeProofError):
+                self.settle(self.sign(challenge, secret, extra={"integration_uid": substituted}))
+        result = self.settle(self.sign(challenge, secret))
+        self.assertTrue(result.current)
+        self.assertEqual(result.session.integration_uid, bound)
+        with self.test_runtime.open() as scope, scope.transactions.transaction(read_only=True):
+            presence = scope.runtime_presence.current(result.session.uid, lock=False, include_verifier=False)
+            self.assertEqual(presence.integration_uid, bound)
+        with self.assertRaises(DBAPIError), self.connection() as db:
+            db.execute(text("UPDATE runtime_session_presence SET integration_uid=NULL WHERE session_uid=:uid"),
+                       {"uid": result.session.uid})
 
     def test_current_projection_backfill_preserves_original_session(self):
         """A populated Pass 3 upgrade creates no new Session or lease authority."""

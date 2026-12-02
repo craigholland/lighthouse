@@ -11,3 +11,11 @@ class RuntimePresenceConflictError(Exception):
 
 class RuntimePresenceDetailExpiredError(Exception):
     """A known closed intent is below the retained-detail boundary."""
+
+
+class PresenceAdmissionHeldError(Exception):
+    """No new proof may be issued because the database clock regressed."""
+
+
+class PresenceAdmissionExhaustedError(Exception):
+    """The approved class or shared pair cannot allocate another proof."""

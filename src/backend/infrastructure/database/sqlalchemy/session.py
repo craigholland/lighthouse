@@ -88,14 +88,15 @@ class Database:
                 if revisions != (self._revision,):
                     raise PersistenceError()
             runtime_presence = SqlRuntimePresenceStore(session)
+            runtime_integrations = SqlRuntimeIntegrationStore(session)
             yield RepositoryScope(
                 transactions, ProjectRepository(session), RepoAccountRepository(session),
                 AuthorizationBindingRepository(session), OwnerSecurityRepository(session),
                 OwnerAuditRepository(session), OwnerSessionRepository(session),
                 OwnerCeremonyRepository(session), OwnerGrantRepository(session),
-                OwnerOperatorRepository(session), SqlRegistryRepository(session), SqlRuntimeSessionStore(session, runtime_presence),
+                OwnerOperatorRepository(session), SqlRegistryRepository(session), SqlRuntimeSessionStore(session, runtime_presence, runtime_integrations),
                 SqlRuntimeEnrollmentStore(session), SqlRuntimeTrustStore(session), SqlRuntimeMetadataStore(session),
-                SqlRuntimeIntegrationStore(session), runtime_presence,
+                runtime_integrations, runtime_presence,
             )
         finally:
             transactions.close()

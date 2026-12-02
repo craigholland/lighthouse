@@ -65,6 +65,8 @@ class SessionBindingInput(ProtocolModel):
     authority_epoch: Epoch
     audience: Annotated[str, Field(strict=True, min_length=1, max_length=96)]
 
+    integration_uid: Uid | None = Field(default=None, exclude_if=lambda value: value is None)
+
     def native_binding(self) -> RuntimeBinding:
         """Convert the public identity fields into the repository's native tuple."""
         return RuntimeBinding(self.runtime_uid, self.authentication_key_uid, self.machine_uid,
@@ -145,6 +147,7 @@ class SessionChallengeView(ProtocolModel):
     result_fence: FenceView | None = None
     result_lease_expires_at: datetime | None = None
     current_fence: FenceView
+    integration_uid: Uid | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class SignedSessionInput(SessionBindingInput):
@@ -185,6 +188,7 @@ class RuntimeSessionView(ProtocolModel):
     fence: FenceView
     created_at: AwareDatetime
     lease_expires_at: AwareDatetime
+    integration_uid: Uid | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @classmethod
     def from_native(cls, source: RuntimeSession) -> Self:
@@ -194,7 +198,7 @@ class RuntimeSessionView(ProtocolModel):
                    authentication_key_uid=binding.authentication_key_uid, machine_uid=binding.machine_uid,
                    machine_certificate_uid=binding.machine_certificate_uid, association_uid=binding.association_uid,
                    fence=FenceView.model_validate(source.fence), created_at=source.created_at,
-                   lease_expires_at=source.lease_expires_at)
+                   lease_expires_at=source.lease_expires_at, integration_uid=source.integration_uid)
 
 
 class SessionDecisionView(ProtocolModel):

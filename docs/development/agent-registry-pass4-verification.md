@@ -146,3 +146,36 @@ Complete backend regression through implementation source
 ten skips (nine separate external OpenBao cases and one Windows-only helper
 case). The Windows-specific execution was run separately and passed above.
 Fixture PostgreSQL 17.12 container and internal network were verified absent.
+
+
+## Assembled legacy-client and bound-Session checkpoint
+
+- Eight focused Windows synthetic codec/Session/enrollment tests passed with
+  `-W error -m unittest tests.test_runtime_client_enrollment
+  tests.test_runtime_client_sessions tests.test_runtime_journal_codec`.
+  Enrollment journals the selected SPKI and stable operation before a
+  server-assigned key UID exists. It retains the eventual key UID but never
+  persists the Owner's one-use value. The successful-source checkpoint is
+  `96e4f894a9ba1a22f7f323046ed9125f9f85a2a8`.
+- Actual fixture command: use the earlier Windows/WSL disposable wire command
+  with `--journaled-client` instead of `--native-helper`. The first attempt
+  reached a deliberately withheld mutation response; recovery then tried to
+  reuse a native wire channel which had correctly retired on ambiguous
+  transport. The harness now independently verifies the operation committed,
+  reopens the bounded wire and DPAPI journal helpers, and recovers only with
+  a new signed read. The rerun passed Windows initial enrollment, exact
+  post-commit creation/replacement DPAPI restart recoveries and preserved
+  Original Session UID/fence/expiry. Linux conformance recovered both
+  withheld responses, for four total. Paired backend shutdown 0.95 seconds;
+  named Docker/TLS/CNG scopes cleaned, firewall unchanged. This was a
+  controlled helper/journal restart, not a Machine sleep or G2 actual Agent test.
+- `20261202_11` retains the exact signed integration on each newly bound
+  Session operation and checks the same binding in the current projection.
+  Existing Operations and Sessions remain unbound. Twenty-four focused
+  legacy, PostgreSQL schema and upgrade checks passed; a separate actual PG
+  test passed for wrong/missing issuance and signature echoes, exact
+  successful binding and denial of rewriting the stored projection.
+- Two pure A1 tests passed: the 600 rolling threshold releases only at the
+  exact elapsed boundary, clock regression holds, and presence global/combined
+  per-pair limits stay distinct. No A1 or capacity acceptance is claimed by
+  these policy tests. Durable proof/window state and renewal are not wired yet.

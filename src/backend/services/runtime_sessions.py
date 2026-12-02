@@ -1,5 +1,6 @@
 """Apply Runtime Session operations with one serialized PostgreSQL commit."""
 
+from dataclasses import replace
 from datetime import datetime, timedelta
 from hashlib import sha256
 from hmac import compare_digest
@@ -56,7 +57,8 @@ def _audience(control: ReadyOwnerControl) -> str:
 def _current(session: RuntimeSession, authority: ActiveRuntimeAuthority, now: datetime) -> bool:
     """Check exact live lease and public binding without mutating a Session."""
     return (session.terminated_at is None and now < session.lease_expires_at
-            and authority.binding == session.binding and authority.fence == session.fence)
+            and authority.binding == session.binding and authority.fence == session.fence
+            and authority.integration_uid == session.integration_uid)
 
 
 class RuntimeSessions:
@@ -86,7 +88,8 @@ class RuntimeSessions:
         if (result is None or result.machine_fingerprint != fingerprint
                 or request.audience != _audience(context)
                 or request.authority_epoch != context.authority_epoch
-                or result.fence.authority_epoch != context.authority_epoch):
+                or result.fence.authority_epoch != context.authority_epoch
+                or result.integration_uid != request.integration_uid):
             raise _reject()
         return result
 
@@ -106,10 +109,11 @@ class RuntimeSessions:
                 authority.fence, uuid4(), RuntimeFence(authority.fence.authority_epoch, authority.fence.counter+1),
             )
             existing = SessionOperation(request.operation_uid, authority.binding, _NEW[request.purpose], verifier,
-                                        now, now+timedelta(minutes=15), now+timedelta(hours=24), proposal)
+                                        now, now+timedelta(minutes=15), now+timedelta(hours=24), proposal,
+                                        integration_uid=authority.integration_uid)
             self._store.add_operation(existing)
             return existing
-        if (existing.binding != authority.binding
+        if (existing.binding != authority.binding or existing.integration_uid != authority.integration_uid
                 or existing.proposal.expected_fence.authority_epoch != authority.fence.authority_epoch):
             raise _reject()
         if request.purpose is RuntimeProofPurpose.OPERATION_RECOVERY and now >= existing.recovery_expires_at:
@@ -181,6 +185,7 @@ class RuntimeSessions:
                 runtime_uid=data.runtime_uid, authentication_key_uid=data.authentication_key_uid,
                 machine_certificate_uid=data.machine_certificate_uid, association_uid=data.association_uid,
                 audience=data.audience, current_fence=FenceView.model_validate(authority.fence),
+                integration_uid=op.integration_uid,
                 expected_session_uid=proposal.expected_session_uid if proposal else None,
                 expected_session_lease_expires_at=proposal.expected_session_lease_expires_at if proposal else None,
                 expected_fence=FenceView.model_validate(proposal.expected_fence) if proposal else None,
@@ -197,6 +202,7 @@ class RuntimeSessions:
         historical = data.purpose is RuntimeProofPurpose.OPERATION_RECOVERY and now >= op.recovery_expires_at
         if (data.purpose not in _EVENT or data.purpose is not challenge.purpose
                 or data.operation_uid != challenge.operation_uid or op.binding != authority.binding
+                or op.integration_uid != data.integration_uid or op.integration_uid != authority.integration_uid
                 or challenge.binding != authority.binding or challenge.authority_epoch != data.authority_epoch
                 or proof.runtime_uid != data.runtime_uid or proof.key_id != str(data.authentication_key_uid)
                 or proof.machine_fingerprint != authority.machine_fingerprint or proof.execution_verifier is None
@@ -278,6 +284,8 @@ class RuntimeSessions:
                 or op.original_challenge_uid is None or op.outcome is not None
                 or data.session_uid is not None or data.session_fence is not None):
             raise _reject()
+        if op.integration_uid != current.integration_uid:
+            raise _reject()
         if data.purpose is RuntimeProofPurpose.SESSION_REPLACEMENT_PROPOSAL:
             if (op.mode is not SessionMode.REPLACE or slot is None
                     or slot.uid != op.proposal.expected_session_uid or not _current(slot,current,now)
@@ -301,6 +309,7 @@ class RuntimeSessions:
         except RuntimeSessionConflictError:
             self._terminal(op.uid,RuntimeOperationOutcome.STALE,now,None)
             return SessionDecisionView(outcome=RuntimeOperationOutcome.STALE)
+        created = replace(created, integration_uid=op.integration_uid)
         if slot is not None and not self._store.terminate(slot.uid, now,
                                                          "replacement" if op.mode is SessionMode.REPLACE else "expiry"):
             raise RuntimeSessionConflictError()
@@ -328,7 +337,7 @@ class RuntimeSessions:
                 now = self._store.now()
                 if (op.mode is not SessionMode.REPLACE or op.outcome is not None or op.verified_at is None
                         or op.proposal != exact or now >= op.proposal_expires_at or authority is None
-                        or authority.fence != exact.expected_fence
+                        or authority.fence != exact.expected_fence or op.integration_uid != authority.integration_uid
                         or authority.fence.authority_epoch != context.authority_epoch
                         or not authority.certificate_not_before <= now < authority.certificate_not_after
                         or slot is None or slot.uid != exact.expected_session_uid or not _current(slot, authority, now)):

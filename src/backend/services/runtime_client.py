@@ -104,7 +104,7 @@ class RuntimeClientSessions:
         return dict(runtime_uid=binding.runtime_uid, authentication_key_uid=binding.authentication_key_uid,
                     machine_uid=binding.machine_uid, machine_certificate_uid=binding.machine_certificate_uid,
                     association_uid=binding.association_uid, authority_epoch=self._scope.authority_epoch,
-                    audience=self._scope.audience)
+                    audience=self._scope.audience, integration_uid=self._scope.integration_uid)
 
     async def _save(self, state: RuntimeJournalState, *, deadline: float, **changes) -> RuntimeJournalState:
         """CAS the exact previous state and wait for its native readback."""
@@ -114,8 +114,6 @@ class RuntimeClientSessions:
 
     async def _load(self, *, deadline: float) -> RuntimeJournalState:
         """Hold on absent or wrong scope; this service never recreates a missing journal."""
-        if self._scope.integration_uid is not None:
-            raise RuntimeJournalHeldError("Bound Session wire support is not assembled")
         state = await self._journal.load(self._scope, deadline=deadline)
         if state is None or state.binding != self._scope:
             raise RuntimeJournalHeldError("Exact Runtime journal required")
@@ -148,6 +146,7 @@ class RuntimeClientSessions:
                 != (intent.runtime_uid, intent.authentication_key_uid, intent.machine_certificate_uid,
                     intent.association_uid, intent.audience)
                 or reply.current_fence.authority_epoch != self._scope.authority_epoch
+                or reply.integration_uid != self._scope.integration_uid
                 or not 0 < reply.expires_at - reply.issued_at <= 60):
             raise RuntimeClientProtocolError("Mismatched Runtime Session challenge")
         try:
@@ -222,6 +221,7 @@ class RuntimeClientSessions:
         if (reply.outcome is not RuntimeOperationOutcome.COMMITTED or result is None or proposal is None
                 or reply.proposal is not None or reply.proposal_operation_uid is not None
                 or result.operation_uid != attempt.uid or result.uid != proposal.proposed_session_uid
+                or result.integration_uid != self._scope.integration_uid
                 or result.fence.native_fence() != proposal.proposed_fence
                 or result.lease_expires_at - result.created_at != timedelta(seconds=60)
                 or (result.runtime_uid, result.authentication_key_uid, result.machine_uid,

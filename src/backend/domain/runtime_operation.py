@@ -39,6 +39,7 @@ class ActiveRuntimeAuthority:
     public_spki: bytes
     certificate_not_before: datetime
     certificate_not_after: datetime
+    integration_uid: UUID | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -77,3 +78,4 @@ class SessionOperation:
     outcome: RuntimeOperationOutcome | None = None
     resolved_at: datetime | None = None
     result_session_uid: UUID | None = None
+    integration_uid: UUID | None = None

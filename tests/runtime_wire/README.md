@@ -44,3 +44,7 @@ Cleanup stops the paired API, removes the named disposable resources, deletes
 only the added leaves/keys and temporary fixture files and compares the
 Windows firewall/source scope at start and end. These checks neither install
 trust roots nor provision actual Agent credentials.
+
+Add `--journaled-client` to run the assembled Pass 4 protected Windows client
+in the same disposable topology, or `--native-helper` for the original
+fixture plus a pinned helper inspection and wrong-server-CA negative.

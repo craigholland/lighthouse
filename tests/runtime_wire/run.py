@@ -11,7 +11,7 @@ import subprocess
 from tempfile import TemporaryDirectory
 from threading import Thread
 from time import monotonic, sleep
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from tests.runtime_wire.exercise import Client
 
@@ -78,6 +78,7 @@ class Stack:
     def __init__(self, resources, workspace, options):
         self.resources, self.workspace, self.image = resources, workspace, options.python_image
         self.native_helper = options.native_helper
+        self.journaled_client = options.journaled_client
         self.wsl = ("wsl", "-d", options.distribution, "--")
         self.tag = "lhwire-" + uuid4().hex[:12]
         self.password = self.tag + "-disposable"
@@ -261,12 +262,131 @@ class Stack:
         ):
             client = Client(platform, transport, tools, targets[platform],
                             (self.workspace / spki_file).read_bytes(), self.admin)
+            if platform == "windows" and self.journaled_client:
+                self.check_journaled_client(client)
+                continue
             descriptor, secret = client.run()
             if platform == "windows" and self.native_helper:
                 self.check_native_helper(client, descriptor, secret)
         logs = self.docker("logs", self.backend)
         assert logs.stdout.count("Fixture withheld committed Session result") == 4
         print("Verified four post-commit losses: create and replacement per platform", flush=True)
+
+
+    def check_journaled_client(self, client):
+        """Run actual journal-first enrollment and two restart recoveries with fixture-only state."""
+        import asyncio
+        from shutil import which
+
+        from cryptography import x509
+        from cryptography.hazmat.primitives.serialization import Encoding
+
+        from src.backend.domain.errors.runtime_client import RuntimeTransportUnconfirmedError
+        from src.backend.domain.runtime_client_attempt import RuntimeAttemptPhase, RuntimeJournalBinding, RuntimeJournalState
+        from src.backend.domain.runtime_enrollment import EnrollmentTarget
+        from src.backend.infrastructure.adapters.runtime_request_preparation import RuntimeRequestPreparation
+        from src.backend.infrastructure.adapters.windows.custody import WindowsMachineChannel
+        from src.backend.infrastructure.adapters.windows.runtime_journal import WindowsRuntimeJournal
+        from src.backend.services.runtime_client import RuntimeClientEnrollment, RuntimeClientSessions
+        from tests.runtime_wire.exercise import CHALLENGE
+        from tests.test_windows_runtime_journal import _LOCK_DOWN
+
+        windows_shell = which("pwsh")
+        if windows_shell is None:
+            raise RuntimeError("Pinned fixture runtime not found")
+        shell = Path(windows_shell).resolve()
+        root = self.workspace / "journal"
+        root.mkdir()
+        import os
+        subprocess.run((shell, "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", _LOCK_DOWN),
+                       env=os.environ | {"LIGHTHOUSE_FIXTURE_DIRECTORY": str(root)}, capture_output=True,
+                       check=True, timeout=10, creationflags=subprocess.CREATE_NO_WINDOW)
+        selected = {key: UUID(value) for key, value in client.target.items()}
+        fingerprint = sha256(client.spki).hexdigest()
+        installation = UUID(client.binding["audience"].split(":")[3])
+        scope = RuntimeJournalBinding(installation, client.binding["authority_epoch"], client.binding["audience"],
+                                      EnrollmentTarget(**selected), None, fingerprint)
+        ca = x509.load_pem_x509_certificate((self.workspace / "edge/ca.pem").read_bytes()).public_bytes(Encoding.DER)
+        client.get(client.send("/health/ready"))
+        client._edge_negatives()
+        observation = client.get(client.send(CHALLENGE, {
+            "purpose": "certificate_probe", "machine_certificate_uid": client.target["machine_certificate_uid"],
+        }))
+        assert observation["observed_at"] and observation["fingerprint"] == client.fingerprint
+        permit = self.admin("authorize", client.target)
+
+        async def exercise():
+            """Use real native ownership and reopen the protected journal after each withheld response."""
+            def deadline() -> float:
+                return asyncio.get_running_loop().time() + 8
+
+            async def lost(action) -> None:
+                try:
+                    await action(deadline=deadline())
+                except RuntimeTransportUnconfirmedError:
+                    return
+                raise AssertionError("Fixture did not withhold the committed response")
+
+            async def open_wire():
+                return await WindowsMachineChannel.open(
+                    shell, origin=self.origin, loopback=True, key_name=self.tag + "-runtime",
+                    runtime_digest=fingerprint, machine_digest=client.fingerprint, server_ca_der=ca, deadline=deadline(),
+                )
+
+            wire = await open_wire()
+            journal = None
+            try:
+                journal = await WindowsRuntimeJournal.open(shell, root, scope, deadline=deadline())
+                await journal.save(RuntimeJournalState(1, 1, scope, RuntimeAttemptPhase.ENROLLMENT_INCOMPLETE),
+                                   expected_revision=None, deadline=deadline())
+                encoder = RuntimeRequestPreparation(self.origin, wire)
+
+                def sessions():
+                    return RuntimeClientSessions(origin=self.origin, scope=scope, machine_fingerprint=client.fingerprint,
+                                                journal=journal, transport=wire,
+                                                encoder=RuntimeRequestPreparation(self.origin, wire))
+
+                enrollment = RuntimeClientEnrollment(
+                    origin=self.origin, scope=scope, machine_fingerprint=client.fingerprint,
+                    journal=journal, transport=wire, signer=wire, encoder=encoder,
+                )
+                await enrollment.start(UUID(permit["uid"]), permit["credential"], deadline=deadline())
+                enrolled = await enrollment.complete(deadline=deadline())
+                assert enrolled.phase is RuntimeAttemptPhase.ENROLLED
+                assert permit["credential"].encode() not in (root / "runtime-journal.dpapi").read_bytes()
+                await lost(sessions().create)
+                pending = await journal.load(scope, deadline=deadline())
+                first = self.admin("observe", {"operation": str(pending.pending_execution.uid)})
+                await wire.close(deadline=deadline())
+                wire = await open_wire()
+                await journal.close(deadline=deadline())
+                journal = await WindowsRuntimeJournal.open(shell, root, scope, deadline=deadline())
+                recovered = await sessions().recover(deadline=deadline())
+                assert recovered.original == await sessions().inspect(deadline=deadline())
+                original = recovered.original
+                assert str(original.session_uid) == first["uid"]
+                proposal = await sessions().prepare_replacement(deadline=deadline())
+                assert self.admin("approve", {"operation": str(proposal.proposal_operation_uid),
+                                              "proposal": proposal.proposal.model_dump(mode="json")})["approved"]
+                await lost(sessions().activate_replacement)
+                pending = await journal.load(scope, deadline=deadline())
+                second = self.admin("observe", {"operation": str(pending.pending_execution.uid)})
+                await wire.close(deadline=deadline())
+                wire = await open_wire()
+                await journal.close(deadline=deadline())
+                journal = await WindowsRuntimeJournal.open(shell, root, scope, deadline=deadline())
+                newer = await sessions().recover(deadline=deadline())
+                assert newer.original == await sessions().inspect(deadline=deadline())
+                assert str(newer.original.session_uid) == second["uid"]
+                assert newer.original.session_uid != original.session_uid
+                assert newer.original.fence_counter == original.fence_counter + 1
+                print("Windows protected client: enrollment and two exact post-commit DPAPI restart recoveries", flush=True)
+            finally:
+                if journal is not None:
+                    await journal.close(deadline=deadline())
+                await wire.close(deadline=deadline())
+
+        asyncio.run(exercise())
 
     def check_native_helper(self, client, descriptor, secret):
         """Run a fresh signed current read through the pinned CNG/Schannel helper."""
@@ -354,6 +474,7 @@ def main():
     parser.add_argument("--python-image", required=True)
     parser.add_argument("--deps", type=Path, help="Optional directory of pinned Linux fixture-only dependencies")
     parser.add_argument("--native-helper", action="store_true", help="Check packaged Pass 4 helper in fixture only")
+    parser.add_argument("--journaled-client", action="store_true", help="Use the protected Pass 4 Windows client in the fixture")
     args = parser.parse_args()
     if args.deps is not None and not args.deps.is_dir():
         parser.error("Pinned fixture dependency directory is absent")
