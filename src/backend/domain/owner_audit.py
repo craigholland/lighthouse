@@ -53,6 +53,7 @@ class AuditEventKind(StrEnum):
     ENROLLMENT_REVOKE = "enrollment_revoke"
     ENROLLMENT_ACTIVATE = "enrollment_activate"
     RUNTIME_CHALLENGE = "runtime_challenge"
+    RUNTIME_PROOF_REJECTED = "runtime_proof_rejected"
     RUNTIME_SESSION_CREATE = "runtime_session_create"
     RUNTIME_SESSION_REPLACE = "runtime_session_replace"
     RUNTIME_SESSION_INSPECT = "runtime_session_inspect"

@@ -5,6 +5,7 @@ import re
 from collections import defaultdict, deque
 from threading import Lock
 from time import monotonic
+from uuid import uuid4
 
 from fastapi import Request
 from pydantic import ValidationError
@@ -15,6 +16,7 @@ from src.backend.domain.errors.owner_security import OwnerRecoveryRequiredError
 from src.backend.domain.errors.persistence import PersistenceError
 from src.backend.domain.errors.runtime_proof import RuntimeProofError
 from src.backend.domain.errors.runtime_session import RuntimeSessionConflictError
+from src.backend.domain.owner_audit import AuditActor, AuditEntry, AuditEventKind, AuditOutcome, AuditReason, AuditTarget
 from src.backend.domain.runtime_operation import RuntimeOperationOutcome, RuntimeProofPurpose
 from src.backend.infrastructure.adapters.runtime_signatures import (
     PROOF_BODY_LIMIT, RuntimeSignatureVerifier, RuntimeWireRequest, load_runtime_public_key,
@@ -90,16 +92,17 @@ def _framing(headers: tuple[tuple[bytes, bytes], ...]) -> None:
 
 
 class _ProofRate:
-    """Bound primary signature work by exact certificate and globally."""
+    """Bound one admission budget by exact certificate and globally."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, per_certificate: int = 60, global_limit: int = 240) -> None:
         """Initialize a single process-local admission budget; nonce state is durable."""
+        self._per_certificate, self._global_limit = per_certificate, global_limit
         self._events: deque[tuple[float,str]] = deque()
         self._counts: dict[str,int] = defaultdict(int)
         self._guard = Lock()
 
     def take(self, certificate: str) -> bool:
-        """Accept at most 60/minute per certificate and 240/minute globally."""
+        """Apply the configured per-certificate and total rolling-minute limits."""
         with self._guard:
             now = monotonic()
             while self._events and self._events[0][0] <= now - 60:
@@ -107,7 +110,7 @@ class _ProofRate:
                 self._counts[cert] -= 1
                 if self._counts[cert] == 0:
                     del self._counts[cert]
-            if len(self._events) >= 240 or self._counts.get(certificate,0) >= 60:
+            if len(self._events) >= self._global_limit or self._counts.get(certificate, 0) >= self._per_certificate:
                 return False
             self._events.append((now,certificate))
             self._counts[certificate] += 1
@@ -126,6 +129,21 @@ class RuntimeSessionHttp:
         self._database, self._control = database, control
         self._verifier = RuntimeSignatureVerifier(origin)
         self._rate = _ProofRate()
+        self._failure_audit = _ProofRate(per_certificate=2, global_limit=24)
+
+    def _record_rejection(self, certificate: str) -> None:
+        """Sample denied proof attempts without retaining any caller identity or bytes."""
+        if not self._failure_audit.take(certificate):
+            return
+        try:
+            with self._database.open() as scope, scope.transactions.transaction():
+                scope.owner_audit.append(AuditEntry(
+                    uuid4(), AuditEventKind.RUNTIME_PROOF_REJECTED, AuditActor.UNVERIFIED, None,
+                    AuditTarget.INSTALLATION, None, None, uuid4(), AuditOutcome.DENIED, AuditReason.INVALID_PROOF,
+                ))
+        except PersistenceError:
+            # Unattributed reporting is best effort, not permission to recursively audit.
+            pass
 
     def _service(self, scope: RepositoryScope) -> RuntimeSessions:
         """Wire the Session service to one worker-local graph."""
@@ -138,6 +156,7 @@ class RuntimeSessionHttp:
         if (request.method != "POST" or request.scope.get("query_string")
                 or (target not in (_CHALLENGE,_ENROLL,_COMPLETE) and target not in _SESSION_ROUTES)):
             return _error(404,"runtime_route_not_found")
+        certificate = None
         try:
             headers = tuple(request.scope["headers"])
             _framing(headers)
@@ -182,6 +201,8 @@ class RuntimeSessionHttp:
             wire = RuntimeWireRequest(target,body,headers)
             return await run_in_threadpool(self._signed, data, wire, certificate)
         except RuntimeProofError:
+            if certificate is not None:
+                await run_in_threadpool(self._record_rejection, certificate)
             return _error(401,"runtime_proof_rejected")
         except RuntimeSessionConflictError:
             return _error(409,"runtime_operation_held")
