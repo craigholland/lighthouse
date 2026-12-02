@@ -65,6 +65,8 @@ GitHub/account/Project workflow and PostgreSQL operator/verification steps.
   on 2026-12-02; production operations remain separately gated.
   The [Runtime client contract](agent-registry-runtime-client-contract.md) defines
   the provider-independent boundary for the Pass 3 harness and future Pass 4 adapters.
+  See [Pass 3 disposable verification](agent-registry-pass3-verification.md) for
+  proof of the paired listener and exact Caddy path, with acceptance limits.
 
 ## Known Gaps / Future-State Notes
 

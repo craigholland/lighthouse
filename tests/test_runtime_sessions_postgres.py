@@ -7,9 +7,10 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from threading import Barrier
+from time import monotonic, sleep
 from types import SimpleNamespace
 import os
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 from uuid import uuid4
 import unittest
 
@@ -197,6 +198,70 @@ class RuntimeSessionPostgresTests(PostgresTestCase):
                 self.assertTrue(db.scalar(text(
                     "SELECT invalidated_at IS NOT NULL FROM runtime_authentication_challenges WHERE uid=:uid"
                 ), {"uid": extra.challenge_uid}))
+
+    def test_expired_pending_proposal_recovers_a_durable_terminal_status(self):
+        """A blocked then expired operation cannot stay pending or be silently retried."""
+        op, secret = uuid4(), b"e" * 32
+        old = self.issue(op, secret)
+        receipt = self.issue(op, secret, RuntimeProofPurpose.OPERATION_RECOVERY)
+        with self.connection() as db:
+            db.execute(text("""UPDATE runtime_authentication_operations
+                SET created_at=clock_timestamp()-interval '2 minutes',
+                    proposal_expires_at=clock_timestamp()-interval '1 minute',
+                    recovery_expires_at=clock_timestamp()+interval '1 hour'
+                WHERE uid=:uid"""), {"uid": op})
+        result = self.settle(self.sign(receipt, secret))
+        self.assertEqual(result.outcome, RuntimeOperationOutcome.EXPIRED)
+        self.assertIsNone(result.session)
+        with self.assertRaises(RuntimeProofError):
+            self.settle(self.sign(old, secret))
+        recovery = self.issue(op, secret, RuntimeProofPurpose.OPERATION_RECOVERY)
+        self.assertEqual(self.settle(self.sign(recovery, secret)), result)
+        with self.connection() as db:
+            self.assertEqual(db.scalar(text("SELECT count(*) FROM runtime_sessions")), 0)
+            self.assertEqual(db.scalar(text("SELECT fence_counter FROM agent_runtimes")), 0)
+            self.assertTrue(db.scalar(text(
+                "SELECT invalidated_at IS NOT NULL FROM runtime_authentication_challenges WHERE uid=:uid"
+            ), {"uid": old.challenge_uid}))
+
+    def test_create_resamples_proof_expiry_after_real_registry_lock_wait(self):
+        """A valid, already verified signature cannot acquire a lease after waiting past expiry."""
+        from src.backend.infrastructure.database.repositories.runtime_sessions import SqlRuntimeSessionStore
+        secret = b"w" * 32
+        fake_issue_time = datetime.now(UTC) - timedelta(seconds=56)
+        with patch.object(SqlRuntimeSessionStore, "now", return_value=fake_issue_time):
+            challenge = self.issue(uuid4(), secret)
+        deadline = datetime.fromtimestamp(challenge.expires_at, UTC)
+        data, wire = self.sign(challenge, secret)
+        proof = RuntimeSignatureVerifier(self.origin).verify(
+            wire, key_id=str(data.authentication_key_uid), public_spki=self.der, needs_execution_secret=True,
+        )
+
+        def waiting():
+            with self.test_runtime.open() as scope:
+                return self.service(scope).settle(data, proof, verified_public_spki=self.der)
+
+        with ThreadPoolExecutor(max_workers=1) as executor:
+            with self.test_runtime.open() as blocker, blocker.transactions.transaction():
+                blocker.registry.serialize()
+                pending = executor.submit(waiting)
+                observation = monotonic() + 2
+                while monotonic() < observation:
+                    with self.connection() as db:
+                        if db.scalar(text("""SELECT EXISTS (SELECT 1 FROM pg_locks
+                          WHERE locktype='advisory' AND NOT granted
+                          AND database=(SELECT oid FROM pg_database WHERE datname=current_database()))""")):
+                            break
+                    sleep(.02)
+                else:
+                    self.fail("Fixture did not observe the real advisory-lock waiter")
+                sleep(max(0, (deadline - datetime.now(UTC)).total_seconds()) + .05)
+            with self.assertRaises(RuntimeProofError):
+                pending.result(timeout=5)
+        with self.connection() as db:
+            self.assertEqual(db.scalar(text("SELECT count(*) FROM runtime_sessions")), 0)
+            self.assertEqual(db.scalar(text("SELECT fence_counter FROM agent_runtimes")), 0)
+            self.assertIsNone(db.scalar(text("SELECT consumed_at FROM runtime_authentication_challenges")))
 
     def test_audit_failure_rolls_back_slot_counter_receipt_and_proof_use(self):
         op, secret = uuid4(), b"z"*32

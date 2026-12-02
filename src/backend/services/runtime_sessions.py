@@ -252,6 +252,11 @@ class RuntimeSessions:
             if history is None:
                 if data.session_uid is not None or data.session_fence is not None:
                     raise _reject()
+                if (op.outcome is None and data.purpose is RuntimeProofPurpose.OPERATION_RECOVERY
+                        and (now >= op.proposal_expires_at
+                             or op.approval_expires_at is not None and now >= op.approval_expires_at)):
+                    self._terminal(op.uid, RuntimeOperationOutcome.EXPIRED, now, None)
+                    return SessionDecisionView(outcome=RuntimeOperationOutcome.EXPIRED)
                 return SessionDecisionView(outcome=op.outcome)
             if (data.session_uid != history.uid or data.session_fence is None
                     or data.session_fence.native_fence() != history.fence):
@@ -334,7 +339,8 @@ class RuntimeSessions:
 
     def _record(self, request: SignedSessionInput, binding: RuntimeBinding, result: SessionDecisionView) -> None:
         """Write verified Runtime attribution in the same transaction as the result."""
-        outcome = AuditOutcome.DENIED if result.outcome is RuntimeOperationOutcome.STALE else AuditOutcome.SUCCEEDED
+        outcome = (AuditOutcome.DENIED if result.outcome in (RuntimeOperationOutcome.STALE, RuntimeOperationOutcome.EXPIRED)
+                   else AuditOutcome.SUCCEEDED)
         self._audit.append(AuditEntry(
             uuid4(), _EVENT[request.purpose], AuditActor.RUNTIME, binding.runtime_uid, AuditTarget.RUNTIME_OPERATION,
             request.operation_uid, None, request.operation_uid, outcome,
