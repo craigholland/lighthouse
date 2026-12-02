@@ -41,6 +41,10 @@ _ENROLL = b"/runtime/v1/enrollments"
 _COMPLETE = b"/runtime/v1/enrollments/complete"
 _RECOVER = b"/runtime/v1/operations/recover"
 _FINGERPRINT = re.compile(r"[a-f0-9]{64}")
+_SINGLETON_FIELDS = {
+    b"signature", b"signature-input", b"content-digest", b"content-type", b"lighthouse-runtime",
+    b"authorization", b"lighthouse-machine-certificate",
+}
 _NO_CACHE = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"}
 
 
@@ -71,8 +75,14 @@ def _framing(headers: tuple[tuple[bytes, bytes], ...]) -> None:
     """Reject ambiguous framing including caller-controlled encoding and trailers."""
     if sum(len(k)+len(v)+4 for k,v in headers) > 16384:
         raise ValueError("Runtime headers exceed limit")
-    if any(k in (b"content-encoding",b"trailer",b"te") for k,_ in headers):
+    if any(key in (b"content-encoding", b"trailer", b"te", b"transfer-encoding") for key, _ in headers):
         raise ValueError("Unsupported Runtime framing")
+    seen = set()
+    for key, value in headers:
+        if key in _SINGLETON_FIELDS:
+            if key in seen or b"," in value:
+                raise ValueError("Ambiguous Runtime header")
+            seen.add(key)
     if [v for k,v in headers if k == b"content-type"] != [b"application/json"]:
         raise ValueError("Invalid Runtime content type")
     if [v for k,v in headers if k == b"host"] != [b"127.0.0.1"]:
