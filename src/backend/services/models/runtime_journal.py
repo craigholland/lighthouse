@@ -12,6 +12,7 @@ from src.backend.domain.runtime_client_attempt import (
     HeartbeatAttemptPhase, OriginalExecution, PresenceAttempt, RuntimeAttemptPhase,
     RuntimeExecutionAttempt, RuntimeJournalBinding, RuntimeJournalState,
 )
+from src.backend.domain.runtime_enrollment import EnrollmentTarget
 from src.backend.domain.runtime_presence import PresenceIntent
 from src.backend.domain.runtime_session import RuntimeBinding, SessionMode
 from src.backend.services.models.runtime_sessions import Counter, Epoch, ProtocolModel, SessionProposalView, Uid
@@ -51,7 +52,7 @@ class _PublicTuple(_JournalModel):
     """Store exactly the durable Runtime registration links."""
 
     runtime_uid: Uid
-    authentication_key_uid: Uid
+    authentication_key_uid: Uid | None = None
     machine_uid: Uid
     machine_certificate_uid: Uid
     association_uid: Uid | None
@@ -65,11 +66,20 @@ class _Binding(_JournalModel):
     audience: Annotated[str, Field(strict=True, min_length=1, max_length=96)]
     binding: _PublicTuple
     integration_uid: Uid | None
+    runtime_key_fingerprint: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")] | None = None
 
     def native(self) -> RuntimeJournalBinding:
         """Return validated public scope with no private paths or OS handles."""
+        raw = self.binding.model_dump()
+        if raw["authentication_key_uid"] is None:
+            if self.runtime_key_fingerprint is None:
+                raise ValueError("Missing enrollment key fingerprint")
+            raw.pop("authentication_key_uid")
+            identity = EnrollmentTarget(**raw)
+        else:
+            identity = RuntimeBinding(**raw)
         return RuntimeJournalBinding(self.installation_uid, self.authority_epoch, self.audience,
-                                     RuntimeBinding(**self.binding.model_dump()), self.integration_uid)
+                                     identity, self.integration_uid, self.runtime_key_fingerprint)
 
 
 class _Execution(_JournalModel):
@@ -158,6 +168,7 @@ class _Record(_JournalModel):
     heartbeat_sequence: Counter
     last_closed_intent_number: Counter
     pending_heartbeat: _Pulse | None
+    enrollment_key_uid: Uid | None = None
 
     @model_validator(mode="after")
     def exact_state(self) -> Self:
@@ -188,13 +199,17 @@ class _Record(_JournalModel):
             None if self.original is None else OriginalExecution(**self.original.model_dump()),
             self.current_lease_expires_at, self.heartbeat_sequence, self.last_closed_intent_number,
             None if self.pending_heartbeat is None else self.pending_heartbeat.native(),
+            self.enrollment_key_uid,
         )
 
 
 def binding_entropy(binding: RuntimeJournalBinding) -> bytes:
     """Derive DPAPI additional entropy from the exact nonsecret protected binding."""
     try:
-        fields = _Binding.model_validate(binding).model_dump(mode="json")
+        bound = _Binding.model_validate(binding)
+        if bound.native() != binding:
+            raise ValueError("Invalid stable journal identity")
+        fields = bound.model_dump(mode="json", exclude_none=True)
         encoded = json.dumps(fields, ensure_ascii=True, sort_keys=True, separators=(",", ":")).encode("ascii")
         return sha256(b"lighthouse-runtime-journal-v1\0" + encoded).digest()
     except (ValueError, TypeError):

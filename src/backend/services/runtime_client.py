@@ -1,5 +1,6 @@
 """Sequence durable Runtime Session intent and read-only recovery without OS dependencies."""
 
+from base64 import b64encode
 from dataclasses import replace
 from datetime import timedelta
 from hashlib import sha256
@@ -16,12 +17,16 @@ from src.backend.domain.errors.runtime_client import (
 from src.backend.domain.runtime_client_attempt import (
     OriginalExecution, RuntimeAttemptPhase, RuntimeExecutionAttempt, RuntimeJournalBinding, RuntimeJournalState,
 )
+from src.backend.domain.runtime_enrollment import EnrollmentTarget, RuntimeKeyState
 from src.backend.domain.runtime_operation import RuntimeOperationOutcome, RuntimeProofPurpose
-from src.backend.domain.runtime_session import SessionMode
+from src.backend.domain.runtime_session import RuntimeBinding, SessionMode
 from src.backend.services.contracts.runtime_client import (
-    MachineTlsTransport, PreparedRuntimeRequest, RuntimeRequestEncoder, RuntimeTransportResponse,
+    MachineTlsTransport, PreparedRuntimeRequest, RuntimeRequestEncoder, RuntimeSigner, RuntimeTransportResponse,
 )
 from src.backend.services.contracts.runtime_journal import RuntimeJournal
+from src.backend.services.models.runtime_enrollment import (
+    EnrollmentChallengeView, EnrollmentProofInput, EnrollmentResultView, EnrollmentSubmission, SignedEnrollmentInput,
+)
 from src.backend.services.models.runtime_sessions import (
     Counter, ProtocolModel, SessionChallengeInput, SessionChallengeView, SessionDecisionView, SessionProposalView,
     SignedSessionInput, decode_256, encode_256,
@@ -50,6 +55,14 @@ class _ReceivedDecision(SessionDecisionView):
 
     current: Annotated[bool, Field(strict=True)]
     historical: Annotated[bool, Field(strict=True)] = False
+
+
+class _ReceivedEnrollment(EnrollmentChallengeView):
+    """Require actual bounded integer challenge timestamps on the wire."""
+
+    nonce: Annotated[str, Field(strict=True, min_length=43, max_length=43, repr=False)]
+    issued_at: Counter
+    expires_at: Counter
 
 
 def _unique(fields: list[tuple[str, object]]) -> dict[str, object]:
@@ -87,7 +100,7 @@ class RuntimeClientSessions:
 
     def _binding(self) -> dict:
         """Return only well-known public keys belonging to the configured Runtime."""
-        binding = self._scope.binding
+        binding = self._bound_identity
         return dict(runtime_uid=binding.runtime_uid, authentication_key_uid=binding.authentication_key_uid,
                     machine_uid=binding.machine_uid, machine_certificate_uid=binding.machine_certificate_uid,
                     association_uid=binding.association_uid, authority_epoch=self._scope.authority_epoch,
@@ -106,6 +119,15 @@ class RuntimeClientSessions:
         state = await self._journal.load(self._scope, deadline=deadline)
         if state is None or state.binding != self._scope:
             raise RuntimeJournalHeldError("Exact Runtime journal required")
+        selection = self._scope.binding
+        if isinstance(selection, RuntimeBinding):
+            if state.enrollment_key_uid not in (None, selection.authentication_key_uid):
+                raise RuntimeJournalHeldError("Inconsistent recorded enrollment key")
+            self._bound_identity = selection
+        else:
+            if state.enrollment_key_uid is None:
+                raise RuntimeJournalHeldError("Runtime enrollment is not recorded")
+            self._bound_identity = selection.bind_key(state.enrollment_key_uid)
         return state
 
     async def _challenge(
@@ -178,13 +200,25 @@ class RuntimeClientSessions:
             issued_at=proof.issued_at, expires_at=proof.expires_at,
             execution_secret=attempt.execution_secret, deadline=deadline,
         )
-        status = 202 if proof.purpose is RuntimeProofPurpose.SESSION_REPLACEMENT_PROPOSAL else 200
-        return _response(await self._transport.send(request, deadline=deadline), _ReceivedDecision, status=status)
+        wire = await self._transport.send(request, deadline=deadline)
+        if proof.purpose is RuntimeProofPurpose.SESSION_REPLACEMENT_PROPOSAL:
+            return _response(wire, _ReceivedDecision, status=202)
+        if proof.purpose is RuntimeProofPurpose.OPERATION_RECOVERY:
+            reply = _response(wire, _ReceivedDecision, status=202 if wire.status == 202 else 200)
+            if (wire.status == 202) != (reply.outcome is None):
+                raise RuntimeClientProtocolError("Ambiguous Session recovery outcome")
+            return reply
+        if wire.status == 409 and proof.purpose in (RuntimeProofPurpose.SESSION_CREATE, RuntimeProofPurpose.SESSION_REPLACE):
+            reply = _response(wire, _ReceivedDecision, status=409)
+            if reply.outcome is not RuntimeOperationOutcome.STALE:
+                raise RuntimeClientProtocolError("Unexpected Session conflict result")
+            return reply
+        return _response(wire, _ReceivedDecision)
 
     def _original(self, reply: SessionDecisionView, attempt: RuntimeExecutionAttempt) -> OriginalExecution:
         """Check a claimed original result against the saved immutable proposal and scope."""
         result, proposal = reply.session, attempt.proposal
-        binding = self._scope.binding
+        binding = self._bound_identity
         if (reply.outcome is not RuntimeOperationOutcome.COMMITTED or result is None or proposal is None
                 or reply.proposal is not None or reply.proposal_operation_uid is not None
                 or result.operation_uid != attempt.uid or result.uid != proposal.proposed_session_uid
@@ -201,7 +235,8 @@ class RuntimeClientSessions:
     async def create(self, *, deadline: float) -> RuntimeJournalState:
         """Start one deliberately requested execution; unresolved attempts are recovery-only."""
         state = await self._load(deadline=deadline)
-        if (state.phase is not RuntimeAttemptPhase.ENROLLMENT_INCOMPLETE or state.pending_execution is not None
+        if (state.phase not in (RuntimeAttemptPhase.ENROLLMENT_INCOMPLETE, RuntimeAttemptPhase.ENROLLED)
+                or state.pending_execution is not None
                 or state.confirmed_execution is not None or state.original is not None):
             raise RuntimeJournalHeldError("Runtime creation requires an unused prepared journal")
         attempt = RuntimeExecutionAttempt(uuid4(), SessionMode.CREATE, token_bytes(32))
@@ -327,3 +362,136 @@ class RuntimeClientSessions:
         if not decision.current or self._original(decision, attempt) != original:
             raise RuntimeClientProtocolError("Runtime inspection did not establish current authority")
         return original
+
+
+class RuntimeClientEnrollment:
+    """Journal and reconcile one operator-authorized enrollment without retaining its grant."""
+
+    def __init__(
+        self, *, origin: str, scope: RuntimeJournalBinding, machine_fingerprint: str,
+        journal: RuntimeJournal, transport: MachineTlsTransport, encoder: RuntimeRequestEncoder,
+        signer: RuntimeSigner,
+    ) -> None:
+        """Pin the pre-assignment identity to the selected public key, never a placeholder UUID."""
+        if not isinstance(scope.binding, EnrollmentTarget) or scope.runtime_key_fingerprint is None:
+            raise RuntimeJournalHeldError("Enrollment requires exact pre-assignment binding")
+        self._target, self._fingerprint = scope.binding, scope.runtime_key_fingerprint
+        self._origin, self._scope, self._machine = origin, scope, machine_fingerprint
+        self._journal, self._transport, self._encoder, self._signer = journal, transport, encoder, signer
+
+    async def _load(self, *, deadline: float) -> RuntimeJournalState:
+        """Require a preinitialized, correctly bound protected journal."""
+        state = await self._journal.load(self._scope, deadline=deadline)
+        if state is None or state.binding != self._scope:
+            raise RuntimeJournalHeldError("Exact enrollment journal required")
+        return state
+
+    async def _save(self, state: RuntimeJournalState, *, deadline: float, **changes) -> RuntimeJournalState:
+        """Persist the enrollment stage before attempting the related wire mutation."""
+        advanced = replace(state, revision=state.revision+1, **changes)
+        await self._journal.save(advanced, expected_revision=state.revision, deadline=deadline)
+        return advanced
+
+    def _identity(self) -> dict:
+        """Expose only exact public enrollment identity fields."""
+        return dict(runtime_uid=self._target.runtime_uid, machine_uid=self._target.machine_uid,
+                    machine_certificate_uid=self._target.machine_certificate_uid,
+                    association_uid=self._target.association_uid, authority_epoch=self._scope.authority_epoch,
+                    audience=self._scope.audience)
+
+    async def start(self, authorization_uid: UUID, credential: str, *, deadline: float) -> RuntimeJournalState:
+        """Upload one public candidate with an ephemeral Owner credential; never auto-resubmit."""
+        state = await self._load(deadline=deadline)
+        if state.phase is not RuntimeAttemptPhase.ENROLLMENT_INCOMPLETE or state.enrollment_operation_uid is not None:
+            raise RuntimeJournalHeldError("Enrollment already attempted")
+        public = await self._signer.public_key(deadline=deadline)
+        if public.fingerprint != self._fingerprint or sha256(public.spki).hexdigest() != self._fingerprint:
+            raise RuntimeClientProtocolError("Enrollment public key differs from the protected selection")
+        command = EnrollmentSubmission(**self._identity(), operation_uid=uuid4(),
+            authorization_uid=authorization_uid, credential=credential, public_spki=b64encode(public.spki).decode("ascii"))
+        state = await self._save(state, deadline=deadline, enrollment_operation_uid=command.operation_uid,
+                                 phase=RuntimeAttemptPhase.ENROLLMENT_UPLOAD_UNCERTAIN)
+        reply = _response(await self._unsigned("/runtime/v1/enrollments", command, deadline=deadline),
+                          EnrollmentResultView)
+        return await self._record(state, reply, deadline=deadline)
+
+    async def complete(self, *, deadline: float) -> RuntimeJournalState:
+        """Sign exactly one candidate activation, preserving uncertainty until read-back."""
+        state = await self._load(deadline=deadline)
+        if state.phase is not RuntimeAttemptPhase.ENROLLMENT_CANDIDATE:
+            raise RuntimeJournalHeldError("No confirmed candidate ready for enrollment proof")
+        return await self._prove(state, RuntimeProofPurpose.ENROLLMENT_COMPLETE, deadline=deadline)
+
+    async def recover(self, *, deadline: float) -> RuntimeJournalState:
+        """Ask for an original signed result; do not replay upload or activation."""
+        state = await self._load(deadline=deadline)
+        if state.phase not in (RuntimeAttemptPhase.ENROLLMENT_UPLOAD_UNCERTAIN,
+                               RuntimeAttemptPhase.ENROLLMENT_PROOF_UNCERTAIN):
+            raise RuntimeJournalHeldError("No enrollment outcome to recover")
+        return await self._prove(state, RuntimeProofPurpose.OPERATION_RECOVERY, deadline=deadline)
+
+    async def _unsigned(self, path: str, model: ProtocolModel, *, deadline: float) -> RuntimeTransportResponse:
+        """Send exact typed enrollment bytes without persisting the request."""
+        return await self._transport.send(PreparedRuntimeRequest(
+            "POST", self._origin + path, model.model_dump_json().encode("utf-8"),
+            (("Content-Type", "application/json"),),
+        ), deadline=deadline)
+
+    async def _prove(
+        self, state: RuntimeJournalState, purpose: RuntimeProofPurpose, *, deadline: float,
+    ) -> RuntimeJournalState:
+        """Verify the exact challenge before signing the fixed activation or read route."""
+        if state.enrollment_operation_uid is None:
+            raise RuntimeJournalHeldError("Missing original enrollment identity")
+        intent = EnrollmentProofInput(**self._identity(), purpose=purpose, fingerprint=self._fingerprint,
+                                      operation_uid=state.enrollment_operation_uid)
+        challenge = _response(await self._unsigned(_CHALLENGES, intent, deadline=deadline), _ReceivedEnrollment)
+        if (challenge.model_dump(exclude={"challenge_uid", "nonce", "issued_at", "expires_at"}) != intent.model_dump()
+                or not 0 < challenge.expires_at - challenge.issued_at <= 60):
+            raise RuntimeClientProtocolError("Enrollment challenge differs from the protected intent")
+        try:
+            decode_256(challenge.nonce)
+        except ValueError:
+            raise RuntimeClientProtocolError("Invalid enrollment challenge") from None
+        reading = purpose is RuntimeProofPurpose.OPERATION_RECOVERY
+        if not reading:
+            state = await self._save(state, deadline=deadline, phase=RuntimeAttemptPhase.ENROLLMENT_PROOF_UNCERTAIN)
+        signed = SignedEnrollmentInput(**intent.model_dump(), challenge_uid=challenge.challenge_uid)
+        prepared = await self._encoder.prepare(
+            path=_RECOVERY if reading else "/runtime/v1/enrollments/complete",
+            body=signed.model_dump_json().encode("utf-8"), runtime_uid=str(intent.runtime_uid),
+            machine_fingerprint=self._machine, key_id=self._fingerprint, nonce=challenge.nonce,
+            issued_at=challenge.issued_at, expires_at=challenge.expires_at, deadline=deadline,
+        )
+        wire = await self._transport.send(prepared, deadline=deadline)
+        reply = _response(wire, EnrollmentResultView, status=202 if reading and wire.status == 202 else 200)
+        if reading and (wire.status == 202) != (reply.outcome is None):
+            raise RuntimeClientProtocolError("Ambiguous enrollment recovery outcome")
+        if not reading and reply.outcome is not RuntimeOperationOutcome.COMMITTED:
+            raise RuntimeClientProtocolError("Enrollment activation not confirmed")
+        if (state.phase is RuntimeAttemptPhase.ENROLLMENT_PROOF_UNCERTAIN
+                and reply.state is RuntimeKeyState.CANDIDATE and reply.outcome is None):
+            return state
+        return await self._record(state, reply, deadline=deadline)
+
+    async def _record(
+        self, state: RuntimeJournalState, reply: EnrollmentResultView, *, deadline: float,
+    ) -> RuntimeJournalState:
+        """Keep only the checked server-assigned UUID and finite outcome."""
+        if (reply.native_target() != self._target or reply.transition_uid is not None
+                or reply.transition_state is not None or reply.operation_uid != state.enrollment_operation_uid
+                or reply.fingerprint != self._fingerprint
+                or state.enrollment_key_uid not in (None, reply.authentication_key_uid)):
+            raise RuntimeClientProtocolError("Enrollment result does not match the protected attempt")
+        if reply.state is RuntimeKeyState.ACTIVE and reply.outcome is RuntimeOperationOutcome.COMMITTED:
+            phase = RuntimeAttemptPhase.ENROLLED
+        elif reply.state is RuntimeKeyState.CANDIDATE and reply.outcome is None:
+            phase = RuntimeAttemptPhase.ENROLLMENT_CANDIDATE
+        elif reply.state is RuntimeKeyState.REVOKED and reply.outcome in (
+            RuntimeOperationOutcome.REVOKED, RuntimeOperationOutcome.EXPIRED, RuntimeOperationOutcome.STALE,
+        ):
+            phase = RuntimeAttemptPhase.REVOKED
+        else:
+            raise RuntimeClientProtocolError("Unrecognized enrollment result")
+        return await self._save(state, deadline=deadline, phase=phase,
+                                enrollment_key_uid=reply.authentication_key_uid)

@@ -5,6 +5,7 @@ from datetime import datetime
 from enum import StrEnum
 from uuid import UUID
 
+from src.backend.domain.runtime_enrollment import EnrollmentTarget
 from src.backend.domain.runtime_presence import PresenceIntent
 from src.backend.domain.runtime_session import RuntimeBinding, SessionMode, SessionProposal
 
@@ -13,6 +14,10 @@ class RuntimeAttemptPhase(StrEnum):
     """Distinguish pending proof, confirmed authority, and durable recovery holds."""
 
     ENROLLMENT_INCOMPLETE = "enrollment_incomplete"
+    ENROLLMENT_UPLOAD_UNCERTAIN = "enrollment_upload_uncertain"
+    ENROLLMENT_CANDIDATE = "enrollment_candidate"
+    ENROLLMENT_PROOF_UNCERTAIN = "enrollment_proof_uncertain"
+    ENROLLED = "enrolled"
     CREATE_PREPARED = "create_prepared"
     CREATE_UNCERTAIN = "create_uncertain"
     SESSION_CONFIRMED = "session_confirmed"
@@ -42,8 +47,9 @@ class RuntimeJournalBinding:
     installation_uid: UUID
     authority_epoch: int
     audience: str
-    binding: RuntimeBinding
+    binding: RuntimeBinding | EnrollmentTarget
     integration_uid: UUID | None
+    runtime_key_fingerprint: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -106,3 +112,4 @@ class RuntimeJournalState:
     heartbeat_sequence: int = 0
     last_closed_intent_number: int = 0
     pending_heartbeat: PresenceAttempt | None = field(default=None, repr=False)
+    enrollment_key_uid: UUID | None = None
