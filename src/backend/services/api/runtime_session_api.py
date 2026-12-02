@@ -157,7 +157,9 @@ class RuntimeSessionHttp:
                 return await run_in_threadpool(self._upload,EnrollmentSubmission.model_validate(parsed),certificate)
             if target == _COMPLETE or (target == _RECOVER and "fingerprint" in parsed):
                 data = SignedEnrollmentInput.model_validate(parsed)
-                if (target == _COMPLETE) != (data.purpose is RuntimeProofPurpose.ENROLLMENT_COMPLETE):
+                if (target == _COMPLETE) != (data.purpose in (
+                    RuntimeProofPurpose.ENROLLMENT_COMPLETE, RuntimeProofPurpose.TRANSITION_PROOF,
+                )):
                     return _error(404,"runtime_route_not_found")
                 if not self._rate.take(certificate):
                     return _error(429,"runtime_rate_limited")

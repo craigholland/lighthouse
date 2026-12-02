@@ -64,6 +64,7 @@ class AssociationRecord(Base):
     __tablename__ = "runtime_machine_associations"
     __table_args__ = (
         UniqueConstraint("uid", "runtime_uid", "machine_uid", name="uq_registry_association_binding"),
+        UniqueConstraint("uid", "runtime_uid", name="uq_runtime_association_owner"),
         CheckConstraint(
             "(ended_at IS NULL AND close_reason IS NULL) OR "
             "(ended_at IS NOT NULL AND ended_at >= started_at AND close_reason IS NOT NULL "

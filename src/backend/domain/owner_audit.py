@@ -86,6 +86,7 @@ class AuditTarget(StrEnum):
     RUNTIME_SESSION = "runtime_session"
     RUNTIME_OPERATION = "runtime_operation"
     RUNTIME_KEY = "runtime_key"
+    RUNTIME_TRANSITION = "runtime_key_transition"
     RUNTIME_AUTHORIZATION = "runtime_authorization"
     MACHINE_CERTIFICATE = "machine_certificate"
 

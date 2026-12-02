@@ -111,7 +111,7 @@ class SqlRuntimeSessionStore:
 
     def challenge(self, uid: UUID, *, lock: bool) -> RuntimeChallenge | None:
         """Return stored proof bounds without exposing any raw server nonce."""
-        query = select(_Challenge).where(_Challenge.uid == uid, _Challenge.association_uid.is_not(None))
+        query = select(_Challenge).where(_Challenge.uid == uid)
         with operation(self._db):
             row = self._db.scalars(query.with_for_update().execution_options(populate_existing=True) if lock else query).one_or_none()
             if row is None:

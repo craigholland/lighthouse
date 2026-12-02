@@ -67,6 +67,11 @@ the same adapter, with test-owned fakes and actual disposable TLS vault tests.
   reactivation, but terminated Sessions never resume. Closing an enrolled
   association retires its key; ordinary reassignment may not move an
   enrolled Runtime. Application certificate revocation is not network revocation.
+  Key transitions share one-use enrollment: proof pins the source observation and
+  destination leaf without opening a second interval. Fresh Owner activation
+  preserves a rotation interval or closes and replaces it during migration; it
+  revokes prior authority and never creates a Session. The transition receipt
+  remains readable to reconcile an uncertain activation.
 - `ProjectService(repository, transactions)`: create with model or full keyword
   fields through one canonical path; get/list; immutable descriptive update; delete.
 - `RepoAccountService(repository, transactions)`: create/get/list owner metadata.

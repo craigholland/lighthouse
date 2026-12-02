@@ -16,7 +16,7 @@ class EnrollmentTarget:
     runtime_uid: UUID
     machine_uid: UUID
     machine_certificate_uid: UUID
-    association_uid: UUID
+    association_uid: UUID | None
 
     def bind_key(self, key_uid: UUID) -> RuntimeBinding:
         """Name the candidate key without treating its existence as activation."""
@@ -37,6 +37,7 @@ class EnrollmentAuthorization:
     expires_at: datetime
     consumed_at: datetime | None = None
     revoked_at: datetime | None = None
+    transition_uid: UUID | None = None
 
 
 class RuntimeKeyState(StrEnum):
@@ -63,3 +64,4 @@ class EnrollmentCandidate:
     state: RuntimeKeyState = RuntimeKeyState.CANDIDATE
     outcome: RuntimeOperationOutcome | None = None
     original_challenge_uid: UUID | None = None
+    transition_uid: UUID | None = None

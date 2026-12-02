@@ -3,7 +3,7 @@
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import BigInteger, CheckConstraint, DateTime, ForeignKeyConstraint, Index, LargeBinary, Text, UniqueConstraint, text
+from sqlalchemy import BigInteger, Boolean, CheckConstraint, DateTime, ForeignKeyConstraint, Index, LargeBinary, Text, UniqueConstraint, text
 from sqlalchemy.dialects.postgresql import UUID as PostgreSQLUUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -21,6 +21,7 @@ class RuntimeAuthenticationKeyRecord(Base):
         ),
         UniqueConstraint("fingerprint", name="uq_runtimeauthenticationkey_1"),
         UniqueConstraint("uid", "runtime_uid", "authority_epoch", name="uq_runtimeauthenticationkey_2"),
+        UniqueConstraint("uid", "runtime_uid", name="uq_runtime_key_owner"),
         CheckConstraint(
             "algorithm = 'ecdsa-p256-sha256' AND octet_length(public_spki) = 91 AND fingerprint ~ '^[0-9a-f]{64}$' "
             "AND authority_epoch > 0",
@@ -107,23 +108,23 @@ class RuntimeKeyTransitionRecord(Base):
             name="fk_runtimekeytransition_runtime_uid",
         ),
         ForeignKeyConstraint(
-            ["source_key_uid"],
-            ["runtime_authentication_keys.uid"],
+            ["source_key_uid","runtime_uid"],
+            ["runtime_authentication_keys.uid","runtime_authentication_keys.runtime_uid"],
             name="fk_runtimekeytransition_source_key_uid",
         ),
         ForeignKeyConstraint(
-            ["source_association_uid"],
-            ["runtime_machine_associations.uid"],
+            ["source_association_uid","runtime_uid"],
+            ["runtime_machine_associations.uid","runtime_machine_associations.runtime_uid"],
             name="fk_runtimekeytransition_source_association_uid",
         ),
         ForeignKeyConstraint(
-            ["candidate_key_uid"],
-            ["runtime_authentication_keys.uid"],
+            ["candidate_key_uid","runtime_uid","authority_epoch"],
+            ["runtime_authentication_keys.uid","runtime_authentication_keys.runtime_uid","runtime_authentication_keys.authority_epoch"],
             name="fk_runtimekeytransition_candidate_key_uid",
         ),
         ForeignKeyConstraint(
-            ["result_association_uid"],
-            ["runtime_machine_associations.uid"],
+            ["result_association_uid","runtime_uid","machine_uid"],
+            ["runtime_machine_associations.uid","runtime_machine_associations.runtime_uid","runtime_machine_associations.machine_uid"],
             name="fk_runtimekeytransition_result_association_uid",
         ),
         ForeignKeyConstraint(
@@ -135,6 +136,14 @@ class RuntimeKeyTransitionRecord(Base):
             "kind IN ('rotate','migrate','force_migrate') AND length(reason) BETWEEN 1 AND 512 AND authority_epoch > "
             "0 AND expires_at > created_at AND expires_at <= created_at + interval '15 minutes'",
             name="profile",
+        ),
+        CheckConstraint(
+            "(source_key_uid IS NULL) = (source_key_state IS NULL) AND "
+            "(source_association_uid IS NULL) = (source_association_open IS NULL) AND "
+            "(source_key_state IS NULL OR source_key_state IN ('active','revoked')) AND "
+            "(kind = 'force_migrate' OR (source_key_state IS NOT DISTINCT FROM 'active' "
+            "AND source_association_open IS TRUE))",
+            name="source",
         ),
         CheckConstraint(
             "state IN ('prepared','proven','activated','cancelled','expired') AND (state IN "
@@ -149,7 +158,9 @@ class RuntimeKeyTransitionRecord(Base):
     uid: Mapped[UUID] = mapped_column(PostgreSQLUUID(as_uuid=True), primary_key=True)
     runtime_uid: Mapped[UUID] = mapped_column(PostgreSQLUUID(as_uuid=True))
     source_key_uid: Mapped[UUID | None] = mapped_column(PostgreSQLUUID(as_uuid=True))
+    source_key_state: Mapped[str | None] = mapped_column(Text)
     source_association_uid: Mapped[UUID | None] = mapped_column(PostgreSQLUUID(as_uuid=True))
+    source_association_open: Mapped[bool | None] = mapped_column(Boolean)
     machine_uid: Mapped[UUID] = mapped_column(PostgreSQLUUID(as_uuid=True))
     machine_certificate_uid: Mapped[UUID] = mapped_column(PostgreSQLUUID(as_uuid=True))
     candidate_key_uid: Mapped[UUID | None] = mapped_column(PostgreSQLUUID(as_uuid=True))

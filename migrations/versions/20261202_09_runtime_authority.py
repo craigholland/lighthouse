@@ -28,6 +28,8 @@ def upgrade() -> None:
                                "fence_counter >= 0", schema="public")
     op.create_unique_constraint("uq_registry_association_binding", "runtime_machine_associations",
                                 ["uid", "runtime_uid", "machine_uid"], schema="public")
+    op.create_unique_constraint("uq_runtime_association_owner", "runtime_machine_associations",
+                                ["uid", "runtime_uid"], schema="public")
     op.create_table(
         "runtime_authentication_keys",
         sa.Column("uid", sa.Uuid(), primary_key=True),
@@ -48,6 +50,7 @@ def upgrade() -> None:
         ),
         sa.UniqueConstraint("fingerprint", name="uq_runtimeauthenticationkey_1"),
         sa.UniqueConstraint("uid", "runtime_uid", "authority_epoch", name="uq_runtimeauthenticationkey_2"),
+        sa.UniqueConstraint("uid", "runtime_uid", name="uq_runtime_key_owner"),
         sa.CheckConstraint(
             "algorithm = 'ecdsa-p256-sha256' AND octet_length(public_spki) = 91 AND fingerprint ~ '^[0-9a-f]{64}$' "
             "AND authority_epoch > 0",
@@ -111,7 +114,9 @@ def upgrade() -> None:
         sa.Column("uid", sa.Uuid(), primary_key=True),
         sa.Column("runtime_uid", sa.Uuid(), nullable=False),
         sa.Column("source_key_uid", sa.Uuid(), nullable=True),
+        sa.Column("source_key_state", sa.Text(), nullable=True),
         sa.Column("source_association_uid", sa.Uuid(), nullable=True),
+        sa.Column("source_association_open", sa.Boolean(), nullable=True),
         sa.Column("machine_uid", sa.Uuid(), nullable=False),
         sa.Column("machine_certificate_uid", sa.Uuid(), nullable=False),
         sa.Column("candidate_key_uid", sa.Uuid(), nullable=True),
@@ -130,23 +135,23 @@ def upgrade() -> None:
             name="fk_runtimekeytransition_runtime_uid",
         ),
         sa.ForeignKeyConstraint(
-            ["source_key_uid"],
-            ["public.runtime_authentication_keys.uid"],
+            ["source_key_uid","runtime_uid"],
+            ["public.runtime_authentication_keys.uid","public.runtime_authentication_keys.runtime_uid"],
             name="fk_runtimekeytransition_source_key_uid",
         ),
         sa.ForeignKeyConstraint(
-            ["source_association_uid"],
-            ["public.runtime_machine_associations.uid"],
+            ["source_association_uid","runtime_uid"],
+            ["public.runtime_machine_associations.uid","public.runtime_machine_associations.runtime_uid"],
             name="fk_runtimekeytransition_source_association_uid",
         ),
         sa.ForeignKeyConstraint(
-            ["candidate_key_uid"],
-            ["public.runtime_authentication_keys.uid"],
+            ["candidate_key_uid","runtime_uid","authority_epoch"],
+            ["public.runtime_authentication_keys.uid","public.runtime_authentication_keys.runtime_uid","public.runtime_authentication_keys.authority_epoch"],
             name="fk_runtimekeytransition_candidate_key_uid",
         ),
         sa.ForeignKeyConstraint(
-            ["result_association_uid"],
-            ["public.runtime_machine_associations.uid"],
+            ["result_association_uid","runtime_uid","machine_uid"],
+            ["public.runtime_machine_associations.uid","public.runtime_machine_associations.runtime_uid","public.runtime_machine_associations.machine_uid"],
             name="fk_runtimekeytransition_result_association_uid",
         ),
         sa.ForeignKeyConstraint(
@@ -158,6 +163,14 @@ def upgrade() -> None:
             "kind IN ('rotate','migrate','force_migrate') AND length(reason) BETWEEN 1 AND 512 AND authority_epoch > "
             "0 AND expires_at > created_at AND expires_at <= created_at + interval '15 minutes'",
             name=op.f("ck_runtime_key_transitions_profile"),
+        ),
+        sa.CheckConstraint(
+            "(source_key_uid IS NULL) = (source_key_state IS NULL) AND "
+            "(source_association_uid IS NULL) = (source_association_open IS NULL) AND "
+            "(source_key_state IS NULL OR source_key_state IN ('active','revoked')) AND "
+            "(kind = 'force_migrate' OR (source_key_state IS NOT DISTINCT FROM 'active' "
+            "AND source_association_open IS TRUE))",
+            name=op.f("ck_runtime_key_transitions_source"),
         ),
         sa.CheckConstraint(
             "state IN ('prepared','proven','activated','cancelled','expired') AND (state IN "
@@ -491,11 +504,21 @@ def _install_one_way_guards() -> None:
                 END IF;
             ELSIF TG_TABLE_NAME = 'runtime_key_transitions' THEN
                 IF OLD.finished_at IS NOT NULL OR
+                   (OLD.state = 'prepared' AND NEW.state = 'activated') OR
+                   (OLD.state = 'proven' AND NEW.state = 'prepared') OR
                    (OLD.candidate_key_uid IS NOT NULL AND OLD.candidate_key_uid IS DISTINCT FROM NEW.candidate_key_uid) OR
                    (OLD.proven_at IS NOT NULL AND OLD.proven_at IS DISTINCT FROM NEW.proven_at) THEN
                     RAISE EXCEPTION 'Runtime transition evidence cannot be replaced' USING ERRCODE = '23514';
                 END IF;
-            ELSIF TG_TABLE_NAME IN ('machine_certificates','runtime_authentication_keys') THEN
+            ELSIF TG_TABLE_NAME = 'runtime_authentication_keys' THEN
+                IF OLD.proven_at IS NOT NULL AND OLD.proven_at IS DISTINCT FROM NEW.proven_at
+                   OR OLD.revoked_at IS NOT NULL AND
+                      (NEW.revoked_at IS DISTINCT FROM OLD.revoked_at OR NEW.state IS DISTINCT FROM OLD.state)
+                   OR OLD.activated_at IS NOT NULL AND
+                      (OLD.activated_at IS DISTINCT FROM NEW.activated_at OR NEW.state NOT IN ('active','revoked')) THEN
+                    RAISE EXCEPTION 'Runtime key evidence cannot be replaced' USING ERRCODE = '23514';
+                END IF;
+            ELSIF TG_TABLE_NAME = 'machine_certificates' THEN
                 IF OLD.revoked_at IS NOT NULL AND
                    (NEW.revoked_at IS DISTINCT FROM OLD.revoked_at OR NEW.state IS DISTINCT FROM OLD.state)
                    OR OLD.activated_at IS NOT NULL AND
@@ -597,5 +620,7 @@ def downgrade() -> None:
     op.execute("DROP TRIGGER runtime_history_once ON public.agent_runtimes")
     op.execute("DROP FUNCTION public.runtime_authority_history_once()")
     op.drop_constraint("uq_registry_association_binding", "runtime_machine_associations",
+                       schema="public", type_="unique")
+    op.drop_constraint("uq_runtime_association_owner", "runtime_machine_associations",
                        schema="public", type_="unique")
     op.drop_column("agent_runtimes", "fence_counter", schema="public")

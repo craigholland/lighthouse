@@ -12,6 +12,7 @@ from starlette.responses import JSONResponse
 
 from src.backend.domain.errors.owner_security import OwnerAuthorizationError, OwnerHeldOperationError, OwnerRecoveryRequiredError
 from src.backend.domain.errors.persistence import PersistenceError
+from src.backend.domain.errors.registry import RegistryConflictError, RegistryNotFoundError
 from src.backend.domain.errors.runtime_proof import RuntimeProofError
 from src.backend.domain.errors.runtime_session import RuntimeSessionConflictError
 from src.backend.domain.owner_audit import AuditEventKind, AuditTarget
@@ -19,7 +20,7 @@ from src.backend.infrastructure.adapters.machine_leaf import MachineLeafVerifier
 from src.backend.infrastructure.database.sqlalchemy.session import Database, RepositoryScope
 from src.backend.services.api.owner_api import _fields, write_arguments
 from src.backend.services.contracts.owner_control import OwnerControlReader
-from src.backend.services.models.runtime_enrollment import EnrollmentTargetInput
+from src.backend.services.models.runtime_enrollment import EnrollmentTargetInput, PrepareTransition
 from src.backend.services.models.runtime_sessions import ProtocolModel, SessionProposalView, canonical_v4
 from src.backend.services.runtime_enrollment import RuntimeEnrollment
 from src.backend.services.runtime_sessions import RuntimeSessions
@@ -33,6 +34,9 @@ _ACTIONS = {
     "revoke_cert": (AuditEventKind.MACHINE_CERTIFICATE_REVOKE,AuditTarget.MACHINE_CERTIFICATE),
     "revoke_key": (AuditEventKind.RUNTIME_KEY_REVOKE,AuditTarget.RUNTIME_KEY),
     "replace": (AuditEventKind.RUNTIME_REPLACEMENT_APPROVE,AuditTarget.RUNTIME_OPERATION),
+    "prepare_transition": (AuditEventKind.RUNTIME_KEY_TRANSITION,AuditTarget.RUNTIME_TRANSITION),
+    "activate_transition": (AuditEventKind.RUNTIME_KEY_TRANSITION,AuditTarget.RUNTIME_TRANSITION),
+    "cancel_transition": (AuditEventKind.RUNTIME_KEY_TRANSITION,AuditTarget.RUNTIME_TRANSITION),
 }
 
 
@@ -76,6 +80,11 @@ class RuntimeOwnerHttp:
             if command.runtime_uid != uid:
                 raise ValueError
             return command
+        if action == "prepare_transition":
+            command = PrepareTransition.model_validate(data)
+            if command.runtime_uid != uid:
+                raise ValueError
+            return command
         if action == "register":
             encoded = CertificateInput.model_validate(data).certificate_chain.encode("ascii")
             return self._leaf.verify(encoded,now=datetime.now(UTC))
@@ -103,6 +112,11 @@ class RuntimeOwnerHttp:
                     enrollment = self._enrollment(scope)
                     if action == "issue":
                         return enrollment.issue(command,fence).model_dump(mode="json")
+                    if action == "prepare_transition":
+                        return enrollment.prepare_transition(command,fence).model_dump(mode="json")
+                    if action in ("activate_transition","cancel_transition"):
+                        return enrollment.change_transition(uid,activate=action=="activate_transition",
+                                                            fence=fence).model_dump(mode="json")
                     if action == "register":
                         return enrollment.register(uid,command,fence).model_dump(mode="json")
                     if action == "activate":
@@ -121,7 +135,7 @@ class RuntimeOwnerHttp:
             return JSONResponse(result,headers=_NO_CACHE)
         except OwnerAuthorizationError:
             return _reply("owner_authorization_required",401)
-        except (RuntimeSessionConflictError,OwnerHeldOperationError):
+        except (RuntimeSessionConflictError,RegistryConflictError,OwnerHeldOperationError):
             return _reply("runtime_owner_operation_held",409)
         except OwnerRecoveryRequiredError:
             return _reply("owner_recovery_required",503)
@@ -140,6 +154,9 @@ class RuntimeOwnerHttp:
             "/api/machine-certificates/{uid}/revoke":"revoke_cert",
             "/api/runtime-authentication-keys/{uid}/revoke":"revoke_key",
             "/api/runtime-authentication-operations/{uid}/authorize-replacement":"replace",
+            "/api/runtimes/{uid}/key-transitions":"prepare_transition",
+            "/api/runtime-key-transitions/{uid}/activate":"activate_transition",
+            "/api/runtime-key-transitions/{uid}/cancel":"cancel_transition",
         }
 
         def handler(action: str):
@@ -149,5 +166,31 @@ class RuntimeOwnerHttp:
                 return await self._write(request,action)
             return route
 
+        app.add_api_route("/api/runtime-key-transitions/{uid}",self._read_transition,
+                          methods=["GET"],name="runtime_owner_transition")
         for path,action in routes.items():
             app.add_api_route(path,handler(action),methods=["POST"],name="runtime_owner_"+action)
+
+    def _read_transition(self, request: Request) -> JSONResponse:
+        """Retrieve nonsecret transition history through an exact current Owner read."""
+        try:
+            owner = getattr(request.app.state,"owner_write_api",None)
+            if owner is None:
+                raise OwnerAuthorizationError()
+            if (request.scope.get("query_string")
+                    or request.scope.get("raw_path") != request.url.path.encode("utf-8")):
+                raise ValueError()
+            uid = canonical_v4(request.path_params["uid"])
+            with self._db.open() as scope:
+                value = self._enrollment(scope).read_transition(uid,owner.session_fence(scope,request))
+            return JSONResponse(value.model_dump(mode="json"),headers=_NO_CACHE)
+        except OwnerAuthorizationError:
+            return _reply("owner_authorization_required",401)
+        except RegistryNotFoundError:
+            return _reply("runtime_transition_not_found",404)
+        except OwnerRecoveryRequiredError:
+            return _reply("owner_recovery_required",503)
+        except PersistenceError:
+            return _reply("runtime_storage_unconfirmed",503)
+        except (ValueError, ValidationError):
+            return _reply("invalid_runtime_owner_request",422)

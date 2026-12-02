@@ -6,6 +6,7 @@ from uuid import UUID
 
 from src.backend.domain.machine_certificate import MachineCertificate
 from src.backend.domain.runtime_enrollment import EnrollmentAuthorization, EnrollmentCandidate, EnrollmentTarget
+from src.backend.domain.runtime_key_transition import RuntimeKeyTransition, TransitionState
 
 
 class RuntimeEnrollmentStore(Protocol):
@@ -48,7 +49,7 @@ class RuntimeEnrollmentStore(Protocol):
         ...
 
     def authorization(self, uid: UUID, *, lock: bool) -> EnrollmentAuthorization | None:
-        """Resolve only an initial authorization; transition credentials are distinct."""
+        """Resolve only the exact initial or transition authorization."""
         ...
 
     def add_authorization(self, item: EnrollmentAuthorization) -> None:
@@ -72,13 +73,49 @@ class RuntimeEnrollmentStore(Protocol):
         ...
 
     def candidate(self, operation_uid: UUID, *, lock: bool) -> EnrollmentCandidate | None:
-        """Read an initial candidate or its original durable outcome."""
+        """Read an enrollment candidate or its original durable outcome."""
         ...
 
     def add_candidate(self, value: EnrollmentCandidate) -> None:
-        """Append public key and initial operation together without activation."""
+        """Append public key and exact enrollment operation together without activation."""
         ...
 
     def activate_candidate(self, candidate: EnrollmentCandidate, now: datetime) -> bool:
         """Claim the pending key, Runtime and original receipt in the caller's transaction."""
+        ...
+
+    def transition(self, uid: UUID, *, lock: bool) -> RuntimeKeyTransition | None:
+        """Resolve only the referenced transition and its historical receipt."""
+        ...
+
+    def source_matches(self, value: RuntimeKeyTransition, *, lock: bool) -> bool:
+        """Compare exact source slots and destination lifecycle under Registry serialization."""
+        ...
+
+    def add_transition(self, value: RuntimeKeyTransition) -> None:
+        """Store immutable source and destination intent without granting authority."""
+        ...
+
+    def open_transition(self, runtime_uid: UUID) -> UUID | None:
+        """Lock the single unresolved transition, if it exists."""
+        ...
+
+    def set_transition_candidate(self, uid: UUID, key_uid: UUID, now: datetime) -> bool:
+        """Associate the first exact uploaded key while preparation is unexpired."""
+        ...
+
+    def prove_transition(self, uid: UUID, key_uid: UUID, now: datetime) -> bool:
+        """Persist proof for the exact candidate without activating it."""
+        ...
+
+    def end_transition(self, uid: UUID, state: TransitionState, now: datetime) -> bool:
+        """Atomically cancel or expire unfinished work and retire the candidate."""
+        ...
+
+    def transfer_authority(self, item: RuntimeKeyTransition, now: datetime) -> None:
+        """Fence the old Runtime authority while preserving this proven candidate."""
+        ...
+
+    def finish_transition(self, item: RuntimeKeyTransition, result: UUID, now: datetime) -> bool:
+        """Activate the proven key and finish the original durable transition receipt."""
         ...

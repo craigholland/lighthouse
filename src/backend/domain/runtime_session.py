@@ -22,7 +22,8 @@ class RuntimeBinding:
     authentication_key_uid: UUID
     machine_uid: UUID
     machine_certificate_uid: UUID
-    association_uid: UUID
+    # Session input requires a UID; a destination candidate may have no source interval.
+    association_uid: UUID | None
 
 
 @dataclass(frozen=True, slots=True)

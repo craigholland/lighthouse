@@ -9,26 +9,37 @@ from pydantic import Field, model_validator
 
 from src.backend.domain.machine_certificate import MachineCertificateState
 from src.backend.domain.runtime_enrollment import EnrollmentTarget, RuntimeKeyState
+from src.backend.domain.runtime_key_transition import (
+    RuntimeKeyTransition, SourceKeyState, TransitionKind, TransitionSource, TransitionState,
+)
 from src.backend.domain.runtime_operation import RuntimeOperationOutcome, RuntimeProofPurpose
 from src.backend.services.models.runtime_sessions import Epoch, ProtocolModel, Uid, decode_256
 
 Fingerprint = Annotated[str,Field(strict=True,pattern=r"^[a-f0-9]{64}$")]
 
 
-class EnrollmentTargetInput(ProtocolModel):
-    """Name one exact pending Runtime and current Machine association."""
+class EnrollmentBindingInput(ProtocolModel):
+    """Name a current enrollment association or a transition's source observation."""
 
     runtime_uid: Uid
     machine_uid: Uid
     machine_certificate_uid: Uid
-    association_uid: Uid
+    association_uid: Uid | None
+    transition_uid: Uid | None = Field(default=None, exclude_if=lambda value: value is None)
 
     def native_target(self) -> EnrollmentTarget:
         """Translate the public exact identities into a native target."""
         return EnrollmentTarget(self.runtime_uid,self.machine_uid,self.machine_certificate_uid,self.association_uid)
 
 
-class EnrollmentCredentialView(EnrollmentTargetInput):
+class EnrollmentTargetInput(EnrollmentBindingInput):
+    """Initial Owner enrollment must name a current association and no transition."""
+
+    association_uid: Uid
+    transition_uid: None = Field(default=None, exclude=True)
+
+
+class EnrollmentCredentialView(EnrollmentBindingInput):
     """Write-only response to the trusted native broker; never return from a read."""
 
     uid: Uid
@@ -36,7 +47,7 @@ class EnrollmentCredentialView(EnrollmentTargetInput):
     credential: str = Field(repr=False)
 
 
-class EnrollmentSubmission(EnrollmentTargetInput):
+class EnrollmentSubmission(EnrollmentBindingInput):
     """Carry the one-use authorization and candidate public key over Machine TLS."""
 
     operation_uid: Uid
@@ -61,10 +72,10 @@ class EnrollmentSubmission(EnrollmentTargetInput):
         return raw
 
 
-class EnrollmentProofInput(EnrollmentTargetInput):
+class EnrollmentProofInput(EnrollmentBindingInput):
     """Use the original operation and public fingerprint before knowing a key UID."""
 
-    purpose: Literal[RuntimeProofPurpose.ENROLLMENT_COMPLETE, RuntimeProofPurpose.OPERATION_RECOVERY]
+    purpose: Literal[RuntimeProofPurpose.ENROLLMENT_COMPLETE, RuntimeProofPurpose.TRANSITION_PROOF, RuntimeProofPurpose.OPERATION_RECOVERY]
     operation_uid: Uid
     fingerprint: Fingerprint
     authority_epoch: Epoch
@@ -86,7 +97,7 @@ class EnrollmentChallengeView(EnrollmentProofInput):
     expires_at: int
 
 
-class EnrollmentResultView(EnrollmentTargetInput):
+class EnrollmentResultView(EnrollmentBindingInput):
     """Return non-secret candidate identity and its original outcome."""
 
     operation_uid: Uid
@@ -94,6 +105,7 @@ class EnrollmentResultView(EnrollmentTargetInput):
     fingerprint: Fingerprint
     state: RuntimeKeyState
     outcome: RuntimeOperationOutcome | None
+    transition_state: TransitionState | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class CertificateProbe(ProtocolModel):
@@ -112,3 +124,58 @@ class MachineCertificateView(ProtocolModel):
     state: MachineCertificateState
     observed_at: datetime | None
     not_after: datetime
+
+class PrepareTransition(ProtocolModel):
+    """Require the exact source state the Owner saw, plus a distinct approved destination."""
+
+    runtime_uid: Uid
+    kind: TransitionKind
+    source_key_uid: Uid | None
+    source_key_state: SourceKeyState | None
+    source_association_uid: Uid | None
+    source_association_open: Annotated[bool, Field(strict=True)] | None
+    machine_uid: Uid
+    machine_certificate_uid: Uid
+    reason: Annotated[str, Field(strict=True,min_length=1,max_length=512)]
+
+    @model_validator(mode="after")
+    def exact_source(self) -> Self:
+        """Reject ambiguous state, including a missing ordinary transition source."""
+        if ((self.source_key_uid is None) != (self.source_key_state is None)
+                or (self.source_association_uid is None) != (self.source_association_open is None)
+                or self.kind is not TransitionKind.FORCE_MIGRATE and (
+                    self.source_key_state is not SourceKeyState.ACTIVE or self.source_association_open is not True)
+                or self.reason != self.reason.strip() or not self.reason.isprintable()):
+            raise ValueError("Invalid transition source or reason")
+        return self
+
+    def source(self) -> TransitionSource:
+        """Map the validated Owner proposal to an immutable source observation."""
+        return TransitionSource(self.source_key_uid,self.source_key_state,
+                                self.source_association_uid,self.source_association_open)
+
+
+class TransitionView(PrepareTransition):
+    """Retain the original transition and its public outcome, never a reusable credential."""
+
+    uid: Uid
+    authority_epoch: Epoch
+    state: TransitionState
+    created_at: datetime
+    expires_at: datetime
+    candidate_key_uid: Uid | None
+    proven_at: datetime | None
+    finished_at: datetime | None
+    result_association_uid: Uid | None
+
+    @classmethod
+    def from_transition(cls, item: RuntimeKeyTransition) -> Self:
+        """Expose the reviewed exact plan and progress as public metadata."""
+        source = item.source
+        return cls(uid=item.uid,runtime_uid=item.runtime_uid,authority_epoch=item.authority_epoch,
+                   kind=item.kind,source_key_uid=source.key_uid,source_key_state=source.key_state,
+                   source_association_uid=source.association_uid,source_association_open=source.association_open,
+                   machine_uid=item.machine_uid,machine_certificate_uid=item.machine_certificate_uid,
+                   reason=item.reason,state=item.state,created_at=item.created_at,expires_at=item.expires_at,
+                   candidate_key_uid=item.candidate_key_uid,proven_at=item.proven_at,
+                   finished_at=item.finished_at,result_association_uid=item.result_association_uid)

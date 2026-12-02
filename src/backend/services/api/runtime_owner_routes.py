@@ -8,7 +8,8 @@ _IMPORT = re.compile(rf"/api/machines/{UID}/certificates")
 _ACTIONS = re.compile(
     rf"/api/(?:runtimes/{UID}/enrollment-authorizations|enrollment-authorizations/{UID}/revoke|"
     rf"machines/{UID}/certificates|machine-certificates/{UID}/(?:activate|revoke)|runtime-authentication-keys/{UID}/revoke|"
-    rf"runtime-authentication-operations/{UID}/authorize-replacement)"
+    rf"runtime-authentication-operations/{UID}/authorize-replacement|"
+    rf"runtimes/{UID}/key-transitions|runtime-key-transitions/{UID}/(?:activate|cancel))"
 )
 
 
