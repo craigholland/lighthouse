@@ -406,3 +406,25 @@ independent transactions contending for the bootstrap lock, schema/metadata
 agreement, invalid proof, admission and audit-rollback behavior and journal
 deletion/alteration denied to the nonsuperuser role. The ceremony, final outcome
 and operator executable are not yet wired in this checkpoint.
+
+### Verified protected enrollment
+
+Migration 20261202_06 and the protected enrollment service now reserve exactly
+one registration attempt and one separate assertion attempt in PostgreSQL.
+The maintained verifier runs outside SQL, and a fresh protected snapshot and
+database guard are checked before final commit. Bootstrap creates the Owner only
+with verified authority; recovery preserves the Owner, advances the external
+epoch rather than a restored historical epoch, and retires previous keys,
+Sessions and login challenges. Success audit and the exact receipt commit
+together. Ordinary admission remains blocked until the operator finalizes the
+external state. The receipt is read-only and requires the exact protected
+operation and corresponding capability proof. PostgreSQL stores only the new
+recovery-code UID, not its paper secret or verifier.
+
+Real disposable PostgreSQL 17 verification: 277 discovered, 268 passed, nine
+external-deployment checks skipped. Tests exercised synthetic ES256 registration
+and distinct candidate assertion, no open SQL connection over cryptography,
+burned invalid proof, replay refusal, lost acknowledgement via scoped receipt,
+and recovery from historical authority with prior credential/Session/challenge
+retirement. No native credential or production state was used. Private HTTP
+operator transport, elevated console and restore orchestration remain separate.

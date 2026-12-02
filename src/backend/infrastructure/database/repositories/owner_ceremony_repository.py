@@ -105,3 +105,19 @@ class OwnerCeremonyRepository:
             ).values(sign_count=new_count).returning(t.uid)).scalar_one_or_none()
             if changed is None:
                 raise OwnerAuthorizationError()
+
+    def install_verified(self, credential: OwnerAuthenticator, now: datetime) -> None:
+        """Preserve history while retiring old Owner key and login authority in scope."""
+        keys, challenges = OwnerAuthenticatorRecord, OwnerLoginChallengeRecord
+        with operation(self._session):
+            self._session.execute(update(keys).where(
+                keys.owner_uid == credential.owner_uid, keys.revoked_at.is_(None),
+            ).values(revoked_at=now))
+            self._session.execute(update(challenges).where(
+                challenges.owner_uid == credential.owner_uid, challenges.consumed_at.is_(None),
+            ).values(consumed_at=now))
+            self._session.execute(insert(keys).values(
+                uid=credential.uid, owner_uid=credential.owner_uid,
+                credential_id=credential.credential_id, public_key=credential.public_key,
+                sign_count=credential.sign_count,
+            ))

@@ -42,13 +42,16 @@ class OwnerWebAuthnTests(unittest.TestCase):
         return json.dumps({"id": value, "rawId": value, "type": "public-key",
                            "response": response}).encode()
 
-    def register(self):
+    def registration_response(self):
         raw = (self.rp_hash + bytes([0x45]) + bytes(4) + bytes(16)
                + len(self.id).to_bytes(2, "big") + self.id + self.cose)
-        return self.verifier.verify_registration(self.envelope(
+        return self.envelope(
             clientDataJSON=_encoded(self.client("webauthn.create")),
             attestationObject=_encoded(cbor2.dumps({"fmt": "none", "attStmt": {}, "authData": raw})),
-        ), self.challenge)
+        )
+
+    def register(self):
+        return self.verifier.verify_registration(self.registration_response(), self.challenge)
 
     def assertion(self, *, flags=0x05, origin="https://tauri.localhost", count=1,
                   challenge=None, handle=None, valid_key=True, rp_hash=None, cross=False):

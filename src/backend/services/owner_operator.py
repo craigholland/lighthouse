@@ -1,5 +1,6 @@
 """Admit exact protected operations without granting ordinary Owner authority."""
 
+from datetime import datetime
 from uuid import UUID, uuid4
 
 from src.backend.domain.errors.owner_security import (
@@ -9,7 +10,7 @@ from src.backend.domain.owner_audit import (
     AuditActor, AuditEntry, AuditEventKind, AuditOutcome, AuditReason, AuditTarget,
 )
 from src.backend.domain.owner_operator import OperatorBinding, OperatorOperation
-from src.backend.domain.owner_security import InstallationSecurity, SecurityMode
+from src.backend.domain.owner_security import InstallationSecurity, ProtectedOwnerState, SecurityMode
 from src.backend.services.contracts.owner_audit_repository import OwnerAuditStore
 from src.backend.services.contracts.owner_operator import OperatorControlReader, OperatorJournal
 from src.backend.services.contracts.owner_security_repository import OwnerSecurityStore
@@ -72,6 +73,21 @@ class OwnerOperator:
                 None, operation_uid, AuditOutcome.ADMITTED, AuditReason.ADMITTED,
             ))
             return binding
+
+    def current(
+        self, snapshot: ProtectedOwnerState, uid: UUID, proof: bytes,
+    ) -> tuple[OperatorOperation, datetime]:
+        """Recheck protected authority in the caller's locked write scope."""
+        self._journal.serialize()
+        guard = self._security.read_for_transition()
+        actual = guard.database if guard is not None else self._security.current_database()
+        now = self._sessions.now()
+        binding = require_operator_binding(snapshot, uid, proof, mode=snapshot.mode, database=actual, now=now)
+        active = self._journal.pending()
+        if active is None or active.binding != binding or active.capability != snapshot.capability:
+            raise OwnerHeldOperationError()
+        self._require_pending_guard(binding, guard)
+        return active, now
 
     @staticmethod
     def _require_pending_guard(binding: OperatorBinding, guard: InstallationSecurity | None) -> None:

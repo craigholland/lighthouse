@@ -1,6 +1,6 @@
 """Durable metadata for one privately authorized Owner operator action."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from uuid import UUID
 
@@ -28,3 +28,28 @@ class OperatorOperation:
     capability: OperatorCapability
     issued_at: datetime
     committed_at: datetime | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class OperatorEnrollment:
+    """A durable snapshot of the one-shot proofs and the verified candidate."""
+
+    registration_challenge: bytes | None = field(repr=False)
+    registration_expires: datetime | None
+    registration_attempted: datetime | None
+    candidate_id: bytes | None = field(repr=False)
+    candidate_key: bytes | None = field(repr=False)
+    candidate_count: int | None
+    assertion_challenge: bytes | None = field(repr=False)
+    assertion_expires: datetime | None
+    assertion_attempted: datetime | None
+    recovery_code_uid: UUID | None
+
+
+@dataclass(frozen=True, slots=True)
+class OperatorReceipt:
+    """Committed metadata sufficient to compare the final protected ready record."""
+
+    binding: OperatorBinding
+    recovery_code_uid: UUID
+    committed_at: datetime

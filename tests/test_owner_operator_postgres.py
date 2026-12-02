@@ -1,5 +1,7 @@
 """Exercise the protected journal with the actual disposable PostgreSQL role."""
 
+import base64
+import json
 import os
 import unittest
 from dataclasses import replace
@@ -14,10 +16,15 @@ from sqlalchemy.exc import DBAPIError
 
 from src.backend.domain.errors.owner_security import OwnerAuthorizationError, OwnerHeldOperationError
 from src.backend.domain.errors.persistence import PersistenceError
+from src.backend.domain.owner_ceremony import OwnerLoginChallenge
+from src.backend.domain.owner_session import OwnerSession
 from src.backend.domain.owner_security import OperatorCapability, ProtectedOwnerState, SecurityMode
 from src.backend.infrastructure.database.sqlalchemy.session import Database
+from src.backend.infrastructure.adapters.owner_webauthn import OwnerWebAuthn
+from src.backend.services.owner_enrollment import OwnerEnrollment
 from src.backend.services.owner_operator import OwnerOperator
 from tests.postgres_fixtures import PostgresTestCase
+from tests import test_owner_webauthn as synthetic
 
 
 @unittest.skipUnless(os.environ.get("LIGHTHOUSE_TEST_OWNER_RUNTIME") == "1", "requires disposable runtime role")
@@ -75,7 +82,7 @@ class OwnerOperatorPostgresTests(PostgresTestCase):
             )).one(), ("bootstrap", "operator", None, "admitted"))
         for statement in (
             "UPDATE public.owner_operator_operations SET expires_at=expires_at",
-            "UPDATE public.owner_operator_operations SET committed_at=issued_at",
+            "UPDATE public.owner_operator_operations SET prior_epoch=prior_epoch",
             "DELETE FROM public.owner_operator_operations",
             "TRUNCATE public.owner_operator_operations",
         ):
@@ -124,3 +131,123 @@ class OwnerOperatorPostgresTests(PostgresTestCase):
         with self.runtime.engine.begin() as connection:
             self.assertEqual(connection.execute(text("SELECT kind, outcome FROM public.audit_events")).one(),
                              ("recovery", "admitted"))
+
+    def enrollment(self, graph, control, verify=None):
+        return OwnerEnrollment(
+            SimpleNamespace(read_protected=lambda: control[0]), graph.owner_security,
+            graph.owner_operator, graph.owner_sessions, graph.owner_audit, graph.transactions,
+            graph.owner_ceremonies, verify or OwnerWebAuthn(),
+        )
+
+    @staticmethod
+    def challenge(options):
+        return base64.urlsafe_b64decode(json.loads(options)["challenge"] + "=")
+
+    def test_signed_bootstrap_and_guarded_read_only_receipt(self):
+        with self.runtime.open() as graph:
+            state = self.snapshot(graph, SecurityMode.BOOTSTRAP_PENDING)
+            control = [state]
+            implementation = OwnerWebAuthn()
+
+            def outside_crypto(method):
+                def invoke(*args):
+                    self.assertEqual(self.runtime.engine.pool.checkedout(), 0)
+                    return method(*args)
+                return invoke
+
+            verify = SimpleNamespace(
+                registration_options=outside_crypto(implementation.registration_options),
+                assertion_options=outside_crypto(implementation.assertion_options),
+                verify_registration=outside_crypto(implementation.verify_registration),
+                verify_assertion=outside_crypto(implementation.verify_assertion),
+            )
+            service = self.enrollment(graph, control, verify)
+            uid = state.pending_operation_uid
+            fixture = synthetic.OwnerWebAuthnTests()
+            fixture.setUp()
+            fixture.uid = state.owner_uid
+            options = service.begin(uid, self.proof, mode=state.mode)
+            fixture.challenge = self.challenge(options)
+            registration = fixture.registration_response()
+            fixture.challenge = self.challenge(service.register(uid, self.proof, registration))
+            with self.assertRaises(OwnerHeldOperationError):
+                service.register(uid, self.proof, registration)
+            with graph.transactions.transaction(read_only=True):
+                self.assertIsNone(graph.owner_security.read())
+            new_recovery = uuid4()
+            receipt = service.finish(uid, self.proof, fixture.assertion(), new_recovery)
+            self.assertEqual(service.receipt(uid, self.proof), receipt)
+            self.assertEqual(receipt.recovery_code_uid, new_recovery)
+            with self.assertRaises(OwnerAuthorizationError):
+                service.receipt(uid, bytes(32))
+            with self.assertRaises(OwnerHeldOperationError):
+                service.finish(uid, self.proof, fixture.assertion(), uuid4())
+            with graph.transactions.transaction(read_only=True):
+                guard = graph.owner_security.read()
+                self.assertEqual((guard.owner_uid, guard.mode, guard.authority_epoch),
+                                 (state.owner_uid, SecurityMode.READY, 1))
+                self.assertEqual(graph.owner_ceremonies.active_credentials(state.owner_uid), (fixture.id,))
+            with self.runtime.engine.begin() as connection:
+                self.assertEqual(connection.scalar(text("SELECT count(*) FROM public.owner_sessions")), 0)
+                self.assertEqual(connection.execute(text(
+                    "SELECT actor, outcome FROM public.audit_events ORDER BY occurred_at"
+                )).all(), [("operator", "admitted"), ("owner", "succeeded")])
+
+    def test_bad_registration_burns_attempt_without_creating_authority(self):
+        with self.runtime.open() as graph:
+            state = self.snapshot(graph, SecurityMode.BOOTSTRAP_PENDING)
+            service = self.enrollment(graph, [state])
+            uid = state.pending_operation_uid
+            service.begin(uid, self.proof, mode=state.mode)
+            with self.assertRaises(OwnerAuthorizationError):
+                service.register(uid, self.proof, b"not a registration")
+            with self.assertRaises(OwnerHeldOperationError):
+                service.begin(uid, self.proof, mode=state.mode)
+            with graph.transactions.transaction(read_only=True):
+                self.assertIsNone(graph.owner_security.read())
+            with self.runtime.engine.begin() as connection:
+                self.assertEqual(connection.execute(text(
+                    "SELECT actor, reason FROM public.audit_events WHERE outcome='denied'"
+                )).one(), ("unverified", "invalid_proof"))
+
+    def test_signed_recovery_preserves_identity_and_retires_restored_authority(self):
+        owner, installation = uuid4(), uuid4()
+        with self.runtime.engine.begin() as connection:
+            connection.execute(text("INSERT INTO public.owners (uid) VALUES (:owner)"), {"owner": owner})
+            connection.execute(text("""
+                INSERT INTO public.installation_security (uid, owner_uid, authority_epoch, mode)
+                VALUES (:installation, :owner, 1, 'ready')
+            """), {"installation": installation, "owner": owner})
+            connection.execute(text("""
+                INSERT INTO public.owner_authenticators (uid, owner_uid, credential_id, public_key, sign_count)
+                VALUES (:uid, :owner, :cid, :key, 2)
+            """), {"uid": uuid4(), "owner": owner, "cid": bytes([3]), "key": bytes([2])})
+        with self.runtime.open() as graph:
+            state = self.snapshot(graph, SecurityMode.RECOVERY_PENDING, epoch=2,
+                                  installation=installation, owner=owner)
+            old_session_digest, old_challenge_uid = bytes([5] * 32), uuid4()
+            with graph.transactions.transaction():
+                now = graph.owner_sessions.now()
+                graph.owner_sessions.replace(OwnerSession(uuid4(), owner, 1, now, now), old_session_digest)
+                graph.owner_ceremonies.issue(OwnerLoginChallenge(
+                    old_challenge_uid, owner, 1, bytes(32), now, now + timedelta(minutes=2),
+                ))
+            service = self.enrollment(graph, [state])
+            uid = state.pending_operation_uid
+            fixture = synthetic.OwnerWebAuthnTests()
+            fixture.setUp()
+            fixture.uid = owner
+            fixture.challenge = self.challenge(service.begin(uid, self.proof, mode=state.mode))
+            fixture.challenge = self.challenge(service.register(uid, self.proof, fixture.registration_response()))
+            with self.assertRaises(OwnerAuthorizationError):
+                service.finish(uid, self.proof, fixture.assertion(), state.recovery_code_uid)
+            receipt = service.finish(uid, self.proof, fixture.assertion(), uuid4())
+            self.assertEqual((receipt.binding.owner_uid, receipt.binding.next_epoch), (owner, 3))
+            with graph.transactions.transaction(read_only=True):
+                guard = graph.owner_security.read()
+                self.assertEqual((guard.installation_uid, guard.owner_uid, guard.authority_epoch),
+                                 (installation, owner, 3))
+                self.assertIsNotNone(graph.owner_sessions.by_verifier(old_session_digest).revoked_at)
+                self.assertIsNotNone(graph.owner_ceremonies.challenge(old_challenge_uid).consumed_at)
+                self.assertEqual(graph.owner_ceremonies.active_credentials(owner), (fixture.id,))
+                self.assertIsNone(graph.owner_ceremonies.credential(owner, bytes([3])))

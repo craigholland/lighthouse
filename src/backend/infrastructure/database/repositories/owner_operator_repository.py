@@ -1,11 +1,13 @@
 """PostgreSQL durable operator journal using a caller-owned transaction."""
 
+from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import select, text
+from sqlalchemy import select, text, update
 from sqlalchemy.orm import Session
 
-from src.backend.domain.owner_operator import OperatorBinding, OperatorOperation
+from src.backend.domain.errors.owner_security import OwnerHeldOperationError
+from src.backend.domain.owner_operator import OperatorBinding, OperatorEnrollment, OperatorOperation
 from src.backend.domain.owner_security import DatabaseIdentity, OperatorCapability, SecurityMode
 from src.backend.infrastructure.database.models.owner_operator_record import OwnerOperatorRecord
 from src.backend.infrastructure.database.repositories._operations import operation
@@ -46,6 +48,61 @@ class OwnerOperatorRepository:
                 expires_at=item.capability.expires_at, capability_verifier=item.capability.verifier,
             ))
             self._session.flush()
+
+    def enrollment(self, uid: UUID) -> OperatorEnrollment:
+        """Read proof state, retaining no ORM reference after the transaction."""
+        t = OwnerOperatorRecord
+        with operation(self._session):
+            row = self._session.execute(select(
+                t.registration_challenge, t.registration_expires, t.registration_attempted,
+                t.candidate_id, t.candidate_key, t.candidate_count, t.assertion_challenge,
+                t.assertion_expires, t.assertion_attempted, t.recovery_code_uid,
+            ).where(t.uid == uid)).one_or_none()
+            if row is None:
+                raise OwnerHeldOperationError()
+            return OperatorEnrollment(*row)
+
+    def issue_registration(self, uid: UUID, challenge: bytes, expires: datetime) -> None:
+        """Issue precisely one registration challenge per operation."""
+        t = OwnerOperatorRecord
+        self._transition(uid, t.registration_challenge.is_(None),
+                         registration_challenge=challenge, registration_expires=expires)
+
+    def reserve_registration(self, uid: UUID, now: datetime) -> None:
+        """Burn the registration attempt before calling the verifier."""
+        t = OwnerOperatorRecord
+        self._transition(uid, t.registration_attempted.is_(None), t.registration_expires > now,
+                         registration_attempted=now)
+
+    def save_candidate(self, uid: UUID, credential_id: bytes, key: bytes, counter: int,
+                       assertion: bytes, expires: datetime) -> None:
+        """Record the previously verified candidate and its separate assertion challenge."""
+        t = OwnerOperatorRecord
+        self._transition(uid, t.registration_attempted.is_not(None), t.candidate_id.is_(None),
+                         candidate_id=credential_id, candidate_key=key, candidate_count=counter,
+                         assertion_challenge=assertion, assertion_expires=expires)
+
+    def reserve_assertion(self, uid: UUID, now: datetime) -> None:
+        """Burn one allowed assertion attempt before cryptographic work."""
+        t = OwnerOperatorRecord
+        self._transition(uid, t.assertion_attempted.is_(None), t.assertion_expires > now,
+                         assertion_attempted=now)
+
+    def commit(self, uid: UUID, recovery_uid: UUID, now: datetime) -> None:
+        """Record terminal success only with the caller's atomic authority update."""
+        t = OwnerOperatorRecord
+        self._transition(uid, t.assertion_attempted.is_not(None), t.assertion_expires > now,
+                         committed_at=now, recovery_code_uid=recovery_uid)
+
+    def _transition(self, uid: UUID, *predicates, **changes) -> None:
+        """Fence terminal or replayed writes with a conditional PostgreSQL update."""
+        t = OwnerOperatorRecord
+        with operation(self._session):
+            changed = self._session.scalar(update(t).where(
+                t.uid == uid, t.committed_at.is_(None), *predicates,
+            ).values(**changes).returning(t.uid))
+            if changed is None:
+                raise OwnerHeldOperationError()
 
     @staticmethod
     def _value(row: OwnerOperatorRecord | None) -> OperatorOperation | None:

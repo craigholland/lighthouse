@@ -1,9 +1,10 @@
 """Application ports for protected operator operations and their authority."""
 
+from datetime import datetime
 from typing import Protocol
 from uuid import UUID
 
-from src.backend.domain.owner_operator import OperatorOperation
+from src.backend.domain.owner_operator import OperatorEnrollment, OperatorOperation
 from src.backend.domain.owner_security import ProtectedOwnerState
 
 
@@ -33,3 +34,18 @@ class OperatorJournal(Protocol):
     def add(self, item: OperatorOperation) -> None:
         """Persist a new immutable admitted operation."""
         ...
+
+    def enrollment(self, uid: UUID) -> OperatorEnrollment:
+        """Load durable one-shot proof state for one known operation."""
+        ...
+
+    def issue_registration(self, uid: UUID, challenge: bytes, expires: datetime) -> None: ...
+
+    def reserve_registration(self, uid: UUID, now: datetime) -> None: ...
+
+    def save_candidate(self, uid: UUID, credential_id: bytes, key: bytes, counter: int,
+                       assertion: bytes, expires: datetime) -> None: ...
+
+    def reserve_assertion(self, uid: UUID, now: datetime) -> None: ...
+
+    def commit(self, uid: UUID, recovery_uid: UUID, now: datetime) -> None: ...

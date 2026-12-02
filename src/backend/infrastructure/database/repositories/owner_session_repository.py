@@ -73,3 +73,11 @@ class OwnerSessionRepository:
             self._session.execute(
                 update(table).where(table.uid == uid, table.revoked_at.is_(None)).values(revoked_at=now)
             )
+
+    def revoke_owner(self, owner_uid: UUID, now: datetime) -> None:
+        """Revoke every Owner session without deleting any persisted history."""
+        table = OwnerSessionRecord
+        with operation(self._session):
+            self._session.execute(update(table).where(
+                table.owner_uid == owner_uid, table.revoked_at.is_(None),
+            ).values(revoked_at=now))

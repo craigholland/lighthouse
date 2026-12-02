@@ -2,12 +2,12 @@
 
 from uuid import UUID
 
-from sqlalchemy import select, text, update
+from sqlalchemy import insert, select, text, update
 from sqlalchemy.orm import Session
 
 from src.backend.domain.errors.owner_security import OwnerRecoveryRequiredError
 from src.backend.domain.owner_security import DatabaseIdentity, InstallationSecurity, SecurityMode
-from src.backend.infrastructure.database.models.owner_security_record import InstallationSecurityRecord
+from src.backend.infrastructure.database.models.owner_security_record import InstallationSecurityRecord, OwnerRecord
 from src.backend.infrastructure.database.repositories._operations import operation
 
 
@@ -50,6 +50,26 @@ class OwnerSecurityRepository:
                 table.mode.in_((SecurityMode.READY.value, SecurityMode.RECOVERY_REQUIRED.value)),
             ).values(mode=SecurityMode.RECOVERY_PENDING.value).returning(table.uid))
             if updated is None:
+                raise OwnerRecoveryRequiredError()
+
+    def activate(self, installation_uid: UUID, owner_uid: UUID, next_epoch: int,
+                 *, mode: SecurityMode) -> None:
+        """Install the first identity or advance an existing fenced recovery guard."""
+        table = InstallationSecurityRecord
+        with operation(self._session):
+            if mode is SecurityMode.BOOTSTRAP_PENDING and next_epoch == 1:
+                self._session.execute(insert(OwnerRecord).values(uid=owner_uid))
+                self._session.execute(insert(table).values(
+                    uid=installation_uid, owner_uid=owner_uid, authority_epoch=next_epoch, mode=SecurityMode.READY.value,
+                ))
+                return
+            if mode is not SecurityMode.RECOVERY_PENDING:
+                raise OwnerRecoveryRequiredError()
+            changed = self._session.scalar(update(table).where(
+                table.uid == installation_uid, table.owner_uid == owner_uid,
+                table.mode == mode.value, table.authority_epoch < next_epoch,
+            ).values(mode=SecurityMode.READY.value, authority_epoch=next_epoch).returning(table.uid))
+            if changed is None:
                 raise OwnerRecoveryRequiredError()
 
     def _read(self, *, shared: bool, exclusive: bool) -> InstallationSecurity | None:

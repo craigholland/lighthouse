@@ -29,3 +29,7 @@ class OwnerSessionStore(Protocol):
     def revoke(self, uid: UUID, now: datetime) -> None:
         """Revoke a Session without removing its identifying history."""
         ...
+
+    def revoke_owner(self, owner_uid: UUID, now: datetime) -> None:
+        """Retire every current session when authority changes."""
+        ...

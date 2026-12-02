@@ -41,3 +41,7 @@ class OwnerCeremonyStore(Protocol):
     def advance_counter(self, credential: OwnerAuthenticator, new_count: int) -> None:
         """Revalidate the verified active key snapshot and advance its counter."""
         ...
+
+    def install_verified(self, credential: OwnerAuthenticator, now: datetime) -> None:
+        """Retire prior credentials/challenges and store one verified authenticator."""
+        ...
