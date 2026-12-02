@@ -16,7 +16,7 @@ paths and current implementation below are project-specific.
 | Persistent identities | Independent immutable `uid: UUID`, application `uuid4()`, PostgreSQL native UUID; `<entity>_uid` FKs. External provider IDs remain signed-64-bit native integers/BIGINT. |
 | Runtime persistence | PostgreSQL 17, database `lighthousedb`, schema `public`, SQLAlchemy 2.x hybrid ORM/Core and Psycopg 3 only. No database selection or SQLite fallback. |
 | Schema ownership | Version-controlled Alembic revisions, explicitly invoked. Application import/startup/construction/access never creates schema. |
-| ORM records | `infrastructure/database/models/`; ProjectRecord, RepoAccountRecord, AuthorizationBindingRecord only. No ORM output across the infrastructure boundary. |
+| ORM records | `infrastructure/database/models/`; Project/Repo Account/binding, Owner security and Registry records. No ORM output across the infrastructure boundary. |
 | Concrete repositories | `infrastructure/database/repositories/`, sharing an explicitly injected Session. SQL/constraint translation/domain mapping, no independent commits. |
 | Engine/lifecycle | `infrastructure/database/sqlalchemy/`, lazy engine, finite pool/connect/query/lock waits, health checks, request-worker Session and shutdown disposal. |
 | Transactions | Application `TransactionManager.transaction(read_only=False)` Protocol. Services own boundaries; infrastructure owns mechanics. Nested scopes join; caught inner failures make the outer scope rollback-only. |
@@ -28,8 +28,10 @@ constraint names, errors, provisioning and transaction behavior. Initial revisio
 `20261130_01` creates `public.repo_accounts`, `public.repo_account_authorizations`
 and `public.projects`. `public.alembic_version` is Alembic bookkeeping, not a
 domain entity. Metadata uses the default schema with the connection search path
-pinned to `public`; migrations explicitly target `public`. No Agent/Role/Message
-tables, composite keys, auto-increment keys or database-generated UUIDs.
+pinned to `public`; migrations explicitly target `public`. Pass 1 appends Owner
+security/audit storage; Pass 2 adds `agents`, `agent_runtimes`, `machines` and
+`runtime_machine_associations`. No ProjectRole/Message persistence, composite
+keys, auto-increment keys, or database-generated UUIDs.
 
 One workflow/request owns a Session on one worker. Autobegin is disabled. A
 short preflight verifies PostgreSQL major 17 and the exact current revision.
@@ -51,7 +53,7 @@ canonical create path. No database transaction spans provider or vault I/O.
 ## Platform and pass boundaries
 
 Lighthouse has one human owner and globally scoped Agent definitions. This does
-not imply multi-tenancy or implemented Agent registration/assignments/messaging.
+not imply multi-tenancy, Runtime enrollment/authentication, assignments or messaging.
 Use one backend process/worker; process-local device/CSRF/recovery state is not
 distributed idempotency. Multiple workers remain deferred.
 
@@ -69,7 +71,8 @@ compose.dev.yaml alone adds source mounts/builds. PostgreSQL named storage is
 project-scoped, not checkout-backed. File-backed secrets are supplied privately to
 only the services needing them. Bootstrap admin, nonsuperuser migration and
 restricted runtime roles are separated. Revision 20261130_02 grants runtime CRUD
-on the three application tables and SELECT only on Alembic bookkeeping. Backend
+on the three original application tables and SELECT on Alembic bookkeeping.
+Owner and Registry tables have distinct narrow grants in later revisions. Backend
 startup follows healthy database and successful migration. No startup DDL.
 Backend runs non-root with one worker, 0.0.0.0 inside the container and only
 127.0.0.1:8000 published. Database is internal-only. Native defaults remain loopback.

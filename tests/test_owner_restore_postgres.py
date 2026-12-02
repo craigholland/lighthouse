@@ -19,6 +19,7 @@ from sqlalchemy.engine import make_url
 
 from src.backend.infrastructure.database.sqlalchemy.session import Database
 from src.backend.services.api.owner_api import configure_owner_api
+from src.backend.services.api.registry_api import configure_registry
 from src.backend.services.owner_session_authority import digest_owner_bearer
 from tests.postgres_fixtures import PostgresTestCase
 from tests import test_owner_webauthn as synthetic
@@ -60,6 +61,7 @@ class OwnerRestorePostgresTests(PostgresTestCase):
         self.addCleanup(runtime.dispose)
         app = FastAPI()
         app.state.database = runtime
+        configure_registry(app, runtime)
         configure_owner_api(app, path)
         return runtime, TestClient(app, base_url="https://127.0.0.1")
 
@@ -85,6 +87,7 @@ class OwnerRestorePostgresTests(PostgresTestCase):
             old.setUp()
             owner, installation, paper = old.uid, uuid4(), uuid4()
             old_credential = old.register()
+            registry_agent, registry_machine, registry_runtime, registry_history = [uuid4() for _ in range(4)]
             with self.connection() as connection:
                 connection.execute(text("INSERT INTO owners (uid) VALUES (:uid)"), {"uid": owner})
                 connection.execute(text("""
@@ -95,6 +98,16 @@ class OwnerRestorePostgresTests(PostgresTestCase):
                     INSERT INTO owner_authenticators (uid, owner_uid, credential_id, public_key, sign_count)
                     VALUES (:uid, :owner, :credential, :key, 0)
                 """), {"uid": uuid4(), "owner": owner, "credential": old.id, "key": old_credential.public_key})
+                connection.execute(text("INSERT INTO agents VALUES (:a,'Historical Agent','','active')"),
+                                   {"a": registry_agent})
+                connection.execute(text("INSERT INTO machines (uid,name,description,operating_system,status,registered_at)"
+                                        " VALUES (:m,'Historical Machine','','Linux','active',now())"), {"m": registry_machine})
+                connection.execute(text("INSERT INTO agent_runtimes (uid,agent_uid,name,description,status)"
+                                        " VALUES (:r,:a,'Historical Runtime','','pending_enrollment')"),
+                                   {"r": registry_runtime, "a": registry_agent})
+                connection.execute(text("INSERT INTO runtime_machine_associations "
+                                        "(uid,runtime_uid,machine_uid,started_at) VALUES (:h,:r,:m,now())"),
+                                   {"h": registry_history, "r": registry_runtime, "m": registry_machine})
             with self.resources.transactions.transaction(read_only=True):
                 source = self.resources.owner_security.current_database()
                 expires = (self.resources.owner_sessions.now() + timedelta(minutes=10)).strftime(
@@ -172,6 +185,8 @@ class OwnerRestorePostgresTests(PostgresTestCase):
                 # First request before reconciliation: the old snapshot carries a valid bearer.
                 self.assert_status(cold_start.get(session_path, headers=stale_headers), 503)
                 self.assert_status(cold_start.post(login_path, json=stale_finish), 503)
+                self.assert_status(cold_start.get("/api/agents", headers=stale_headers), 503)
+                self.assert_status(cold_start.post("/api/agents", headers=stale_headers, json={"name": "Denied"}), 503)
                 self.assertEqual(cold_start.get("/api/owner/recovery/status").json(),
                                  {"status": "recovery_required"})
             with restored.open() as graph, graph.transactions.transaction(read_only=True):
@@ -186,6 +201,7 @@ class OwnerRestorePostgresTests(PostgresTestCase):
             _, restarted = self.client(target_name, control)
             with restarted:
                 self.assert_status(restarted.get(session_path, headers=stale_headers), 503)
+                self.assert_status(restarted.get("/api/machines", headers=stale_headers), 503)
                 try:
                     # Isolate the measured DB check from the latch and epoch checks.
                     publish(control, ready | {"authority_epoch": 1})
@@ -224,6 +240,18 @@ class OwnerRestorePostgresTests(PostgresTestCase):
                 status = restarted.get(session_path, headers={"Authorization": "Bearer " + result.json()["bearer"]})
                 self.assert_status(status, 200)
                 self.assertEqual(status.json()["owner_uid"], str(owner))
+                headers = {"Authorization": "Bearer " + result.json()["bearer"]}
+                agent = restarted.get(f"/api/agents/{registry_agent}", headers=headers)
+                machine = restarted.get(f"/api/machines/{registry_machine}", headers=headers)
+                runtime = restarted.get(f"/api/runtimes/{registry_runtime}", headers=headers)
+                history = restarted.get(f"/api/runtimes/{registry_runtime}/machine-associations", headers=headers)
+                for response in (agent, machine, runtime, history):
+                    self.assert_status(response, 200)
+                self.assertEqual(agent.json()["uid"], str(registry_agent))
+                self.assertEqual(machine.json()["uid"], str(registry_machine))
+                self.assertEqual(runtime.json()["status"], "pending_enrollment")
+                self.assertEqual(history.json()[0]["uid"], str(registry_history))
+                self.assertEqual(history.json()[0]["machine_uid"], str(registry_machine))
             with restored.open() as graph, graph.transactions.transaction(read_only=True):
                 self.assertIsNotNone(graph.owner_sessions.by_verifier(digest_owner_bearer(bearer)).revoked_at)
                 self.assertIsNone(graph.owner_ceremonies.credential(owner, old.id))

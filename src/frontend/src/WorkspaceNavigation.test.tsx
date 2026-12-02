@@ -149,6 +149,12 @@ describe('Workspace accordion', () => {
     await user.keyboard('{Enter}');
     expect(screen.getByRole('button', { name: 'Agents' })).toHaveAttribute('aria-expanded', 'true');
     await user.tab();
+    expect(screen.getByRole('button', { name: 'Agent Registry' })).toHaveFocus();
+    await user.tab();
+    expect(screen.getByRole('button', { name: 'Machines' })).toHaveFocus();
+    await user.keyboard('{Enter}');
+    expect(screen.getByRole('heading', { name: 'Machines', level: 1 })).toBeVisible();
+    await user.tab();
     expect(screen.getByRole('button', { name: 'Settings' })).toHaveFocus();
     await user.keyboard(' ');
     expect(screen.getByRole('button', { name: 'Settings' })).toHaveAttribute('aria-expanded', 'true');

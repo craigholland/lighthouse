@@ -11,6 +11,9 @@ pub(super) struct InvalidAction;
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub(super) enum Action {
     Configuration,
+    Registry {
+        request: RegistryAction,
+    },
     ListProjects,
     GetProject {
         uid: String,
@@ -55,6 +58,7 @@ pub(super) enum Action {
 }
 
 pub(super) enum Confirmation {
+    Registry(RegistryConfirmation),
     StartAuthorization,
     SaveAccount {
         attempt: String,
@@ -79,6 +83,7 @@ impl Action {
     /// No origin, arbitrary path, headers or verb can come from the WebView.
     pub fn into_request(self) -> Result<Request, InvalidAction> {
         match self {
+            Self::Registry { request } => request.request(),
             Self::Configuration => Ok(Request::get("/api/github/configuration".into())),
             Self::ListProjects => Ok(Request::get("/api/projects".into())),
             Self::GetProject { uid } => Ok(Request::get(format!("/api/projects/{}", uuid(&uid)?))),
@@ -188,7 +193,7 @@ impl Request {
     }
 }
 
-fn uuid(value: &str) -> Result<&str, InvalidAction> {
+pub(super) fn uuid(value: &str) -> Result<&str, InvalidAction> {
     if value.len() != 36
         || value == "00000000-0000-0000-0000-000000000000"
         || !value.bytes().enumerate().all(|(index, byte)| {
@@ -224,9 +229,302 @@ fn account(uid: &str) -> Result<String, InvalidAction> {
     Ok(format!("/api/repo-accounts/{}", uuid(uid)?))
 }
 
+/// Exact Registry target, with no data-supplied URL, method or label.
+#[derive(Clone, Copy, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum Subject {
+    Agent,
+    Runtime,
+    Machine,
+}
+
+impl Subject {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Agent => "Agent",
+            Self::Runtime => "Runtime",
+            Self::Machine => "Machine",
+        }
+    }
+    pub fn path(self, uid: &str) -> String {
+        let collection = match self {
+            Self::Agent => "agents",
+            Self::Runtime => "runtimes",
+            Self::Machine => "machines",
+        };
+        format!("/api/{collection}/{uid}")
+    }
+}
+
+#[derive(Clone, Copy, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum Transition {
+    Suspend,
+    Reactivate,
+    Retire,
+}
+
+impl Transition {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Suspend => "suspend",
+            Self::Reactivate => "reactivate",
+            Self::Retire => "retire",
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
+pub(super) enum RegistryAction {
+    ListAgents {},
+    ListMachines {},
+    Detail {
+        subject: Subject,
+        uid: String,
+    },
+    ListRuntimes {
+        agent_uid: String,
+    },
+    History {
+        runtime_uid: String,
+    },
+    MachineHistory {
+        machine_uid: String,
+    },
+    RegisterAgent {
+        name: String,
+        description: String,
+    },
+    RegisterRuntime {
+        agent_uid: String,
+        name: String,
+        description: String,
+    },
+    RegisterMachine {
+        name: String,
+        description: String,
+        operating_system: String,
+    },
+    Transition {
+        subject: Subject,
+        uid: String,
+        transition: Transition,
+    },
+    Associate {
+        runtime_uid: String,
+        machine_uid: String,
+        expected_uid: Option<String>,
+    },
+    Close {
+        runtime_uid: String,
+        expected_uid: String,
+    },
+}
+
+pub(super) enum RegistryConfirmation {
+    Register {
+        subject: Subject,
+        name: String,
+        parent: Option<String>,
+    },
+    Transition {
+        subject: Subject,
+        uid: String,
+        transition: Transition,
+    },
+    Association {
+        runtime_uid: String,
+        machine_uid: Option<String>,
+        expected_uid: Option<String>,
+    },
+}
+
+impl RegistryAction {
+    fn request(self) -> Result<Request, InvalidAction> {
+        match self {
+            Self::ListAgents {} => Ok(Request::get("/api/agents".into())),
+            Self::ListMachines {} => Ok(Request::get("/api/machines".into())),
+            Self::Detail { subject, uid } => Ok(Request::get(subject.path(uuid(&uid)?))),
+            Self::ListRuntimes { agent_uid } => Ok(Request::get(format!(
+                "{}/runtimes",
+                Subject::Agent.path(uuid(&agent_uid)?)
+            ))),
+            Self::History { runtime_uid } => Ok(Request::get(format!(
+                "{}/machine-associations",
+                Subject::Runtime.path(uuid(&runtime_uid)?)
+            ))),
+            Self::MachineHistory { machine_uid } => Ok(Request::get(format!(
+                "{}/machine-associations",
+                Subject::Machine.path(uuid(&machine_uid)?),
+            ))),
+            Self::RegisterAgent { name, description } => Request::post(
+                "/api/agents".into(),
+                json!({"name":name,"description":description}),
+                Some(Confirmation::Registry(RegistryConfirmation::Register {
+                    subject: Subject::Agent,
+                    name,
+                    parent: None,
+                })),
+            ),
+            Self::RegisterRuntime {
+                agent_uid,
+                name,
+                description,
+            } => Request::post(
+                format!("{}/runtimes", Subject::Agent.path(uuid(&agent_uid)?)),
+                json!({"name":name,"description":description}),
+                Some(Confirmation::Registry(RegistryConfirmation::Register {
+                    subject: Subject::Runtime,
+                    name,
+                    parent: Some(agent_uid),
+                })),
+            ),
+            Self::RegisterMachine {
+                name,
+                description,
+                operating_system,
+            } => Request::post(
+                "/api/machines".into(),
+                json!({"name":name,"description":description,"operating_system":operating_system}),
+                Some(Confirmation::Registry(RegistryConfirmation::Register {
+                    subject: Subject::Machine,
+                    name,
+                    parent: None,
+                })),
+            ),
+            Self::Transition {
+                subject,
+                uid,
+                transition,
+            } => Request::post(
+                format!("{}/{}", subject.path(uuid(&uid)?), transition.label()),
+                json!({}),
+                Some(Confirmation::Registry(RegistryConfirmation::Transition {
+                    subject,
+                    uid,
+                    transition,
+                })),
+            ),
+            Self::Associate {
+                runtime_uid,
+                machine_uid,
+                expected_uid,
+            } => {
+                let path = format!(
+                    "{}/machine-associations",
+                    Subject::Runtime.path(uuid(&runtime_uid)?)
+                );
+                uuid(&machine_uid)?;
+                if let Some(ref id) = expected_uid {
+                    uuid(id)?;
+                }
+                Request::post(
+                    path,
+                    json!({"machine_uid":machine_uid,"expected_uid":expected_uid}),
+                    Some(Confirmation::Registry(RegistryConfirmation::Association {
+                        runtime_uid,
+                        machine_uid: Some(machine_uid),
+                        expected_uid,
+                    })),
+                )
+            }
+            Self::Close {
+                runtime_uid,
+                expected_uid,
+            } => {
+                let path = format!(
+                    "{}/machine-associations/close",
+                    Subject::Runtime.path(uuid(&runtime_uid)?)
+                );
+                uuid(&expected_uid)?;
+                Request::post(
+                    path,
+                    json!({"expected_uid":expected_uid}),
+                    Some(Confirmation::Registry(RegistryConfirmation::Association {
+                        runtime_uid,
+                        machine_uid: None,
+                        expected_uid: Some(expected_uid),
+                    })),
+                )
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn registry_association_binds_both_identities_and_known_prior_interval() {
+        let runtime = "11111111-2222-4333-8444-555555555555";
+        let machine = "22222222-2222-4333-8444-555555555555";
+        let previous = "33333333-2222-4333-8444-555555555555";
+        let request = serde_json::from_value::<Action>(json!({
+            "kind":"registry","request":{"action":"associate","runtime_uid":runtime,
+                "machine_uid":machine,"expected_uid":previous}
+        }))
+        .unwrap()
+        .into_request()
+        .unwrap();
+        assert_eq!(request.method, Method::POST);
+        assert_eq!(
+            request.path,
+            format!("/api/runtimes/{runtime}/machine-associations")
+        );
+        assert_eq!(
+            serde_json::from_slice::<Value>(&request.body.unwrap()).unwrap(),
+            json!({"machine_uid":machine,"expected_uid":previous})
+        );
+        assert!(
+            matches!(request.confirmation, Some(Confirmation::Registry(RegistryConfirmation::Association {
+            runtime_uid, machine_uid:Some(machine_uid), expected_uid:Some(expected_uid)
+        })) if runtime_uid==runtime && machine_uid==machine && expected_uid==previous)
+        );
+    }
+
+    #[test]
+    fn machine_history_is_one_read_only_route_with_no_confirmation() {
+        let machine = "22222222-2222-4333-8444-555555555555";
+        let request = RegistryAction::MachineHistory {
+            machine_uid: machine.into(),
+        }
+        .request()
+        .unwrap();
+        assert_eq!(request.method, Method::GET);
+        assert_eq!(
+            request.path,
+            format!("/api/machines/{machine}/machine-associations")
+        );
+        assert!(request.body.is_none());
+        assert!(request.confirmation.is_none());
+    }
+
+    #[test]
+    fn registry_never_accepts_activation_paths_or_extra_action_fields() {
+        for request in [
+            json!({"action":"transition","subject":"runtime","uid":"any","transition":"activate"}),
+            json!({"action":"list_agents","path":"/api/owner/session"}),
+            json!({"action":"detail","subject":"owner","uid":"any"}),
+        ] {
+            assert!(
+                serde_json::from_value::<Action>(json!({"kind":"registry","request":request}))
+                    .is_err()
+            );
+        }
+        assert!(RegistryAction::History {
+            runtime_uid: "../bad".into()
+        }
+        .request()
+        .is_err());
+        assert!(RegistryAction::Close {
+            runtime_uid: "11111111-2222-4333-8444-555555555555".into(),
+            expected_uid: "00000000-0000-0000-0000-000000000000".into(),
+        }
+        .request()
+        .is_err());
+    }
 
     #[test]
     fn no_arbitrary_paths_or_injected_segments() {

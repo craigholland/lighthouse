@@ -15,4 +15,8 @@ from src.backend.infrastructure.database.models.owner_grant_record import OwnerG
 
 from src.backend.infrastructure.database.models.owner_operator_record import OwnerOperatorRecord
 
-__all__ = ["OwnerOperatorRecord", "OwnerGrantRecord", "OwnerAuthenticatorRecord", "OwnerLoginChallengeRecord", "OwnerSessionRecord", "InstallationSecurityRecord", "OwnerAuditRecord", "OwnerRecord", "AuthorizationBindingRecord", "ProjectRecord", "RepoAccountRecord"]
+from src.backend.infrastructure.database.models.registry_records import (
+    AgentRecord, AssociationRecord, MachineRecord, RuntimeRecord,
+)
+
+__all__ = ["AgentRecord", "AssociationRecord", "MachineRecord", "RuntimeRecord", "OwnerOperatorRecord", "OwnerGrantRecord", "OwnerAuthenticatorRecord", "OwnerLoginChallengeRecord", "OwnerSessionRecord", "InstallationSecurityRecord", "OwnerAuditRecord", "OwnerRecord", "AuthorizationBindingRecord", "ProjectRecord", "RepoAccountRecord"]

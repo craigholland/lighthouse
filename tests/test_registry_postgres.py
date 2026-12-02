@@ -1,0 +1,404 @@
+"""Exercise Registry integration with PostgreSQL 17 and synthetic Owner credentials."""
+
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
+import base64
+import json
+import os
+import unittest
+from secrets import token_urlsafe
+from hashlib import sha256
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from uuid import uuid4
+
+from alembic import command
+from alembic.config import Config
+from fastapi.testclient import TestClient
+from sqlalchemy import text
+from sqlalchemy.engine import make_url
+from sqlalchemy.exc import DBAPIError
+
+from src.backend.domain.owner_session import OwnerSession
+from src.backend.infrastructure.database.sqlalchemy.session import Database
+from src.backend.services.api.owner_api import configure_owner_api
+from src.backend.services.api.project_api import create_app
+from src.backend.services.owner_session_authority import digest_owner_bearer
+from tests.postgres_fixtures import ROOT, PostgresTestCase
+from tests import test_owner_webauthn as synthetic
+
+
+@unittest.skipUnless(os.getenv("LIGHTHOUSE_TEST_OWNER_RUNTIME") == "1", "requires disposable runtime role")
+class RegistryPostgresTests(PostgresTestCase):
+    """Use the normal app middleware and real PostgreSQL against isolated records."""
+
+    def setUp(self):
+        super().setUp()
+        self.authenticator = synthetic.OwnerWebAuthnTests()
+        self.authenticator.setUp()
+        self.owner_uid, self.installation = self.authenticator.uid, uuid4()
+        self.bearer = token_urlsafe(32)
+        self.count = 0
+        runtime_url = make_url(self.url).set(username="lighthouse_runtime")
+        self.runtime = Database(runtime_url)
+        self.addCleanup(self.runtime.dispose)
+        entry = self.authenticator.register()
+        with self.connection() as db:
+            db.execute(text("INSERT INTO owners (uid) VALUES (:uid)"), {"uid": self.owner_uid})
+            db.execute(text("""
+                INSERT INTO installation_security (uid, owner_uid, authority_epoch, mode) VALUES (:i, :o, 1, 'ready')
+            """), {"i": self.installation, "o": self.owner_uid})
+            db.execute(text("""
+                INSERT INTO owner_authenticators (uid, owner_uid, credential_id, public_key, sign_count)
+                VALUES (:uid, :o, :cid, :pk, 0)
+            """), {"uid": uuid4(), "o": self.owner_uid, "cid": entry.credential_id, "pk": entry.public_key})
+        with self.runtime.open() as scope, scope.transactions.transaction():
+            now = scope.owner_sessions.now()
+            measured = scope.owner_security.current_database()
+            self.session = OwnerSession(uuid4(), self.owner_uid, 1, now, now)
+            scope.owner_sessions.replace(self.session, digest_owner_bearer(self.bearer))
+        temporary = TemporaryDirectory(prefix="lighthouse-registry-tests-")
+        self.addCleanup(temporary.cleanup)
+        self.control = Path(temporary.name) / "control.json"
+        self.ready = {
+            "version": 1, "installation_uid": str(self.installation), "owner_uid": str(self.owner_uid),
+            "authority_epoch": 1, "initialized": True, "recovery_code_uid": str(uuid4()),
+            "recovery_code_verifier": "ab" * 32, "database": {
+                "system_identifier": measured.system_identifier, "database_oid": measured.database_oid,
+            },
+            "mode": "ready", "pending_operation_uid": None, "pending_authority_epoch": None,
+        }
+        self.control.write_text(json.dumps(self.ready), encoding="utf-8")
+        app = create_app(runtime_url.render_as_string(hide_password=False))
+        configure_owner_api(app, self.control)
+        self.addCleanup(app.state.database.dispose)
+        self.client = TestClient(app, base_url="https://127.0.0.1")
+        self.addCleanup(self.client.close)
+        self.headers = {"Origin": "https://tauri.localhost", "Authorization": "Bearer " + self.bearer}
+        bootstrap = self.client.get("/api/github/configuration", headers=self.headers)
+        self.assertEqual(bootstrap.status_code, 200)
+        self.headers["X-Lighthouse-CSRF"] = bootstrap.json()["csrf_token"]
+
+    def approve(self, path, body):
+        operation = str(uuid4())
+        envelope = {"operation_uid": operation, "method": "POST", "path": path,
+                    "body_digest": synthetic._encoded(sha256(body).digest())}
+        response = self.client.post("/api/owner/fresh/begin", headers=self.headers, json=envelope)
+        self.assertEqual(response.status_code, 200)
+        self.authenticator.challenge = base64.urlsafe_b64decode(response.json()["options"]["challenge"] + "=")
+        self.count += 1
+        response = self.client.post("/api/owner/fresh/finish", headers=self.headers, json=envelope | {
+            "credential_id": synthetic._encoded(self.authenticator.id),
+            "credential": json.loads(self.authenticator.assertion(count=self.count)),
+        })
+        self.assertEqual(response.status_code, 200)
+        return dict(self.headers, **{"X-Lighthouse-Operation": operation, "Content-Type": "application/json"})
+
+    def mutate(self, path, data, expected=200):
+        body = json.dumps(data, separators=(",", ":")).encode()
+        headers = self.approve(path, body)
+        response = self.client.post(path, headers=headers, content=body)
+        self.assertEqual(response.status_code, expected, response.text)
+        return response.json(), headers["X-Lighthouse-Operation"]
+
+    def inventory(self, path):
+        response = self.client.get(path, headers=self.headers)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.headers["cache-control"], "no-store")
+        return response.json()
+
+    def new_session(self):
+        """Start a fresh fixture Owner Session without weakening the grant budget."""
+        self.bearer = token_urlsafe(32)
+        with self.runtime.open() as scope, scope.transactions.transaction():
+            now = scope.owner_sessions.now()
+            self.session = OwnerSession(uuid4(), self.owner_uid, 1, now, now)
+            scope.owner_sessions.replace(self.session, digest_owner_bearer(self.bearer))
+        self.headers["Authorization"] = "Bearer " + self.bearer
+
+    def graph(self):
+        agent, _ = self.mutate("/api/agents", {"name": "Agent"})
+        runtime, _ = self.mutate(f"/api/agents/{agent['uid']}/runtimes", {"name": "Role"})
+        machine, _ = self.mutate("/api/machines", {"name": "Untrusted host", "operating_system": "Windows"})
+        history = f"/api/runtimes/{runtime['uid']}/machine-associations"
+        association, _ = self.mutate(history, {"machine_uid": machine["uid"]})
+        return agent, runtime, machine, history, association
+
+    def test_exact_fenced_route_and_held_restore_do_not_touch_idle_activity(self):
+        path, body = "/api/agents", b'{"name":"A"}'
+        self.assertEqual(self.client.get(path).status_code, 401)
+        self.assertEqual(self.client.get(path, headers={"X-Lighthouse-Owner": str(self.owner_uid)}).status_code, 401)
+        self.assertEqual(self.client.get(path, headers={"Authorization": "Bearer " + token_urlsafe(32)}).status_code, 401)
+        self.assertEqual(self.client.post(path, headers=self.headers, json={"name": "No grant"}).status_code, 401)
+        headers = self.approve(path, body)
+        self.assertEqual(self.client.post(path, headers={k: v for k, v in headers.items()
+                                                         if k != "X-Lighthouse-CSRF"}, content=body).status_code, 403)
+        self.assertEqual(self.client.post(path + "?a=1", headers=headers, content=body).status_code, 401)
+        self.assertEqual(self.client.post(path, headers=headers, content=body+b" ").status_code, 401)
+        self.assertEqual(self.client.post(path, headers=headers, content=body).status_code, 200)
+        self.assertEqual(self.client.post(path, headers=headers, content=body).status_code, 409)
+        self.assertEqual(len(self.inventory(path)), 1)
+        with self.runtime.open() as scope, scope.transactions.transaction(read_only=True):
+            self.assertEqual(scope.owner_sessions.by_verifier(digest_owner_bearer(self.bearer)).last_activity_at,
+                             self.session.last_activity_at)
+        self.control.write_text(json.dumps(self.ready | {"mode": "recovery_required"}))
+        self.assertEqual(self.client.get(path, headers=self.headers).status_code, 503)
+        self.assertEqual(self.client.post(path, headers=headers, content=body).status_code, 503)
+
+    def test_lifecycle_and_reassignment_preserve_history_and_audit_cascade(self):
+        agent, runtime, machine, history, original = self.graph()
+        agent_path, runtime_path, machine_path = (f"/api/{group}/{record['uid']}" for group, record in
+                                                   (("agents", agent), ("runtimes", runtime), ("machines", machine)))
+        self.assertEqual(runtime["status"], "pending_enrollment")
+        self.assertTrue(machine['registered_at'])
+        self.assertIsNone(machine['retired_at'])
+        initial, = self.inventory(machine_path + '/machine-associations')
+        self.assertEqual(initial, {'runtime': runtime, 'association': original})
+        suspended, _ = self.mutate(machine_path + "/suspend", {})
+        self.assertEqual(suspended['registered_at'], machine['registered_at'])
+        self.assertIsNone(suspended['retired_at'])
+        self.assertEqual(self.inventory(history), [original])
+        self.mutate(runtime_path + "/suspend", {})
+        self.assertEqual(self.inventory(history), [original])
+        self.mutate(agent_path + "/retire", {})
+        self.mutate(runtime_path + "/reactivate", {}, 409)
+        self.new_session()
+        self.mutate(agent_path + "/reactivate", {})
+        self.assertEqual(self.inventory(runtime_path)["status"], "suspended")
+        self.assertEqual(self.mutate(runtime_path + "/reactivate", {})[0]["status"], "pending_enrollment")
+        target, _ = self.mutate("/api/machines", {"name": "Other host"})
+        self.mutate(history, {"machine_uid": target["uid"]}, 409)
+        replacement, change = self.mutate(history, {"machine_uid": target["uid"], "expected_uid": original["uid"]})
+        self.assertNotEqual(original["uid"], replacement["uid"])
+        self.mutate(history + "/close", {"expected_uid": original["uid"]}, 409)
+        retired_machine, retired = self.mutate(f"/api/machines/{target['uid']}/retire", {})
+        self.assertEqual(retired_machine['registered_at'], target['registered_at'])
+        self.assertGreaterEqual(retired_machine['retired_at'], target['registered_at'])
+        rows = self.inventory(history)
+        self.assertEqual([row["close_reason"] for row in rows], ["machine_retired", "reassigned"])
+        self.assertEqual(rows[0]["ended_at"], retired_machine["retired_at"])
+        [closed_on_old] = self.inventory(machine_path + "/machine-associations")
+        self.assertEqual(closed_on_old["association"]["close_reason"], "reassigned")
+        self.assertEqual(self.inventory(runtime_path)["status"], "pending_enrollment")
+        with self.connection() as db:
+            for uid, expected in ((change, ["association_close", "association_reassign"]),
+                                  (retired, ["association_close", "machine_retire"])):
+                self.assertEqual(db.scalars(text("""
+                    SELECT kind FROM audit_events WHERE operation_uid=:uid AND outcome='succeeded'
+                    ORDER BY kind
+                """), {"uid": uid}).all(), expected)
+                self.assertEqual(db.scalar(text("SELECT count(*) FROM owner_grants WHERE operation_uid=:uid"),
+                                           {"uid": uid}), 1)
+
+    def test_atomic_cascade_rolls_back_if_child_or_terminal_audit_fails(self):
+        agent, runtime, machine, history, original = self.graph()
+        with self.connection() as db:
+            db.execute(text("""
+                CREATE FUNCTION block_fixture_audit() RETURNS trigger LANGUAGE plpgsql AS $$
+                BEGIN
+                    IF NEW.kind IN ('machine_retire','association_reassign','agent_suspend')
+                       AND NEW.outcome='succeeded' THEN RAISE EXCEPTION 'fixture rejection'; END IF;
+                    RETURN NEW;
+                END $$;
+            """))
+            db.execute(text("CREATE TRIGGER fixture_audit BEFORE INSERT ON audit_events "
+                            "FOR EACH ROW EXECUTE FUNCTION block_fixture_audit()"))
+        self.mutate(f"/api/machines/{machine['uid']}/retire", {}, 503)
+        self.mutate(f"/api/agents/{agent['uid']}/suspend", {}, 503)
+        other, _ = self.mutate("/api/machines", {"name": "New"})
+        self.mutate(history, {"machine_uid": other["uid"], "expected_uid": original["uid"]}, 503)
+        self.assertEqual(self.inventory(history), [original])
+        self.assertEqual(self.inventory(f"/api/machines/{machine['uid']}")["status"], "active")
+        self.assertEqual(self.inventory(f"/api/runtimes/{runtime['uid']}")["status"], "pending_enrollment")
+        with self.connection() as db:
+            self.assertEqual(db.scalar(text("SELECT count(*) FROM audit_events WHERE kind='association_close'")), 0)
+
+    def test_machine_can_host_multiple_runtimes_and_retirement_is_historical(self):
+        agent, runtime, machine, path, original = self.graph()
+        other, _ = self.mutate(f"/api/agents/{agent['uid']}/runtimes", {"name": "Second"})
+        other_path = f"/api/runtimes/{other['uid']}/machine-associations"
+        self.mutate(other_path, {"machine_uid": machine["uid"]})
+        machine_path = f"/api/machines/{machine['uid']}/machine-associations"
+        before = self.inventory(machine_path)
+        self.assertEqual({item["runtime"]["uid"] for item in before}, {runtime["uid"], other["uid"]})
+        self.mutate(f"/api/runtimes/{runtime['uid']}/retire", {})
+        self.assertEqual(self.inventory(path)[0]["close_reason"], "runtime_retired")
+        self.assertEqual(self.inventory(path)[0]["uid"], original["uid"])
+        self.assertIsNone(self.inventory(other_path)[0]["ended_at"])
+        self.assertEqual(self.inventory(f"/api/runtimes/{runtime['uid']}")["status"], "retired")
+        self.assertEqual(len(self.inventory(machine_path)), 2)
+
+    def test_real_role_denials_and_native_constraints(self):
+        agent, runtime, machine, history, original = self.graph()
+        statements = (
+            ("DELETE FROM agents", "42501"), ("TRUNCATE machines", "42501"),
+            ("ALTER TABLE agent_runtimes ADD COLUMN blocked text", "42501"),
+            ("UPDATE agent_runtimes SET agent_uid = agent_uid", "42501"),
+            ("UPDATE agents SET status = 'online'", "23514"),
+            ("UPDATE machines SET status = 'retired'", "23514"),
+            ("UPDATE machines SET registered_at = registered_at", "42501"),
+            ("INSERT INTO agent_runtimes VALUES (gen_random_uuid(),'x','','active',gen_random_uuid())", "23503"),
+            ("INSERT INTO runtime_machine_associations "
+             "SELECT gen_random_uuid(),runtime_uid,machine_uid,started_at,NULL,NULL "
+             "FROM runtime_machine_associations", "23505"),
+        )
+        for sql, state in statements:
+            with self.subTest(sql=sql), self.assertRaises(DBAPIError) as failed:
+                with self.runtime.engine.begin() as db:
+                    db.execute(text(sql))
+            self.assertEqual(failed.exception.orig.sqlstate, state)
+        self.mutate(history + "/close", {"expected_uid": original["uid"]})
+        with self.assertRaises(DBAPIError) as failed, self.runtime.engine.begin() as db:
+            db.execute(text("UPDATE runtime_machine_associations SET ended_at=NULL,close_reason=NULL"))
+        self.assertEqual(failed.exception.orig.sqlstate, "23514")
+
+    def concurrent(self, *requests):
+        """Approve first, then submit simultaneously without sharing worker state."""
+        prepared = []
+        for path, value in requests:
+            body = json.dumps(value, separators=(",", ":")).encode()
+            prepared.append((path, body, self.approve(path, body)))
+        gate = Barrier(len(prepared))
+
+        def submit(record):
+            path, body, headers = record
+            client = TestClient(self.client.app, base_url="https://127.0.0.1")
+            try:
+                gate.wait(5)
+                return client.post(path, content=body, headers=headers).status_code
+            finally:
+                client.close()
+
+        with ThreadPoolExecutor(max_workers=len(prepared)) as workers:
+            return sorted(workers.map(submit, prepared, timeout=10))
+
+    def test_competing_registration_and_agent_retirement(self):
+        agent, _ = self.mutate("/api/agents", {"name": "Agent"})
+        base = f"/api/agents/{agent['uid']}"
+        outcomes = self.concurrent((base + "/runtimes", {"name": "Competing"}),
+                                   (base + "/retire", {}))
+        self.assertIn(outcomes, ([200, 200], [200, 409]))
+        self.assertEqual(self.inventory(base)["status"], "retired")
+        rows = self.inventory(base + "/runtimes")
+        self.assertEqual([row["status"] for row in rows], ["suspended"] if outcomes == [200, 200] else [])
+
+    def test_competing_associate_reassign_and_machine_retirement(self):
+        agent, _ = self.mutate("/api/agents", {"name": "Agent"})
+        runtime, _ = self.mutate(f"/api/agents/{agent['uid']}/runtimes", {"name": "Runtime"})
+        machine, _ = self.mutate("/api/machines", {"name": "Machine"})
+        other, _ = self.mutate("/api/machines", {"name": "Other"})
+        path = f"/api/runtimes/{runtime['uid']}/machine-associations"
+        self.assertEqual(self.concurrent((path, {"machine_uid": machine["uid"]}),
+                                         (path, {"machine_uid": other["uid"]})), [200, 409])
+        previous, = self.inventory(path)
+        destination = other if previous["machine_uid"] == machine["uid"] else machine
+        outcomes = self.concurrent(
+            (path, {"machine_uid": destination["uid"], "expected_uid": previous["uid"]}),
+            (f"/api/machines/{destination['uid']}/retire", {}),
+        )
+        self.assertIn(outcomes, ([200, 200], [200, 409]))
+        rows = self.inventory(path)
+        if outcomes == [200, 200]:
+            self.assertEqual([item["close_reason"] for item in rows], ["machine_retired", "reassigned"])
+        else:
+            self.assertEqual(rows, [previous])
+
+    def test_competing_registrations_do_not_invent_name_identity(self):
+        for group in ("agents", "machines"):
+            path = "/api/" + group
+            request = (path, {"name": "Same display name"})
+            self.assertEqual(self.concurrent(request, request), [200, 200])
+            self.assertEqual(len({row["uid"] for row in self.inventory(path)}), 2)
+        agent = self.inventory("/api/agents")[0]
+        path = f"/api/agents/{agent['uid']}/runtimes"
+        request = (path, {"name": "Same Runtime label"})
+        self.assertEqual(self.concurrent(request, request), [200, 200])
+        self.assertEqual(len({row["uid"] for row in self.inventory(path)}), 2)
+
+    def test_competing_reassignments_preserve_one_open_interval(self):
+        _, _, _, path, current = self.graph()
+        targets = [self.mutate("/api/machines", {"name": label})[0] for label in ("Next", "Other")]
+        writes = ((path, {"machine_uid": target["uid"], "expected_uid": current["uid"]}) for target in targets)
+        self.assertEqual(self.concurrent(*writes), [200, 409])
+        opened, closed = self.inventory(path)
+        self.assertIsNone(opened["ended_at"])
+        self.assertEqual((closed["uid"], closed["close_reason"]), (current["uid"], "reassigned"))
+
+    def test_insert_failure_restores_open_interval(self):
+        _, _, _, path, original = self.graph()
+        other, _ = self.mutate("/api/machines", {"name": "Destination"})
+        with self.connection() as db:
+            db.execute(text("""
+                CREATE FUNCTION block_association_insert() RETURNS trigger LANGUAGE plpgsql AS $$
+                BEGIN RAISE EXCEPTION 'fixture rejection'; END $$;
+            """))
+            db.execute(text("CREATE TRIGGER fixture_insert BEFORE INSERT ON runtime_machine_associations "
+                            "FOR EACH ROW EXECUTE FUNCTION block_association_insert()"))
+        self.mutate(path, {"machine_uid": other["uid"], "expected_uid": original["uid"]}, 503)
+        self.assertEqual(self.inventory(path), [original])
+
+    def test_revocation_after_claim_prevents_registry_write(self):
+        """Introduce a separate committed revocation between admission and final scope."""
+        path, body = "/api/agents", b'{"name":"Not saved"}'
+        headers = self.approve(path, body)
+        api = self.client.app.state.owner_write_api
+        original_admit = api.admit_write
+
+        def revoking(*args):
+            fence = original_admit(*args)
+            with self.runtime.open() as worker, worker.transactions.transaction():
+                worker.owner_sessions.revoke(self.session.uid, worker.owner_sessions.now())
+            return fence
+
+        api.admit_write = revoking
+        self.assertEqual(self.client.post(path, headers=headers, content=body).status_code, 401)
+        with self.connection() as db:
+            self.assertEqual(db.scalar(text("SELECT count(*) FROM agents")), 0)
+            self.assertEqual(db.scalar(text("SELECT outcome FROM owner_grants WHERE operation_uid=:uid"),
+                                       {"uid": headers["X-Lighthouse-Operation"]}), "failed")
+
+    def test_registry_lock_serializes_separate_runtime_connections(self):
+        with self.runtime.open() as scope, scope.transactions.transaction():
+            scope.registry.serialize()
+            with self.assertRaises(DBAPIError) as held, self.runtime.engine.begin() as contender:
+                contender.execute(text("SET LOCAL lock_timeout='100ms'"))
+                contender.execute(text("SELECT pg_catalog.pg_advisory_xact_lock(1279870792, 2)"))
+            self.assertEqual(held.exception.orig.sqlstate, "55P03")
+        with self.runtime.open() as scope, scope.transactions.transaction():
+            scope.registry.serialize()
+
+
+class RegistryUpgradeTests(PostgresTestCase):
+    def test_populated_pass_one_rows_survive_upgrade(self):
+        def signature(connection):
+            names = ("repo_accounts", "projects", "repo_account_authorizations", "owners",
+                     "installation_security", "owner_authenticators")
+            return tuple(connection.scalars(text(f"SELECT row_to_json(t)::text FROM public.{name} t")).all()
+                         for name in names)
+
+        with self.connection() as db:
+            config = Config(str(ROOT / "alembic.ini"))
+            config.attributes["connection"] = db
+            command.downgrade(config, "20261202_07")
+            params = {"a": uuid4(), "p": uuid4(), "o": uuid4(), "i": uuid4(), "c": uuid4()}
+            db.execute(text("INSERT INTO repo_accounts VALUES (:a,70,'fixture','user','label')"), params)
+            db.execute(text("""
+                INSERT INTO projects (uid, repo_account_uid, github_repository_id, github_repository, name, description)
+                VALUES (:p,:a,80,'fixture/local','Project','description')
+            """), params)
+            db.execute(text("""
+                INSERT INTO repo_account_authorizations
+                    (uid,repo_account_uid,github_user_id,github_app_id,installation_id,client_id,
+                     credential_key,authorized_at,refresh_state)
+                VALUES (gen_random_uuid(),:a,81,82,83,'fixture','disposable-ref',100,'ready')
+            """), params)
+            db.execute(text("INSERT INTO owners (uid) VALUES (:o)"), params)
+            db.execute(text("INSERT INTO installation_security (uid,owner_uid,authority_epoch,mode)"
+                            " VALUES (:i,:o,1,'ready')"), params)
+            db.execute(text("INSERT INTO owner_authenticators (uid,owner_uid,credential_id,public_key,sign_count)"
+                            " VALUES (:c,:o,decode('0102','hex'),decode('0304','hex'),1)"), params)
+            before = signature(db)
+            command.upgrade(config, "head")
+            self.assertEqual(signature(db), before)
+            self.assertEqual(db.scalar(text("SELECT version_num FROM alembic_version")), "20261202_08")
+            self.assertEqual(db.scalar(text("SELECT count(*) FROM agents")), 0)

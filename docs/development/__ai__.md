@@ -56,8 +56,8 @@ GitHub/account/Project workflow and PostgreSQL operator/verification steps.
   [Pass 1 design](agent-registry-pass1-design.md), [Owner handoff](agent-registry-pass1-handoff.md)
   and [preflight record](agent-registry-pass1-preflight.md). Pass 1 is merged with
   recorded review/acceptance limits. The [Pass 2 Owner handoff](agent-registry-pass2-handoff.md)
-  and [Lead investigation](agent-registry-pass2-investigation.md) authorize and
-  prepare Registry implementation; they do not claim implemented Registry features.
+  and [Lead investigation](agent-registry-pass2-investigation.md) define the scope.
+  See the [Pass 2 Registry contract](agent-registry-pass2.md) for implemented behavior and verification limits.
 
 ## Known Gaps / Future-State Notes
 

@@ -19,7 +19,9 @@ use windows::{
 use zeroize::Zeroizing;
 
 use super::{
-    owner_action::{Action, Confirmation, Request},
+    owner_action::{
+        uuid, Action, Confirmation, RegistryConfirmation, Request, Subject, Transition,
+    },
     owner_transport::{OwnerTransport, Response, TransportError},
     owner_webauthn::assert_with_hello,
 };
@@ -465,6 +467,7 @@ fn confirmation_text(
     target: &Confirmation,
 ) -> Result<String, BrokerError> {
     match target {
+        Confirmation::Registry(target) => registry_confirm(client, lease, csrf, target),
         Confirmation::StartAuthorization => Ok("Start a new GitHub authorization grant for Lighthouse?".into()),
         Confirmation::SaveProject { account_uid, repository_id, name } => Ok(format!(
             "Save a Lighthouse project?\n\nProject: {}\nRepository ID: {repository_id}\nRepo Account UID: {account_uid}",
@@ -480,6 +483,123 @@ fn confirmation_text(
             let action = if selected.repo_account_uid.is_some() { "Reconnect" } else { "Save" };
             Ok(format!("{action} a GitHub Repo Account?\n\nGitHub login: {}\nLabel: {}",
                 native_display(&selected.login)?, native_display(label)?,
+            ))
+        }
+    }
+}
+
+/// Resolve existing Registry targets through the authenticated native transport.
+fn registry_confirm(
+    client: &OwnerTransport,
+    lease: &Lease,
+    csrf: &str,
+    target: &RegistryConfirmation,
+) -> Result<String, BrokerError> {
+    let get = |path: String| -> Result<Value, BrokerError> {
+        checked_json(client.send(
+            Method::GET,
+            &path,
+            None,
+            Some(&lease.bearer),
+            Some(csrf),
+            None,
+        )?)
+    };
+    let display = |subject: Subject, uid: &str| -> Result<String, BrokerError> {
+        let metadata = get(subject.path(uid))?;
+        if metadata["uid"].as_str() != Some(uid) {
+            return Err(BrokerError::Unconfirmed);
+        }
+        let name = metadata["name"].as_str().ok_or(BrokerError::Unconfirmed)?;
+        Ok(format!(
+            "{}: {} ({uid})",
+            subject.label(),
+            native_display(name)?
+        ))
+    };
+    match target {
+        RegistryConfirmation::Register {
+            subject,
+            name,
+            parent,
+        } => {
+            let parent = if let Some(uid) = parent {
+                format!("\n{}", display(Subject::Agent, uid)?)
+            } else {
+                String::new()
+            };
+            Ok(format!(
+                "Register a Lighthouse {}?\n\nName: {}{parent}",
+                subject.label(),
+                native_display(name)?
+            ))
+        }
+        RegistryConfirmation::Transition {
+            subject,
+            uid,
+            transition,
+        } => {
+            let impact = match (subject, transition) {
+                (Subject::Agent, Transition::Retire | Transition::Suspend) => {
+                    "\nEligible child Runtimes will be suspended."
+                }
+                (Subject::Machine | Subject::Runtime, Transition::Retire) => {
+                    "\nCurrent Machine associations will close."
+                }
+                _ => "",
+            };
+            Ok(format!(
+                "Confirm {}?\n\n{}{impact}",
+                transition.label(),
+                display(*subject, uid)?
+            ))
+        }
+        RegistryConfirmation::Association {
+            runtime_uid,
+            machine_uid,
+            expected_uid,
+        } => {
+            let heading = match (machine_uid, expected_uid) {
+                (None, _) => "Close this Machine association?",
+                (Some(_), Some(_)) => "Reassign this Runtime to another Machine?",
+                _ => "Associate this Runtime with a Machine?",
+            };
+            let current = get(format!(
+                "{}/machine-associations",
+                Subject::Runtime.path(runtime_uid)
+            ))?;
+            let rows = current.as_array().ok_or(BrokerError::Unconfirmed)?;
+            let mut open = rows
+                .iter()
+                .filter(|item| item.get("ended_at").is_some_and(Value::is_null));
+            let previous = open.next();
+            if open.next().is_some()
+                || previous.and_then(|row| row["uid"].as_str()) != expected_uid.as_deref()
+            {
+                return Err(BrokerError::Unconfirmed);
+            }
+            let previous = match previous {
+                Some(row) => {
+                    let uid = row["machine_uid"]
+                        .as_str()
+                        .ok_or(BrokerError::Unconfirmed)?;
+                    format!(
+                        "\nCurrent {}",
+                        display(
+                            Subject::Machine,
+                            uuid(uid).map_err(|_| BrokerError::Unconfirmed)?
+                        )?
+                    )
+                }
+                None => String::new(),
+            };
+            let next = match machine_uid {
+                Some(uid) => format!("\nDestination {}", display(Subject::Machine, uid)?),
+                None => String::new(),
+            };
+            Ok(format!(
+                "{heading}\n\n{}{previous}{next}",
+                display(Subject::Runtime, runtime_uid)?
             ))
         }
     }

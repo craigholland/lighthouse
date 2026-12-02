@@ -75,7 +75,8 @@ class DomainModelTests(unittest.TestCase):
         self.assertEqual(agent.uid, UUID(int=3))
         self.assertEqual(agent.name, "Example agent")
         self.assertEqual(agent.description, "A globally registered agent")
-        self.assertEqual([field.name for field in fields(agent)], ["uid", "name", "description"])
+        self.assertEqual([field.name for field in fields(agent)], ["uid", "name", "description", "status"])
+        self.assertEqual(agent.status.value, "active")
 
     def test_agent_description_defaults_to_empty(self):
         self.assertEqual(Agent(UUID(int=3), "Example agent").description, "")

@@ -258,8 +258,15 @@ Restore to a **separate project/new PG/Raft/audit volumes** and controlled inter
 alias `openbao-restore`. TLS leaf must include that SAN, never bypass hostname checks.
 Provision PG roles first using fresh protected role files. Restore empty lighthousedb
 with `pg_restore --exit-on-error --no-owner --no-acl --role=lighthouse_migrate`.
-Reapply reviewed runtime grants because dump ACLs were excluded (CRUD three tables,
-SELECT Alembic only); verify head/no extra tables. No role-password globals dump.
+Reapply reviewed runtime grants because dump ACLs were excluded. Preserve initial
+CRUD on the three original business tables and SELECT on Alembic bookkeeping,
+then apply the exact Owner/audit and Registry grants for the restored revision.
+From Registry Pass 2, include `agents`, `agent_runtimes`, `machines` and
+`runtime_machine_associations` and verify UUID/FK, open-interval uniqueness and
+closure constraints. Do not grant DELETE or TRUNCATE on Registry/history or
+audit records. Verify head, exact inventory and role restrictions; review the
+[Owner operator runbook](owner-operator-runbook.md) before lifting the restore
+gate. No role-password globals dump.
 
 Initialize/unseal a disposable replacement vault with temporary material, then use
 the operator console at `https://openbao-restore:8200`. `restore-snapshot PATH`
