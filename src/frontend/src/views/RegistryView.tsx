@@ -1,5 +1,9 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { LocalRequestError } from '../api/localSession';
+import { runtimeTrust } from '../api/runtimeTrust';
+import { MachineTrustPane } from './MachineTrustPane';
+import { RuntimeTrustPane } from './RuntimeTrustPane';
+import { useRuntimeEvidence } from './runtimeEvidence';
 import { registry, type Association, type Collection, type Identity, type Machine, type Runtime, type Transition } from '../api/registry';
 
 type Request = (signal: AbortSignal) => Promise<unknown>;
@@ -85,15 +89,18 @@ function RuntimeDetail({ runtime, agent, machines, revision, write }: {
   runtime: Runtime; agent: Identity; machines: Load<Machine[]>; revision: number; write: Write;
 }) {
   const history = useRegistryList(runtime.uid, revision, signal => registry.history(runtime.uid, signal));
+  const snapshot = useRuntimeEvidence(runtime.uid, revision, signal => runtimeTrust.authentication(runtime.uid, signal));
   const [destination, setDestination] = useState('');
   const options = machines.phase === 'ready' ? machines.value : [];
   const records: Association[] = history.phase === 'ready' ? history.value : [];
   const current = records.find(row => row.ended_at === null);
+  const activeKey = snapshot.phase === 'ready' && snapshot.value.keys.some(row => row.state === 'active');
+  const ordinaryMove = !current || snapshot.phase === 'ready' && !activeKey;
   const eligible = options.filter(row => row.status === 'active' && row.uid !== current?.machine_uid);
   const machineName = (uid: string) => options.find(row => row.uid === uid)?.name ?? uid;
   function submit(event: FormEvent) {
     event.preventDefault();
-    if (!eligible.some(row => row.uid === destination)) return;
+    if (!ordinaryMove || !eligible.some(row => row.uid === destination)) return;
     void write(signal => registry.associate(runtime.uid, destination, current?.uid ?? null, signal))
       .then(done => { if (done) setDestination(''); });
   }
@@ -106,7 +113,8 @@ function RuntimeDetail({ runtime, agent, machines, revision, write }: {
       <p>Current Machine: {current ? machineName(current.machine_uid) : 'Unassociated'}</p>
       {current && <button type="button" className="registration-button"
         onClick={() => void write(signal => registry.close(runtime.uid, current.uid, signal))}>Close association</button>}
-      {agent.status === 'active' && (runtime.status === 'pending_enrollment' || runtime.status === 'active') && eligible.length > 0 &&
+      {current && activeKey && <p>Use a key transition to move an enrolled Runtime.</p>}
+      {ordinaryMove && agent.status === 'active' && (runtime.status === 'pending_enrollment' || runtime.status === 'active') && eligible.length > 0 &&
         <form onSubmit={submit} className="flex flex-wrap gap-3">
           <label>Available Machine <select className="registration-label" value={destination}
             onChange={event => setDestination(event.target.value)} required>
@@ -120,6 +128,8 @@ function RuntimeDetail({ runtime, agent, machines, revision, write }: {
           {row.ended_at ? ' to ' + row.ended_at + ' (' + row.close_reason?.replaceAll('_', ' ') + ')' : ' (current)'}</li>)}
       </ul>
     </>}
+    <RuntimeTrustPane runtime={runtime} machines={options} records={history.phase === 'ready' ? records : null}
+      snapshot={snapshot} activeParent={agent.status === 'active'} revision={revision} write={write} />
   </Record>;
 }
 
@@ -146,6 +156,7 @@ function MachineDetail({ machine, revision, write }: { machine: Machine; revisio
     <p>Registered: <time dateTime={machine.registered_at}>{machine.registered_at}</time></p>
     {machine.retired_at && <p>Retired: <time dateTime={machine.retired_at}>{machine.retired_at}</time></p>}
     <Lifecycle collection="machines" entry={machine} write={write} />
+    <MachineTrustPane machine={machine} revision={revision} write={write} />
     <h4 className="font-semibold">Associated Runtimes</h4>
     {history.phase === 'loading' && <p role="status">Loading Machine association history.</p>}
     {history.phase === 'error' && <p role="status">Unable to load Machine association history.</p>}
@@ -186,9 +197,10 @@ export function RegistryView({ panel }: { panel: 'agents' | 'machines' }) {
     setBusy(true);
     setNotice('');
     try {
-      await request(controller.signal);
+      const result = await request(controller.signal);
       if (controller.signal.aborted) return false;
-      setNotice('Registry change saved.');
+      const publicNotice = result && typeof result === 'object' && 'registryNotice' in result ? result.registryNotice : null;
+      setNotice(typeof publicNotice === 'string' ? publicNotice : 'Registry change saved.');
       refresh(value => value + 1);
       return true;
     } catch (error) {

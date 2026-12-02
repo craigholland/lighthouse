@@ -8,7 +8,7 @@ export interface Runtime extends Omit<Identity, 'status'> { agent_uid: string; s
 export interface Machine extends Identity { operating_system: string; registered_at: string; retired_at: string | null }
 export interface Association {
   uid: string; runtime_uid: string; machine_uid: string; started_at: string;
-  ended_at: string | null; close_reason: 'explicit' | 'reassigned' | 'runtime_retired' | 'machine_retired' | null;
+  ended_at: string | null; close_reason: 'explicit' | 'reassigned' | 'runtime_retired' | 'machine_retired' | 'recovery' | null;
 }
 
 export interface MachineAssociation { association: Association; runtime: Runtime }
@@ -61,7 +61,7 @@ function association(value: unknown): Association {
   const ended = entry.ended_at === null ? null : string(entry.ended_at);
   const reason = entry.close_reason === null ? null : string(entry.close_reason);
   if ((ended === null) !== (reason === null)
-      || (reason !== null && !['explicit', 'reassigned', 'runtime_retired', 'machine_retired'].includes(reason))) {
+      || (reason !== null && !['explicit', 'reassigned', 'runtime_retired', 'machine_retired', 'recovery'].includes(reason))) {
     throw new LocalRequestError(502);
   }
   return { uid: id(entry.uid), runtime_uid: id(entry.runtime_uid), machine_uid: id(entry.machine_uid),
