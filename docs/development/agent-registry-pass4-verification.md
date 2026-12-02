@@ -76,3 +76,13 @@ restricted fixture role. No connecting to a running Lighthouse database.
 The binding service is not yet mounted. In particular, a bound Session's
 signed integration echo, current-lease consumers, and full expiry and
 restoration redaction remain to be assembled before G1 acceptance.
+
+## Protected client start
+
+Focused command on Windows: `build/dot-pass4-venv/Scripts/python.exe
+-W error::ResourceWarning -m unittest tests.test_runtime_request_preparation -v`.
+Two checks passed using an ephemeral P-256 software fixture and the existing
+RFC 9421 verifier: exact unchanged body and origin, redacted request
+representation, correct proof verification and local rejection of unapproved
+targets or missing Session secret. This is not CNG, Schannel, DPAPI, helper,
+journal or assembled Runtime-client acceptance.
