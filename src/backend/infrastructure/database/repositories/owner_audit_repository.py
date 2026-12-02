@@ -33,6 +33,12 @@ class OwnerAuditRepository:
                     operation_uid=entry.operation_uid,
                     outcome=entry.outcome.value,
                     reason=entry.reason.value,
+                    runtime_uid=entry.runtime_uid,
+                    machine_uid=entry.machine_uid,
+                    authentication_key_uid=entry.authentication_key_uid,
+                    machine_certificate_uid=entry.machine_certificate_uid,
+                    association_uid=entry.association_uid,
+                    runtime_session_uid=entry.runtime_session_uid,
                 ).returning(OwnerAuditRecord.occurred_at)
             ).scalar_one()
             return AuditEvent(entry, occurred_at.astimezone(UTC))

@@ -15,10 +15,14 @@ class OwnerAuditRecord(Base):
 
     __tablename__ = "audit_events"
     __table_args__ = (
-        CheckConstraint("actor IN ('owner','operator','unverified')", name="valid_actor"),
+        CheckConstraint("actor IN ('owner','operator','unverified','runtime','machine')", name="valid_actor"),
         CheckConstraint(
             "(actor = 'owner' AND actor_uid IS NOT NULL) OR "
-            "(actor = 'operator') OR (actor = 'unverified' AND actor_uid IS NULL)",
+            "(actor = 'operator') OR (actor = 'unverified' AND actor_uid IS NULL)"
+            " OR (actor = 'runtime' AND actor_uid IS NOT NULL AND runtime_uid IS NOT NULL "
+            "AND actor_uid = runtime_uid AND session_uid IS NULL)"
+            " OR (actor = 'machine' AND actor_uid IS NOT NULL AND machine_uid IS NOT NULL "
+            "AND actor_uid = machine_uid AND session_uid IS NULL)",
             name="actor_attribution",
         ),
         CheckConstraint(
@@ -40,3 +44,9 @@ class OwnerAuditRecord(Base):
     operation_uid: Mapped[UUID] = mapped_column(PostgreSQLUUID(as_uuid=True), index=True)
     outcome: Mapped[str] = mapped_column(Text)
     reason: Mapped[str] = mapped_column(Text)
+    runtime_uid: Mapped[UUID | None] = mapped_column(PostgreSQLUUID(as_uuid=True))
+    machine_uid: Mapped[UUID | None] = mapped_column(PostgreSQLUUID(as_uuid=True))
+    authentication_key_uid: Mapped[UUID | None] = mapped_column(PostgreSQLUUID(as_uuid=True))
+    machine_certificate_uid: Mapped[UUID | None] = mapped_column(PostgreSQLUUID(as_uuid=True))
+    association_uid: Mapped[UUID | None] = mapped_column(PostgreSQLUUID(as_uuid=True))
+    runtime_session_uid: Mapped[UUID | None] = mapped_column(PostgreSQLUUID(as_uuid=True))

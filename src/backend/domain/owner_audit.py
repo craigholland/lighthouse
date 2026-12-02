@@ -12,6 +12,8 @@ class AuditActor(StrEnum):
     OWNER = "owner"
     OPERATOR = "operator"
     UNVERIFIED = "unverified"
+    RUNTIME = "runtime"
+    MACHINE = "machine"
 
 
 class AuditEventKind(StrEnum):
@@ -46,6 +48,22 @@ class AuditEventKind(StrEnum):
     ASSOCIATION_CREATE = "association_create"
     ASSOCIATION_REASSIGN = "association_reassign"
     ASSOCIATION_CLOSE = "association_close"
+    ENROLLMENT_ISSUE = "enrollment_issue"
+    ENROLLMENT_USE = "enrollment_use"
+    ENROLLMENT_ACTIVATE = "enrollment_activate"
+    RUNTIME_CHALLENGE = "runtime_challenge"
+    RUNTIME_SESSION_CREATE = "runtime_session_create"
+    RUNTIME_SESSION_REPLACE = "runtime_session_replace"
+    RUNTIME_SESSION_INSPECT = "runtime_session_inspect"
+    RUNTIME_RESULT_RECOVER = "runtime_result_recover"
+    RUNTIME_REPLACEMENT_PREPARE = "runtime_replacement_prepare"
+    RUNTIME_REPLACEMENT_APPROVE = "runtime_replacement_approve"
+    MACHINE_CERTIFICATE_REGISTER = "machine_certificate_register"
+    MACHINE_CERTIFICATE_OBSERVE = "machine_certificate_observe"
+    MACHINE_CERTIFICATE_ACTIVATE = "machine_certificate_activate"
+    MACHINE_CERTIFICATE_REVOKE = "machine_certificate_revoke"
+    RUNTIME_KEY_TRANSITION = "runtime_key_transition"
+    RUNTIME_AUTHORITY_RETIRE = "runtime_authority_retire"
 
 
 class AuditTarget(StrEnum):
@@ -63,6 +81,10 @@ class AuditTarget(StrEnum):
     RUNTIME = "runtime"
     MACHINE = "machine"
     ASSOCIATION = "runtime_machine_association"
+    RUNTIME_SESSION = "runtime_session"
+    RUNTIME_OPERATION = "runtime_operation"
+    RUNTIME_AUTHORIZATION = "runtime_authorization"
+    MACHINE_CERTIFICATE = "machine_certificate"
 
 
 class AuditOutcome(StrEnum):
@@ -104,6 +126,12 @@ class AuditEntry:
     operation_uid: UUID
     outcome: AuditOutcome
     reason: AuditReason
+    runtime_uid: UUID | None = None
+    machine_uid: UUID | None = None
+    authentication_key_uid: UUID | None = None
+    machine_certificate_uid: UUID | None = None
+    association_uid: UUID | None = None
+    runtime_session_uid: UUID | None = None
 
 
 @dataclass(frozen=True, slots=True)

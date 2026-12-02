@@ -50,3 +50,23 @@ checkout. Source-only fixture and public witness were retained locally.
 The focused adapter tests use `python -m unittest tests.test_runtime_signatures -v`
 with the approved dependencies. No production service, Windows Hello, actual
 Agent enrollment, firewall rule, Caddy binding or private Owner gate changed.
+
+
+## Durable Session increment
+
+A later local increment adds migration `20261202_09` (following `20261202_08`),
+typed audit context, constrained Runtime authority tables, and a worker-local
+repository. The original signed proposal determines the only eligible Session
+UID and fence. Tests used the real non-superuser role and actual PostgreSQL
+17, with temporary fixture identities and P-256 signing keys. Two concurrent
+proposals left one Session and one counter advance; the stale receipt
+invalidated remaining proofs. Audit failure rolled back the lease, fence,
+receipt and proof consumption. An ASGI fixture discarded a committed response
+and recovered the original Session and expiry through the application handler.
+This is not yet the combined CNG/Schannel lost-response proof or a live export.
+
+The Linux backend run discovered 318 tests: 309 passed and nine external
+TLS OpenBao checks skipped. Two additional focused Machine leaf adapter tests
+passed separately, using real disposable X.509 chain verification. Enrollment,
+Machine certificate lifecycle, assembled deployment and recovery inventory
+work are not established by these checks.

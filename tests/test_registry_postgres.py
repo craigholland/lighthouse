@@ -460,5 +460,5 @@ class RegistryUpgradeTests(PostgresTestCase):
             before = signature(db)
             command.upgrade(config, "head")
             self.assertEqual(signature(db), before)
-            self.assertEqual(db.scalar(text("SELECT version_num FROM alembic_version")), "20261202_08")
+            self.assertEqual(db.scalar(text("SELECT version_num FROM alembic_version")), "20261202_09")
             self.assertEqual(db.scalar(text("SELECT count(*) FROM agents")), 0)

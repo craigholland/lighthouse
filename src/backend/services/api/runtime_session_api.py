@@ -1,0 +1,181 @@
+"""Dispatch exact Session traffic only on the authenticated Runtime listener."""
+
+import json
+import re
+from collections import defaultdict, deque
+from threading import Lock
+from time import monotonic
+
+from fastapi import Request
+from pydantic import ValidationError
+from starlette.concurrency import run_in_threadpool
+from starlette.responses import JSONResponse
+
+from src.backend.domain.errors.owner_security import OwnerRecoveryRequiredError
+from src.backend.domain.errors.persistence import PersistenceError
+from src.backend.domain.errors.runtime_proof import RuntimeProofError
+from src.backend.domain.errors.runtime_session import RuntimeSessionConflictError
+from src.backend.domain.runtime_operation import RuntimeOperationOutcome, RuntimeProofPurpose
+from src.backend.infrastructure.adapters.runtime_signatures import PROOF_BODY_LIMIT, RuntimeSignatureVerifier, RuntimeWireRequest
+from src.backend.infrastructure.database.sqlalchemy.session import Database, RepositoryScope
+from src.backend.services.contracts.owner_control import OwnerControlReader
+from src.backend.services.models.runtime_sessions import SessionChallengeInput, SignedSessionInput
+from src.backend.services.runtime_sessions import RuntimeSessions
+
+_SESSION_ROUTES = {
+    b"/runtime/v1/sessions": frozenset({
+        RuntimeProofPurpose.SESSION_CREATE, RuntimeProofPurpose.SESSION_REPLACE,
+        RuntimeProofPurpose.SESSION_REPLACEMENT_PROPOSAL,
+    }),
+    b"/runtime/v1/sessions/inspect": frozenset({RuntimeProofPurpose.SESSION_INSPECT}),
+    b"/runtime/v1/operations/recover": frozenset({RuntimeProofPurpose.OPERATION_RECOVERY}),
+}
+_CHALLENGE = b"/runtime/v1/challenges"
+_FINGERPRINT = re.compile(r"[a-f0-9]{64}")
+_NO_CACHE = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"}
+
+
+def _error(status: int, code: str) -> JSONResponse:
+    """Return a finite sanitized error without echoing authorization input."""
+    return JSONResponse({"code":code}, status_code=status, headers=_NO_CACHE)
+
+
+def _unique_members(fields: list[tuple[str, object]]) -> dict[str, object]:
+    """Reject duplicate keys at every nesting level before model validation."""
+    result: dict[str, object] = {}
+    for name, value in fields:
+        if name in result:
+            raise ValueError("Duplicate member")
+        result[name] = value
+    return result
+
+
+def _machine(headers: tuple[tuple[bytes, bytes], ...]) -> str:
+    """Read exactly one TLS-derived fingerprint over the pinned upstream listener."""
+    fingerprints = [v for k,v in headers if k == b"lighthouse-machine-certificate"]
+    if (len(fingerprints) != 1 or not _FINGERPRINT.fullmatch(fingerprints[0].decode("ascii"))):
+        raise RuntimeProofError("Runtime proof rejected")
+    return fingerprints[0].decode("ascii")
+
+
+def _framing(headers: tuple[tuple[bytes, bytes], ...]) -> None:
+    """Reject ambiguous framing including caller-controlled encoding and trailers."""
+    if sum(len(k)+len(v)+4 for k,v in headers) > 16384:
+        raise ValueError("Runtime headers exceed limit")
+    if any(k in (b"content-encoding",b"trailer",b"te") for k,_ in headers):
+        raise ValueError("Unsupported Runtime framing")
+    if [v for k,v in headers if k == b"content-type"] != [b"application/json"]:
+        raise ValueError("Invalid Runtime content type")
+    if [v for k,v in headers if k == b"host"] != [b"127.0.0.1"]:
+        raise ValueError("Invalid Runtime upstream authority")
+
+
+class _ProofRate:
+    """Bound primary signature work by exact certificate and globally."""
+
+    def __init__(self) -> None:
+        """Initialize a single process-local admission budget; nonce state is durable."""
+        self._events: deque[tuple[float,str]] = deque()
+        self._counts: dict[str,int] = defaultdict(int)
+        self._guard = Lock()
+
+    def take(self, certificate: str) -> bool:
+        """Accept at most 60/minute per certificate and 240/minute globally."""
+        with self._guard:
+            now = monotonic()
+            while self._events and self._events[0][0] <= now - 60:
+                _, cert = self._events.popleft()
+                self._counts[cert] -= 1
+                if self._counts[cert] == 0:
+                    del self._counts[cert]
+            if len(self._events) >= 240 or self._counts.get(certificate,0) >= 60:
+                return False
+            self._events.append((now,certificate))
+            self._counts[certificate] += 1
+            return True
+
+
+class RuntimeSessionHttp:
+    """Keep HTTP translation separate from proof validation and transaction policy.
+
+    Never add this handler to the Owner app. Verified proxy TLS is established
+    by the Runtime listener before ASGI; identity headers alone are insufficient.
+    """
+
+    def __init__(self, database: Database, control: OwnerControlReader, origin: str) -> None:
+        """Bind one worker-local repository factory and fixed installation origin."""
+        self._database, self._control = database, control
+        self._verifier = RuntimeSignatureVerifier(origin)
+        self._rate = _ProofRate()
+
+    def _service(self, scope: RepositoryScope) -> RuntimeSessions:
+        """Wire the Session service to one worker-local graph."""
+        return RuntimeSessions(scope.runtime_sessions, scope.registry, scope.owner_security, self._control,
+                               scope.owner_sessions, scope.owner_audit, scope.transactions)
+
+    async def dispatch(self, request: Request) -> JSONResponse:
+        """Admit exact POST paths, then validate bounded bytes in their original form."""
+        target = request.scope.get("raw_path")
+        if (request.method != "POST" or request.scope.get("query_string")
+                or (target != _CHALLENGE and target not in _SESSION_ROUTES)):
+            return _error(404,"runtime_route_not_found")
+        try:
+            headers = tuple(request.scope["headers"])
+            _framing(headers)
+            certificate = _machine(headers)
+            chunks = bytearray()
+            async for chunk in request.stream():
+                if len(chunks)+len(chunk)>PROOF_BODY_LIMIT:
+                    return _error(413,"runtime_body_too_large")
+                chunks.extend(chunk)
+            body = bytes(chunks)
+            parsed = json.loads(body.decode("utf-8"), object_pairs_hook=_unique_members,
+                                parse_constant=self._reject_json_constant)
+            if target == _CHALLENGE:
+                data = SessionChallengeInput.model_validate(parsed)
+                return await run_in_threadpool(self._challenge, data, certificate)
+            data = SignedSessionInput.model_validate(parsed)
+            if data.purpose not in _SESSION_ROUTES[target]:
+                return _error(404,"runtime_route_not_found")
+            if not self._rate.take(certificate):
+                return _error(429,"runtime_rate_limited")
+            wire = RuntimeWireRequest(target,body,headers)
+            return await run_in_threadpool(self._signed, data, wire, certificate)
+        except RuntimeProofError:
+            return _error(401,"runtime_proof_rejected")
+        except RuntimeSessionConflictError:
+            return _error(409,"runtime_operation_held")
+        except OwnerRecoveryRequiredError:
+            return _error(503,"runtime_recovery_required")
+        except PersistenceError:
+            return _error(503,"runtime_storage_unconfirmed")
+        except (ValueError, UnicodeError, ValidationError, RecursionError):
+            return _error(422,"invalid_runtime_request")
+
+    @staticmethod
+    def _reject_json_constant(_: str) -> None:
+        """Reject JSON extensions such as NaN and Infinity."""
+        raise ValueError("Invalid JSON constant")
+
+    def _challenge(self, command: SessionChallengeInput, certificate: str) -> JSONResponse:
+        """Return exact public proposal values, with no cache or authority claim."""
+        with self._database.open() as scope:
+            output = self._service(scope).issue_challenge(command,certificate)
+        return JSONResponse(output.model_dump(mode="json"),headers=_NO_CACHE)
+
+    def _signed(self, command: SignedSessionInput, wire: RuntimeWireRequest, certificate: str) -> JSONResponse:
+        """Resolve public material, verify outside transactions and finalize under locks."""
+        with self._database.open() as scope:
+            service = self._service(scope)
+            spki = service.public_key(command,certificate)
+            proof = self._verifier.verify(wire,key_id=str(command.authentication_key_uid),
+                                          public_spki=spki,needs_execution_secret=True)
+            result = service.settle(command,proof,verified_public_spki=spki)
+        payload = result.model_dump(mode="json")
+        if command.purpose is RuntimeProofPurpose.OPERATION_RECOVERY:
+            status = 202 if result.outcome is None else 200
+        elif result.outcome is RuntimeOperationOutcome.STALE:
+            status = 409
+        else:
+            status = 200
+        return JSONResponse(payload,status_code=status,headers=_NO_CACHE)

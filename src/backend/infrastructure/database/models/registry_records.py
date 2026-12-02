@@ -3,7 +3,7 @@
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, Text, text
+from sqlalchemy import BigInteger, CheckConstraint, DateTime, ForeignKey, Index, Text, UniqueConstraint, text
 from sqlalchemy.dialects.postgresql import UUID as PostgreSQLUUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -27,8 +27,10 @@ class RuntimeRecord(Base):
     __tablename__ = "agent_runtimes"
     __table_args__ = (
         CheckConstraint("status IN ('pending_enrollment','active','suspended','retired')", name="valid_status"),
+        CheckConstraint("fence_counter >= 0", name="fence_counter"),
     )
     uid: Mapped[UUID] = mapped_column(PostgreSQLUUID(as_uuid=True), primary_key=True)
+    fence_counter: Mapped[int] = mapped_column(BigInteger, server_default=text("0"))
     agent_uid: Mapped[UUID] = mapped_column(ForeignKey("agents.uid"), index=True)
     name: Mapped[str] = mapped_column(Text)
     description: Mapped[str] = mapped_column(Text)
@@ -61,6 +63,7 @@ class AssociationRecord(Base):
 
     __tablename__ = "runtime_machine_associations"
     __table_args__ = (
+        UniqueConstraint("uid", "runtime_uid", "machine_uid", name="uq_registry_association_binding"),
         CheckConstraint(
             "(ended_at IS NULL AND close_reason IS NULL) OR "
             "(ended_at IS NOT NULL AND ended_at >= started_at AND close_reason IS NOT NULL "
