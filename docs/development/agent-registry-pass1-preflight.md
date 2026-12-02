@@ -205,3 +205,35 @@ pinned Linux container, both with CPython 3.15.1. Run with
 python -B -m unittest discover -s tests -p test_owner_control.py -v.
 Those tests do not prove application wiring, authorization, audit or recovery
 transactions. The real platform checks above are separate evidence.
+
+## PostgreSQL implementation checkpoint
+
+The additive `20261202_01` migration preserves existing Projects and Repo
+Accounts and does not create an Owner or ready state. Database constraints
+enforce one Owner and one installation guard; runtime grants cannot replace
+their identifiers. A shared lock on the guard fences a concurrent transition
+until the admitting transaction ends. The read adapter obtains actual cluster
+and database identifiers from PostgreSQL rather than from a restored row.
+
+Audit INSERT and the caller's existing domain writes use the same explicit
+transaction. The runtime role has SELECT/INSERT only on the audit table.
+A duplicate audit append rolled back a preceding Repo Account insert. The
+actual nonsuperuser `lighthouse_runtime` role was denied audit UPDATE, DELETE,
+TRUNCATE, ALTER and CREATE. This does not yet prove auditing at live service or
+route boundaries.
+
+The fresh database initialization hook grants only EXECUTE on
+`pg_catalog.pg_control_system()` to `lighthouse_runtime`. An already provisioned
+deployment needs that same explicit, database-scoped grant by the function
+owner before activation; the nonsuperuser Alembic role does not grant it.
+No such grant was applied to existing or live databases.
+
+A throwaway internal Docker network, PostgreSQL 17 and the cached Linux
+verification image ran backend unittest discovery with the source mounted
+read-only. For Owner role cases the harness set `LIGHTHOUSE_TEST_OWNER_RUNTIME=1`
+and provisioned a test-only `lighthouse_runtime` login and the exact function
+grant. Result: 253 tests discovered, 244 passed, nine skipped (external
+deployment tests outside this harness), zero failures or errors. The first
+regression run exposed the expected-table inventory assertion and a DSN fixture
+without a synthetic password; both were corrected before the final run.
+The populated upgrade case preserves the existing identifiers and fields.
