@@ -1,0 +1,52 @@
+# Pass 3 KEVEN platform checkpoint
+
+This is the initial isolated feasibility proof for
+[Issue #73](https://github.com/craigholland/lighthouse/issues/73), not acceptance
+of assembled enrollment, Session creation/inspection/recovery or deployment.
+The [Issue checkpoint](https://github.com/craigholland/lighthouse/issues/73#issuecomment-7350706808)
+records the initial witness. Development was `dfa83675b26e55c3177b4ef3c4b164f1782395f6`;
+the three design commits were imported unchanged, ending at
+`02a621362502be0f5e533bc846d5ce1c9df1b371`.
+
+## Platform result
+
+- KEVEN, Windows 11 in the existing ordinary Windows account; PowerShell 7.6.9,
+  .NET 10.0.14 Schannel; Ubuntu 22.04 WSL mirrored networking, Docker Engine
+  29.0.0; Caddy 2.11.9 Alpine, Uvicorn 0.55.0 and Python 3.15.1.
+- The Runtime signing key and both test Machine keys were independent,
+  user-scoped P-256 CNG keys with export policy zero. Private export actually
+  failed; the Machine leaf was reacquired by exact thumbprint from
+  CurrentUser/My and linked to its named CNG key. No trust-root store change.
+- The Windows client dialed only Caddy at an ephemeral IPv4 loopback port
+  while retaining TLS name `runtime-pass3-fixture.invalid` and the signed
+  authority/target. The backend had no published ports and trusted only
+  the exact proxy client leaf. Both HTTP/1.1 and HTTP/2 verified a CNG
+  signature and body digest. Caddy replaced the caller's fingerprint with
+  its TLS-derived value and excluded Origin/forwarding headers.
+- Missing or same-CA unlisted Machine certificates and the wrong server
+  name failed TLS. Missing or same-CA unpinned proxy certificates were
+  denied by the internal listener. Bad signatures returned 422; a query
+  and an Owner route returned 404 in both HTTP versions.
+- Read-only before/after snapshots from
+  `netsh advfirewall firewall show rule name=all verbose` matched, including
+  source-scope lines. The first PowerShell address-filter query was denied
+  without elevation; it was not counted as source-scope evidence.
+- Both fixture listeners shut down cleanly in 0.66 seconds. Exact synthetic
+  certificate-store leaves, named CNG keys, containers, networks and
+  temporary TLS private key files were cleaned up.
+
+## First source integration
+
+A second disposable trial routed the same type of CNG/Schannel requests
+through Caddy to the newly implemented listener supervisor and the
+fixed-origin RFC 9421/9530 verification adapter. Both HTTP versions and the
+negative probes passed again; the two listeners shut down in 0.67 seconds.
+This was a synthetic signed `/runtime/v1/sessions/inspect` handler, not the
+application's Session implementation. No proof of nonce consumption,
+application authority or lease/fence behavior is claimed here.
+
+The fixture runner was invoked as `python <disposable-root>/run.py` in Dot's
+checkout. Source-only fixture and public witness were retained locally.
+The focused adapter tests use `python -m unittest tests.test_runtime_signatures -v`
+with the approved dependencies. No production service, Windows Hello, actual
+Agent enrollment, firewall rule, Caddy binding or private Owner gate changed.
