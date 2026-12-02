@@ -2,9 +2,14 @@
 
 Date: 2026-12-02. Investigator: Codex, Lead Engineer / Technical Architect.
 Status: **design preparation only; implementation is not authorized**.
-Read with the [proposed design](agent-registry-pass4-design.md) and
+Current decision status: **D1–D5 and autonomous Connector approved; A1/B1/C1
+recommendations await final review; G1/G2/G3 remain closed.** Sections 1–7 retain
+dated evidence/proposal history; §8 records final consolidation and supersedes
+their earlier pending-decision wording.
+Read with the [consolidated design](agent-registry-pass4-design.md) and
 [gated Dot handoff](agent-registry-pass4-handoff.md). The Owner's Pass 4 assignment
-and [Specification v2.3](../architecture/agent-registry-identity.md) govern scope.
+and [Specification v2.4](../architecture/agent-registry-identity.md) govern scope;
+the specification links unchanged historical v2.3 at its immutable commit.
 
 ## 1. Verified baseline
 
@@ -175,7 +180,8 @@ socket with explicit private binding and native WebSocket framing. StdIO remains
 a demonstrated alternative for a host that owns the single stream, but would need
 an integration with that host; a raw byte proxy is insufficient. Do not attach to
 the existing desktop's private internals or turn the Connector into an Agent host.
-The local attachment and Windows helper proposal still require Craig's D1 approval.
+The original local attachment/helper proposal required D1 approval; Craig has now
+approved it, as recorded in §8. This is not permission to operate it live.
 
 Actual acceptance must prove the configured exact context, loaded/idle/busy/waiting,
 provider unavailability, observer disconnection and independent heartbeat behavior.
@@ -207,12 +213,13 @@ actual Agent acceptance remain the handoff's future obligations. Delivery commit
 and the gated Issue/PR are recorded together on GitHub rather than embedding a
 self-referential commit hash in these files.
 
-## 7. Follow-up design review — evidence and calculations
+## 7. Historical follow-up design review — evidence and calculations
 
 The Owner requested review of capacity, participation intent, verification
 freshness, platform portability and capability/attestation semantics. This is
-**another design-only revision**, not approval of D1–D5 or release of G1/G2/G3.
-The design/handoff retain those gates. The already accepted separate App Server
+the design-only revision at `7b7f7f8201e63e655645f0600673df1cc815a464`, before
+D1–D5 approval; it released no implementation gate. Those decisions are now
+approved under §8. The already accepted separate App Server
 context is not reopened. No Agent process, model request or provider login ran
 for this follow-up; earlier empty-host observations above remain attributed to
 their original probes.
@@ -307,7 +314,7 @@ concrete future Linux mechanisms, not acceptance or a requirement to add systemd
 to Lighthouse. Encrypted software keys remain exportable to the authorized process;
 a plain 0600 PEM is not automatically equivalent to Windows non-exportable CNG.
 
-### Engineering recommendations and assumptions
+### Historical engineering recommendations and assumptions
 
 - **D1:** neutral core with orthogonal provider/platform adapters; implement/test
   Windows first, preserve backend Linux and fixture evidence, separately gate
@@ -338,15 +345,179 @@ on its real implementation. Recovery capture v2 additionally preserves participa
 mode/latest result summaries. PostgreSQL stays the only authoritative server store;
 no Redis, verification service, generic architecture research or Pass 5 work.
 
-This revision changes the same five documentation files only. Local target/anchor,
+That revision changed the same five documentation files only. Local target/anchor,
 fence, arithmetic, scope and whitespace checks are rerun and the exact final
 commit/results recorded on Issue #75 and draft PR #76. The approved specification,
 client contract, production source, migrations, locks/dependencies and deployment
 remain unchanged. Full application/native/load tests were not run: no new executable
 behavior exists to test and G1 remains closed.
 
-The follow-up checks found 100 local targets/anchors, one valid JSON example and
+Those follow-up checks found 100 local targets/anchors, one valid JSON example and
 six capacity cases; scope/archive and Git whitespace passed. An initial private
 checker invocation incorrectly forced `core.autocrlf=false`, treating existing
 CRLF lines as whitespace; it was corrected to honor repository normalization and
 the same checks passed. No application test failure or source fix is implied.
+
+## 8. Final design consolidation — approved decisions and A–C evidence
+
+Craig's **Pass 4 Final Design Consolidation**, supplied 2026-12-02, explicitly
+approves D1–D5 and the autonomous Machine-local Connector. Source document SHA-256:
+`e617c6d634b35a47c395547c58598a20d68af869c70991638bad3c2238cd3381`.
+This identifies the supplied instructions, not a new authentication/approval protocol.
+Implementation, G1, G2 and G3 remain closed. A1/B1/C1 recommendations are separate
+final-review choices, not decisions silently inferred from D approval.
+
+Re-fetched development remains `e5688cd7941134833ac6102fa8d2d4ab15c07ac4`; one
+Alembic head `20261202_09`. Starting design head was `7b7f7f8`. No production source,
+migration, dependency or deployment changed. The active specification advances to
+v2.4 with the complete unchanged v2.3 linked at immutable baseline and its content
+digest. This preserves historical approval while explicitly amending Busy/Draining
+and other approved semantics. The runtime client contract now distinguishes old
+Pass 3 guarantees, approved Connector responsibilities and pending A–C detail.
+
+### A — actual issuance behavior, bounded-retention consequence and recommendation
+
+Reinspected `RuntimeChallenge`, `RuntimeSessions.issue_challenge()`, enrollment
+issuance, `SqlRuntimeSessionStore.add_challenge/challenge_counts/consume()` and
+the current Runtime store contract. Every successful new issuance generates fresh
+random nonce/UUID and stores only a hash; it cannot return a lost original nonce.
+Existing operation recovery is not issuance replay. Counts charge newly inserted
+challenges even when consumed later. No Pass 4 idempotent issuer exists to test.
+
+Design A1 therefore specifies stable intent/fingerprint lookup before new-issuance
+accounting, with proof/descriptor/window updates in one transaction. Exact replay
+creates zero new proofs and zero issuance credits; duplicate concurrency/rollback/
+restart semantics are explicit. The returned public nonce needs a bounded short-lived
+cache, redacted at terminal state, not a server execution-secret store. Signatures,
+secret, current authority and one-use consumption still authorize the mutation.
+
+There is a genuine bounded-history tradeoff: an arbitrary forever UUIDv4 intent
+set plus forever exact status requires permanent per-pulse metadata. The A1
+recommendation uses Session-local counters and standard **transient UUIDv5** labels,
+fixed descriptor slots and a signed-closure watermark, preserving entity/challenge/
+old-operation UUIDv4 IDs. Python's maintained
+[UUID documentation](https://docs.python.org/3.15/library/uuid.html#uuid.uuid5)
+defines namespace/name UUIDv5; it is not used as authentication, cryptographic proof
+or random nonce. Older terminal detail becomes explicit 410, not a freshly minted
+challenge or invented original status. Current/retained exact statuses remain.
+That identity/cache/retention choice requires **Craig's A1 approval**; no claim
+that the original Pass 3 implementation already supports it.
+
+Recovery issuance has its own stable child identity and exact-retry behavior.
+Fresh child proofs are charged normally; unsigned issuance cannot close parent
+uncertainty, advance heartbeat/lease/fence or evict a live proof. A lost original
+issuance before commit is resolved by the same signed serialized recovery as one
+lost after commit. Delayed original requests cannot commit after signed closure.
+The journal preserves intent before issuance and descriptor before submission.
+The design/handoff list real-PG/wire tests after G1 release; none ran here.
+
+Calculations remain: 400 normal issues/minute at 100 Runtimes, 200 extra recovery,
+400 presence open slots and combined four-open pair bound. Exact issuance retries
+add HTTP/DB work but **zero new-issuance credits**, so admission arithmetic is not
+a duplicate-request DoS/latency guarantee. The three-SQL-scope estimate remains
+20 transactions/sec for normal pulses. No load measurement or quota increase.
+
+### B — actual installed schema and official contract
+
+Read the existing generated default-schema `v2/ThreadReadResponse.json` and
+`v1/InitializeResponse.json`; no schema-generation process or App Server was started.
+The first guessed root Initialize path was absent; inspection used the actual v1
+file. Thread fields identify thread/tree membership, creation/modification and
+current status. Initialize exposes platform/home/user-agent, not a documented
+actual-context incarnation. `sessionId` is shared across the same session tree;
+it is not a reload-generation witness. `ThreadGoalStatus.paused` remains unrelated
+to execution pause. Rechecked the official
+[App Server documentation](https://learn.chatgpt.com/docs/app-server), which
+distinguishes tree IDs, loaded status and metadata reads; notifications are not
+proof of continuous coverage through a polling/disconnection gap.
+
+Recommend Available/Unavailable/Unknown context availability and a separate
+OperationalState. A loaded accessible approval wait is Available + Awaiting input.
+An observer-generation UUID changes on IPC reconnect; actual context generation
+needs an independently evidenced incarnation and otherwise stays null/unknown.
+Do not use thread/tree ID, timestamps, PID or reconnect as a fake incarnation.
+Unknown generation does not prevent fresh Available/Busy observations, but D5
+profiles requiring it stay Inconclusive. Structural/adapter conformance do not
+automatically expire on observer reconnect. **B1 asks Craig to accept this honest
+initial Codex evidence limit**, or explicitly require another reviewed witness.
+No controlled Agent reload or actual context acceptance was performed.
+
+### C — identity/admission stages and realistic fairness
+
+Reinspected `_ProofRate.take()` and HTTP dispatch: per-certificate/global charging
+occurs before signature verification. Challenge binding/verifier/authority reads
+do not prove possession of the Runtime signing key. After successful signature,
+original secret and final current-state checks, that exact Runtime can be trusted
+for attribution. Its already-spent challenge/pre-crypto capacity is not recoverable
+by adding a later fair-share check. Four open proofs bound concurrency, not rate.
+
+One authenticated Runtime can exhaust the approved shared allowance and cause
+sibling expiry. A claimed-UID pre-crypto quota can be used against another Runtime;
+fake-ID allocation also risks unbounded state. Hybrid fair allocation requires a
+new authenticated-issuance/reservation or scheduling policy, not just another
+dictionary counter. No such framework is recommended for 1.0.
+
+**C1 recommendation:** explicitly accept the Machine certificate/installation as
+a shared admission availability/failure domain for 1.0. Preserve all fixed budgets,
+bounded storage/queues, idempotent retries, client backoff/phasing and diagnostics;
+make possible sibling expiry under noisy/malicious traffic an honest limit. No
+per-Runtime quota, extra certificate provisioning or budget increase. Craig's risk
+acceptance is required before release; D2 capacity approval did not imply fairness.
+
+### Consolidated ownership, consistency and evidence limits
+
+The autonomous Connector is a Machine-local service, not a new backend microservice.
+It owns internal Session/heartbeat/observer/journal/health loops with no desktop
+dependency and no Agent-host control. Windows first; Linux production Connector
+explicitly deferred beyond Pass 4 and Lighthouse 1.0, preserving backend Linux/wire
+tests. Capability producer/verifier/Owner acceptance, change-driven invalidation,
+five dimensions, immutable initial receipt versus current lease and protected
+restoration remain distinct. No Communication Core, WorkAssignment or Pass 5 scope.
+
+Seven existing documentation files are consolidated: specification, design,
+investigation, client contract, handoff, roadmap and development contract. Final
+verification covers local targets/anchors, fences/JSON, history digest, exact file
+scope/whitespace and the 23 requested consistency points; exact checked commit and
+counts are on Issue #75/draft PR #76. This is documentation/source inspection and
+calculation, not implementation, performance, native custody or actual Agent proof.
+No new test infrastructure, production operation, provider login or live heartbeat.
+
+### Final cross-document consistency review
+
+These are design-consistency findings against the Owner's 23-point list, not
+implementation acceptance. Pending choices remain visibly conditional everywhere.
+
+| Owner check | Consolidated result |
+| --- | --- |
+| 1 | Five Runtime dimensions in v2.4, design, handoff and client contract; future WorkAssignment remains separate. |
+| 2 | ParticipationMode is authenticated/audited Owner-only, persistent across observation/lifecycle changes. |
+| 3 | Busy is observed execution, without asserting assignment/progress/authority. |
+| 4 | Connector Health and Agent-Context Availability are separate; accessible approval wait is Available + Awaiting input. |
+| 5 | Observer connection versus actual context generation separated; B1 unknown-incarnation acceptance remains pending. |
+| 6 | Autonomous Machine-local Connector owns heartbeat internally; no heartbeat microservice. |
+| 7 | UI closure cannot stop heartbeat; no Agent-host control. G1/G2 evidence still required. |
+| 8 | Original Pass 3 Session receipt remains immutable. |
+| 9 | Current lease/verifier separate from historical receipt and 24-hour original-operation cutoff. |
+| 10 | A1 specifies exact issuance idempotency with canonical fingerprint; transient-ID/cache/retention approval pending. |
+| 11 | Issuance/status/signed recovery cannot renew or advance Session authority. |
+| 12 | Dedicated presence budgets do not consume or enlarge legacy 30/120, 60/240, 256 allowances. |
+| 13 | 100/shared-certificate target is approved future acceptance, not product maximum or measured throughput. |
+| 14 | C1 explicitly recommends shared availability failure domain; no new quota before Owner decision. |
+| 15 | Capability declarations/verification cannot grant permissions or roles. |
+| 16 | Owner publication/acceptance/withdrawal independently authenticated, attributable and audited. |
+| 17 | Four approved method profiles use relevant-factor invalidation, with no initial age-only expiry. |
+| 18 | Three reported dimensions have independent samples/freshness; current Connection and persistent mode are not 30-second reports. |
+| 19 | Operational pruning excludes audit, manifest, verification and authority history. |
+| 20 | Protected recovery/epoch/current capture deny restored authority and stale green observations, preserving mode restrictions. |
+| 21 | Inward Protocols remain native and platform-neutral; Windows custody/helper is outer. |
+| 22 | Linux production Connector explicitly deferred beyond Pass 4 and 1.0; backend/wire conformance retained. |
+| 23 | No ProjectRole/RoleAssignment persistence, messaging, WorkAssignment or Communication Core implemented in Pass 4. |
+
+No new executable/native/load/Agent tests were run. Final documentation checks
+passed 110 local targets/anchors, one JSON example, fences/whitespace, seven-file
+scope, unchanged executable/archive/dependency/deployment trees, the v2.3 digest
+and unchanged original Pass 3 client protocol sections. An initial consistency
+assertion required an explicit CLOSED statement in the development contract; that
+wording was clarified and the checks passed. The 23 rows above record manual
+design review, not 23 runtime tests. Exact checked SHA is recorded on GitHub. A1/B1/C1
+and explicit Issue release remain blockers, so this table does not release Dot.

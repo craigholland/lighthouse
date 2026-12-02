@@ -1,8 +1,10 @@
 # Pass 4 technical design — Runtime integration, operations and presence
 
-Status: **PROPOSED — Craig's design approval and implementation release pending**.
+Status: **D1–D5 and autonomous Connector approved by Craig, 2026-12-02.
+A–C technical recommendations below await final review. Implementation gate CLOSED;
+G1, G2 and G3 are not released.**
 Baseline: `e5688cd7941134833ac6102fa8d2d4ab15c07ac4`, Alembic `20261202_09`.
-Authority: [Specification v2.3](../architecture/agent-registry-identity.md), Owner
+Authority: [Specification v2.4](../architecture/agent-registry-identity.md), Owner
 Pass 4 assignment, [roadmap](agent-registry-roadmap.md) and
 [Pass 3 client contract](agent-registry-runtime-client-contract.md).
 Observed evidence and conflicts: [investigation](agent-registry-pass4-investigation.md).
@@ -10,16 +12,18 @@ Implementation instructions and gates: [handoff](agent-registry-pass4-handoff.md
 
 ## 1. Decisions for Craig
 
-Only the separate App Server **context** choice below has been accepted in chat.
-Everything marked proposed remains a recommendation, not inherited approval.
+Craig's final consolidation direction explicitly approves **D1–D5** and the
+autonomous local Connector. The table records those decisions, not alternatives
+to reopen. A–C are separately labelled technical recommendations; approving these
+five decisions does not approve A–C by implication or release implementation.
 
-| ID | Concrete recommendation | Approval significance |
+| ID | Approved decision | Scope and limit |
 | --- | --- | --- |
-| D1 | Platform-neutral Connector core and consuming signer/transport/journal/observation contracts; Windows CNG/Schannel/DPAPI and local-socket helper as the first concrete profile. Preserve the accepted separate Owner-operated App Server context. Linux custody is a separately tested future implementation, with concrete candidates below. | Context choice accepted. Topology, helper packaging and Windows-first delivery remain proposed; no Windows-only application contract, new account/session or mandatory commercial service. |
-| D2 | Keep fresh RFC 9421 heartbeat challenges with **dedicated** issuance/signature/cache admission, preserving all Pass 3 limits for their existing operations. Proposed sizing target: 100 concurrent Runtimes, including 100 sharing a certificate, with 50% issuance/recovery headroom. Preserve current lease/verifier and immutable original receipts. | Approve the separate traffic class and sizing target, not a claim of measured throughput. See §6 for calculations, alternatives and overload consequences. |
-| D3 | Formally separate observed `OperationalState` (Idle/Busy/Awaiting input/Paused/Unknown) from Owner-only `ParticipationMode` (Normal/Draining). Busy means observed execution in the selected context; WorkAssignment state remains independent future work. | Proposed explicit amendment to v2.3, not an implicit reinterpretation. Draining never controls external manual work or releases role occupancy. |
-| D4 | Explicit integration versus Agent capability claims. Owner publishes manifests and accepts identified verification results; adapters supply bounded observations/proposed declarations and test tools produce evidence. Store producer, verifier and attesting Owner as separate facts. | Approve this publication/acceptance authority and small initial verification vocabulary. No self-publication, self-attestation, generic verification engine or permissions. |
-| D5 | Retain proposed 30-second observation freshness and bounded 256/seven-day change history. Replace universal 24-hour verification expiry with method-specific change-driven applicability; time limits only when a named profile justifies them. | Approve the initial verification profiles/invalidation policy in §8. No automatic refresh by heartbeat, and no permanent green Agent-competence badge. |
+| D1 — APPROVED | Neutral core and signer/transport/journal/observation contracts; Windows CNG/Schannel/DPAPI and pinned .NET helper first; separate Owner-operated Codex App Server context. | Linux production Connector is deferred beyond Pass 4 and Lighthouse 1.0; preserve backend Linux/wire tests. No new Windows account/logon, mandatory commercial custody or machine-wide .NET SDK. |
+| D2 — APPROVED | Option A, fresh one-use presence challenges. Separate 600/certificate/global issuance/minute, 1,200/certificate/global signed attempts/minute and 400 presence proof slots; four open proofs per Runtime/certificate combined with legacy. | Legacy 30/120 issuance, 60/240 attempts and 256 global proof slots unchanged. Target 100 concurrent Runtimes including all on one certificate, +50% issue/recovery headroom. Capacity is an acceptance target, not measured performance or a registration cap. |
+| D3 — APPROVED | Five independent dimensions: Connection, Connector Health, Agent-Context Availability, OperationalState and Owner-only ParticipationMode. Busy means observed execution; Normal/Draining is administrative intent. | Incorporated into specification v2.4 with immutable v2.3 traceability. No WorkAssignment inference, external Agent control or role-occupancy change. |
+| D4 — APPROVED | Explicit integration/Agent claims; separate producer/verifier/accepting Owner; Owner publishes manifests, accepts results and may withdraw acceptance by append-only record. | Bounded attributed adapter proposals/observations are unpublished facts. No self-acceptance, evidence engine, automatic authority or permissions. |
+| D5 — APPROVED | No universal verification age expiry; four fixed initial profiles use change-driven invalidation. Independent observation freshness capped at 30 seconds, measured age and current lease; history at most 256 changes/Runtime and seven days. | No initial profile expires merely with time. New timed criteria require a failure model, real revalidation and Craig approval. Pass 3's unrelated 24-hour original-operation recovery cutoff stays. |
 
 Unchanged approved timing: heartbeat every **15 seconds**, authoritative lease
 **60 seconds**, **four** missed heartbeats diagnostic only, **no fixed Busy limit**.
@@ -42,6 +46,17 @@ flowchart LR
   B --> D
 ```
 
+The **Connector is an independently operated background service on the Runtime's
+Machine**, outside the Lighthouse desktop and backend. Its Session manager,
+heartbeat scheduler, Agent observer, provider/platform adapters, protected journal
+and diagnostics are internal responsibilities. It runs and renews eligible Sessions
+with the Lighthouse UI closed. Heartbeat is not a separately deployed service.
+The native helper is a narrow adapter process, not a second heartbeat scheduler.
+This is an architecture/lifecycle decision, not authorization to install a Windows
+service, autostart task or operate a live Connector. Initial manual background
+operation under the existing user is sufficient; unattended logon/reboot startup
+and packaging changes need their own concrete operational proposal.
+
 The Owner starts/stops and operates the Agent host independently. Provider login,
 turn submission, approval replies and reasoning stay in that host/TUI. The
 Connector never sends `thread/start`, `thread/resume`, `turn/start`, interrupt,
@@ -53,10 +68,11 @@ deadlines. It owns only its helper process and observer connection. A stalled
 provider read cannot stall renewal. Shutdown stops renewal, records local journal
 state, cancels/closes its own I/O and verifies its helper exit within five seconds;
 the server lease expires naturally. It neither kills the Agent host nor claims a
-confirmed backend revocation from a lost shutdown response. No auto-start service,
-task scheduler, provider daemon installation or automatic host restart is added.
+confirmed backend revocation from a lost shutdown response. Connector failure
+stops renewal and eventually causes authoritative lease expiry, independently of
+the desktop. No automatic Agent-host restart, daemon install or host-control RPC.
 
-Proposed placement:
+Planned implementation placement (no source supplied by this design):
 
 | Area | Responsibility |
 | --- | --- |
@@ -87,86 +103,40 @@ Reuse existing PowerShell/.NET APIs demonstrated in the fixtures; no .NET SDK,
 machine-wide installation or Python WebSocket package is assumed. The supported
 runtime versions and source hashes must be pinned and verified at implementation.
 
-### 2.1 D1 — portability, alternatives and support boundary (proposed)
+### 2.1 D1 — approved platform and support boundary
 
-**Concern and evidence.** The first topology obscured the distinction between a
-Windows implementation and a Windows-only contract. Pass 3's client contract
-already accepts native public bytes, immutable requests and sanitized results;
-it does not require CNG handles, PowerShell objects or DPAPI ciphertext inward.
-The previous disposable Windows probes demonstrated the native local socket and
-DPAPI, not production packaging or Linux custody. No new Agent host was started
-for this review. Backend Linux/PG and Linux wire evidence are separate from a
-persistent Linux Connector or a Linux desktop UI.
+The provider adapter and platform adapter are independent composition choices.
+Codex owns schema/status mapping; the platform supplies local channel, signing,
+Machine TLS and journal protection. Inward Protocols expose native values,
+prepared immutable bytes, deadlines/cancellation and sanitized results. They expose
+no CNG handle, certificate-store path, PowerShell/.NET type, DPAPI ciphertext,
+D-Bus interface or Linux path. Private outer bindings select the OS references.
+No automatic custody discovery/downgrade or provider credential access.
 
-Keep **two orthogonal choices** at composition: provider observation (initially
-Codex) and platform custody/transport (initially Windows). The Codex adapter owns
-schema/status translation; it consumes local byte-channel operations supplied by
-the platform adapter. The neutral Connector owns sequencing and journal states.
-Application contracts expose signing/public-key operations, verified Machine TLS,
-deadline/cancellation, secret protection and atomic journal operations, without
-OS paths, handles, certificate-store names, D-Bus or .NET types. Private outer
-configuration selects references and a platform profile explicitly. Never discover
-or downgrade custody automatically. PostgreSQL remains server authority; the local
-journal only preserves an execution attempt, never grants a Session.
-
-| Platform/surface | Delivery/support claim | Custody/transport boundary and limit |
+| Platform/surface | Approved support/delivery scope | Evidence limit |
 | --- | --- | --- |
-| KEVEN Windows | Initial development and intended first actual Codex integration, after G2 approval | User-scoped non-exportable CNG signing, certificate-store/Schannel Machine TLS, DPAPI journal plus ACLs. Existing account/logon session unchanged; no hostile same-user isolation or TPM claim. |
-| Linux backend | Existing container/backend and actual PG/wire conformance | No Windows helper in backend image, services or domain. Does not prove Linux Connector custody or GUI. |
-| Windows Connector | Initial production implementation target, not yet implemented/accepted | Pinned Python + PowerShell/.NET runtime helper. Actual packaged custody, cancellation and fixed-origin checks remain G1/G2 evidence. |
-| Linux desktop Connector | Intended future supported platform; not delivered in Pass 4 | Candidate: encrypted software keys/journal with a wrapping secret held by an explicitly selected Secret Service implementation; verified native TLS using the selected Machine credential. Must verify encrypted-at-rest storage, unlock/lock behavior and same-user exposure on the actual distribution. |
-| Headless Linux Connector | Intended future profile; separately designed/tested | Candidate: systemd encrypted credentials protected by TPM2 and/or the host credential key, with memory-backed scoped delivery. Signing/TLS software keys remain accessible to the authorized process. TPM/PKCS#11 signing plus TLS integration is an alternative requiring its own provider/compatibility evidence. |
-| macOS/other platforms | Architectural extension point only | Native signing, TLS and protected journal implementations plus actual platform acceptance required. No promise of shipping support from a Protocol alone. |
+| KEVEN Windows | Initial development and initial actual Codex integration target, after separate G2 release | Earlier empty-host IPC/DPAPI and Pass 3 CNG/Schannel tests are prerequisites, not assembled Connector acceptance. |
+| Windows Connector | Initial production implementation target | User-scoped non-exportable software CNG, certificate-store/Schannel Machine TLS, DPAPI+ACL journal and pinned helper. No TPM or hostile same-user isolation claim. |
+| Linux backend/wire | Preserve existing backend/container compatibility and applicable conformance fixtures | Does not imply a production Linux Connector, Linux custody or a desktop UI. |
+| Linux production Connector | **Deferred beyond Pass 4 and Lighthouse 1.0; not required for either** | Earlier Secret Service/systemd candidates are future research, not implementation instructions or acceptance prerequisites. No plain 0600 key equivalence claim. |
+| macOS/other Connector platforms | Future extension only | Native custody/transport/journal and actual acceptance required before support is claimed. |
 
-Linux candidates protect the Runtime signing key, the distinct Machine TLS key,
-execution secret and journal-encryption key separately by purpose and binding.
-Encrypted PKCS#8 and authenticated journal encryption can use existing maintained
-cryptography facilities; master/wrapping secrets cannot sit beside ciphertext in
-ordinary plaintext files. Secret Service is a secret-storage API, **not a signing
-API**, and a desktop service may need interactive unlock. An implementation must
-not assume its at-rest policy from API availability alone.
-[Secret Service specification](https://specifications.freedesktop.org/secret-service/latest-single/).
-
-Headless encrypted credentials provide a concrete noncommercial candidate without
-a desktop keyring. systemd documents TPM/host-key protection and scoped memory-backed
-delivery, with actual guarantees dependent on host permissions/configuration.
-This is neither a required new service for Pass 4 nor a claim of non-exportable
-signing. A future TLS adapter must demonstrate how its TLS stack consumes the key
-without an ordinary persistent decrypted PEM; a scoped volatile credential file
-and hardware-backed handle have different assurances.
-[systemd credentials](https://systemd.io/CREDENTIALS/).
-All Linux profiles need operating-user ownership, 0700 directories/0600 ciphertext,
-exclusive locks, no symlink following, core-dump/log hygiene and bounded cleanup.
-Filesystem permissions complement encryption; a plain 0600 private key is **only
-the earlier disposable software-key conformance fixture**, not equivalent production
-custody. This explicitly narrows the Pass 3 brief's Linux filesystem option for
-future persistent Connectors; it does not retract its test evidence or authorize
-a Linux implementation. Root and trusted same-user processes remain outside
-containment guarantees. Loss of custody/unlock holds the client; no Bao/GitHub-store
-reuse, automatic plaintext fallback, subscription or new Windows login.
-
-**Alternatives/tradeoffs.** Direct Python native bindings could eliminate helper IPC
-but would add Windows FFI/library and socket work; Python here has no `AF_UNIX`.
-A compiled .NET executable could simplify startup but adds binary production and
-release work. Recommend the already demonstrated PowerShell-hosted .NET boundary
-for this increment. `Add-Type` supports in-memory compilation/PInvoke using the
-PowerShell runtime; a machine-wide .NET SDK is not a runtime prerequisite.
+The earlier direct-Python and compiled-helper alternatives explain the selected
+boundary; they are not open choices. Use a pinned supported PowerShell/.NET runtime
+profile and finite typed IPC over inherited pipes. Packaged source hash, IPC
+version and runtime/API compatibility are checked before use; fail mismatch or
+missing APIs without downloading code, installing an SDK or silently falling back.
+`Add-Type` can compile native .NET/PInvoke source in memory; a machine-wide .NET
+SDK is not a runtime requirement. The earlier observed PowerShell 7.6.9/.NET
+10.0.14 profile still needs packaged G1 verification, not an assumption that
+Windows PowerShell 5.1 is interchangeable.
 [Microsoft Add-Type documentation](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.utility/add-type).
-The dependency is still real: do not assume Windows PowerShell 5.1 supplies the
-tested APIs. Pin the tested PowerShell 7/.NET profile and tracked helper source
-hash with a finite IPC version; launch the selected binary with profiles disabled,
-verify helper digest/handshake and reject mismatch. No downloaded/generated remote
-code or runtime package installation. Native classes compile in memory only.
-If actual APIs require different packaging, stop for review instead of silently
-installing an SDK or ecosystem.
 
-G1 must test the packaged Windows path, native boundary cancellation, IPC/version
-mismatch, CNG export denial, Schannel negative controls and DPAPI restart/tamper
-behavior. Upgrades are explicit pinned source/runtime/schema changes with these
-checks repeated; known limitations are declared by the adapter, not fabricated
-as support. OS-specific assurance metadata stays descriptive. **Craig decision:**
-approve this Windows-first delivery and helper profile while retaining the neutral
-contracts; Linux/macOS implementation and custody acceptance stay separately gated.
+G1 verifies native cancellation/IPC mismatch, CNG export denial, Schannel fixed
+origin/CA/name/leaf controls, DPAPI restart/tamper/ACL/atomic-journal behavior and
+bounded own-helper shutdown. Upgrades repeat relevant checks against pinned
+source/runtime/schema. Keep the current Windows account/logon and trusted local
+agents; no mandatory commercial provider, subscription or extra service ecosystem.
 
 ## 3. Exact integration binding and Codex observations
 
@@ -194,7 +164,7 @@ then append the new binding and audit atomically. Preserve keys unless existing
 lifecycle rules require revocation. Lost response uses an Owner operation receipt;
 never blindly repeat a binding change. No global Connector Registry is introduced.
 
-For the proposed Codex profile:
+For the approved initial Codex profile:
 
 - An explicit protected local socket is supplied by the operator; never scan homes
   or attach to the existing desktop automatically. Native ClientWebSocket performs
@@ -212,8 +182,8 @@ For the proposed Codex profile:
 - Unrelated server requests are not approved or answered. Close the observer
   channel and report a sanitized incompatibility if an unexpected approval/tool
   request is routed to it. The independent Owner host remains the approval client.
-- A connection-generation UUID changes on reconnect; verification using the old
-  observation generation becomes stale. Socket ACLs/private directory binding
+- An observer-generation UUID changes on reconnect; it is not an Agent-context
+  incarnation identifier. See clarification B below for evidence/applicability. Socket ACLs/private directory binding
   protect the local channel within the trusted-local-agent model. This is not
   cryptographic attestation that a specific LLM is executing.
 
@@ -221,12 +191,74 @@ For the proposed Codex profile:
 | --- | --- | --- |
 | Exact thread loaded, `idle` | Local context available | Idle; adapter-observed. Does not prove model entitlement or future work success. |
 | `active`, no waiting flag | Local context available | Busy; adapter-observed active turn, not useful-progress proof. |
-| `active` with approval/user-input flag | Waiting for user | Awaiting input; preserve which flag was observed. Do not answer it. |
+| `active` with approval/user-input flag | Available | Awaiting input; preserve which flag was observed. Do not answer it. |
 | `notLoaded` or absent thread | Unavailable | Unknown operation; do not resume it or call it Idle. |
 | `systemError` | Unavailable | Unknown operation with a finite diagnostic. |
 | Channel loss / timeout / malformed or ambiguous identity | Unknown or disconnected observation | Unknown operation; Connector may keep authenticating and reporting its own failure. |
 | Goal status `paused`, a stalled turn, or no notifications | No additional execution evidence | Never infer Paused from these alone. Initial adapter reports unsupported/Unknown pause observation. |
 | Owner stops the host during an approved test | Context becomes unavailable; external witness proves the stop | Connector continues heartbeats; EOF alone does not prove physical process exit. |
+
+### 3.1 Clarification B — availability and two generations (recommendation)
+
+**Evidence.** The installed default schema describes `thread.id` as a thread ID,
+`sessionId` as shared by a session tree, `createdAt` as creation time and `updatedAt`
+as modification time. Initialize supplies platform/home/user-agent metadata, not
+a documented context-incarnation token. Metadata reads/loaded lists and possibly
+delivered lifecycle events cannot prove an unload/reload did not occur in a polling
+or disconnection gap. The official [App Server contract](https://learn.chatgpt.com/docs/app-server)
+likewise distinguishes stored metadata, loaded status and tree identity. This is
+source/documentation evidence, not new Agent execution or a live reload experiment.
+
+Use only Available/Unavailable/Unknown for context availability. A loaded accessible
+thread with approval/input flags is **Available + Awaiting input**. Channel loss is
+Unknown until a current read; an explicit absent/notLoaded result is Unavailable.
+Do not infer Paused from goal status or a stalled turn. This implements the approved
+five-dimensional state model without another operational enum.
+
+| Identity | Established by | Changes when | Does not establish |
+| --- | --- | --- | --- |
+| Integration binding UID | Owner-approved exact Runtime/provider/environment/context selection | Explicit Owner rebind | Actual load/reload incarnation |
+| `observer_generation_uid` | Connector UUIDv4 on each new local IPC connection/subscription; correlation namespace | Reconnect, new subscription, observer reset/overflow recovery | Agent context replacement, new Session or new Runtime authority |
+| `context_generation_uid` plus source/evidence | Connector alias for an actually evidenced provider incarnation, persisted in journal with its underlying public witness | Reliable replacement/reload/new-incarnation evidence; never reuse a closed alias | Cryptographic attestation of an LLM; continuity just because thread/tree ID matches |
+
+`context_generation_uid` is nullable with `context_generation_source=unknown` when
+no reliable witness exists. A future adapter can map a documented provider
+incarnation token to an application UUIDv4 and persist that mapping, or identify
+a separately approved host witness. No such witness is supplied by this Codex
+metadata profile. **Initial Codex therefore reports null/unknown**, not a synthetic
+incarnation UUID derived from thread ID, tree ID, timestamps, PID or reconnect.
+Observing unload/replacement ends any known continuity; reconnect alone establishes
+neither a replacement nor uninterrupted continuity. After a gap, report Unknown
+unless a reliable witness independently reestablishes the same actual incarnation.
+No process scanning, rollout inspection, Agent control, resume RPC or extra host
+service is added to obtain a witness.
+
+An observation carries exact context/binding, both generation fields, generation
+source and bounded evidence/method version alongside per-dimension sample metadata.
+The server stores them as observation provenance, not new authentication entities;
+unknown generation never changes Session/fence/mode. An observer reconnect discards
+its old queued samples/notifications, takes a fresh read and reports a new observer
+generation. Fresh loaded/Idle/Busy facts remain reportable even when incarnation
+continuity is Unknown. The UI displays that limit separately from availability.
+
+**Verification consequences.** Structural and adapter-conformance profiles do not
+depend on the live context/observer generation. Environment snapshot and Agent
+demonstration keep D5's required actual-context factors: if generation is unknown,
+their current applicability is Inconclusive, not a wildcard match or fake green.
+An actually observed demonstration can remain a scoped historical result without
+claiming current-incarnation continuity. Observer generation is recorded provenance,
+not automatically an invalidation factor for those initial profiles. A future
+channel-specific criterion would need its own explicit factor/version approval.
+
+**Alternatives/tradeoffs.** Conflating reconnect and context incarnation causes false
+replacement claims. Reusing a stable thread/tree ID hides reloads. A new host witness
+could improve assurance but would add a separately reviewed interface/operation.
+Recommend the honest null/unknown fallback for Lighthouse 1.0. **B1 for Craig:**
+accept that initial Codex has observable current state but no verified incarnation
+continuity; context-generation-dependent current verification remains Inconclusive.
+If a positive known incarnation is required for Pass 4 acceptance, this is a real
+interface blocker needing a new approved witness design, not permission to invent
+an ID or weaken D5. B1 remains pending; D3/D5 are already approved.
 
 ## 4. State model and projection
 
@@ -240,17 +272,21 @@ counter nor historical observations can override that calculation.
 
 Connector health is a provenance-bearing reported observation (healthy, degraded,
 integration failure or unknown), with last accepted/fresh-until times. Agent context
-availability is a separate observation (available, awaiting input, unavailable,
-unknown). Transport disconnection ages both; it does not invent an Agent result.
+availability is a separate observation (available, unavailable, unknown).
+Transport disconnection ages both; it does not invent an Agent result.
 Operational state is **Idle, Busy, Awaiting input, Paused or Unknown**. Stale is an
 applicability label on a historical observation, not a provider execution state.
 **ParticipationMode is separately Normal or Draining**, controlled only by Owner.
 
 An envelope carries an increasing per-Session observation sequence/sample UID and
 current integration binding/generation, adapter and environment fingerprint. Each
-dimension within it carries its own sample UID/sequence, source (adapter-observed
-or Agent-reported), finite diagnostic code and monotonic measured age.
-Server acceptance time is authoritative. Proposed freshness is
+reported dimension (Connector Health, context availability, operation) carries its
+own sample UID/sequence, source (`adapter_observed`, `agent_reported` or
+`adapter_inferred`), finite diagnostic code and measured age. Inference requires
+its bounded method/version and supporting evidence in an `inference` object;
+other sources set that object null. Connection and persistent Owner mode are not 30-second
+reports and are never included as caller-controlled observation fields.
+Server acceptance time is authoritative. The agreed observation freshness calculation is
 `min(current_lease, accepted_at + max(0, 30 seconds - reported_sample_age))`.
 Repeated cached sample IDs/sequences never refresh observation age. The reported
 age is a trusted-adapter claim, not independent proof of external freshness. Client
@@ -264,67 +300,54 @@ wall-clock timestamps are descriptive only and never authorize a lease.
 | Draining -> Normal | Explicit current Owner clearance by the same protected path, never a heartbeat, new Session or becoming Idle. |
 | Suspension/revocation/migration/replacement | Current authority rules deny participation or require fresh authentication. Neither direction changes ParticipationMode implicitly. |
 
-### 4.1 D3 — specification clarification and enforcement (proposed)
+### 4.1 D3 — approved state semantics and enforcement
 
-**Concern/evidence.** v2.3 §10.1 lists Draining alongside execution states and
-defines Busy/Idle relative to WorkAssignment; §10.7 and §11.9 preserve role occupancy.
-There is no implemented OperationalState enum/API or WorkAssignment store in Pass 3,
-so no live operational-state consumer needs a compatibility alias. Existing
-lifecycle and Session APIs remain unchanged. A heartbeat cannot substantiate an
-Owner instruction or a nonexistent work record.
+The approved v2.3 text put Draining in OperationalState and defined Busy/Idle by
+WorkAssignment. Craig has explicitly approved the change now recorded as
+[specification v2.4](../architecture/agent-registry-identity.md). Its version note
+links unchanged v2.3 at an immutable commit; the new meaning is not attributed to
+v2.3. There is no implemented Pass 3 operational enum/API needing a legacy alias.
 
-Recommend an **explicit specification amendment on Craig's approval**: §10.1 gains
-the independent ParticipationMode dimension; remove Draining from OperationalState.
-Define Busy as observed execution in the selected Agent context, and Idle as no
-currently observed execution there. §10.6 preserves source/validation; §10.7 defines
-Owner-requested no-new-Lighthouse-work participation. Update the related summaries
-and acceptance wording (§3.3.4, §11.9, §22.6, §24.8 and final model) consistently.
-This design proposes those exact semantics; it does **not** edit the approved
-specification or claim they are already approved. The eventual handoff must identify
-the approved amendment before implementing the new API.
+Five dimensions are independent: authoritative Connection State; reported Connector
+Health; reported Agent-Context Availability (Available/Unavailable/Unknown only);
+observed OperationalState (Idle/Busy/Awaiting input/Paused/Unknown); and Owner-only
+ParticipationMode (Normal/Draining). WorkAssignment state is future and separate.
+Staleness is evidence applicability, not another execution state.
 
-Keeping a Draining enum alias would perpetuate contradictory Runtime/Owner writers.
-Keeping work-specific Busy while adding a near-identical execution enum would add
-two competing UI labels before work exists. Recommend one observation vocabulary
-with explicit provenance, alongside future independent WorkAssignment state. This
-is a scoped expansion of Busy's meaning, not evidence of work admission, useful
-progress, competence, or a future assignment's In-progress state. No maximum Busy
-duration or automatic reassignment follows.
+Busy means observed execution in the configured Agent context. Idle means no
+execution observed there. Neither establishes assignment, useful progress,
+competence, success or permission for additional work. Awaiting input belongs to
+OperationalState; a loaded, accessible context waiting for approval is Available.
+Unsupported pause evidence stays Unknown; goal-paused is not execution-paused.
 
 | Observed operation | Participation mode | Owner-facing meaning |
 | --- | --- | --- |
-| Idle | Normal | No execution observed; eligible only for future independently authorized admission, never a readiness guarantee. |
-| Busy | Normal | Execution observed; no Lighthouse WorkAssignment asserted. |
-| Busy | Draining | Execution observed; Owner requests no new Lighthouse work. External manual work can continue/start. |
-| Idle | Draining | No execution observed; Owner clearance still required for new Lighthouse work. |
+| Idle | Normal | No execution observed; no guarantee of future work admission/readiness. |
+| Busy | Normal | Execution observed, without asserting a Lighthouse assignment. |
+| Busy | Draining | Existing execution observed; no new Lighthouse work requested. External manual work remains outside control. |
+| Idle | Draining | No execution observed; explicit Owner clearance still required. |
 | Unknown/stale | Draining | Agent condition unknown; participation restriction remains. |
 
-All combinations are valid observations/intent. Connection, lifecycle, Connector
-health, context availability and future WorkAssignment state remain independent.
-An Agent report is labelled `agent_reported`; direct provider facts `adapter_observed`;
-any mapping/inference identifies its version/evidence. Owner intent carries its
-authenticated operation identity. Backend-enforced connection derives from authority
-and lease, not from any report. No unsupported initial Codex `Paused` inference.
+All combinations are valid observations/intent. Every report identifies whether it
+is a direct adapter observation, Agent report or inference; an inference identifies
+its mapping/method version and evidence. Owner mode identifies its authenticated
+operation. Backend Connection State derives only from current authority/lease.
 
-Store ParticipationMode on the Runtime's authoritative current metadata, with a
-version and last Owner operation/time; new/legacy rows default Normal only during
-the reviewed first migration. Audit changes. Mode survives ordinary restart,
-rebind, new Session, suspension/reactivation and recovery as described in §10.
-Draining allows heartbeat, inspection and existing authentication controls; it
-does not suspend or close identity/association/Session or reserve/release a role.
-Before Pass 5 there is no occupancy to mutate. Pass 5 must preserve the explicit
-rule that only RoleAssignment closure/reassignment releases occupancy.
+Store mode/version/last Owner operation/time on current Runtime metadata. New/legacy
+rows default Normal only in the reviewed initial migration; audit every subsequent
+change with fresh Owner exact-body authority and version comparison. Mode survives
+Idle, reconnect, restart, replacement, migration/rebind, suspension/reactivation and
+recovery. A heartbeat cannot set/clear it. Draining allows heartbeat/inspection and
+authentication controls; it never closes identity, Session, association or role.
+Pass 4 has no role occupancy to mutate. Pass 5 preserves occupancy until explicit
+RoleAssignment closure/reassignment, independently of mode or observations.
 
-Pass 4 enforces **who may change mode**, not external Agent work admission, and
-implements no work-delivery path. Show two independent UI badges, e.g. `Busy ·
-Participation: Draining (Owner requested; external Agent work is not controlled)`.
-The future Communication Core must atomically recheck current Normal mode, Session,
-fence, lifecycle and RoleAssignment at new WorkAssignment admission/delivery; a
-cached dispatch decision is insufficient. Existing authorized work follows its
-future work policy; draining alone is not a cancellation or message prohibition.
-No Pause/Resume/Stop Agent control is added. **Craig decision:** approve the split
-and this explicit Busy/specification clarification; otherwise return for a bounded
-alternative rather than letting Dot choose an implicit compatibility policy.
+Show separate badges, e.g. `Busy · Participation: Draining (Owner requested;
+external Agent activity is not controlled)`. Pass 4 enforces who changes mode and
+persists that instruction; no work-delivery path exists. The future Communication
+Core must recheck current mode, Session/fence/lifecycle and RoleAssignment atomically
+at new-work admission/delivery. Draining is not cancellation or a blanket message
+prohibition. No Pause/Resume/Stop Agent button or fixed Busy timeout.
 
 ## 5. Session receipt and renewable state
 
@@ -337,7 +360,11 @@ Add a one-to-one `runtime_session_presence` record with independent UUID:
   heartbeat sequence, latest accepted intent UID/result and last closed intent.
 - Hash of the **same** existing 256-bit execution secret, initially copied in the
   Session-creation transaction. No raw secret in SQL; no new credential.
-- Latest accepted typed observation and provenance, observation freshness deadline.
+- Latest accepted per-dimension observation/provenance and freshness; distinct
+  observer generation and nullable evidenced context generation. B1 governs the
+  initial Codex unknown-incarnation limitation.
+- Proposed A1 bounded pending/last-closed issuance descriptors and closure watermarks
+  below; these are technical replay metadata, not an additional Session authority.
 
 There is exactly one current-lease owner. Repository readers return original receipt
 and effective current lease as distinct native values. All creation/replacement,
@@ -387,13 +414,13 @@ integer tokens through Python/native code; React displays safe decimal strings.
 
 | Route / purpose | Input and result |
 | --- | --- |
-| Existing `POST /runtime/v1/challenges`, `heartbeat` | Exact Runtime/key/Machine/cert/association/epoch/audience, original Session-operation UID, Session UID/fence, execution **verifier**, intent UID, expected heartbeat sequence and sample UID. Returns fresh nonce/challenge UID, issued/expiry, the same binding, expected/proposed heartbeat sequence and current lease. Does not renew or reserve a slot. |
+| Existing `POST /runtime/v1/challenges`, `heartbeat` | Exact Runtime/key/Machine/cert/association/epoch/audience, original Session-operation UID, Session UID/fence, execution **verifier**, stable intent identity/number, expected heartbeat sequence and sample UID. A1 exact retry returns the original usable descriptor/status, without another nonce/budget charge; conflicting reuse rejects. Does not renew or reserve a Session slot. |
 | `POST /runtime/v1/heartbeats`, signed `heartbeat` | Echo that exact tuple/challenge, proposed sequence and typed observation; Authorization carries the original execution secret. Returns accepted intent/Session/fence/sequence, server acceptance time, resulting current lease, accepted sample UID and Owner draining intent. No original-receipt modification. |
-| Existing challenge route, `heartbeat_recovery` | Same Session/execution binding, original heartbeat intent/sequence/sample identifiers; fresh independent recovery nonce. No lease renewal. |
+| Existing challenge route, `heartbeat_recovery` | Same parent intent/Session/execution binding plus stable recovery request identity/number; exact retries are idempotent under A1. Each genuinely new recovery proof has a fresh independent nonce and issuance charge. No lease renewal. |
 | `POST /runtime/v1/heartbeats/recover`, signed `heartbeat_recovery` | Return the exact latest committed heartbeat receipt, or serialized `not_accepted`, or `superseded_receipt_unavailable`. Never creates a Session, renews a lease or attributes another intent's result to this attempt. |
 | Existing `sessions/inspect`, current Session proof | Preserve original descriptor fields; add a separate current-lease/sequence view. Independent of the expired creation-operation verifier. No renewal. |
 
-Proposed heartbeat request shape; named placeholders are public identifiers, not
+Heartbeat request shape, with A/B technical refinements pending final review; named placeholders are public identifiers, not
 an executable example or a private binding:
 
 ```json
@@ -406,22 +433,24 @@ an executable example or a private binding:
   "operation_uid": "<original-session-operation-uuid>",
   "session_uid": "<uuid>", "session_fence": {"authority_epoch": 1, "counter": 1},
   "integration_uid": "<current-binding-uuid>",
-  "intent_uid": "<heartbeat-attempt-uuid>", "challenge_uid": "<uuid>",
+  "intent_uid": "<presence-intent-uuid>", "intent_number": 1,
+  "challenge_uid": "<uuid>",
   "expected_sequence": 0, "proposed_sequence": 1,
   "observation": {
     "sample_uid": "<uuid>", "sequence": 1,
-    "context_generation_uid": "<uuid>",
+    "context_generation_uid": null, "context_generation_source": "unknown",
+    "observer_generation_uid": "<uuid>",
     "connector_health": {
       "sample_uid": "<uuid>", "sequence": 1, "age_ms": 0,
-      "value": "healthy", "source": "adapter_observed", "diagnostic_code": null
+      "value": "healthy", "source": "adapter_observed", "inference": null, "diagnostic_code": null
     },
     "context_availability": {
       "sample_uid": "<uuid>", "sequence": 1, "age_ms": 0,
-      "value": "available", "source": "adapter_observed", "diagnostic_code": null
+      "value": "available", "source": "adapter_observed", "inference": null, "diagnostic_code": null
     },
     "operational_state": {
       "sample_uid": "<uuid>", "sequence": 1, "age_ms": 0,
-      "value": "idle", "source": "adapter_observed", "diagnostic_code": null
+      "value": "idle", "source": "adapter_observed", "inference": null, "diagnostic_code": null
     },
     "adapter_version": "<pinned-version>", "environment_fingerprint": "<sha256>",
     "manifest_revision_uid": null,
@@ -441,7 +470,7 @@ UID/algorithm/digest canonicalization follows the existing profile. Observation
 enums, hashes, required nullable fields and unknown-key rejection are explicit in
 the new frozen service models; no provider payload or free-text diagnostic is stored.
 
-### 6.2 D2 — capacity, alternatives and bounded admission (proposed)
+### 6.2 D2 — approved capacity and bounded admission
 
 **Original concern and source findings.** The previous design shared issuance
 budgets; that cannot support the requested growth. Pass 3 actually implements:
@@ -490,14 +519,17 @@ on distinct certificates leave twenty global issue slots, so a single recovery
 per Runtime in that minute already exceeds 120. Ten on each of five certificates
 fails both the per-certificate issuance budget and the 50-Runtime global budget.
 
-| Alternative | Security/replay/revocation/concurrency | Recovery, writes, scalability and contract tradeoff |
+The alternatives below record prior evaluation; Craig selected A. They are
+not optional implementation branches.
+
+| Historical alternative | Security/replay/revocation/concurrency | Recovery, writes, scalability and contract tradeoff |
 | --- | --- | --- |
-| A — separate heartbeat class, fresh nonce per pulse | Same RFC profile, one-use cache, exact Session/secret/fence and current lifecycle checks. Separate finite budgets do not grant authority. One in-flight mutation and serialized sequence consumption stay. | Two HTTP requests and three SQL scopes per pulse: issuance, preliminary public-material read, final acceptance. Recovery adds a fresh challenge/proof. Bounded cache/windows avoid permanent pulse rows. Smallest extension of existing client; explicitly sized below. **Recommended.** |
+| A — separate heartbeat class, fresh nonce per pulse | Same RFC profile, one-use cache, exact Session/secret/fence and current lifecycle checks. Separate finite budgets do not grant authority. One in-flight mutation and serialized sequence consumption stay. | Two HTTP requests and three SQL scopes per pulse: issuance, preliminary public-material read, final acceptance. Recovery adds a fresh challenge/proof. Bounded cache/windows avoid permanent pulse rows. Smallest extension of existing client; explicitly sized below. **Selected by Craig.** |
 | B — Session-bound next-nonce chain | Server issues the next random nonce with each accepted pulse/initial Session extension; sign it with the same Runtime key, execution secret and sequence/fence. Atomic consume/rotate, final expiry and revocation can preserve meaningful replay resistance. Counter alone is insufficient. | One HTTP request, normally two SQL scopes including public-material read, per pulse; lost next-nonce responses need fresh signed recovery/inspection, careful nonce journaling and concurrent recovery/renewal rules. Changes mandatory fresh-challenge profile and original response extension. Reasonable future optimization, greater new protocol surface now. |
 | C — finite batch of independent server challenges | Exact per-nonce binding/expiry and one-use consumption still required; no advance authority beyond current lease. | Reduces round trips but not proof writes; a useful batch is bounded by the 60-second live lease, increases occupied slots and complicates lost-batch recovery. Little gain at 15-second pulses. |
 | Counter/timestamp without a server nonce | A valid signature plus secret can authenticate a request, but sequence does not itself prove freshness; unused presigned requests and time synchronization need a different explicitly reviewed policy. | Violates the current nonce/timing client profile. No need to introduce that protocol revision for this capacity problem. Not selected. |
 
-**Recommendation and sizing decision.** Introduce a dedicated `presence` traffic
+**Approved selection: Option A.** Introduce a dedicated `presence` traffic
 class for **heartbeat issuance, heartbeat recovery issuance and their signed
 submissions only**. Legacy Session inspection, creation/replacement, enrollment,
 operation recovery and certificate probes stay in their Pass 3 classes at unchanged
@@ -506,16 +538,15 @@ cannot move an old operation into the larger budget. Shared listener/body/timeou
 current authority and bounded audit controls still apply. Reserve the legacy
 allowance rather than raising its limits or charging heartbeats to it.
 
-No required installation size was supplied. Propose **100 concurrently connected
-Runtimes**, including **100 on one Machine certificate**, because it covers every
-representative deployment requested and tests a meaningful shared-Machine case.
-This is an acceptance/sizing target for Craig to approve, **not** an arbitrary
+Craig approved **100 concurrently connected Runtimes**, including **100 on one
+Machine certificate**, covering the representative matrix and shared-Machine case.
+This is an acceptance/sizing target, **not** an arbitrary
 registration maximum, measured performance, or a universal product limit.
 
-| Dedicated presence control | Proposed initial limit | Basis/consequence |
+| Dedicated presence control | Approved initial limit | Basis/consequence |
 | --- | ---: | --- |
 | Issuance/minute, installation and per certificate | 600 each | `4 * 100 * 1.5`: normal 400 plus 200 fresh recovery/additional issue calls. All-one-cert case has equal capacity. |
-| Pre-crypto signed attempts/minute, installation and per certificate | 1,200 each | At most two attempts per allowed issuance on average; rejects/replays count, never renew. Legacy 60/240 untouched. Increased crypto allowance is a proposed policy requiring approval/load evidence. |
+| Pre-crypto signed attempts/minute, installation and per certificate | 1,200 each | At most two attempts per allowed issuance on average; rejects/replays count, never renew. Legacy 60/240 untouched. Increased presence-only allowance is approved; load evidence remains required. |
 | Outstanding presence proofs, installation | 400 | Four per 100-Runtime target. Legacy retains its own reserved 256 slots; total possible open proofs is 656. No cross-class global starvation. |
 | Outstanding proofs per Runtime/certificate | Four **combined across classes** | Preserve exact Pass 3 pair bound; normal client needs one mutation proof and possibly one recovery proof. Other proofs may temporarily contend on that same pair. |
 | Proof lifetime | At most 60 seconds, shortened by current lease/certificate | No batch or admission budget extends authority. |
@@ -527,7 +558,7 @@ One extra recovery per Runtime/minute uses 500 issuance and 500 valid attempts.
 Recovering **every** pulse would need 800 issuance and is outside this proposal;
 rate limiting may cause legitimate lease expiry and must never extend grace.
 With no extra traffic, theoretical issuance capacity becomes 150 Runtimes, but
-the proposed acceptance target remains 100 with headroom. Hundreds beyond that
+the approved acceptance target remains 100 with headroom. Hundreds beyond that
 need a reviewed larger bounded profile **and real measurements**, or alternative B.
 For example, 200 needs at least 800 normal / 1,200 headroom issuance per minute;
 an all-shared certificate must support that same rate. Do not promise this by
@@ -583,10 +614,11 @@ legacy control operations, p99 issue-to-commit under five seconds and no uninten
 expiry during a 15-minute healthy steady run at the approved 100-Runtime target;
 smaller matrix cells use bounded smoke/boundary runs, not a new soak-test framework.
 Time-skew/overload controls must deny safely. A 15-second phase offset/jitter avoids synchronized steady pulses without
-changing interval/lease. These are **proposed acceptance targets**, not measured
-results. Failure returns for sizing/serialization review; no second store, Redis,
-worker expansion or security fallback. **Craig decision:** approve A, the dedicated
-limits and 100/shared-certificate target, or specify another required capacity.
+changing interval/lease. These are required capacity checks and proposed latency targets, **not measured
+results**. Failure returns for sizing/serialization review; no second store, Redis,
+worker expansion or security fallback. Option A, its budgets and target are approved. Do not substitute a historical
+alternative or change limits without Craig. Clarifications A and C below address
+issuance uncertainty and shared-certificate fairness separately.
 
 ### 6.3 Final transaction
 
@@ -636,6 +668,152 @@ failure. Exact semantics/sample identity must match on recovery. Expired/invalid
 Sessions cannot renew or regain authority through recovery. Explicit creation or
 Owner-approved replacement still uses Pass 3 rules; there is no automatic takeover.
 
+### 6.5 Clarification A — idempotent presence challenge issuance (recommendation)
+
+**Evidence/problem.** Pass 3 stores only a nonce verifier, creates a new challenge
+UUID/nonce on each admitted issuance and charges each insertion. Its retained
+operation UID preserves the Session proposal, not an original nonce descriptor.
+Blindly applying that code to a lost presence-issuance response would consume
+another issue slot and create competing challenges. A hash cannot reconstruct the
+original nonce. This section extends **presence only**; existing Pass 3 issuance,
+immutable receipts and signature/key/secret rules are not changed.
+
+**Recommended A1 contract — pending Craig review.** Journal the stable mutation
+intent and exact issuance input before the first request. Under existing installation/
+Registry/current-Session locks, validate current authority and fresh time, then
+resolve exact identity/fingerprint **before testing new-issuance capacity**:
+
+| Existing issuance state | Exact retry result | New nonce / issue charge / open-slot charge |
+| --- | --- | --- |
+| Never committed; next allowed intent | Atomically create/cache one descriptor, nonce and accounting update | One / one / one, only on successful transaction |
+| Valid unconsumed descriptor, exact fingerprint | Return original challenge UID, nonce, times and proposal; do not refresh any deadline | None / none / none |
+| Same retained identity, conflicting strict input | Sanitized conflict; do not replace the cache entry | None / none / none |
+| Consumed | Original challenge identity/status `consumed`; no nonce or heartbeat result disclosure | None / none / none; use signed result recovery |
+| Expired or explicitly closed | Original identity/status `expired` or `closed`, original deadline; never a replacement challenge | None / none / none |
+| Older than bounded retained detail | `410 retired_intent_details_unavailable`, never a new challenge or fabricated success | None / none / none |
+| Invalid current Session/key/cert/fence/epoch | Deny under existing authority policy, regardless of cached descriptor | None / none / none |
+
+The fingerprint is SHA-256 of deterministic serialization of the **validated typed
+issuance fields**: finite purpose, complete installation/authority/Session/binding,
+parent/recovery identity and counters, expected/proposed heartbeat sequence, sample
+UID and execution verifier. Canonical UUID/integer/null representations and fixed
+field order exclude equivalent whitespace/member-order differences; unknown or
+duplicate members are rejected first. This is deduplication, not a new signing or
+canonical-JSON crypto protocol. RFC signatures still cover the exact transmitted
+raw mutation/recovery bytes. Reusing an identity with different input rejects.
+
+Returning the original descriptor requires a **bounded cache of the public random
+challenge nonce** alongside its verifier until consumption/expiry, never a private
+key or execution secret. Nonce possession alone grants no authority; current
+Machine TLS, exact Runtime signature/secret, fence and final one-use checks remain.
+Return it only on the same eligible TLS/Session/execution-verifier binding; no
+logs, ordinary GET, Owner result UI or backup export. Redact raw nonce on consume,
+expiry or lifecycle/recovery invalidation; retain only bounded public descriptor/
+status metadata. No Bao key, deterministic nonce derivation or server secret escrow.
+All actual proof records keep independent application UUIDv4 primary keys.
+
+**Bounded identity retention needs an explicit format choice.** Arbitrary UUIDv4
+intent IDs plus exact forever conflict/status lookup require an ever-growing
+idempotency set. Recommend a presence-only transient identity bound to a monotonic
+Session-local `intent_number` (1..2^63-1):
+
+`intent_uid = UUIDv5(session_uid, "lighthouse-presence-intent-v1:" + decimal(intent_number))`.
+
+This uses standard UUIDv5 only for a **public transient correlation value**, not
+an authentication token, nonce, persistent entity primary key or replacement for
+Pass 3 UUIDv4 operations. The body is signed as usual. Validate the derivation and
+number together, so an old UID cannot be moved to a different counter. Initial
+closed watermark is zero. At most the next number may be pending; only a committed
+signed heartbeat or signed serialized `not_accepted` closes it/advances the
+watermark. Unsigned issuance cannot close another intent, advance heartbeat
+sequence/fence/lease or authorize takeover. After closure, old numbers are rejected
+even when their detailed descriptor has been pruned. Exhaustion holds; no wrap.
+
+Keep a fixed pending mutation issuance and latest closed issuance descriptor in
+Session-owned presence state, alongside the already separate latest accepted
+heartbeat receipt. A closed watermark rejects older identities without permanent
+per-pulse rows. Exact original terminal detail is available while retained; older
+ones explicitly return retired/detail-unavailable. This bounded-history exception
+to forever exact-status lookup is part of A1, not hidden retention behavior.
+
+Recovery issuance uses the same principle: stable parent identity plus a journaled
+`recovery_number` and
+`recovery_uid = UUIDv5(intent_uid, "lighthouse-presence-recovery-v1:" + decimal(recovery_number))`.
+Exact retry returns that same descriptor; a new recovery number/nonce charges one
+issuance and is allowed only after the preceding recovery proof is terminal/expired.
+It never invalidates a still-live recovery proof. Retain current recovery descriptor
+and its high-water number, not all child attempts. The combined four-open pair
+bound and 400 global presence bound still apply; every genuinely new proof consumes
+one slot, exact retries consume zero. A pruned proof never becomes valid again.
+
+If no parent issuance ever committed, a recovery issuance may record the exact
+unproven parent identity/fingerprint for correlation. Only the **signed final
+recovery**, serialized against any delayed original request, can establish durable
+nonacceptance and close that parent. If mutation wins, return its original receipt;
+if recovery closes first, delayed issuance/submission rejects. No unsigned absence
+read establishes that the mutation cannot still commit. If authority/lease expires
+before reconciliation, hold/expire; never issue a new mutation intent in that Session
+to bypass uncertainty. New execution still follows explicit Pass 3 rules.
+
+**Concurrency, restart and journal.** Proof insert, descriptor, number state and
+rolling issuance windows commit together. Duplicate concurrent requests serialize
+to one descriptor and one charge; rollback before commit leaves no descriptor or
+charge. Lost commit acknowledgement repeats the exact journaled issuance input,
+including after backend/Connector restart. It never uses a different nonce request
+under the same identity. Persist the received descriptor before signing/submitting.
+On a lost signed-submission response, use fresh signed recovery; never replay that
+mutation. Challenge expiry/status alone does not authorize another mutation intent:
+signed closure or definitive Session expiry must resolve the old one first.
+
+Exact retries are not 600-budget issuance events, but still cost HTTP/DB work.
+Use bounded client retry/backoff within the original deadline and the designed
+finite presence ingress concurrency/queue and request timeouts; reject overflow,
+do not accumulate waiter state. The current listener readiness gate is **not** a
+per-Runtime fairness or rate guarantee. No new rate/quota is silently charged to
+the approved signed-attempt budget. Saturated exact-retry traffic remains a shared
+certificate/host availability risk evaluated with clarification C.
+
+**Alternatives/tradeoffs and decision.** Fresh-challenge retry is simple but wastes
+budget and fails requested idempotency. Permanent UUIDv4 tombstones preserve every
+status but defeat bounded pulse retention. Secret-derived nonce reproduction adds
+a server secret/custody dependency. Recommend A1's short public-nonce cache plus
+standard transient UUIDv5/counters and explicit bounded terminal-detail semantics.
+**Craig approval required for A1** before release: this presence-only identity/cache
+contract and its older-detail 410 behavior. It changes no approved D2 budget or
+cryptographic authentication; do not weaken the old UUIDv4 validators globally.
+
+### 6.6 Clarification C — shared-certificate fairness (recommendation)
+
+**Risk/evidence.** A current Machine certificate identifies a Machine admission
+domain, not a separate fair channel for each Runtime. One valid Runtime can request
+and submit fast enough to consume all 600 issue slots or 1,200 attempts/minute.
+Its four-open pair cap bounds concurrency, not rolling rate: consumed proofs free
+slots immediately. Siblings sharing that certificate can then miss renewals and
+expire. A Machine-level caller can also flood invalid/duplicate requests. Replay,
+key/secret/fence/revocation checks still protect integrity; they do not guarantee
+availability. The global budget also remains a shared installation failure domain.
+
+| Option | Safe identity point and benefit | Cost/limit |
+| --- | --- | --- |
+| Accept shared Machine-certificate failure domain | Known TLS leaf permits the approved certificate/global bounds; no new Runtime quota | A noisy sibling can starve others; no availability isolation claim. |
+| Pre-crypto per-Runtime quota by claimed UID | **Not trustworthy**; caller can name a sibling before proof | Victim-targeted quota exhaustion, or fake-ID storage. Do not implement. |
+| Hybrid authenticated fair share | Only after verifying exact Runtime key + execution secret/current Session can attribution be trusted | Post-signature limits cannot reclaim already-spent issuance/pre-crypto capacity. End-to-end fairness needs separately authenticated issuance/reservations or a scheduler and an approved allocation policy; more crypto/protocol/state. |
+
+Recommend **C1 for Lighthouse 1.0: explicitly accept the Machine certificate as a
+shared admission/failure domain**, with no new per-Runtime quota or fair scheduler.
+Keep every approved limit, bounded cache/queues, independent client loops, one
+mutation intent, idempotent issuance, phase spreading and bounded backoff. Show
+rate-limit/health diagnostics honestly. Tests demonstrate healthy 100-Runtime
+coexistence and safe saturation/possible expiry; they do not promise sibling
+renewal under malicious same-certificate traffic. Reserved legacy budgets do not
+isolate CPU/Registry-lock resources, so test their progress as already required.
+
+If stronger isolation is later required, Craig must approve an exact Runtime
+allocation and authenticated-issuance design, or a separately reviewed certificate/
+Machine partitioning policy. Do not provision extra leaves, add claimed-UID quotas,
+increase budgets or invent fair scheduling in this pass. **C1 remains a required
+Owner risk-acceptance decision**, independent of approved D2's capacity target.
+
 ## 7. Protected journal and restart
 
 One private directory per Runtime/Machine binding, exclusive non-shareable writer
@@ -669,7 +847,7 @@ The heartbeat loop is independent of Busy duration. OS sleep or a restart longer
 than the lease expires the Session; returning from sleep does not revive it.
 
 The journal contract remains platform-neutral; Windows DPAPI is its first concrete
-protector. Linux candidates, prerequisites and assurance limits are in §2.1. The
+protector. Linux deferral and assurance limits are in §2.1. The
 atomic expected-version/ownership/uncertainty rules apply to every platform; an OS
 credential store cannot replace them. No Linux/macOS production custody is claimed.
 
@@ -695,15 +873,15 @@ a declaration is removed. Agent-level evidence never implies every Runtime has
 that capability. A heartbeat reports an adopted revision/digest; mismatch is shown
 as a mismatch and cannot change the Owner-published head or renew verification.
 
-Proposed persistence:
+Planned persistence (A1 issuance metadata remains pending final review):
 
 | Record | Meaning and constraints |
 | --- | --- |
 | `runtime_integrations` | Immutable public binding revisions, Owner operation UID, closure; unique open binding per Runtime and per adapter/environment/context. |
 | `runtime_session_presence` | One exact current-lease owner per Session; monotonic sequence, original execution hash and bounded current receipt/sample. |
-| `runtime_presence_challenges` | Bounded replaceable one-use proof cache; exact tuple/purpose/intent; no permanent heartbeat log. |
+| `runtime_presence_challenges` | Bounded one-use proof cache, exact tuple/purpose/intent; A1 short-lived public nonce/descriptor replay plus hash, redacted at terminal state. No permanent pulse log. |
 | `runtime_presence_admission` | Dedicated bounded rolling issuance windows for global and registered certificate scopes; legacy limits remain separate. |
-| `runtime_observations` | Bounded meaningful state changes, server/sample times, exact binding/source and sanitized reason; proposed 256/Runtime and seven-day ceiling. |
+| `runtime_observations` | Bounded meaningful state changes, server/sample times, exact binding/source and sanitized reason; approved 256/Runtime and seven-day ceiling. |
 | `capability_manifests` | One aggregate per Agent or Runtime, current revision pointer/high-water/confirmed epoch. Explicit Agent FK and optional Runtime FK with exact parent constraint. |
 | `capability_manifest_revisions` | Immutable content/provenance; FK to aggregate; unique aggregate/revision number and Owner operation UID; current pointer must name that aggregate's revision. |
 | `capability_verifications` | Immutable method/criterion/result/evidence plus separately attributed producer, verifier and Owner acceptance for an exact declaration/revision/scope. One atomic result/attestation record, not a generic evidence graph. |
@@ -718,7 +896,7 @@ Only operational cache/history tables receive narrowly bounded pruning privilege
 application audit, manifest/evidence and authority history cannot be deleted by
 the runtime role. New repositories share the existing injected SQLAlchemy Session.
 
-### 8.1 D4 — terminology, authority and minimal records (proposed)
+### 8.1 D4 — approved terminology, authority and minimal records
 
 **Concern/evidence.** v2.3 §9 distinguishes declarations, verification and source;
 it does not make an Owner attestation proof of Agent performance. Pass 3 has no
@@ -743,7 +921,7 @@ research and technical review. They are different names/criteria: verifying the
 first group never certifies the second. A Runtime Agent-capability result identifies
 its parent Agent and exact Runtime/context, never all sibling Runtimes.
 
-Recommend Owner publication initially. An adapter **may report a proposed technical
+Owner publication is approved for this increment. An adapter **may report a proposed technical
 declaration** as bounded observation data, at most eight entries within the existing
 4 KiB observation limit, deduplicated in current state. It may report adopted
 revision/digest and current observed support/unsupported/failure. This is not a
@@ -796,11 +974,10 @@ context-observation evidence, **not** software-engineering competence. A separat
 approved actual review with a retained public result and defined review criterion
 can be recorded as an **Agent demonstration**, limited to that tested context and
 operation. It never authorizes future project access or proves universal competence.
-**Craig decision:** approve this publication/attestation model, explicit claim kinds
-and bounded proposal/report handling; do not delegate a self-certification policy
-to Dot.
+D4 approves this publication/attestation model and bounded claim/report handling.
+Dot must not substitute self-publication or self-acceptance.
 
-### 8.2 D5 — verification taxonomy and applicability (proposed)
+### 8.2 D5 — approved verification taxonomy and applicability
 
 **Concern/evidence.** v2.3 §9.6 requires scope-aware current applicability and
 retained history; it does not require a universal 24-hour expiry. The prior ceiling
@@ -880,10 +1057,10 @@ verification after that failure with explicit provenance/Owner acceptance. A res
 from another category or environment cannot cancel a failure of a required current
 criterion. Do not compute a single green capability from whichever pass exists.
 
-**Time alternatives.** A universal age is simple but arbitrarily discards stable
+**Approved time policy and rationale.** A universal age is simple but arbitrarily discards stable
 structural facts and encourages ceremonial re-attestation. Per-method maximum age
 is appropriate only for a stated time-sensitive criterion; Owner reconfirmation
-alone does not rerun it. Recommend **no universal timed expiry** and no timed
+alone does not rerun it. Craig approved **no universal timed expiry** and no timed
 verification profiles in the initial bounded set. Future profiles may specify a
 reviewed maximum age selected by Craig (not the reporting Runtime) with a failure
 model and actual revalidation method. Changing a profile creates a new version;
@@ -898,9 +1075,11 @@ be independently attested by Lighthouse.
 60-second lease. Connector-health, context-availability and execution observations
 each have their own sample identity/time/source and freshness result; they may
 share an envelope but must not refresh each other. A newly measured healthy
-Connector sample can coexist with stale context/execution samples. The proposed
-30-second formula in §4 applies per dimension; cached facts retain their original
-sample age. Keep proposed change history at 256 per Runtime and at most seven days;
+Connector sample can coexist with stale context/execution samples. The
+30-second observation formula in §4 applies per dimension; cached facts retain their original
+sample age. This age rule covers the three reported observation dimensions, not
+authoritative Connection State or persistent ParticipationMode. Keep approved
+change history at 256 per Runtime and at most seven days;
 this retention does not delete audit/verification history or create a Busy timeout.
 
 UI presents orthogonal labels: **Declared** (claim), **Observed** (fact and source),
@@ -915,9 +1094,9 @@ as that limited fact. A proposal, heartbeat or Owner acknowledgement does not tu
 into Agent-demonstrated behavior. Verification is independent of authentication,
 RoleAssignment, authorization and external provider permissions.
 
-**Craig decision:** approve these categories/change-driven rules, 30-second
-per-dimension observations and 256/seven-day change retention; identify any actual
-time-sensitive verification criterion needing a different method-specific ceiling.
+D5 approves these four profiles, change-driven rules and separate observation/
+retention bounds. A future timed criterion still needs Craig approval, a documented
+failure model and real revalidation; the reporting Runtime cannot select a TTL.
 
 ## 9. Owner API, UI and audit
 
@@ -1021,18 +1200,19 @@ first-request/restart behavior while capture/reconciliation is incomplete.
 | Provider upgrade/schema drift or swapped context | Version/hash/context binding hold; explicit Owner rebind and fresh evidence. |
 | Forged self-reported capabilities | Typed source-labelled proposals/observations only; Owner acceptance is attributable but does not manufacture evidence or Agent behavior. Never permissions. |
 | Old restored presence or green evidence | First-request recovery gate, epoch retirement, stale applicability/reconfirmation and high-water gaps. |
-| Traffic/storage growth | Proposed separate finite presence budgets/cache and unchanged reserved legacy admission; bounded history, measured capacity before acceptance, no pulse audit or extra service. |
+| Traffic/storage growth | Approved separate finite presence budgets/cache and unchanged reserved legacy admission; bounded A1 descriptor/watermark proposal, measured capacity before acceptance, no pulse audit or extra service. |
 
 ### 11.1 Cross-cutting dependencies and remaining risks
 
 | Dependency/question | Resolution or explicit remaining decision |
 | --- | --- |
-| D2 vs Pass 3 compatibility | Fresh RFC proof, key/secret/Session/fence, 24-hour original recovery and final serialization remain. Only new purposes use dedicated admission; approve limits and test both classes together. Current inspection still uses legacy admission. |
-| D3 vs v2.3/future Pass 5 | Approve the explicit specification amendment before implementation. Role occupancy is never a mode or observation side effect. Future new-work checks remain Communication Core, not Pass 4 code. |
-| D4/D5 | D4 supplies claim kind, method, producer/verifier/Owner and exact scope; D5 consumes those facts. Neither an attestation nor manifest adoption grants authorization or a self-reported green result. Approve them together. |
+| D2 vs Pass 3 compatibility | Approved limits apply only to new presence purposes. Fresh RFC proof, key/secret/Session/fence, 24-hour original recovery and final serialization remain. Current inspection stays legacy. A1's transient intent ID is a narrow pending presence-only exception; all entity/old operation UUIDv4 rules stay. |
+| D3 vs v2.4/future Pass 5 | Approved amendment is versioned in the specification. Role occupancy never changes with mode or observation. New-work enforcement is future Communication Core, not Pass 4 code. |
+| D4/D5 vs B1 | Approved profile factors and separate producer/verifier/Owner remain. Unknown actual context generation must be Inconclusive for dependent profiles; B1 asks Craig to accept that honest initial Codex limit. No implicit D5 waiver. |
 | D1 vs D2/D5 | Platform adapters must preserve wire bytes/secret custody/deadline uncertainty and supply version/environment provenance. Windows packaging and 100-Runtime load are unmeasured assembled requirements; the earlier probes do not discharge them. |
 | Restoration | One protected epoch/control, v2 public capture including mode/capability summaries, stale observations and accepted results; no restored positive status or implicit mode clearance. PG remains sole server store. |
-| Additional infrastructure/abstractions | No Redis, service bus, verification worker/engine, universal capability base, Party/History/Activity system, new package manager or extra backend worker. Proposed rows have concrete owners. |
+| Autonomous Connector | UI-independent Machine-local background service; its internal heartbeat/observer loops own no Agent execution or backend microservice. No live/autostart installation authorized. |
+| Additional infrastructure/abstractions | No Redis, service bus, verification worker/engine, universal capability base, Party/History/Activity system, new package manager or extra backend worker. Planned rows have concrete owners. |
 
 Principal residual risks: raised **presence-only** crypto/SQL load still shares
 one backend and the Registry lock with legacy traffic; a large rolling-window row
@@ -1043,15 +1223,18 @@ must remain honest. More dimensions can confuse the UI unless source and intent
 are shown independently. These are acceptance/design tradeoffs for Craig, not
 permission for fallback implementation or another infrastructure initiative.
 
-**Decision packet:** D1 Windows-first neutral contracts/helper profile; D2 dedicated
-admission and 100-concurrent/shared-certificate target; D3 formal mode/Busy amendment;
-D4 publication/evidence/attestation authority; D5 method-specific invalidation and
-separate observation/retention rules. All remain **proposed**. If Craig selects a
-different capacity or time-sensitive criterion, revise the bounded numbers/profile
-and corresponding handoff before release. G1, G2 and G3 are all closed.
+**Approved:** D1–D5 and autonomous Connector, as recorded in §1 and v2.4. Do not
+reopen them. **Remaining Owner decisions:** A1 presence-only stable transient
+UUIDv5/counter identity, public-nonce replay cache and bounded older-detail 410;
+B1 accept initial Codex's unknown actual context generation and Inconclusive
+dependent applicability, or require a separate reliable witness; C1 accept shared
+certificate/installation admission as a Lighthouse 1.0 availability failure domain
+without new per-Runtime quotas. These are recommendations, not approved policy.
+Resolve them explicitly in the final handoff before implementation release.
 
-Implementation may begin only after D1–D5 are approved/resolved and Craig releases
-the Issue. Prefer one coherent implementation PR with five internal slices named
+Implementation may begin only after those blockers are resolved and Craig explicitly
+releases Issue #75 against the approved final documentation SHA. G1/G2/G3 remain
+closed. Prefer one coherent implementation PR with five internal slices named
 in the [handoff](agent-registry-pass4-handoff.md#3-dependency-ordered-implementation).
 Stop at a material protocol/platform failure rather than adding a TCP fallback,
 new account, alternative custody store or Agent execution feature.
@@ -1066,4 +1249,5 @@ acceptance limitations remain; this is a design, not an implementation result.
 The assignment's questions 1–6 are answered by sections 2–3; 7–11 by section 3;
 12–17 by sections 5–6; 18 by section 7; 19–23 by section 4; 24–31 by section 8;
 32–34 by sections 6/8; 35–37 by section 10; 38–40 by section 9. Material policy
-choices are explicitly isolated in D1–D5 rather than delegated implicitly to Dot.
+choices D1–D5 are approved. Follow-up A–C are in §§6.5, 3.1 and 6.6 respectively;
+their remaining Owner choices are listed above rather than delegated to Dot.

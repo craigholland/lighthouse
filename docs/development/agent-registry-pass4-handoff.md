@@ -5,17 +5,18 @@ Future Implementation Engineer: **Dot**. Lead/independent implementation reviewe
 **Craig**. Target branch: `development`.
 
 **Do not start implementation from this document or the existence of its Issue.**
-This is the prepared assignment for the Owner's design review. Craig must approve
-or explicitly resolve [D1–D5](agent-registry-pass4-design.md#1-decisions-for-craig)
-and release the Issue against the exact documentation commit. No live permission is
-implied by a design merge or an implementation release.
+Craig has approved [D1–D5 and the autonomous Connector](agent-registry-pass4-design.md#1-decisions-for-craig),
+recorded in specification v2.4. **Implementation, G1, G2 and G3 remain CLOSED.**
+The final handoff needs explicit resolution of A1/B1/C1 below and Craig's release
+of Issue #75 at the final documentation SHA. Design approval, document publication
+or PR merge is not that release. Do not reopen the approved D decisions or let Dot
+invent a fallback for pending A–C choices.
 
-The follow-up design review leaves **all D1–D5 proposed and G1/G2/G3 closed**.
-In particular, the 100-Runtime sizing profile, separate budgets, Busy/mode
-specification amendment, capability/report authority and method-specific validity
-are not instructions to choose policy independently. Craig's release must identify
-the selected values and approved specification clarification; otherwise stop at
-that decision rather than infer consent from this prepared handoff.
+| Pending blocker | Recommended resolution for Craig | If not accepted |
+| --- | --- | --- |
+| A1 — issuance replay | Presence-only stable transient UUIDv5/counter identity, canonical typed fingerprint, short-lived public-nonce replay cache and bounded terminal detail/older 410; no extra issue credit/slot for exact retry | Revisit identity/retention explicitly; no fresh-nonce retry, permanent pulse log or global weakening of UUIDv4 operation IDs. |
+| B1 — Codex context generation | Report unknown actual incarnation when the public interface cannot prove it; distinct observer ID, useful current state, Inconclusive context-dependent verification | Positive incarnation requires separately approved reliable witness/interface, not fabricated UUIDs or a D5 waiver. |
+| C1 — fairness | Accept certificate/installation shared admission failure domain for 1.0; no new Runtime quota/scheduler | Return for approved authenticated-issuance/allocation/isolation design; no claimed-UID quota or budget increase. |
 
 ## 1. Objective, references and verified starting point
 
@@ -26,7 +27,7 @@ verification evidence, and native Owner status/management.
 
 Read the [investigation](agent-registry-pass4-investigation.md),
 [technical design](agent-registry-pass4-design.md),
-[Specification v2.3](../architecture/agent-registry-identity.md),
+[Specification v2.4](../architecture/agent-registry-identity.md),
 [roadmap](agent-registry-roadmap.md),
 [Runtime client contract](agent-registry-runtime-client-contract.md),
 [Pass 3 evidence](agent-registry-pass3-verification.md), AGENTS and applicable
@@ -46,7 +47,7 @@ overwrite or silently rebase another engineer's work.
 | Gate | What it permits | Required release |
 | --- | --- | --- |
 | G0 — design | Source/docs/help/schema investigation; isolated no-Agent transport/custody probes; design commits/Issue/PR only. | This Owner assignment. Current state. |
-| G1 — implementation | After release: bounded source/migrations/tests/UI, fake provider observations, disposable PG/PKI/Caddy/Windows helper tests; no real Agent context/turn or production enrollment. | Craig approves D1–D5 and explicitly releases the Issue at the documentation SHA. |
+| G1 — implementation | After release: bounded source/migrations/tests/UI, fake provider observations, disposable PG/PKI/Caddy/Windows helper tests; no real Agent context/turn or production enrollment. | D1–D5 approved; A1/B1/C1 resolved and Craig explicitly releases the Issue at final documentation SHA. Not yet released. |
 | G2 — actual Codex integration acceptance | Exact separately selected Runtime/Machine/certificate/key, App Server context, temporary scope and bounded Owner-operated Agent activity. | A concrete packet with versions/IDs, sandbox/repository, requested activity, limits, cleanup and residual state, separately approved by Craig. No inherited permission to log in or invoke a model. |
 | G3 — production activation | Production identities/keys/certificates, Connector run, ingress cutover and migrations. | Separate reviewed operational proposal and explicit Craig authorization. |
 
@@ -57,6 +58,12 @@ No Dot/Claude adapter, messages/acknowledgements, WorkAssignment, RoleAssignment
 ProjectRole persistence, routing, automatic selection/handoff, model invocation,
 provider login, firewall change, live vault/PKI/data change, autostart or deployment.
 Keep Craig's current Windows account/session and separate agent App identities.
+The Connector is an autonomous Machine-local background service with its internal
+Session manager/heartbeat/observer/journal/diagnostics. It must operate with the
+Lighthouse UI closed; its native helper is not another heartbeat service. No Agent
+host control. Architecture does not authorize autostart/service installation.
+Linux production Connector is deferred beyond Pass 4 and Lighthouse 1.0; preserve
+existing Linux backend/wire tests without implementing Linux custody.
 
 ## 3. Dependency-ordered implementation
 
@@ -85,8 +92,8 @@ backlog of independent workers. Dot owns integration, not merely individual test
   an old Session to a new integration. Integration rebind invalidates prior authority.
 - Heartbeat stays 15 seconds, lease 60, four misses diagnostic, no Busy ceiling.
   Use the exact request/challenge/receipt tuples and final lock/time sequence in
-  design §6. **Subject to D2 approval**, separate presence issuance/recovery and
-  signed attempts from legacy admission. Proposed 600 issue/1,200 attempts per
+  design §6. D2 approves separate presence issuance/recovery and
+  signed attempts from legacy admission: 600 issue/1,200 attempts per
   certificate and global per rolling minute, 400 presence slots plus reserved 256
   legacy, and four outstanding per Runtime/certificate combined. Preserve legacy
   30/120 issuance and 60/240 attempts, exact route/purpose classification and
@@ -104,18 +111,18 @@ backlog of independent workers. Dot owns integration, not merely individual test
 - Use Owner grants/audit for binding, manifest, evidence and draining changes.
   Reconcile uncertain writes by public operation identity. Put new Protocols in
   contracts, validated inputs in models and native reusable values/errors in domain.
-- After the **approved D3 specification amendment**, use OperationalState
+- Follow the **approved D3 amendment in specification v2.4**: use OperationalState
   Idle/Busy/Awaiting input/Paused/Unknown and independent Owner-only ParticipationMode
   Normal/Draining. Busy is observed execution, not a persisted WorkAssignment.
   Mode survives Idle, restart, Session replacement, rebind and lifecycle transitions;
   no external Agent control or role-occupancy change. No heartbeat can set/clear it.
-- Capability publication and verification follow D4/D5 **once Craig approves them**.
+- Capability publication and verification follow **approved D4/D5**.
   Explicit integration/Agent kind; producer, verifier and attesting Owner remain
   different facts. At most eight proposed claims/technical reports per observation,
   within 4 KiB, are unpublished bounded data, not an upload queue. Owner publication
   and typed report acceptance use fresh grants; no Agent/adapter self-publication
   or self-attestation. Adopted revision is not verification or permission.
-- Once D5 is approved, replace universal 24-hour **verification** expiry with its named
+- D5 replaces universal 24-hour **verification** expiry with its named
   structural/conformance/environment/demonstration profile rules; keep the Pass 3
   24-hour operation-result cutoff. Current applicability checks exact relevant
   factors/latest criterion result, not a convenient old pass. Per-dimension 30-second
@@ -123,8 +130,25 @@ backlog of independent workers. Dot owns integration, not merely individual test
   context/execution. No timed verification policy or Runtime-selected TTL by inference.
 - The Windows native helper is an outer profile; pin source/runtime/IPC and verify
   packaging without an SDK requirement. No .NET, CNG, DPAPI, D-Bus or OS-specific
-  reference in the consuming contracts. Linux future custody needs its own real
-  protected-storage/TLS tests; a plaintext 0600 file is not equivalent custody.
+  reference in the consuming contracts. Do not implement Linux production custody
+  in Pass 4 or make it a 1.0 requirement; plaintext 0600 is not equivalent custody.
+- After A1 approval, journal intent/issuance fingerprint before the challenge POST;
+  exact duplicate issuance replays the original descriptor/status without new
+  budget/nonce/slots, including concurrency/restart. Terminal detail ages out only
+  to explicit older 410 under closed-number watermark. Keep a bounded public-nonce
+  cache (not a secret store); redact terminal nonce. Presence-only transient UUIDv5
+  correlation does not change entity/Pass 3 operation UUIDv4 rules. New recovery
+  proof identity cannot replace a live proof, close a parent unsigned or renew.
+- After B1 approval, availability is only Available/Unavailable/Unknown; accessible
+  approval wait is Available + Awaiting input. Distinguish observer-generation UUID
+  from actual context-generation evidence; initial Codex uses null/unknown for the
+  latter, not thread/tree IDs or reconnect aliases. Discard old observer queues and
+  take a fresh snapshot; no implication of context replacement. D5 required unknown
+  factors remain Inconclusive, without hiding fresh Busy/Idle observations.
+- After C1 approval, no per-Runtime fair-share quota/scheduler. Demonstrate safe
+  bounded shared-certificate saturation and honest possible sibling expiry. A
+  pre-crypto claimed Runtime UID is not trustworthy quota identity; post-signature
+  filtering alone cannot protect earlier shared issuance/crypto allowance.
 - Upgrade public recovery inventory/version handling and private operator together.
   Missing/old/incomplete capture stays closed. Preserve post-backup high-water/gaps;
   never invent lost content or silently reconfirm restored manifests/evidence.
@@ -142,9 +166,10 @@ controls so a disconnected fixture cannot masquerade as certificate/proof denial
 | --- | --- | --- | --- |
 | C01 | Exact Runtime/Agent/Machine/context binding; two Runtimes of one Agent | Different selected contexts/journals/keys; swapped, ambiguous, wrong-environment or duplicate current context binding denied; never choose first stored thread. | G1 + G2 exact real context |
 | C02 | Connector startup/shutdown/disconnection | Independent loops, bounded helper exit/IPC cleanup, journal reconciled; host remains running; no automatic mutation/host restart. | G1, repeat G2 |
+| C07 | Autonomous Connector and closed desktop | UI closure does not stop Session/heartbeat; hung observer cannot block renewal. Connector stop/failure eventually expires lease; no Agent-host stop/restart or separate heartbeat service. | G1 disposable, G2 actual bounded walkthrough |
 | C03 | Healthy Connector, available context | Actual exact loaded context is observed and provenance/freshness displayed; a stored unloaded thread is unavailable. | G2 |
 | C04 | Healthy Connector, context unavailable/stopped | Explicit Owner stop/unload of the selected test host/context; heartbeat remains accepted while context becomes unavailable/unknown. EOF is not claimed as a physical-exit witness. | G2 |
-| C05 | Waiting for human approval/input | Actual pending provider request/flags for the exact context; Awaiting input shown; Connector does not answer it. Owner host handles the request. | G2 |
+| C05 | Waiting for human approval/input | Actual exact-context pending flags: availability Available, operation Awaiting input. Connector does not answer; Owner host handles it. Unsupported goal-paused never becomes execution pause. | G2 |
 | C06 | Hung reads, unsupported version/schema, malformed payload, unrelated context | Finite timeout/Unknown; unrelated events ignored; no raw content retained; heartbeat independent; no fallback socket/host/provider. | G1; G2 controlled host loss |
 | S01 | Initial authentication and Session | Existing enrollment, exact-key/cert/fence, original receipt and one active slot; wrong tuple/secret/transport rejected. | G1 actual PG/TLS/Windows |
 | S02 | Heartbeat and renewal | Signed exact tuple/nonce/sequence; last accepted time and +60-second current lease; immutable original receipt/fence unchanged. | G1 actual PG/TLS |
@@ -158,8 +183,11 @@ controls so a disconnected fixture cannot masquerade as certificate/proof denial
 | S10 | Lost heartbeat response after commit; before commit; delayed old request | Fresh signed recovery returns original receipt without renewal, or establishes nonacceptance and invalidates old proofs; delayed mutation then fails. Superseded history is reported honestly. | G1 actual PG/wire faults |
 | S11 | Connector crash/restart and Machine sleep | Original execution/operation survives protected journal; confirmed Session uses current inspection; uncertain creation/replacement uses original recovery; no competing Session/takeover. Expired or missing material holds. | G1 native/PG; G2 controlled restart |
 | S12 | Native transport and proxy boundary | Real non-exportable CNG + Schannel Machine TLS through candidate Caddy, strict fixed origin/name/root; missing/wrong leaf, headers/framing/routes and unpinned upstream denied. Backend/DB not LAN-published. | G1 disposable Windows/Linux |
-| S13 | Approved capacity and traffic isolation | Real PG/HTTP/signing/transport at 1/5/10/25/50/100 synthetic Runtimes, separate and all-shared certificates, synchronized/phased starts, 50% extra recovery and concurrent legacy requests. Proposed p99 issue-to-commit <5s; 15-minute healthy run at 100, bounded smoke/boundary runs at smaller cells, no unintended expiry. Capture latency, lock waits, row/window/cache bounds, cleanup and legacy progress under unchanged 30/120, 60/240 controls. No actual Agent work or new soak framework. | G1, D2 target approved first |
-| S14 | Saturation, malformed purpose, attempted class escape, restart and clock regression | Presence cannot use/increase reserved legacy allowance or route a legacy request into presence budget; combined per-pair bound remains four. 656 total open bound under proposed profile, bounded attempt queues/failure audit, no nonce replay after pruning/restart. Overload causes denial/possible lease expiry, never grace. Record legacy shared-CPU limits honestly. | G1 actual PG/wire |
+| S13 | Approved capacity and traffic isolation | Real PG/HTTP/signing/transport at 1/5/10/25/50/100 synthetic Runtimes, separate and all-shared certificates, synchronized/phased starts, 50% extra recovery and concurrent legacy requests. Proposed p99 issue-to-commit <5s; 15-minute healthy run at 100, bounded smoke/boundary runs at smaller cells, no unintended expiry. Capture latency, lock waits, row/window/cache bounds, cleanup and legacy progress under unchanged 30/120, 60/240 controls. No actual Agent work or new soak framework. | G1 after final release |
+| S14 | Saturation, malformed purpose, attempted class escape, restart and clock regression | Presence cannot use/increase reserved legacy allowance or route a legacy request into presence budget; combined per-pair bound remains four. 656 total open bound under approved profile, bounded attempt queues/failure audit, no nonce replay after pruning/restart. C1 saturation can expire siblings; no fairness claim or new quota. Denial never adds grace. | G1 actual PG/wire, C1 resolved |
+| S15 | Issuance response lost before/after commit, concurrent duplicates/restart | A1 same stable identity/fingerprint returns one original valid descriptor, nonce/deadline, one issuance/slot charge. Rollback no charge; exact retries work at full budget/cache; conflicts reject without replacement. No lease/fence/heartbeat sequence change from issuance. | G1 actual PG/wire, A1 resolved |
+| S16 | Consumed/expired/closed/pruned challenge and recovery issuance uncertainty | Exact retained status, no silently new proof; old detail 410/high-water denial, stale number/UID or global UUIDv4-validator bypass denied. Recovery-child exact retries idempotent; new child cannot replace live proof. Bounded raw public-nonce/cache metadata; terminal nonce redacted. | G1 actual PG, A1 resolved |
+| S17 | Delayed original issuance/submission versus signed recovery | Original commit wins -> exact result; recovery wins -> durable nonacceptance and old-proof denial, even if original issuance never committed. No unsigned closure/new mutation while uncertain, and no renewal from issuance/recovery. Journal interruption preserves same identities. | G1 actual PG/wire, A1 resolved |
 | J01 | Journal plaintext/ACL/reparse/corruption/tampering/competing process | No secret on disk/logs/arguments; wrong scope/binding/epoch and malformed data fail closed; independent process lock and interrupted atomic replacement tested. No credential/key export. | G1 native Windows |
 | J02 | Helper stalls or transport timeout | Bounded own-process cleanup; cancellation means uncertain, not rolled back; Agent host not killed; lifecycle resume never fabricates current authority. | G1, G2 host independence |
 | P01 | Platform boundary and packaged helper | Same neutral client intent/conformance contract works with Windows profile and existing Linux disposable wire fixture; no Windows types/dependencies in backend/core. Pin helper source/IPC/PowerShell runtime and fail mismatch/missing APIs without download/SDK install/fallback. Linux production custody remains explicitly unverified. | G1 |
@@ -167,7 +195,8 @@ controls so a disconnected fixture cannot masquerade as certificate/proof denial
 | O02 | Paused | Generic authenticated contract accepts only explicitly supported evidence; Codex goal-paused/stalled status does not masquerade as execution pause. Initial real-adapter limitation displayed. | G1; honest G2 unsupported result |
 | O03 | Draining and Owner clearance | All mode/operation combinations valid; Runtime cannot set/clear mode; explicit fresh Owner CAS/audit, rollback/uncertain result handled. Idle/rebind/restart/new Session/suspension/reactivation cannot clear Draining. Underlying operation remains visible; no role mutation or external work-control claim. | G1 native/API |
 | O04 | Invalid, repeated, old, unknown and stale observations | No false freshness from cached per-dimension sample; newly healthy Connector cannot refresh stale context/execution. 30-second proposal independent of lease; connection can remain valid while samples stale. | G1 |
-| O05 | Busy/specification and UI semantics | Approved amendment identified; observation Busy never creates/updates WorkAssignment, participation, permissions or role occupancy. Two badges identify observed fact/source versus Owner request and actual enforcement limit. | G1, D3 approved first |
+| O05 | Busy/specification and UI semantics | v2.4 amendment identified; Busy never creates/updates WorkAssignment, participation, permissions or role occupancy. Five separate dimensions identify report/source versus Owner request and enforcement limits. | G1 |
+| O06 | Observer reconnect versus actual context generation | New observer UUID does not fabricate new context incarnation or stale unrelated profiles; fresh sample after loss, old notifications discarded. Known-generation fixture changes invalidate correct profiles; actual Codex unknown generation remains explicit/Inconclusive for dependent applicability, with fresh Available/Busy still shown. | G1, G2 honest public-interface limit; B1 resolved |
 | M01 | Agent and Runtime declarations, schema bounds/unknown fields/duplicates | Correct subject, explicit integration/Agent kind, actual declaration/implementation/publishing sources, bounded eight-entry unpublished proposals/technical reports within 4 KiB; no self-publication. Independent format/wire version; no messaging or privilege. | G1 |
 | M02 | Immutable revisions and competing Owner publications | UUID/ordinal/current-head CAS and exact FKs; one winner; rejected SQL history mutation; all original revisions retained. | G1 actual PG |
 | M03 | Capability/result/attestation provenance | Exact revision/kind/subject/criterion/source/binding/evidence digest; distinguish producer, verifier and accepting Owner with tested/recorded times and fresh audit. Adapter conformance pass cannot become Agent demonstration or claim Owner identity. | G1 |

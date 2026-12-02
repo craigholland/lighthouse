@@ -69,15 +69,22 @@ GitHub/account/Project workflow and PostgreSQL operator/verification steps.
   See [Pass 3 disposable verification](agent-registry-pass3-verification.md) for
   proof of the paired listener and exact Caddy path, with acceptance limits.
   Pass 4 is design preparation only: [investigation](agent-registry-pass4-investigation.md),
-  [proposed design](agent-registry-pass4-design.md) and
-  [gated handoff](agent-registry-pass4-handoff.md). Craig must approve the decisions
-  and explicitly release implementation. Actual Agent operations/activation retain
+  [consolidated design](agent-registry-pass4-design.md) and
+  [gated handoff](agent-registry-pass4-handoff.md). Craig approved D1–D5 and the
+  autonomous Machine-local background Connector, including heartbeat independent
+  of the desktop; there is no separate heartbeat service. Specification v2.4 records
+  the approved semantics and immutable v2.3 traceability. A1 issuance replay/identity/
+  bounded retention, B1 unknown context-generation acceptance and C1 shared-certificate
+  risk acceptance remain final-review blockers. Craig must resolve those and
+  explicitly release Issue #75. Actual Agent operations/activation retain
   their own approval gates; no executable behavior is supplied by these documents.
-  The follow-up revision keeps D1–D5 proposed: dedicated bounded presence budgets/
+  Approved decisions include dedicated bounded presence budgets/
   sizing, separate Owner ParticipationMode and explicit Busy/specification
   clarification, method-specific verification applicability, neutral contracts
   with Windows-first custody, and distinct declaration/evidence/Owner attestation.
-  None changes the approved specification or opens G1/G2/G3 by implication.
+  Linux production Connector support is deferred beyond Pass 4 and Lighthouse 1.0;
+  backend Linux/wire tests stay. Implementation/G1/G2/G3 remain **CLOSED**;
+  documentation does not release them by implication.
 
 ## Known Gaps / Future-State Notes
 
