@@ -341,3 +341,14 @@ Project write after Session revocation during fake provider observation. The
 observed provider call held zero database connections. Existing Repo Account
 generation and compensation regressions passed; native packaged workflows,
 interactive Hello, protected enrollment and restore acceptance remain pending.
+
+### Native transport and assertion building blocks
+
+On the isolated Windows checkout, eight focused Rust tests passed for the
+pinned numeric-loopback TLS client, response bounds, typed command inventory,
+exact decimal repository IDs and Windows platform assertion option checking.
+The pinned verifier emitted the expected assertion JSON in a disposable
+network-disabled Linux container. The Windows tests never opened an
+authenticator prompt. The TLS client and typed operations are not yet reachable
+from frontend IPC at this checkpoint. Packaged application composition, Windows
+lock/suspend handling and Owner-assisted native acceptance remain unverified.
