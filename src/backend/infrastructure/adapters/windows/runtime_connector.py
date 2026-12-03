@@ -2,6 +2,7 @@
 import asyncio
 from collections.abc import Awaitable, Callable
 from pathlib import Path
+from time import monotonic
 
 from src.backend.domain.errors.runtime_client import (
     RuntimeJournalHeldError, RuntimePresenceRateLimitedError, RuntimeTransportUnconfirmedError,
@@ -56,7 +57,8 @@ class WindowsBoundPulse:
         return state.heartbeat_sequence+1
 
     async def send(self, envelope: PresenceObservation, *, deadline: float) -> None:
-        """Drive either one pending reconciliation or the explicitly next normal step."""
+        """Drive one step, accounting for setup time after receiving the envelope."""
+        received_at = monotonic()
         state = await self._journal.load(self._scope, deadline=deadline)
         if state is None or state.phase is not RuntimeAttemptPhase.SESSION_CONFIRMED:
             raise RuntimeJournalHeldError("Explicit confirmed Session required for Connector")
@@ -70,7 +72,7 @@ class WindowsBoundPulse:
             ):
                 await client.recover(deadline=deadline)
             else:
-                await client.pulse(envelope, deadline=deadline)
+                await client.pulse(envelope, deadline=deadline, observation_received_at=received_at)
         except RuntimePresenceRateLimitedError:
             # A verified response did not break the selected Machine channel.
             # Keep the journal and let the independent schedule run again.

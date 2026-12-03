@@ -124,9 +124,22 @@ class RuntimeHeartbeatClient:
             raise RuntimeClientProtocolError("A terminal challenge cannot carry a nonce")
         return view
 
-    async def pulse(self, observation: PresenceObservation | None, *, deadline: float) -> RuntimeJournalState:
-        """Issue/replay exact unsigned bytes and attempt one signed mutation only."""
-        started = monotonic()
+    async def pulse(self, observation: PresenceObservation | None, *, deadline: float,
+                    observation_received_at: float | None = None) -> RuntimeJournalState:
+        """Issue exact unsigned bytes and attempt one signed mutation only.
+
+        Args:
+            observation: Fresh report for a new intent; never replaces queued data.
+            deadline: Existing absolute deadline for all journal and transport calls.
+            observation_received_at: Optional same-process monotonic time when the
+                adapter received this already-aged envelope, before setup awaits.
+                Only used for a newly prepared intent, never a persisted retry.
+
+        Returns:
+            The authoritative journal state after this one transition.
+        """
+        entered_at = monotonic()
+        age_anchor = entered_at if observation_received_at is None else observation_received_at
         state = await self._state(deadline)
         attempt = state.pending_heartbeat
         prepared_here = attempt is None
@@ -146,11 +159,12 @@ class RuntimeHeartbeatClient:
                 attempt, phase=HeartbeatAttemptPhase.RECOVERY_ISSUANCE_UNCERTAIN,
             ))
         observation = PresenceObservation.model_validate_json(attempt.observation_body)
-        elapsed = monotonic() - started
+        elapsed = monotonic() - age_anchor
         # A reopened/already queued envelope has no trustworthy local age anchor.
         # Keep its sample identity and facts but send no fresh evidence from it.
         try:
-            aged = observation.with_elapsed_age(ceil(elapsed * 1000) if prepared_here and elapsed >= 0 else None)
+            age_is_known = prepared_here and age_anchor <= entered_at and elapsed >= 0
+            aged = observation.with_elapsed_age(ceil(elapsed * 1000) if age_is_known else None)
         except ValidationError:
             # If wider age values exceed the existing envelope limit, reconcile
             # this exact intent without signing an observation we cannot age.
