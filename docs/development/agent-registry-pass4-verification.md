@@ -711,3 +711,39 @@ production behavior was authorized, exercised, or accepted.
   reopening a transaction, preservation across migration, the 750/751 SQL
   boundary, exact retry, and rollback of the global charge on certificate
   exhaustion. A full database/process restart trial remains separate.
+
+#### First 750/minute diagnostic: not a pass
+
+- Checked source: `f84d7dd12934c2b4b1c48cc147592385f69b6932`.
+  KEVEN Windows Python 3.15.1, mirrored Ubuntu-22.04 WSL, PostgreSQL
+  17.12, and the pinned disposable Caddy 2.11.9 fixture. Command:
+  `python -W error::ResourceWarning -m tests.runtime_wire.run
+  --distribution Ubuntu-22.04 --python-image lighthouse-dot69-restore-verifier:local
+  --deps <existing synthetic fixture deps> --capacity 100 --capacity-seconds 120
+  --capacity-certificates shared --capacity-starts phased --capacity-reuse-tls
+  --capacity-diagnostic`. The first CLI invocation included mutually
+  exclusive `--journaled-client` and exited during argument validation.
+  It provisioned nothing and is not a measurement.
+- Actual measurement stopped at 120.017 seconds. All 800 signed
+  heartbeats returned, 399/400 signed recoveries returned, eight legacy
+  inspections completed, there were zero issuance 429s, peak issuance
+  window 623, 2,300 successful replies on reused TLS, 100 current and
+  zero pending proofs at snapshot. Observed heartbeat reply p99/max:
+  0.1059/0.1753 seconds; these partial metrics are not acceptance.
+- First failure: lane 99, single signed recovery response read,
+  `TimeoutError` at 120.0118 seconds. The scheduler starts its final
+  tick at 7 x 15 + 99 x 15/100 = 119.85 seconds and the diagnostic clamps
+  every request timeout to the remaining cell time. That gives this
+  entire heartbeat/recovery pipeline at most 150 ms, before scheduling
+  delay. The timeout coincides with the fixture's capped deadline; the
+  final recovery response and the earlier independent 503 remain
+  unconfirmed. No generic or signed replay was attempted. Do not
+  interpret zero 429s as a passing S13 run.
+- Actual paired SIGTERM 0.83 seconds, all named leaves and three CNG
+  keys absent, Windows firewall/source scope unchanged. Independent
+  WSL Docker and Windows checks found zero fixture containers, networks
+  and listeners on the exact test port. The separate Windows Docker
+  Desktop endpoint was unavailable; it is not the fixture engine.
+- No repeat or 900-second acceptance run: the approval requires a
+  passing short diagnostic and cleanup first. Seek review of the
+  finite cell cutoff before another measurement. No production change.
