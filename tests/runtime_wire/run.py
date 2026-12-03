@@ -89,6 +89,36 @@ class Stack:
         self.deps = self.lex(options.deps) if options.deps else None
         self.root, self.checkout, self.source = map(self.lex, (workspace, CHECKOUT, SOURCE))
 
+    def hold_fixture_vm(self, seconds):
+        """Keep the already selected WSL fixture running while Windows drives the edge."""
+        # Background Linux services alone do not hold an interactive WSL session.
+        # This bounded process changes no WSL settings and owns no network listeners.
+        process = subprocess.Popen((*self.wsl, "timeout", str(seconds + 240), "cat"),
+                                   stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
+                                   stderr=subprocess.DEVNULL)
+        self.resources.callback(self.close_fixture_vm_hold, process)
+        self.check_fixture_vm(process)
+        return process
+
+    @staticmethod
+    def close_fixture_vm_hold(process):
+        """Close the input pipe so the exact bounded WSL hold exits."""
+        process.stdin.close()
+        try:
+            process.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait(timeout=5)
+            raise RuntimeError("Disposable WSL hold did not acknowledge closed input")
+
+    def check_fixture_vm(self, process):
+        """Return this WSL boot ID; fail if the bounded hold exited."""
+        if process.poll() is not None:
+            raise RuntimeError("Disposable WSL hold exited unexpectedly")
+        boot_id = subprocess.check_output((*self.wsl, "cat", "/proc/sys/kernel/random/boot_id"),
+                                          text=True, timeout=10).strip()
+        return UUID(boot_id)
+
     def lex(self, path):
         """Translate one already resolved local fixture path."""
         return subprocess.check_output((*self.wsl, "wslpath", "-a", path.resolve().as_posix()),
@@ -515,13 +545,15 @@ def main():
             if mode != "mirrored":
                 raise RuntimeError("KEVEN proof requires existing WSL mirrored networking")
             print("WSL mode:", mode, flush=True)
+            vm_hold = stack.hold_fixture_vm(args.capacity_seconds) if args.capacity else None
+            fixture_boot = stack.check_fixture_vm(vm_hold) if vm_hold else None
             # Register cleanup before the first CNG creation, including partial failures.
             resources.callback(lambda: subprocess.run(stack.powershell("cleanup"), check=True, timeout=20))
             stack.initialize()
             targets = stack.start()
             if args.capacity:
                 from tests.runtime_wire.capacity import capacity
-                capacity(stack,targets,args.capacity,args.capacity_seconds)
+                capacity(stack, targets, args.capacity, args.capacity_seconds, vm_hold, fixture_boot)
             else:
                 stack.run_clients(targets)
         print("PASS: named Docker fixtures, TLS files and Windows keys removed", flush=True)

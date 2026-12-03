@@ -10,6 +10,7 @@ from math import ceil
 from secrets import token_bytes
 import socket
 import ssl
+import subprocess
 from time import monotonic, sleep
 from types import SimpleNamespace
 from uuid import UUID, uuid4, uuid5
@@ -123,7 +124,7 @@ class SyntheticPulse:
         assert reply["session"]["uid"]==self.facts["session_uid"]
 
 
-def capacity(stack, seeds, count, seconds):
+def capacity(stack, seeds, count, seconds, vm_hold, fixture_boot):
     """Run one verified all-shared cell and fail if a healthy Session expires."""
     if count not in (1,5,10,25,50,100) or seconds not in (10,60,900):
         raise ValueError("Unsupported bounded capacity cell")
@@ -150,14 +151,26 @@ def capacity(stack, seeds, count, seconds):
                 sleep(wait)
             legacy = workers.submit(clients[0].legacy_inspect)
             results = [workers.submit(client.pulse,(index+round_no)%2==0) for index,client in enumerate(clients)]
-            latencies.extend(result.result() for result in results)
-            legacy.result()
+            try:
+                latencies.extend(result.result() for result in results)
+                legacy.result()
+            except Exception:
+                try:
+                    stable = stack.check_fixture_vm(vm_hold) == fixture_boot
+                    print(f"Fixture boot unchanged after error: {stable}", flush=True)
+                except (RuntimeError, OSError, subprocess.SubprocessError, ValueError) as error:
+                    print(f"Fixture VM diagnostic unavailable: {type(error).__name__}", flush=True)
+                print(f"First failed capacity round: {round_no + 1}; "
+                      f"elapsed {monotonic() - start:.3f}s", flush=True)
+                raise
             round_no += 1
             if monotonic()>=start+seconds or start+round_no*15>=start+seconds:
                 break
     remaining = start+seconds-monotonic()
     if remaining>0:
         sleep(remaining)
+    if stack.check_fixture_vm(vm_hold) != fixture_boot:
+        raise RuntimeError("Disposable WSL boot changed during measurement")
     measured = monotonic()-start
     limits = stack.admin("capacity-counts",{})
     assert limits["healthy"]==count and limits["pending"]==0 and limits["issuance_high_water"]<=600

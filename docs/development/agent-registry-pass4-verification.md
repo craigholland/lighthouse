@@ -483,6 +483,17 @@ production behavior was authorized, exercised, or accepted.
   one healthy lease, zero pending proofs, issuance high-water two, one
   observation. Pair SIGTERM 0.89 seconds; fixture Docker resources, TLS
   files, and all scoped CNG keys removed; firewall scope unchanged.
-- The 100-Runtime all-shared 900-second cell was started separately.
-  Full S13 matrix and acceptance remain pending until measurements and
-  cleanup are recorded. No deployment or G2/G3 execution was attempted.
+- The all-shared `--capacity 100 --capacity-seconds 900` attempt (same
+  command, checkout `d31b6d1ecc4ea814117a071171538a45ffe1bd5c`) failed:
+  a challenge read raised Windows socket error 10053 and backend shutdown
+  reported container exit 255. Fixture leaves and CNG keys were absent,
+  firewall scope was unchanged, and follow-up read-only Docker listings
+  showed no `lhwire-` containers or networks. No capacity results were
+  recorded. At 01:24:47 UTC, read-only WSL uptime was 34.58 seconds
+  (boot circa 01:24:13 UTC, in the expected run interval). This supports
+  interruption by WSL shutdown/restart; it does not prove why WSL stopped
+  or whether the fixture would have passed on a stable boot. Capacity now
+  uses a bounded foreground WSL process and checks boot continuity; on a
+  failed request it also reports the first failed round and elapsed time.
+  No WSL settings or installed services were changed. Full S13 and
+  G2/G3 acceptance remain pending.
