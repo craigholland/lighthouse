@@ -3,7 +3,7 @@
 from base64 import b64encode
 from datetime import UTC, datetime
 from hashlib import sha256
-from http.client import HTTPSConnection
+from http.client import HTTPSConnection, HTTPException
 import json
 from math import ceil
 from secrets import token_bytes
@@ -33,6 +33,10 @@ _FIELDS = ("@method","@authority","@target-uri","content-type","content-digest",
 
 class FixturePresenceLimited(Exception):
     """The disposable server returned its exact recoverable issuance denial."""
+
+
+class FixtureIncompleteResponse(HTTPException):
+    """The edge acknowledged HTTP status but supplied no usable result body."""
 
 
 _DIAGNOSTIC_CODES = frozenset({
@@ -148,6 +152,8 @@ class SyntheticPulse:
                 raw = response.read(32769)
                 status = response.status
             remaining(deadline,8,clock=monotonic)
+            if status == 200 and not raw:
+                raise FixtureIncompleteResponse("Fixture received an empty HTTP 200 result")
             if status != 200 or not 0<len(raw)<=32768:
                 code = safe_fixture_error(raw)
                 if path == _ISSUE and status == 429 and code == "presence_rate_limited":

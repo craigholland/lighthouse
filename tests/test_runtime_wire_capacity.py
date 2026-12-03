@@ -4,15 +4,25 @@ from datetime import UTC, datetime, timedelta
 import socket
 from threading import Event, Thread
 from time import monotonic
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 from uuid import uuid4
 import unittest
 
 from tests.runtime_wire.bounds import OwnedSockets, bounded_cleanup, remaining, run_lanes
-from tests.runtime_wire.capacity import FixturePresenceLimited, SyntheticPulse, drive_lane, exact_issuance, safe_fixture_error
+from tests.runtime_wire.capacity import FixtureIncompleteResponse, FixturePresenceLimited, SyntheticPulse, drive_lane, exact_issuance, safe_fixture_error
 
 
 class CapacityDriverTests(unittest.TestCase):
+    def test_empty_edge_success_is_unconfirmed_and_never_replayed(self):
+        client = SyntheticPulse.__new__(SyntheticPulse)
+        client.connection, client.owned, client.reused_requests = MagicMock(), None, 0
+        response = client.connection.getresponse.return_value.__enter__.return_value
+        response.status, response.read.return_value = 200, b""
+        with self.assertRaises(FixtureIncompleteResponse):
+            client.post("/runtime/v1/challenges", {"purpose":"heartbeat"})
+        self.assertEqual(client.connection.request.call_count, 1)
+        client.connection.close.assert_called_once()
+
     def test_public_error_diagnostics_never_echo_unrecognized_response_data(self):
         self.assertEqual(safe_fixture_error(b'{"code":"presence_admission_unavailable"}'),
                          "presence_admission_unavailable")
