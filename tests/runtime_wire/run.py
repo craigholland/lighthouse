@@ -80,6 +80,7 @@ class Stack:
         self.native_helper = options.native_helper
         self.journaled_client = options.journaled_client
         self.capacity = options.capacity
+        self.split_certificates = options.capacity if options.capacity_certificates == "separate" else 0
         self.wsl = ("wsl", "-d", options.distribution, "--")
         self.tag = "lhwire-" + uuid4().hex[:12]
         self.password = self.tag + "-disposable"
@@ -204,7 +205,9 @@ class Stack:
             self.resources.callback(self.network_cleanup, name)
         subprocess.run(self.powershell("create"), check=True, timeout=20)
         self.docker("run", "--rm", "--pull=never", "--network", "none",
-                    *self.mount(self.root, "/fixture", writable=True), *self.python("/harness/pki.py"))
+                    *self.mount(self.root, "/fixture", writable=True),
+                    *self.env(FIXTURE_SPLIT_CERTIFICATES=str(self.split_certificates)),
+                    *self.python("/harness/pki.py"))
         self.docker("run", "-d", "--pull=never", "--name", self.postgres, "--network", self.storage,
                     "--network-alias", "fixture-pg", "--tmpfs", "/var/lib/postgresql/data:rw",
                     *self.env(POSTGRES_PASSWORD=self.password, POSTGRES_DB="lighthousedb"), PG)
@@ -227,6 +230,8 @@ class Stack:
                     *self.mount(self.root + "/edge/ca.pem", "/trust/machine-ca.pem"),
                     *self.mount(self.root + "/edge/admitted/machine.pem", "/trust/machine.pem"),
                     *self.mount(self.root + "/edge/admitted/linux.pem", "/trust/linux.pem"),
+                    *self.mount(self.root + "/edge/admitted", "/public-fixture-leaves"),
+                    *self.env(FIXTURE_SPLIT_CERTIFICATES=str(self.split_certificates)),
                     *self.env(LIGHTHOUSE_DATABASE_URL=self.url("lighthouse_runtime"), LIGHTHOUSE_ENVIRONMENT="test",
                               LIGHTHOUSE_API_HOST="0.0.0.0", LIGHTHOUSE_API_PORT="8000",
                               LIGHTHOUSE_API_CERT_FILE="/tls/server.pem", LIGHTHOUSE_API_KEY_FILE="/tls/server.key",
@@ -532,9 +537,13 @@ def main():
     parser.add_argument("--journaled-client", action="store_true", help="Use the protected Pass 4 Windows client in the fixture")
     parser.add_argument("--capacity",type=int,choices=(1,5,10,25,50,100),help="Warm a disposable all-shared capacity cell")
     parser.add_argument("--capacity-seconds",type=int,choices=(10,60,900),default=10)
+    parser.add_argument("--capacity-certificates", choices=("shared","separate"), default="shared")
+    parser.add_argument("--capacity-starts", choices=("synchronized","phased"), default="synchronized")
     args = parser.parse_args()
     if args.capacity and (args.native_helper or args.journaled_client):
         parser.error("Use separate disposable runs for capacity and the native/journal proof")
+    if not args.capacity and (args.capacity_certificates != "shared" or args.capacity_starts != "synchronized"):
+        parser.error("Capacity topology and start timing require --capacity")
     if args.deps is not None and not args.deps.is_dir():
         parser.error("Pinned fixture dependency directory is absent")
     before = firewall_scope()
@@ -553,7 +562,8 @@ def main():
             targets = stack.start()
             if args.capacity:
                 from tests.runtime_wire.capacity import capacity
-                capacity(stack, targets, args.capacity, args.capacity_seconds, vm_hold, fixture_boot)
+                capacity(stack, targets, args.capacity, args.capacity_seconds, vm_hold, fixture_boot,
+                         phased=args.capacity_starts == "phased")
             else:
                 stack.run_clients(targets)
         print("PASS: named Docker fixtures, TLS files and Windows keys removed", flush=True)

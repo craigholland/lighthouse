@@ -44,6 +44,18 @@ def write_key(path, key):
                                        serialization.NoEncryption()))
 
 
+def capacity_leaves(edge, ca_name, ca_key, tag, count):
+    """Create independent fixture identities; only public leaves go to Caddy/backend."""
+    if not 0 <= count <= 100:
+        raise ValueError("Unsupported disposable certificate count")
+    for number in range(count):
+        private = ec.generate_private_key(ec.SECP256R1())
+        name = f"capacity-{number:03d}"
+        leaf = issue(f"{tag}-{name}", private.public_key(), ca_name, ca_key, client=True)
+        (edge/"admitted"/f"{name}.pem").write_bytes(pem(leaf))
+        write_key(ROOT/f"{name}.key", private)
+
+
 def setup():
     tag = os.environ["FIXTURE_TAG"]
     edge, internal = ROOT/"edge", ROOT/"internal"
@@ -68,6 +80,7 @@ def setup():
             write_key(ROOT/"linux-machine.key", machine)
             linux_leaf = issue(f"{tag}-linux-machine", machine.public_key(), ca_name, ca_key, client=True)
             (edge/"admitted"/"linux.pem").write_bytes(pem(linux_leaf))
+            capacity_leaves(edge, ca_name, ca_key, tag, int(os.environ.get("FIXTURE_SPLIT_CERTIFICATES", "0")))
             for kind in ("machine", "wrong"):
                 csr = x509.load_der_x509_csr((ROOT/f"{kind}.csr").read_bytes())
                 assert csr.is_signature_valid and csr.subject == subject(f"{tag}-{kind}")

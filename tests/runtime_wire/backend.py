@@ -186,9 +186,15 @@ def execute(db, action):
     """Run one guarded test-only Owner action or observe the original durable result."""
     control = ProtectedOwnerControlFile(ROOT / "control.json")
     data = fixture_input()
-    if action in ("capacity-warm","capacity-counts"):
-        from capacity_seed import warm, counts
-        return warm(db,control,data) if action=="capacity-warm" else counts(db)
+    if action in ("capacity-warm", "capacity-counts", "capacity-locks", "capacity-machines"):
+        from capacity_seed import warm, counts, locks, register_machines
+        if action == "capacity-locks":
+            return locks(db)
+        if action == "capacity-counts":
+            return counts(db)
+        if action == "capacity-machines":
+            return register_machines(db, control, data, enrollment, SyntheticFence)
+        return warm(db, control, data)
     if action == "authorize":
         target = EnrollmentTargetInput.model_validate(data)
         with db.open() as scope:

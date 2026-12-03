@@ -2,10 +2,45 @@
 
 from base64 import b64decode
 from datetime import timedelta
+from hashlib import sha256
+import os
+from pathlib import Path
 from uuid import UUID, uuid4
 
 from sqlalchemy import text
+
+from src.backend.infrastructure.adapters.machine_leaf import MachineLeafVerifier
 from src.backend.infrastructure.database.sqlalchemy.session import Database
+
+
+def register_machines(db, control, data, enrollment, fence):
+    """Register distinct synthetic Machines with verified fixture-leaf identities."""
+    first, size = data["first"], data["size"]
+    count = int(os.environ["FIXTURE_SPLIT_CERTIFICATES"])
+    if type(first) is not int or type(size) is not int or not (0 <= first < count <= 100
+            and 1 <= size <= 16 and first + size <= count):
+        raise ValueError("Unsupported disposable Machine batch")
+    public = Path("/public-fixture-leaves")
+    verifier = MachineLeafVerifier(Path("/trust/machine-ca.pem").read_bytes())
+    admin = Database(db.engine.url.set(username="postgres"))
+    machines = [uuid4() for _ in range(size)]
+    try:
+        with admin.engine.begin() as conn:
+            conn.execute(text(
+                "INSERT INTO machines(uid,name,description,status,operating_system,registered_at) "
+                "VALUES (:uid,'Synthetic capacity machine','','active','linux',clock_timestamp())"
+            ), [{"uid": uid} for uid in machines])
+        results = []
+        for offset, uid in enumerate(machines):
+            with db.open() as scope:
+                with scope.transactions.transaction(read_only=True):
+                    now = scope.runtime_sessions.now()
+                leaf = verifier.verify((public/f"capacity-{first + offset:03d}.pem").read_bytes(), now=now)
+                certificate = enrollment(scope, control).register(uid, leaf, fence(control.read_ready()))
+                results.append({"machine":str(uid), "certificate":str(certificate.uid)})
+        return {"machines":results}
+    finally:
+        admin.dispose()
 
 
 def warm(db, control, data):
@@ -13,25 +48,26 @@ def warm(db, control, data):
     rows = data["rows"]
     if not isinstance(rows, list) or not 1 <= len(rows) <= 16:
         raise ValueError("Invalid fixture warm batch")
-    machine, certificate = UUID(data["machine"]), UUID(data["certificate"])
     context = control.read_ready()
     admin = Database(db.engine.url.set(username="postgres"))
     try:
         with admin.engine.begin() as conn:
             now = conn.scalar(text("SELECT clock_timestamp()"))
-            cert = conn.execute(text(
-                "UPDATE machine_certificates SET state='active',observed_at=coalesce(observed_at,:now),"
-                "activated_at=coalesce(activated_at,:now) WHERE uid=:cert AND machine_uid=:machine RETURNING fingerprint"
-            ),dict(now=now,cert=certificate,machine=machine)).scalar_one()
             owner_session = uuid4()
             conn.execute(text("UPDATE owner_sessions SET revoked_at=:now WHERE revoked_at IS NULL"),{"now":now})
             conn.execute(text("INSERT INTO owner_sessions(uid,owner_uid,authority_epoch,verifier,created_at,last_activity_at) "
                               "VALUES (:uid,:owner,1,:hash,:now,:now)"),
                          dict(uid=owner_session,owner=context.owner_uid,hash=uuid4().bytes+uuid4().bytes,now=now))
-            seeds = []
+            seeds, fingerprints = [], {}
             for item in rows:
+                machine, certificate = UUID(item["machine"]), UUID(item["certificate"])
+                if (machine, certificate) not in fingerprints:
+                    fingerprints[machine, certificate] = conn.execute(text(
+                        "UPDATE machine_certificates SET state='active',observed_at=coalesce(observed_at,:now),"
+                        "activated_at=coalesce(activated_at,:now) WHERE uid=:cert AND machine_uid=:machine RETURNING fingerprint"
+                    ),dict(now=now,cert=certificate,machine=machine)).scalar_one()
+                cert = fingerprints[machine, certificate]
                 ids = {key:uuid4() for key in ("agent","runtime","association","key","grant","integration","op","session","presence")}
-                from hashlib import sha256
                 spki = b64decode(item["spki"],validate=True)
                 q = ids | {"machine":machine,"cert":certificate,"now":now,"lease":now+timedelta(seconds=60),
                            "expiry":now+timedelta(minutes=2),"retain":now+timedelta(hours=24),"hash":bytes.fromhex(item["verifier"]),
@@ -72,6 +108,15 @@ def warm(db, control, data):
             return {"identities":seeds}
     finally:
         admin.dispose()
+
+
+def locks(db):
+    """Sample concurrent lock waiters without reading query text or session data."""
+    with db.engine.connect() as conn:
+        return {"lock_waiters": conn.scalar(text(
+            "SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() "
+            "AND usename=current_user AND wait_event_type='Lock'"
+        ))}
 
 
 def counts(db):

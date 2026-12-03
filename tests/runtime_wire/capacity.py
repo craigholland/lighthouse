@@ -124,36 +124,70 @@ class SyntheticPulse:
         assert reply["session"]["uid"]==self.facts["session_uid"]
 
 
-def capacity(stack, seeds, count, seconds, vm_hold, fixture_boot):
-    """Run one verified all-shared cell and fail if a healthy Session expires."""
+def warm_clients(stack, seeds, count, host):
+    """Warm selected fixture topology before issuing any signed heartbeat."""
+    shared = ssl.create_default_context(cafile=str(stack.workspace/"edge/ca.pem"))
+    shared.load_cert_chain(stack.workspace/"edge/admitted/linux.pem",stack.workspace/"linux-machine.key")
+    legacy_target = {"machine":seeds["linux"]["machine_uid"],
+                     "certificate":seeds["linux"]["machine_certificate_uid"]}
+    selection = [legacy_target] * count
+    if stack.split_certificates:
+        selection = [target for first in range(0,count,16)
+                     for target in stack.admin("capacity-machines",
+                         {"first":first, "size":min(16,count-first)})["machines"]]
+    pending = [(ec.generate_private_key(ec.SECP256R1()),token_bytes(32)) for _ in range(count)]
+    clients = []
+    for first in range(0,count,16):
+        batch = pending[first:first+16]
+        rows = [selection[first+index] | {"spki":b64encode(key.public_key().public_bytes(
+                    serialization.Encoding.DER,serialization.PublicFormat.SubjectPublicKeyInfo)).decode(),
+                    "verifier":sha256(secret).hexdigest()} for index,(key,secret) in enumerate(batch)]
+        reply = stack.admin("capacity-warm",{"rows":rows})
+        for index,(facts,(key,secret)) in enumerate(zip(reply["identities"],batch,strict=True),first):
+            tls = shared
+            if stack.split_certificates:
+                tls = ssl.create_default_context(cafile=str(stack.workspace/"edge/ca.pem"))
+                leaf = f"capacity-{index:03d}"
+                tls.load_cert_chain(stack.workspace/f"edge/admitted/{leaf}.pem",stack.workspace/f"{leaf}.key")
+            clients.append(SyntheticPulse(tls,stack.port,host,stack.origin,facts,key,secret))
+    fingerprints = {client.fingerprint for client in clients}
+    assert len(fingerprints) == (count if stack.split_certificates else 1)
+    return clients
+
+
+def scheduled_pulse(client, scheduled, recover):
+    """Use a fixed schedule independent of one client's previous response time."""
+    delay = scheduled-monotonic()
+    if delay>0:
+        sleep(delay)
+    return client.pulse(recover)
+
+
+def capacity(stack, seeds, count, seconds, vm_hold, fixture_boot, *, phased=False):
+    """Verify one chosen cell and fail if a healthy Session expires."""
     if count not in (1,5,10,25,50,100) or seconds not in (10,60,900):
         raise ValueError("Unsupported bounded capacity cell")
     host = "runtime-pass3-fixture.invalid"
-    tls = ssl.create_default_context(cafile=str(stack.workspace/"edge/ca.pem"))
-    tls.load_cert_chain(stack.workspace/"edge/admitted/linux.pem",stack.workspace/"linux-machine.key")
-    clients = []
-    target = seeds["linux"]
-    pending = [(ec.generate_private_key(ec.SECP256R1()),token_bytes(32)) for _ in range(count)]
-    for first in range(0,count,16):
-        batch = pending[first:first+16]
-        rows = [{"spki":b64encode(key.public_key().public_bytes(serialization.Encoding.DER,
-                         serialization.PublicFormat.SubjectPublicKeyInfo)).decode(),
-                 "verifier":sha256(secret).hexdigest()} for key,secret in batch]
-        reply = stack.admin("capacity-warm",{"machine":target["machine_uid"],"certificate":target["machine_certificate_uid"],"rows":rows})
-        for facts,(key,secret) in zip(reply["identities"],batch,strict=True):
-            clients.append(SyntheticPulse(tls,stack.port,host,stack.origin,facts,key,secret))
-    start, round_no, latencies = monotonic(),0,[]
-    with ThreadPoolExecutor(max_workers=count+1) as workers:
+    clients = warm_clients(stack, seeds, count, host)
+    start, round_no, recoveries, latencies, lock_samples = monotonic(),0,0,[],[]
+    with ThreadPoolExecutor(max_workers=count+2) as workers:
         while True:
             round_start = start+round_no*15
             wait = round_start-monotonic()
             if wait>0:
                 sleep(wait)
             legacy = workers.submit(clients[0].legacy_inspect)
-            results = [workers.submit(client.pulse,(index+round_no)%2==0) for index,client in enumerate(clients)]
+            recovery_choices = [(index+round_no)%2==0 for index in range(count)]
+            results = [
+                workers.submit(scheduled_pulse, client, round_start + (7.5*index/count if phased else 0), recover)
+                for index,(client,recover) in enumerate(zip(clients,recovery_choices,strict=True))
+            ]
+            waits = workers.submit(stack.admin,"capacity-locks",{})
             try:
                 latencies.extend(result.result() for result in results)
                 legacy.result()
+                lock_samples.append(waits.result()["lock_waiters"])
+                recoveries += sum(recovery_choices)
             except Exception:
                 try:
                     stable = stack.check_fixture_vm(vm_hold) == fixture_boot
@@ -175,8 +209,12 @@ def capacity(stack, seeds, count, seconds, vm_hold, fixture_boot):
     limits = stack.admin("capacity-counts",{})
     assert limits["healthy"]==count and limits["pending"]==0 and limits["issuance_high_water"]<=600
     p99 = sorted(latencies)[ceil(len(latencies)*.99)-1]
-    print(json.dumps({"cell":"all_shared","runtimes":count,"scheduled_seconds":seconds,"elapsed_seconds":round(measured,3),
-                      "heartbeats":len(latencies),"legacy_inspections":round_no,"p99_seconds":round(p99,4),
+    print(json.dumps({"cell":"separate" if stack.split_certificates else "all_shared",
+                      "starts":"phased" if phased else "synchronized",
+                      "runtimes":count,"scheduled_seconds":seconds,"elapsed_seconds":round(measured,3),
+                      "heartbeats":len(latencies),"recoveries":recoveries,"legacy_inspections":round_no,
+                      "max_sampled_lock_waiters":max(lock_samples),"lock_samples":len(lock_samples),
+                      "p99_seconds":round(p99,4),
                       "max_seconds":round(max(latencies),4),**limits}),flush=True)
     if p99>=5:
         raise AssertionError("Issue-to-commit p99 exceeded design target")

@@ -497,3 +497,20 @@ production behavior was authorized, exercised, or accepted.
   failed request it also reports the first failed round and elapsed time.
   No WSL settings or installed services were changed. Full S13 and
   G2/G3 acceptance remain pending.
+
+- With the bounded WSL hold at `2df5202ab57f0f019619c664024a4cfc8cea27ac`,
+  the original topology passed `--capacity 25 --capacity-seconds 60` using
+  the same prefix above. 100 heartbeats, 50 signed recoveries, four legacy
+  inspections, 25 unexpired leases, zero pending proofs, issuance high-water
+  150, and 25 observations; 60.075 seconds elapsed, p99 1.1551 seconds,
+  maximum 1.1867 seconds. Pair shutdown 0.90 seconds; fixture cleanup and
+  unchanged firewall passed. This short test does not prove the 15-minute target.
+- Separately registered synthetic leaves and deterministic phased starts
+  passed `--capacity 5 --capacity-seconds 10 --capacity-certificates separate
+  --capacity-starts phased` on the five changed fixture files in this commit.
+  PostgreSQL 17.12, Caddy 2.11.9, five signed heartbeats, three recoveries
+  (the first half rounded up), one legacy inspection, five healthy leases,
+  zero pending proofs, issuance high-water eight, five observations, and
+  zero observed lock waiters in one snapshot. Elapsed 10.076 seconds,
+  p99/max 0.2185 seconds; pair SIGTERM 0.87 seconds; cleanup and firewall
+  comparisons passed. One snapshot is not proof of no contention.
