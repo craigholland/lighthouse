@@ -638,3 +638,17 @@ production behavior was authorized, exercised, or accepted.
   subsequent recovery issuance denied; lease, sequence, closed intent
   and audit count were unchanged, and no observation was recorded.
   Temporary PostgreSQL container and network were verified absent.
+
+### Current Windows journal/TLS regression
+
+- At `48bc02ca85971ce73c8088fa7addf7931d265d84`, ran
+  `python -W error::ResourceWarning -m tests.runtime_wire.run --distribution Ubuntu-22.04 --python-image lighthouse-dot69-restore-verifier:local --deps <fixture>/deps --journaled-client`
+  with mirrored WSL, PostgreSQL 17.12 and Caddy 2.11.9. The backend and
+  database had no published ports. Windows verified protected binding
+  and renewal using three distinct non-exportable user-scoped P-256
+  software keys. Four committed Session replies were withheld and
+  recovered across the two fixture clients; the Windows client also
+  recovered one signed heartbeat. Linux is protocol-only evidence.
+  Real paired SIGTERM finished in 0.92 s. Exact fixture keys, TLS
+  files, containers and networks were removed; firewall unchanged.
+  No real provider, model, production enrollment or live operations.
