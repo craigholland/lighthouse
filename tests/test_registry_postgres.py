@@ -345,7 +345,7 @@ class RegistryPostgresTests(PostgresTestCase):
         published, _ = self.mutate(route, dict(expected_revision_uid=None, expected_high_water=0,
                                                document=doc.model_dump(mode="json"), document_digest=doc.digest().hex()))
         evidence = f"/api/capability-manifest-revisions/{published['revision_uid']}/verifications"
-        tested = datetime.now(UTC) - timedelta(seconds=30)
+        tested = datetime.now(UTC) - timedelta(hours=25)
         report = dict(capability="heartbeat", claim_kind="integration", profile="manifest_structure_v1",
                       criterion="document_v1", criterion_version="v1", criterion_digest="a"*64, outcome="passed",
                       implementation_source="fixture.v1", reference="fixture-result:one", evidence_digest="b"*64,
@@ -353,10 +353,13 @@ class RegistryPostgresTests(PostgresTestCase):
                       verifier="Controller", tested_at=tested.isoformat(), factors={})
         first, _ = self.mutate(evidence, {"expected_verification_uid":None, "report":report})
         self.assertEqual(first["outcome"], "passed")
+        self.assertEqual(self.inventory(evidence)["items"][0]["applicability"], "applicable")
         self.new_session()
         failed_report = report | {"outcome":"failed", "tested_at":(tested+timedelta(seconds=5)).isoformat(),
                                   "evidence_run_uid":str(uuid4())}
         failed, _ = self.mutate(evidence, {"expected_verification_uid":first["uid"], "report":failed_report})
+        head = self.inventory(evidence)["items"][0]
+        self.assertEqual((head["uid"], head["applicability"]), (failed["uid"], "failed"))
         self.mutate(evidence, {"expected_verification_uid":failed["uid"], "report":report}, expected=409)
         self.new_session()
         changed, op = self.mutate(evidence+"/withdrawal", {"expected_verification_uid":failed["uid"], "reason":"fixture withdrawal"})

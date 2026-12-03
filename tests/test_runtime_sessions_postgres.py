@@ -29,6 +29,7 @@ from src.backend.domain.errors.registry import RegistryConflictError
 from src.backend.domain.registry_lifecycle import LifecycleAction, RuntimeStatus
 from src.backend.domain.errors.runtime_presence import (
     PresenceAdmissionExhaustedError, PresenceAdmissionHeldError, RuntimePresenceConflictError,
+    RuntimePresenceDetailExpiredError,
 )
 from src.backend.domain.errors.runtime_proof import RuntimeProofError
 from src.backend.domain.errors.runtime_session import RuntimeSessionConflictError
@@ -412,7 +413,37 @@ class RuntimeSessionPostgresTests(PostgresTestCase):
             self.assertEqual(db.scalar(text("SELECT count(*) FROM runtime_observations")),0)
             self.assertEqual(db.scalar(text("SELECT count(*) FROM audit_events")),audit_before)
 
-    def _exercise_presence(self, *, historical, expire_while_waiting=False):
+    def test_presence_settlement_rechecks_revoked_leaf_after_public_key_read(self):
+        """A prechecked proof loses authority after a committed certificate revocation."""
+        self._exercise_presence(historical=False, cutover="leaf")
+
+    def test_presence_settlement_rechecks_suspension_and_reactivation_after_public_key_read(self):
+        """Committing a lifecycle cascade between proof lookup and settlement retires the old Session."""
+        self._exercise_presence(historical=False, cutover="runtime")
+
+    def test_presence_recovery_closes_never_issued_parent_and_prunes_terminal_detail(self):
+        """Exercise recovery-first, child exact retries and the old-parent 410 boundary."""
+        self._exercise_presence(historical=False, recovery_first=True)
+
+    def test_presence_exact_issuance_and_charge_survive_fresh_worker_pool(self):
+        """A new API composition returns the committed descriptor after a lost reply."""
+        self._exercise_presence(historical=False, new_worker=True)
+
+    def test_competing_signed_heartbeats_accept_one_sequence_without_second_renewal(self):
+        """A single pre-issued proof settles once even across two Runtime-role transactions."""
+        self._exercise_presence(historical=False, concurrent=True)
+
+    def test_heartbeat_commit_does_not_rebase_preapproved_replacement(self):
+        """The heartbeat can win first without changing the exact replacement receipt."""
+        self._exercise_presence(historical=False, replacement_first=False)
+
+    def test_replacement_commit_fences_prechecked_old_heartbeat(self):
+        """A prepared heartbeat cannot renew after replacement wins serialization."""
+        self._exercise_presence(historical=False, replacement_first=True)
+
+    def _exercise_presence(self, *, historical, expire_while_waiting=False,
+                           cutover=None, recovery_first=False, new_worker=False, concurrent=False,
+                           replacement_first=None):
         """Use the same real signing/renewal path in both original and aged tests."""
         bound = self._select_fixture_integration()
         op, secret = uuid4(), b"p" * 32
@@ -451,7 +482,7 @@ class RuntimeSessionPostgresTests(PostgresTestCase):
                     control=self.control, transactions=scope.transactions)
                 return svc.issue(PresenceIssuanceInput.model_validate(raw), self.certificate)
 
-        def signed(raw, challenge):
+        def signed(raw, challenge, *, before_settlement=None):
             base_request = raw | {"challenge_uid": challenge.challenge_uid}
             if raw["purpose"] == "heartbeat":
                 def dim(value):
@@ -492,17 +523,133 @@ class RuntimeSessionPostgresTests(PostgresTestCase):
                 spki = service.public_key(request.issuance(), self.certificate)
                 proof = RuntimeSignatureVerifier(self.origin).verify(wire, key_id=key_id, public_spki=spki,
                                                                      needs_execution_secret=True)
+                if before_settlement is not None:
+                    before_settlement()
                 return service.settle(request, proof, verified_spki=spki)
 
         first = body(1, 0)
+        if recovery_first:
+            child = recovery(first, 1)
+            proof = issue(child)
+            self.assertEqual(issue(child), proof)
+            with self.assertRaises(RuntimePresenceConflictError):
+                issue(recovery(first, 2))
+            decision = signed(child, proof)
+            self.assertEqual((decision.outcome.value, decision.closed_intent_number, decision.receipt),
+                             ("not_accepted", 1, None))
+            self.assertEqual((issue(first).status.value, issue(first).nonce), ("closed", None))
+            next_child = recovery(body(2, 0), 1)
+            self.assertEqual(signed(next_child, issue(next_child)).outcome.value, "not_accepted")
+            with self.assertRaises(RuntimePresenceDetailExpiredError):
+                issue(first)
+            with self.connection() as db:
+                self.assertEqual(db.execute(text("SELECT sequence, closed_intent_number, current_lease_expires_at "
+                                                "FROM runtime_session_presence")).one(),
+                                 (0, 2, session.lease_expires_at))
+                self.assertEqual(db.scalar(text("SELECT count(*) FROM runtime_presence_challenges")), 0)
+                self.assertEqual(db.scalar(text("SELECT count(*) FROM runtime_observations")), 0)
+                self.assertEqual(db.scalars(text("SELECT cardinality(accepted) FROM runtime_presence_admission")).all(),
+                                 [2, 2])
+            return
         issued = issue(first)
+        if replacement_first is not None:
+            replacement_op, next_secret = uuid4(), b"q" * 32
+            proposal = self.issue(replacement_op, next_secret, RuntimeProofPurpose.SESSION_REPLACEMENT_PROPOSAL,
+                                  session.uid, integration_uid=bound)
+            self.settle(self.sign(proposal, next_secret))
+            self._approve_fixture_replacement(replacement_op, proposal, next_secret)
+            armed = self.issue(replacement_op, next_secret, RuntimeProofPurpose.SESSION_REPLACE, session.uid,
+                              integration_uid=bound)
+            activated = None
+
+            def replace_slot():
+                nonlocal activated
+                activated = self.settle(self.sign(armed, next_secret))
+
+            if replacement_first:
+                with self.assertRaises(RuntimeProofError):
+                    signed(first, issued, before_settlement=replace_slot)
+            else:
+                self.assertEqual(signed(first, issued).sequence, 1)
+                replace_slot()
+            self.assertEqual(activated.session.uid, proposal.proposed_session_uid)
+            self.assertEqual(activated.session.fence.counter, session.fence.counter + 1)
+            with self.assertRaises(RuntimeProofError):
+                signed(first, issued)
+            with self.connection() as db:
+                self.assertEqual(db.scalar(text("SELECT count(*) FROM runtime_sessions WHERE terminated_at IS NULL")), 1)
+                self.assertEqual(db.execute(text("SELECT sequence, execution_verifier "
+                                                "FROM runtime_session_presence WHERE session_uid=:uid"),
+                                            {"uid":session.uid}).one(),
+                                 (0 if replacement_first else 1, None))
+                self.assertEqual(db.scalar(text("SELECT count(*) FROM runtime_observations")),
+                                 0 if replacement_first else 1)
+            return
+        if new_worker:
+            # No prior application/limiter instance is reused; the PG state is the same.
+            new_db = Database(make_url(self.url).set(username="lighthouse_runtime"))
+            self.addCleanup(new_db.dispose)
+            payload = PresenceIssuanceInput.model_validate(first).model_dump_json()
+            with TestClient(create_runtime_app(new_db, self.control, self.origin),
+                            base_url="https://127.0.0.1") as http:
+                reply = http.post("/runtime/v1/challenges", content=payload, headers={
+                    "Content-Type": "application/json", "Lighthouse-Machine-Certificate": self.certificate,
+                })
+            self.assertEqual(reply.status_code, 200)
+            self.assertEqual(reply.json(), issued.model_dump(mode="json"))
+            with self.connection() as db:
+                self.assertEqual(db.scalars(text("SELECT cardinality(accepted) FROM runtime_presence_admission")).all(),
+                                 [1, 1])
+                self.assertEqual(db.scalar(text("SELECT count(*) FROM runtime_presence_challenges")), 1)
+                self.assertEqual(db.execute(text("SELECT sequence, closed_intent_number, current_lease_expires_at "
+                                                "FROM runtime_session_presence")).one(),
+                                 (0, 0, session.lease_expires_at))
+            return
+        if cutover is not None:
+            def change_authority():
+                if cutover == "leaf":
+                    self._revoke_authority(self.binding["machine_certificate_uid"], certificate=True)
+                else:
+                    self._registry_change(target="runtime", action=LifecycleAction.SUSPEND)
+                    self._registry_change(target="runtime", action=LifecycleAction.REACTIVATE)
+
+            with self.assertRaises(RuntimeProofError):
+                signed(first, issued, before_settlement=change_authority)
+            with self.assertRaises(RuntimeProofError):
+                issue(recovery(first, 1))
+            with self.connection() as db:
+                self.assertEqual(db.scalar(text("SELECT termination_reason FROM runtime_sessions")),
+                                 "certificate_revoked" if cutover == "leaf" else "runtime_suspended")
+                self.assertEqual(db.execute(text("SELECT sequence, closed_intent_number, execution_verifier "
+                                                "FROM runtime_session_presence")).one(), (0, 0, None))
+                self.assertEqual(db.scalar(text("SELECT count(*) FROM runtime_observations")), 0)
+            return
         if expire_while_waiting:
+            inspection = self.issue(op, secret, RuntimeProofPurpose.SESSION_INSPECT, session.uid,
+                                    integration_uid=bound)
             self._wait_past_presence_lease(lambda: signed(first,issued),session.uid)
             recovery_request = recovery(first,1)
             with self.assertRaises(RuntimeProofError):
                 issue(recovery_request)
+            with self.assertRaises(RuntimeProofError):
+                self.settle(self.sign(inspection, secret))
             return
-        receipt = signed(first, issued)
+        if concurrent:
+            prepared = Barrier(2)
+            def competing():
+                try:
+                    return signed(first, issued, before_settlement=lambda: prepared.wait(timeout=5))
+                except RuntimeProofError:
+                    return None
+
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                left, right = pool.submit(competing), pool.submit(competing)
+                results = [left.result(timeout=10), right.result(timeout=10)]
+            accepted = [result for result in results if result is not None]
+            self.assertEqual(len(accepted), 1)
+            receipt = accepted[0]
+        else:
+            receipt = signed(first, issued)
         self.assertEqual((receipt.intent_number, receipt.sequence, receipt.participation_version), (1, 1, 0))
         self.assertGreater(receipt.lease_expires_at, session.lease_expires_at)
         inspection = self.issue(op, secret, RuntimeProofPurpose.SESSION_INSPECT, session.uid, integration_uid=bound)
@@ -530,6 +677,9 @@ class RuntimeSessionPostgresTests(PostgresTestCase):
             self.assertEqual(live["valid_until"], receipt.lease_expires_at)
             aged = scope.runtime_metadata.presence(runtime_uid, 1, now+timedelta(seconds=31))
             self.assertEqual((aged["connection"], aged["operational_state"]["value"]), ("connected", "unknown"))
+            almost = scope.runtime_metadata.presence(runtime_uid, 1, receipt.lease_expires_at-timedelta(microseconds=1))
+            self.assertEqual(almost["connection"], "connected")
+            self.assertFalse(almost["missed_heartbeat_diagnostic"])
             expired = scope.runtime_metadata.presence(runtime_uid, 1, receipt.lease_expires_at)
             self.assertEqual(expired["connection"], "session_expired")
             self.assertTrue(expired["missed_heartbeat_diagnostic"])
@@ -768,6 +918,38 @@ class RuntimeSessionPostgresTests(PostgresTestCase):
             self.assertIsNone(db.scalar(text("SELECT outcome FROM runtime_authentication_operations")))
             self.assertIsNone(db.scalar(text("SELECT consumed_at FROM runtime_authentication_challenges")))
 
+    def _approve_fixture_replacement(self, op, challenge, secret):
+        """Exercise exact approval with a synthetic consumed grant in the disposable database."""
+        # Seed a disposable, synthetic consumed Owner grant; exercise the real
+        # proposal/final-CAS logic without interactive Owner verification.
+        grant = uuid4()
+        with self.connection() as db:
+            session_uid = db.scalar(text("SELECT uid FROM owner_sessions WHERE owner_uid=:owner"),
+                                    {"owner": self.owner_uid})
+            values = dict(session=session_uid or uuid4(), grant=grant, owner=self.owner_uid,
+                          operation=uuid4(), verifier=b"s" * 32)
+            if session_uid is None:
+                db.execute(text("""INSERT INTO owner_sessions(uid,owner_uid,authority_epoch,verifier,
+                                 created_at,last_activity_at) VALUES (:session,:owner,1,:verifier,
+                                 statement_timestamp(),statement_timestamp())"""), values)
+            session_uid = values["session"]
+            db.execute(text("""INSERT INTO owner_grants(uid,operation_uid,session_uid,epoch,method,path,
+                body_digest,challenge,issued_at,expires_at,attempted_at,verified_at,claimed_at,outcome)
+                VALUES (:grant,:operation,:session,1,'POST','/synthetic',:verifier,:verifier,
+                statement_timestamp(),statement_timestamp()+interval '2 minutes',
+                statement_timestamp(),statement_timestamp(),statement_timestamp(),'succeeded')"""), values)
+        fence = Mock()
+        fence.prepare_final.return_value = self.control.value
+        fence.receipt = SimpleNamespace(principal=SimpleNamespace(session_uid=session_uid), grant_uid=grant)
+        with self.test_runtime.open() as scope:
+            service = self.service(scope)
+            proposal = self.sign(challenge, secret)[0].proposal
+            with self.assertRaises(RuntimeSessionConflictError):
+                service.approve(op, proposal.model_copy(update={"proposed_session_uid": uuid4()}), fence)
+            service.approve(op, proposal, fence)
+        fence.record_success.assert_called_once_with(op)
+
+
     def test_replacement_requires_exact_signed_mode_then_swaps_the_approved_slot_once(self):
         """Prove preparation, exact approval and recovery without replacing old authority early."""
         old_op, old_secret = uuid4(), b"a" * 32
@@ -800,30 +982,7 @@ class RuntimeSessionPostgresTests(PostgresTestCase):
             self.issue(old_op, old_secret, RuntimeProofPurpose.SESSION_INSPECT, old.uid), old_secret,
         )).current)
 
-        # Seed a disposable, synthetic consumed Owner grant; exercise the real
-        # proposal/final-CAS logic without interactive Owner verification.
-        session_uid, grant = uuid4(), uuid4()
-        values = dict(session=session_uid, grant=grant, owner=self.owner_uid,
-                      operation=uuid4(), verifier=b"s" * 32)
-        with self.connection() as db:
-            db.execute(text("""INSERT INTO owner_sessions(uid,owner_uid,authority_epoch,verifier,
-                             created_at,last_activity_at) VALUES (:session,:owner,1,:verifier,
-                             statement_timestamp(),statement_timestamp())"""), values)
-            db.execute(text("""INSERT INTO owner_grants(uid,operation_uid,session_uid,epoch,method,path,
-                body_digest,challenge,issued_at,expires_at,attempted_at,verified_at,claimed_at,outcome)
-                VALUES (:grant,:operation,:session,1,'POST','/synthetic',:verifier,:verifier,
-                statement_timestamp(),statement_timestamp()+interval '2 minutes',
-                statement_timestamp(),statement_timestamp(),statement_timestamp(),'succeeded')"""), values)
-        fence = Mock()
-        fence.prepare_final.return_value = self.control.value
-        fence.receipt = SimpleNamespace(principal=SimpleNamespace(session_uid=session_uid), grant_uid=grant)
-        with self.test_runtime.open() as scope:
-            service = self.service(scope)
-            proposal = self.sign(challenge, secret)[0].proposal
-            with self.assertRaises(RuntimeSessionConflictError):
-                service.approve(op, proposal.model_copy(update={"proposed_session_uid": uuid4()}), fence)
-            service.approve(op, proposal, fence)
-        fence.record_success.assert_called_once_with(op)
+        self._approve_fixture_replacement(op, challenge, secret)
 
         with self.assertRaises(RuntimeProofError):
             self.settle(self.sign(self.issue(op,secret,activate,old.uid), b"x" * 32))

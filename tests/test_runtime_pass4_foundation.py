@@ -75,6 +75,23 @@ class RuntimePass4FoundationTests(unittest.TestCase):
             PresenceIssuanceInput.model_validate(body)
 
 
+    def test_intent_recovery_and_sequence_limits_never_wrap_or_reuse_uuid_namespace(self):
+        body = heartbeat_body()
+        session = UUID(body["session_uid"])
+        intent = PresenceIntent(session, MAX_SEQUENCE, MAX_SEQUENCE)
+        terminal = body | {
+            "intent_number": MAX_SEQUENCE, "intent_uid": str(intent.uid),
+            "expected_sequence": MAX_SEQUENCE-1, "proposed_sequence": MAX_SEQUENCE,
+            "purpose": "heartbeat_recovery", "recovery_number": MAX_SEQUENCE, "recovery_uid": str(intent.recovery_uid),
+        }
+        self.assertEqual(PresenceIssuanceInput.model_validate(terminal).native_intent(), intent)
+        for field in ("intent_number", "recovery_number", "proposed_sequence"):
+            with self.subTest(field=field), self.assertRaises(ValidationError):
+                PresenceIssuanceInput.model_validate(terminal | {field: MAX_SEQUENCE+1})
+        for field in ("runtime_uid", "session_uid", "sample_uid"):
+            with self.subTest(field=field), self.assertRaises(ValidationError):
+                PresenceIssuanceInput.model_validate(terminal | {field: str(intent.uid)})
+
     def test_signed_heartbeat_echo_has_one_envelope_sample_and_unknown_context(self):
         original = heartbeat_body()
         signed = dict(original)

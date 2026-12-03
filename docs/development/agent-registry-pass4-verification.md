@@ -896,3 +896,26 @@ Python 3.15.1: 27 focused policy/driver/diagnostic/startup/cleanup tests passed 
 `WindowsBoundPulse.send` now captures the same-process monotonic receipt instant before its first journal read or selected wire open. The heartbeat client uses that instant only for a new intent's first signature, adding elapsed setup time to each original dimension independently. Queued/reopened intents without continuity remain conservatively stale; signed-uncertain attempts still take the recovery-only path. Exact A1 issuance bytes, sample identity, deadlines, server proof-age deduction, lease, and the 600/minute policy are unchanged.
 
 Three deterministic regressions use the actual Windows composition and heartbeat client with fake journal, transport and encoder: four-second wire reopen, three-second journal setup, and queued issuance plus signed acknowledgement recovery. On the previous head the two setup-age checks failed and the no-replay check passed. After the fix, Python 3.15.1: 28 focused tests passed, and `python -B -W error::ResourceWarning -m unittest discover -s tests` discovered 423 tests (261 passed, 162 external/native fixture skips). No native helper, load, provider, host or production operation ran; G2/G3 remain closed.
+
+### PR #77 follow-up: G1 evidence mapping and focused offline gaps
+
+See the [G1 closure matrix and proposed execution plan](agent-registry-pass4-g1-closure.md). This change adds tests and documentation only; the executable source, migrations, and 600/minute policy are unchanged from the offline-approved head. Prior 750 runs are history, not acceptance under 600. The remaining matrix is open where acceptance lacks evidence; G2/G3 stay closed.
+
+KEVEN Python 3.15.1: deterministic focused suite **15 passed**; offline discovery **433 total, 264 passed, 169 external/native fixture skips**. Both used `-B -W error::ResourceWarning` with no native execution; offline discovery explicitly cleared the external fixture variables in the test process.
+
+```powershell
+& build/dot-pass4-venv/Scripts/python.exe -B -W error::ResourceWarning -m unittest tests.test_runtime_pass4_foundation tests.test_runtime_presence_admission tests.test_runtime_capability_policy tests.test_runtime_recovery_plan
+& build/dot-pass4-venv/Scripts/python.exe -B -W error::ResourceWarning -m unittest discover -s tests
+````
+
+Isolated Ubuntu-22.04 WSL/PostgreSQL 17.12, Python 3.15.1, disposable fixture with restricted application role: first focused subset **6/6 passed** in 7.112 s. The first expanded batch **9 passed / 2 errors** in 11.636 s: both replacement-order tests tried to create a second active synthetic Owner session and hit `uq_owner_sessions_active_owner` before runtime settlement. The helper now reuses the existing synthetic Owner session where present and creates a distinct consumed synthetic grant; no product code changed. Re-running the identical expanded selection produced **11/11 passed**, no skips, in 11.792 s. Fixture container and network were verified absent after each run. The tests exercise real disposable DB state, synthetic signed requests and scoped app pools, not native or provider execution.
+
+```powershell
+$ErrorActionPreference='Stop'
+$f=Join-Path $env:TEMP 'lh-dot73-16a229fe5cca467387c045f7e56bc5e6'
+$l=(wsl -d Ubuntu-22.04 -- wslpath -a ($f.Replace('\','/'))).Trim()
+if ($LASTEXITCODE -or -not $l.StartsWith('/mnt/c/')) { throw 'Disposable fixture path is unavailable' }
+$prefix='tests.test_runtime_sessions_postgres.RuntimeSessionPostgresTests.'
+$cases=@('test_presence_settlement_rechecks_revoked_leaf_after_public_key_read','test_presence_settlement_rechecks_suspension_and_reactivation_after_public_key_read','test_presence_recovery_closes_never_issued_parent_and_prunes_terminal_detail','test_presence_exact_issuance_and_charge_survive_fresh_worker_pool','test_presence_expiration_is_rechecked_after_real_registry_lock_wait','test_signed_presence_renewal_and_recovery_close_without_replay','test_competing_signed_heartbeats_accept_one_sequence_without_second_renewal','test_heartbeat_commit_does_not_rebase_preapproved_replacement','test_replacement_commit_fences_prechecked_old_heartbeat','test_replacement_requires_exact_signed_mode_then_swaps_the_approved_slot_once') | ForEach-Object { $prefix+$_ }
+wsl -d Ubuntu-22.04 -- python3 "$l/pg-suite.py" "$l/deps" @cases tests.test_registry_postgres.RegistryPostgresTests.test_capability_verification_preserves_history_and_refuses_old_pass_after_failure
+```
