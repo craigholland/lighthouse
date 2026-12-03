@@ -1173,9 +1173,17 @@ class RuntimeSessionPostgresTests(PostgresTestCase):
         now = scope.owner_sessions.now()
         binding = OperatorBinding(operation,guard.installation_uid,guard.owner_uid,1,2,guard.database,
                                   SecurityMode.RECOVERY_PENDING)
-        scope.owner_operator.add(OperatorOperation(binding,OperatorCapability(b"v"*32,now+timedelta(minutes=2)),now))
+        expires = now+timedelta(minutes=2)
+        scope.owner_operator.add(OperatorOperation(binding,OperatorCapability(b"v"*32,expires),now))
+        # Only this repository-level fixture uses synthetic preverified state.
+        # The separate HTTP restore fixture exercises genuine synthetic WebAuthn.
+        scope.owner_operator.issue_registration(operation,b"r"*32,expires)
+        scope.owner_operator.reserve_registration(operation,now)
+        scope.owner_operator.save_candidate(operation,b"fixture",b"test-public-key",1,b"a"*32,expires)
+        scope.owner_operator.reserve_assertion(operation,now)
+        entries = scope.runtime_trust.entries()
         return RuntimeTrustInventory(guard.installation_uid,guard.owner_uid,guard.database,1,
-            restore or operation,restore,operation,now,scope.runtime_trust.entries(),())
+            restore or operation,restore,operation,now,entries,(),scope.runtime_trust.pass4_capture(remaining=16_384-len(entries)))
 
     def test_recovery_without_restore_rejects_partial_inventory_then_retires_all_prior_authority(self):
         secret = b"a"*32

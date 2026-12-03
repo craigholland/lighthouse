@@ -206,8 +206,8 @@ class OwnerRestorePostgresTests(PostgresTestCase):
                 permit_holder = runtime_credentials(permit_runtime, permit_history, 1)
                 permit_holder.register(writes, original_runtime)
                 permit = permit_holder.authorize(writes)
-                # Leave room for the two intervening fresh-write assertions.
-                stale_finish = assertion(old, begin(original), writes.count + 3)
+                if not restore:
+                    stale_finish = assertion(old, begin(original), writes.count + 3)
                 proof = bytes(range(32))
                 if restore:
                     archive = str(folder / "historical.dump")
@@ -224,6 +224,33 @@ class OwnerRestorePostgresTests(PostgresTestCase):
                         self.assertIsNotNone(inserted)
                     self.admin_client("pg_dump", self.database_name, "--format=custom",
                                       "--exclude-table-data=public.runtime_presence_challenges", "--file", archive)
+                    # A new synthetic signed-in Session gives the post-backup
+                    # writes their own existing eight-grant budget.
+                    new_count = writes.count + 1
+                    fresh_login = original.post(login_path,json=assertion(old,begin(original),new_count))
+                    self.assert_status(fresh_login,200)
+                    writes = OwnerWrites(self,original,old,fresh_login.json()["bearer"],new_count)
+                    stale_finish = assertion(old,begin(original),writes.count+6)
+                    from src.backend.services.models.runtime_capabilities import CapabilityDocumentInput
+                    doc = CapabilityDocumentInput(version=1, claims=[
+                        {"name":"heartbeat","kind":"integration","description":"Synthetic restore declaration",
+                         "source_kind":"owner","implementation_source":"fixture.v1","sample_uid":None},
+                    ])
+                    manifest_path = f"/api/agents/{registry_agent}/capability-manifest"
+                    manifest_command = {"expected_revision_uid":None,"expected_high_water":0,
+                                        "document":doc.model_dump(mode="json"),"document_digest":doc.digest().hex()}
+                    lost_manifest = writes.write(manifest_path, manifest_command)
+                    lost_report = dict(capability="heartbeat",claim_kind="integration",profile="manifest_structure_v1",
+                        criterion="fixture_v1",criterion_version="v1",criterion_digest="a"*64,outcome="passed",
+                        implementation_source="fixture.v1",reference="synthetic:report",evidence_digest="b"*64,
+                        digest_source="measured",evidence_run_uid=str(uuid4()),producer="Fixture",verifier="Fixture runner",
+                        tested_at=(datetime.now(UTC)-timedelta(seconds=1)).isoformat(),factors={})
+                    lost_result = writes.write(
+                        f"/api/capability-manifest-revisions/{lost_manifest['revision_uid']}/verifications",
+                        {"expected_verification_uid":None,"report":lost_report},
+                    )
+                    mode_path = f"/api/runtimes/{registry_runtime}/participation-mode"
+                    writes.write(mode_path,{"expected_version":0,"mode":"draining"})
                     # Consume a permit backed up as outstanding. Its new candidate
                     # key is known to the external inventory but absent in the dump.
                     consumed = permit_holder.send(original_runtime, ENROLL, permit)
@@ -408,11 +435,33 @@ class OwnerRestorePostgresTests(PostgresTestCase):
                     cutoff = graph.runtime_trust.cutoff(next_epoch)
                 self.assertIsNotNone(cutoff)
                 writes = OwnerWrites(self, restarted, current, result.json()["bearer"], 2)
+                if restore:
+                    recovered_mode = restarted.get(mode_path,headers=headers)
+                    self.assert_status(recovered_mode,200)
+                    self.assertEqual(recovered_mode.json()["mode"],"draining")
+                    self.assertEqual(recovered_mode.json()["recovery_uid"], recovery["pending_operation_uid"])
+                    self.assert_status(restarted.get(manifest_path,headers=headers),404)
+                    with reopened.engine.begin() as connection:
+                        gaps = connection.scalar(text("SELECT pass4_gaps FROM runtime_recovery_receipts WHERE uid=:uid"),
+                                                 {"uid":recovery["pending_operation_uid"]})
+                        self.assertEqual(gaps["manifest_heads"][0]["revision_uid"], lost_manifest["revision_uid"])
+                        self.assertEqual(gaps["verification_heads"][0]["uid"], lost_result["uid"])
+                    reconfirmed = writes.write(manifest_path,manifest_command)
+                    self.assertEqual(reconfirmed["manifest_uid"],lost_manifest["manifest_uid"])
+                    self.assertNotEqual(reconfirmed["revision_uid"],lost_manifest["revision_uid"])
+                    self.assertEqual(reconfirmed["ordinal"],lost_manifest["ordinal"]+1)
+                    new_count = writes.count + 1
+                    renewed = restarted.post(login_path,json=assertion(current,begin(restarted),new_count))
+                    self.assert_status(renewed,200)
+                    headers = {"Authorization":"Bearer " + renewed.json()["bearer"]}
+                    writes = OwnerWrites(self,restarted,current,renewed.json()["bearer"],new_count)
                 for group, uid in (("agents", registry_agent), ("machines", registry_machine),
                                    ("runtimes", registry_runtime)):
                     writes.write(f"/api/{group}/{uid}/reactivate", {})
                 self.assertEqual(restarted.get(f"/api/runtimes/{registry_runtime}", headers=headers).json()["status"],
                                  "pending_enrollment")
+                if restore:
+                    self.assertEqual(restarted.get(mode_path,headers=headers).json()["mode"],"draining")
                 interval = writes.write(f"/api/runtimes/{registry_runtime}/machine-associations",
                                         {"machine_uid": str(registry_machine)})["uid"]
                 self.assertNotEqual(interval, str(registry_history))

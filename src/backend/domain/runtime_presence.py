@@ -72,6 +72,7 @@ class RuntimeParticipation:
     version: int
     owner_operation_uid: UUID | None
     changed_at: datetime | None
+    recovery_uid: UUID | None = None
 
 
 @dataclass(frozen=True, slots=True)

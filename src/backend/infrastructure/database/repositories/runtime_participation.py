@@ -18,7 +18,7 @@ class SqlRuntimeParticipation:
         """Return only exact mode provenance, never proof or Agent content."""
         with operation(self._db):
             row = self._db.execute(select(RuntimeRecord.participation_mode, RuntimeRecord.participation_version,
-                RuntimeRecord.participation_owner_operation_uid, RuntimeRecord.participation_changed_at,
+                RuntimeRecord.participation_owner_operation_uid, RuntimeRecord.participation_changed_at, RuntimeRecord.participation_recovery_uid,
             ).where(RuntimeRecord.uid == runtime_uid)).one_or_none()
             return None if row is None else RuntimeParticipation(ParticipationMode(row[0]), *row[1:])
 

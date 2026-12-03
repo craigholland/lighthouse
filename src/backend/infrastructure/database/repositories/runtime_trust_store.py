@@ -1,14 +1,17 @@
 """Map public Runtime trust evidence and its denial state to PostgreSQL."""
 
+from dataclasses import asdict
 from datetime import datetime
+import json
 from uuid import UUID, uuid4
 
-from sqlalchemy import cast, case, func, select, Text, update
+from sqlalchemy import cast, case, func, select, text, Text, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from src.backend.domain.errors.owner_security import OwnerRecoveryRequiredError
 from src.backend.domain.machine_certificate import issuer_serial_digest
+from src.backend.domain.runtime_recovery_plan import plan_pass4_recovery
 from src.backend.domain.runtime_trust_inventory import (
     INVENTORY_MAX_ENTRIES, ManifestCapture, ParticipationCapture, Pass4TrustCapture,
     RuntimeRecoveryReceipt, RuntimeTrustInventory, TrustEntry, TrustKind, VerificationCapture,
@@ -64,13 +67,13 @@ class SqlRuntimeTrustStore:
         return tuple(entries)
 
 
-    def pass4_capture(self, *, remaining: int) -> Pass4TrustCapture:
+    def pass4_capture(self, *, remaining: int, include_gaps: bool = True) -> Pass4TrustCapture:
         """Capture public high-water summaries with one shared non-truncating bound."""
         m, r, v = CAPABILITY_MANIFESTS.c, CAPABILITY_REVISIONS.c, CAPABILITY_VERIFICATIONS.c
         child = CAPABILITY_VERIFICATIONS.alias("successor")
         shapes = (
             (ParticipationCapture, select(Runtime.uid, Runtime.participation_mode, Runtime.participation_version,
-                Runtime.participation_owner_operation_uid, Runtime.participation_changed_at).order_by(Runtime.uid)),
+                Runtime.participation_owner_operation_uid, Runtime.participation_changed_at, Runtime.participation_recovery_uid).order_by(Runtime.uid)),
             (ManifestCapture, select(m.uid, m.agent_uid, m.runtime_uid, r.uid, func.encode(r.digest, "hex"), m.high_water
                 ).select_from(CAPABILITY_MANIFESTS).join(CAPABILITY_REVISIONS, r.uid == m.revision_uid).order_by(m.uid)),
             (VerificationCapture, select(v.uid, v.revision_uid, func.encode(v.criterion_digest, "hex"),
@@ -86,6 +89,27 @@ class SqlRuntimeTrustStore:
                     raise OwnerRecoveryRequiredError()
                 results.append(tuple(convert(*row) for row in rows))
                 remaining -= len(rows)
+            if include_gaps:
+                prior = self._db.scalar(select(Recovery.pass4_gaps).order_by(Recovery.authority_epoch.desc()).limit(1)) or {}
+                modes, stored_heads, stored_verifications = results
+                heads = {(row.agent_uid,row.runtime_uid):row for row in stored_heads}
+                verifications = {row.uid:row for row in stored_verifications}
+                for raw in prior.get("manifest_heads", ()):
+                    row = ManifestCapture(UUID(raw["uid"]),UUID(raw["agent_uid"]),
+                        UUID(raw["runtime_uid"]) if raw["runtime_uid"] else None,UUID(raw["revision_uid"]),
+                        raw["revision_digest"],raw["high_water"])
+                    scope = (row.agent_uid,row.runtime_uid)
+                    if scope not in heads or heads[scope].high_water < row.high_water:
+                        heads[scope] = row
+                for raw in prior.get("verification_heads", ()):
+                    row = VerificationCapture(UUID(raw["uid"]),UUID(raw["revision_uid"]),raw["criterion_digest"],
+                                               raw["scope_digest"],raw["result_digest"])
+                    verifications.setdefault(row.uid,row)
+                additions = len(heads)+len(verifications)-len(stored_heads)-len(stored_verifications)
+                if additions > remaining:
+                    raise OwnerRecoveryRequiredError()
+                results = (modes,tuple(sorted(heads.values(),key=lambda row:row.uid)),
+                           tuple(sorted(verifications.values(),key=lambda row:row.uid)))
         return Pass4TrustCapture(*results)
 
     @staticmethod
@@ -130,16 +154,12 @@ class SqlRuntimeTrustStore:
                   digest: str, now: datetime) -> RuntimeRecoveryReceipt:
         """Hold until the earlier public authority is retired and its evidence committed."""
         resident = self.entries()
-        # Until durable high-water reconciliation is composed, never activate
-        # a restored installation carrying unhandled Pass 4 authority facts.
-        if (inventory.pass4.manifest_heads or inventory.pass4.verification_heads
-                or any(row.version > 0 for row in inventory.pass4.modes)):
-            raise OwnerRecoveryRequiredError()
+        resident_pass4 = self.pass4_capture(remaining=INVENTORY_MAX_ENTRIES-len(resident))
         if (epoch != inventory.source_epoch+1
                 or inventory.recovery_operation_uid != operation_uid or now < inventory.captured_at
                 or any(row.epoch is not None and row.epoch>inventory.source_epoch for row in resident)
                 or inventory.restore_intent_uid is None and (resident != inventory.entries
-                    or inventory.pass4 != self.pass4_capture(remaining=INVENTORY_MAX_ENTRIES-len(resident)))):
+                    or inventory.pass4 != resident_pass4)):
             raise OwnerRecoveryRequiredError()
         prior = {(row.kind,row.uid):row for row in resident}
         self._check_identity(inventory,prior)
@@ -149,6 +169,17 @@ class SqlRuntimeTrustStore:
                        source_epoch=old_epoch,retired_at=now,reason=reason)
                   for (kind,fp),old_epoch in sorted(retirements.items())]
         missing = sum((row.kind,row.uid) not in prior for row in inventory.entries)
+        actual_pass4 = self.pass4_capture(remaining=INVENTORY_MAX_ENTRIES-len(resident),include_gaps=False)
+        pass4 = plan_pass4_recovery(inventory.pass4,actual_pass4)
+        gaps = json.loads(json.dumps({
+            "manifest_heads":[asdict(row) for row in pass4.manifest_gaps],
+            "verification_heads":[asdict(row) for row in pass4.verification_gaps],
+        },default=str))
+        modes = [
+            {"uid":str(row.runtime_uid),"mode":row.mode,"version":row.version}
+            for row, old in zip(pass4.modes,actual_pass4.modes,strict=True)
+            if row.mode!=old.mode or row.version!=old.version
+        ]
         with operation(self._db):
             for start in range(0,len(values),256):
                 self._db.execute(insert(Tombstone).values(values[start:start+256]).on_conflict_do_nothing(
@@ -158,7 +189,10 @@ class SqlRuntimeTrustStore:
             self._suspend(inventory,now)
             self._db.execute(insert(Recovery).values(uid=operation_uid,
                 installation_uid=inventory.installation_uid,source_operation_uid=inventory.operation_uid,
-                inventory_digest=digest,authority_epoch=epoch,recovered_at=now,missing_records=missing))
+                inventory_digest=digest,authority_epoch=epoch,recovered_at=now,missing_records=missing,pass4_gaps=gaps))
+            if not self._db.scalar(text("SELECT public.lighthouse_reconcile_pass4(:uid,CAST(:modes AS jsonb))"),
+                                   {"uid":operation_uid,"modes":json.dumps(modes)}):
+                raise OwnerRecoveryRequiredError()
         return RuntimeRecoveryReceipt(operation_uid,digest,epoch,now,missing)
 
     @staticmethod

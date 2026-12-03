@@ -51,6 +51,7 @@ class ParticipationCapture:
     version: int
     operation_uid: UUID | None
     changed_at: datetime | None
+    recovery_uid: UUID | None = None
 
 
 @dataclass(frozen=True, slots=True)

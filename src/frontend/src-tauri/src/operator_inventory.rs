@@ -30,7 +30,7 @@ struct Entry {
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct ParticipationCapture {
-    runtime_uid: Uuid, mode: String, version: u64, operation_uid: Option<Uuid>, changed_at: Option<String>,
+    runtime_uid: Uuid, mode: String, version: u64, operation_uid: Option<Uuid>, changed_at: Option<String>, recovery_uid: Option<Uuid>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
@@ -56,17 +56,16 @@ impl Pass4Capture {
 
     fn valid(&self, entries: &[Entry]) -> bool {
         let runtimes: BTreeSet<_> = entries.iter().filter(|row| row.kind == "runtime").map(|row| row.uid).collect();
-        let agents: BTreeSet<_> = entries.iter().filter(|row| row.kind == "agent").map(|row| row.uid).collect();
         let captured: BTreeSet<_> = self.modes.iter().map(|row| row.runtime_uid).collect();
         captured == runtimes && captured.len() == self.modes.len()
             && self.modes.iter().all(|row| row.version <= i64::MAX as u64 && match row.version {
-                0 => row.mode == "normal" && row.operation_uid.is_none() && row.changed_at.is_none(),
+                0 => row.mode == "normal" && row.operation_uid.is_none() && row.changed_at.is_none() && row.recovery_uid.is_none(),
                 _ => matches!(row.mode.as_str(), "normal" | "draining")
-                    && row.operation_uid.is_some_and(|uid| !uid.is_nil())
+                    && (row.operation_uid.is_some_and(|uid| !uid.is_nil()) ^ row.recovery_uid.is_some_and(|uid| !uid.is_nil()))
                     && row.changed_at.as_deref().is_some_and(|v| time::OffsetDateTime::parse(v, &time::format_description::well_known::Rfc3339).is_ok()),
             })
             && self.manifest_heads.iter().all(|row| !row.uid.is_nil() && !row.revision_uid.is_nil()
-                && agents.contains(&row.agent_uid) && row.runtime_uid.is_none_or(|uid| runtimes.contains(&uid))
+                && !row.agent_uid.is_nil() && row.runtime_uid.is_none_or(|uid| !uid.is_nil())
                 && row.high_water > 0 && row.high_water <= i64::MAX as u64 && valid_digest(&row.revision_digest))
             && self.manifest_heads.iter().map(|row| row.uid).collect::<BTreeSet<_>>().len()==self.manifest_heads.len()
             && self.manifest_heads.iter().map(|row| row.revision_uid).collect::<BTreeSet<_>>().len()==self.manifest_heads.len()

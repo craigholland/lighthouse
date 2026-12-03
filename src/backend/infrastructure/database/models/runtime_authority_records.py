@@ -4,7 +4,7 @@ from datetime import datetime
 from uuid import UUID
 
 from sqlalchemy import BigInteger, Boolean, CheckConstraint, DateTime, ForeignKeyConstraint, Index, Integer, LargeBinary, Text, UniqueConstraint, text
-from sqlalchemy.dialects.postgresql import UUID as PostgreSQLUUID
+from sqlalchemy.dialects.postgresql import JSONB, UUID as PostgreSQLUUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from src.backend.infrastructure.database.sqlalchemy.base import Base
@@ -494,6 +494,7 @@ class RuntimeRecoveryRecord(Base):
         ForeignKeyConstraint(["uid"],["owner_operator_operations.uid"],name="fk_runtime_recovery_operator"),
         CheckConstraint("inventory_digest ~ '^[0-9a-f]{64}$' AND authority_epoch > 1 AND missing_records >= 0",
                         name="profile"),
+        CheckConstraint("jsonb_typeof(pass4_gaps) = 'object' AND octet_length(pass4_gaps::text) <= 4194304",name="pass4_gaps"),
     )
 
     uid: Mapped[UUID] = mapped_column(PostgreSQLUUID(as_uuid=True),primary_key=True)
@@ -503,3 +504,4 @@ class RuntimeRecoveryRecord(Base):
     authority_epoch: Mapped[int] = mapped_column(BigInteger,unique=True)
     recovered_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     missing_records: Mapped[int] = mapped_column(Integer)
+    pass4_gaps: Mapped[dict] = mapped_column(JSONB(),server_default=text("'{}'::jsonb"))

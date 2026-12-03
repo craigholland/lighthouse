@@ -74,14 +74,15 @@ class ParticipationCaptureView(ProtocolModel):
     version: Counter
     operation_uid: Uid | None
     changed_at: AwareDatetime | None
+    recovery_uid: Uid | None
 
     @model_validator(mode="after")
     def shape(self) -> Self:
         """Only initial normal mode can have no authenticated provenance."""
         if self.version == 0:
-            if self.mode != "normal" or self.operation_uid is not None or self.changed_at is not None:
+            if self.mode != "normal" or self.operation_uid is not None or self.changed_at is not None or self.recovery_uid is not None:
                 raise ValueError("Invalid initial participation")
-        elif self.operation_uid is None or self.changed_at is None:
+        elif (self.operation_uid is None) == (self.recovery_uid is None) or self.changed_at is None:
             raise ValueError("Missing participation provenance")
         return self
 
@@ -146,7 +147,6 @@ class RuntimeTrustInventoryView(ProtocolModel):
         identities = {(entry.kind,entry.uid) for entry in self.entries}
         credentials = {(entry.kind,entry.fingerprint) for entry in self.entries if entry.fingerprint is not None}
         runtime_ids = {entry.uid for entry in self.entries if entry.kind is TrustKind.RUNTIME}
-        agent_ids = {entry.uid for entry in self.entries if entry.kind is TrustKind.AGENT}
         modes = {row.runtime_uid for row in self.pass4.modes}
         manifests = self.pass4.manifest_heads
         verifications = self.pass4.verification_heads
@@ -156,7 +156,6 @@ class RuntimeTrustInventoryView(ProtocolModel):
                 or len({row.uid for row in manifests})!=len(manifests)
                 or len({row.revision_uid for row in manifests})!=len(manifests)
                 or len({(row.agent_uid,row.runtime_uid) for row in manifests})!=len(manifests)
-                or any(row.agent_uid not in agent_ids or row.runtime_uid is not None and row.runtime_uid not in runtime_ids for row in manifests)
                 or len({row.uid for row in verifications})!=len(verifications)
                 or len(identities)!=len(self.entries) or len(set(self.allowlist))!=len(self.allowlist)
                 or len(credentials)!=sum(entry.fingerprint is not None for entry in self.entries)

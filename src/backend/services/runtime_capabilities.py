@@ -42,7 +42,7 @@ class CapabilityManifestAdmin:
                     subject, uid, fence.receipt.operation.uid, raw,
                     canonical_public_bytes(command.document.model_dump(mode="json")),
                 )
-                if (result is None or result.ordinal != command.expected_high_water + 1
+                if (result is None or result.ordinal <= command.expected_high_water
                         or result.document_digest != command.document.digest()):
                     raise RuntimePresenceConflictError()
                 fence.record_success(result.revision_uid)

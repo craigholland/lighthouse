@@ -410,3 +410,36 @@ production behavior was authorized, exercised, or accepted.
   confirmed after both attempts.
 - Captured nontrivial Pass 4 state is held closed pending the durable
   reconciliation change. No real recovery or live provisioning ran. G2/G3 held.
+
+### Protected Pass 4 recovery application
+
+- Baseline `0ec114d281f0bb846235ec5069d32b15b0b519f3`. Added isolated
+  migration `20261203_17`. The operator transaction keeps participation
+  provenance, retires prior leases and integration bindings, redacts
+  execution verifiers, removes transient proof rows, and keeps known
+  manifest/result gaps in the immutable recovery receipt. Ambiguous modes
+  stay Draining. Restored publication consumes the next ordinal above the
+  independently captured high-water, not the last ordinal in the backup.
+- The real disposable PostgreSQL 17.12 custom dump/restore fixture created
+  a capability revision, verification, and Draining transition after the
+  historical backup. Recovery preserved Draining, retained exact missing
+  revision/result identities in its receipt, and did not reconstruct either
+  missing record. Fresh reconfirmation used the original aggregate identity,
+  a fresh revision UID and the next higher ordinal. No-restore and the
+  existing first-request/restart trust retirement checks also passed.
+- The first expanded fixture exhausted the existing eight fresh grants per
+  Session and correctly got 401. The fixture now uses another signed-in
+  synthetic Session; no grant limit was changed. Initial backend discovery
+  ran 387 tests and recorded five errors and one failure: three empty
+  downgrade fixtures hit the overly broad downgrade hold; two repository
+  recovery fixtures lacked v2 summaries/reserved synthetic assertions; the
+  duplicate-member fixture still searched for version 1. The hold now guards
+  only populated recovery evidence and fixtures target version 2.
+- Final full disposable launcher `wsl -d Ubuntu-22.04 -- python3 <disposable-fixture>/pg-suite.py <disposable-fixture>/deps`
+  ran 387 tests (376 passed, 11 skipped) in 105.877 seconds, with the
+  container/network teardown verified. Offline KEVEN `cargo test --offline --locked --features owner-operator`
+  passed 15 private-operator and 24 desktop tests; four focused Python
+  trust inventory and recovery plan tests passed.
+- Pending G1: exact source proposal attribution/current-factor projection,
+  native integration binding/reconciliation and remaining acceptance/load
+  coverage. No live operation, production material, Hello/UAC, or G2/G3.

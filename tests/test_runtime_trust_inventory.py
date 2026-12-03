@@ -32,7 +32,7 @@ class RuntimeTrustInventoryTests(unittest.TestCase):
         self.assertEqual(restored,self.inventory)
         self.assertEqual(len(digest),64)
         for invalid in (
-            original.replace(b'"version":1',b'"version":1,"version":1'),
+            original.replace(b'"version":2',b'"version":2,"version":2'),
             original.replace(b'"state":"revoked"',b'"state":"revoked","verifier":"not allowed"'),
             b" "*(INVENTORY_MAX_BYTES+1),
         ):
