@@ -41,6 +41,12 @@ class SqlRuntimeIntegrationStore:
             row.owner_operation_uid, row.bound_at, row.closed_at,
         )
 
+    def receipt(self, operation_uid: UUID) -> RuntimeIntegrationBinding | None:
+        """Return only the exact public revision committed by this Owner operation."""
+        with operation(self._db):
+            row = self._db.scalar(select(Record).where(Record.owner_operation_uid == operation_uid))
+            return None if row is None else self._binding(row)
+
     def history(self, runtime_uid: UUID, before: UUID | None) -> dict | None:
         """Return at most 128 exact public history rows scoped to this Runtime."""
         with operation(self._db):

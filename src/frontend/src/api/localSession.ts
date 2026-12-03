@@ -2,7 +2,7 @@
 import { nativeRequest } from './nativeTransport';
 
 export interface LocalConfiguration { configured: boolean; can_start: boolean; message: string }
-export interface PendingOwnerOperation { uid: string; kind: "manifest" | "verification" | "participation" }
+export interface PendingOwnerOperation { uid: string; kind: "manifest" | "verification" | "participation" | "integration" }
 export class LocalRequestError extends Error {
   constructor(public readonly status: number, public readonly code: string | null = null, public readonly retryAfter: number | null = null, public readonly operation: PendingOwnerOperation | null = null) {
     super('The local request could not be confirmed.');
@@ -20,7 +20,7 @@ export async function localRequest(path: string, signal?: AbortSignal, body?: ob
         code = value.code;
         if (code === 'owner_operation_unconfirmed' && typeof value.operation_uid === 'string' &&
             /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(value.operation_uid) &&
-            ['manifest','verification','participation'].includes(value.receipt_kind))
+            ['manifest','verification','participation','integration'].includes(value.receipt_kind))
           pending = { uid:value.operation_uid, kind:value.receipt_kind };
       } catch { /* No raw errors. */ }
       throw new LocalRequestError(response.status, typeof code === 'string' ? code : null, response.retryAfter, pending);

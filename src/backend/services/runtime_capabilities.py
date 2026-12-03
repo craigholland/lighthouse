@@ -25,8 +25,8 @@ class CapabilityManifestAdmin:
                 fence: OwnerWriteFence) -> CapabilityPublication:
         """Publish to one exact Registry subject and charge one fresh approval.
 
-        Source-prefilled claims are not accepted until their observation
-        validation is wired. A declaration confers no future authorization.
+        Prefilled claims must match a presently eligible signed observation.
+        A declaration confers no future authorization.
         """
         try:
             control = fence.prepare_final()
@@ -35,8 +35,19 @@ class CapabilityManifestAdmin:
                 self._registry.serialize()
                 selected = (self._registry.agent(uid, lock=True) if subject is ManifestSubject.AGENT
                             else self._registry.runtime(uid, lock=True))
-                if selected is None or any(claim.source_kind != "owner" for claim in command.document.claims):
+                if selected is None:
                     raise RuntimePresenceConflictError()
+                fence.require_final(control)
+                for claim in command.document.claims:
+                    if claim.sample_uid is None:
+                        continue
+                    candidates = self._store.observed_claims(subject,uid,claim.sample_uid,control.authority_epoch)
+                    if not any(
+                        (seen.name,seen.kind,seen.source_kind,seen.implementation_source,seen.description)
+                        == (claim.name,claim.kind,claim.source_kind,claim.implementation_source,claim.description)
+                        for seen in candidates
+                    ):
+                        raise RuntimePresenceConflictError()
                 fence.require_final(control)
                 result = self._store.publish(
                     subject, uid, fence.receipt.operation.uid, raw,

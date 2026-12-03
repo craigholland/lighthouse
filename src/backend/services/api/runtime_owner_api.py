@@ -29,7 +29,7 @@ from src.backend.services.models.runtime_sessions import ProtocolModel, SessionP
 from src.backend.services.runtime_enrollment import RuntimeEnrollment
 from src.backend.services.runtime_sessions import RuntimeSessions
 from src.backend.services.runtime_integration import RuntimeIntegrations
-from src.backend.services.models.runtime_integration import BindRuntimeIntegration
+from src.backend.services.models.runtime_integration import BindRuntimeIntegration, RuntimeIntegrationView
 from src.backend.services.runtime_participation import ChangeParticipation, RuntimeParticipationAdmin
 
 _NO_CACHE = {"Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}
@@ -199,6 +199,7 @@ class RuntimeOwnerHttp:
         reads = {
             "/api/runtimes/{uid}/integration":"integration",
             "/api/runtimes/{uid}/integration-history":"integration_history",
+            "/api/runtime-integration-operations/{uid}":"integration_receipt",
             "/api/runtimes/{uid}/presence":"presence",
             "/api/runtimes/{uid}/observations":"observations",
             "/api/runtimes/{uid}/participation-mode":"participation",
@@ -239,7 +240,15 @@ class RuntimeOwnerHttp:
             uid = canonical_v4(request.path_params["uid"])
             with self._db.open() as scope:
                 fence = owner.session_fence(scope,request)
-                if reader in ("participation", "integration", "integration_history", "presence", "observations"):
+                if reader == "integration_receipt":
+                    context = fence.prepare_final()
+                    with scope.transactions.transaction(read_only=True):
+                        fence.authority.require_in_scope(context, fence.digest, lock=False)
+                        value = scope.runtime_integrations.receipt(uid)
+                        if value is None:
+                            raise RegistryNotFoundError()
+                        value = RuntimeIntegrationView.from_native(value).model_dump(mode="json")
+                elif reader in ("participation", "integration", "integration_history", "presence", "observations"):
                     context = fence.prepare_final()
                     with scope.transactions.transaction(read_only=True):
                         fence.authority.require_in_scope(context, fence.digest, lock=False)

@@ -40,3 +40,24 @@ class CapabilityEvidenceReceipt:
     accepting_epoch: int
     recorded_at: datetime
     outcome: str | None
+
+@dataclass(frozen=True, slots=True)
+class ObservedProposalClaim:
+    """A bounded proposal with exact observed identity, not an attestation."""
+
+    name: str
+    kind: str
+    source_kind: str
+    version: str
+    digest: str
+    sample_uid: UUID
+
+    @property
+    def implementation_source(self) -> str:
+        """Identify the versioned exact observed content with no invented source."""
+        return f"sha256:{self.digest}"
+
+    @property
+    def description(self) -> str:
+        """Describe only that the given proposal was observed."""
+        return f"Observed {self.kind} proposal {self.name} ({self.version})."

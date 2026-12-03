@@ -12,7 +12,7 @@ from src.backend.domain.runtime_authentication_metadata import (
 )
 from src.backend.domain.runtime_key_transition import RuntimeKeyTransition
 from src.backend.domain.runtime_presence import (
-    ConnectionState, HEARTBEAT_INTERVAL, MISSED_HEARTBEATS_DIAGNOSTIC, project_connection,
+    ConnectionState, HEARTBEAT_INTERVAL, MISSED_HEARTBEATS_DIAGNOSTIC, OBSERVATION_FRESHNESS, project_connection,
 )
 from src.backend.domain.runtime_session import RuntimeFence, SessionProposal
 from src.backend.infrastructure.database.models.owner_audit_record import OwnerAuditRecord as Audit
@@ -104,6 +104,28 @@ class SqlRuntimeMetadataStore:
         return tuple(LeaseEvidence(*row) for row in self._rows(query))
 
 
+
+    def known_verification_factors(self, runtime_uid: UUID, epoch: int, now: datetime) -> dict[str,str]:
+        """Return only specific binding and live transport facts actually observed."""
+        integration = RuntimeIntegrationRecord
+        with operation(self._db):
+            selected = self._db.execute(select(integration.uid,integration.adapter_id,integration.adapter_version,
+                integration.protocol_profile_digest,integration.environment_uid,integration.configuration_fingerprint
+            ).where(integration.runtime_uid==runtime_uid,integration.closed_at.is_(None))).one_or_none()
+        if selected is None:
+            return {}
+        known = {
+            "runtime_uid":str(runtime_uid),"integration_uid":str(selected.uid),"environment_uid":str(selected.environment_uid),
+            "adapter_id":selected.adapter_id,"adapter_version":selected.adapter_version,
+            "wire_profile_digest":selected.protocol_profile_digest,"configuration_fingerprint":selected.configuration_fingerprint,
+        }
+        lease = next((row for row in self.leases(runtime_uid,epoch,now)
+                      if row.current and row.integration_uid==selected.uid),None)
+        if lease is not None:
+            known |= {"authentication_key_uid":str(lease.authentication_key_uid),"machine_certificate_uid":str(lease.machine_certificate_uid),
+                      "association_uid":str(lease.association_uid),"session_fence":f"{lease.authority_epoch}:{lease.fence_counter}"}
+        return known
+
     def presence(self, runtime_uid: UUID, epoch: int, now: datetime) -> dict:
         """Read five independent dimensions, only using the exact admissible Session and binding."""
         p, i = RuntimeSessionPresenceRecord, RuntimeIntegrationRecord
@@ -125,6 +147,8 @@ class SqlRuntimeMetadataStore:
                                    lease_expires_at=expiry, now=now)
         observed = row.observation_snapshot or {}
         active = state is ConnectionState.CONNECTED
+        proposal_until = proposal_valid_until(observed,row.last_accepted_at,expiry) if active else None
+        fresh_proposal = proposal_until is not None and now < proposal_until
         return {
             "connection":state, "server_time":now, "session_uid":row.uid,
             "integration_uid":row.integration_uid, "valid_until":expiry if active else None,
@@ -132,6 +156,9 @@ class SqlRuntimeMetadataStore:
             "sequence":row.sequence,
             "missed_heartbeat_diagnostic":bool(row.eligible and now-(row.last_accepted_at or row.created_at) >= HEARTBEAT_INTERVAL * MISSED_HEARTBEATS_DIAGNOSTIC),
             "adopted_manifest_uid":observed.get("manifest_revision_uid") if active else None,
+            "proposal_sample_uid":observed.get("sample_uid") if fresh_proposal else None,
+            "proposal_valid_until":proposal_until if fresh_proposal else None,
+            "capability_proposals":observed.get("capability_proposals", []) if fresh_proposal else [],
             **{name:_public_dimension(observed.get(name), now, expiry, active) for name in (
                 "connector_health","context_availability","operational_state",
             )},
@@ -191,3 +218,10 @@ def _public_dimension(value: dict | None, now: datetime, lease_end: datetime, ac
     last_valid = min(datetime.fromisoformat(value["valid_until"]), lease_end)
     fresh = active and now < last_valid
     return {**value, "value":value["value"] if fresh else "unknown", "fresh":fresh, "valid_until":last_valid}
+
+def proposal_valid_until(snapshot: dict, accepted_at: datetime | None, lease_end: datetime) -> datetime | None:
+    """Do not let a healthy heartbeat re-age provider proposals from stale context samples."""
+    context = snapshot.get("context_availability", {})
+    if accepted_at is None or context.get("value")!="available" or "valid_until" not in context:
+        return None
+    return min(accepted_at+OBSERVATION_FRESHNESS,datetime.fromisoformat(context["valid_until"]),lease_end)

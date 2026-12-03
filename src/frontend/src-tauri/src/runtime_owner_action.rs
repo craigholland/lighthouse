@@ -81,6 +81,13 @@ pub(super) struct ManifestDocument { version: u8, claims: Vec<ManifestClaim> }
 #[serde(rename_all = "snake_case")]
 pub(super) enum CapabilitySubject { Agent, Runtime }
 
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct IntegrationSelection {
+    adapter_id: String, adapter_version: String, protocol_profile_digest: String, configuration_fingerprint: String,
+    environment_uid: String, context_id: String,
+}
+
 #[derive(Clone, Copy, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub(super) enum ParticipationChoice { Normal, Draining }
@@ -137,6 +144,8 @@ pub(super) enum RuntimeAction {
     },
     Presence { runtime_uid: String },
     Integration { runtime_uid: String },
+    BindIntegration { runtime_uid: String, expected_integration_uid: Option<String>, selection: IntegrationSelection },
+    IntegrationReceipt { operation_uid: String },
     IntegrationHistory { runtime_uid: String, before: Option<String> },
     Observations { runtime_uid: String, before: Option<String> },
     Participation { runtime_uid: String },
@@ -270,6 +279,26 @@ impl RuntimeAction {
             Self::Authentication { runtime_uid } => format!("/api/runtimes/{}/authentication",uid(&runtime_uid)?),
             Self::Presence { runtime_uid } => format!("/api/runtimes/{}/presence",uid(&runtime_uid)?),
             Self::Integration { runtime_uid } => format!("/api/runtimes/{}/integration",uid(&runtime_uid)?),
+            Self::IntegrationReceipt { operation_uid } => format!("/api/runtime-integration-operations/{}",uid(&operation_uid)?),
+            Self::BindIntegration { runtime_uid, expected_integration_uid, selection } => {
+                let runtime = uid(&runtime_uid)?;
+                optional_uid(&expected_integration_uid)?;
+                uid(&selection.environment_uid)?;
+                if !fingerprint_bytes(&selection.protocol_profile_digest) || !fingerprint_bytes(&selection.configuration_fingerprint)
+                    || !public_text(&selection.adapter_id,96) || !public_text(&selection.adapter_version,96)
+                    || !public_text(&selection.context_id,256) || selection.context_id.len()>256
+                    || selection.adapter_id.len()>96 || selection.adapter_version.len()>96 { return Err(InvalidAction); }
+                let details = vec![format!("Runtime UUID: {runtime}"),
+                    format!("Prior integration: {}", expected_integration_uid.as_deref().unwrap_or("None")),
+                    format!("Adapter: {} {}",selection.adapter_id,selection.adapter_version),
+                    format!("Environment UUID: {}",selection.environment_uid),
+                    format!("Context: {}",selection.context_id),
+                    format!("Protocol SHA-256: {}",selection.protocol_profile_digest),
+                    format!("Configuration SHA-256: {}",selection.configuration_fingerprint)];
+                return Request::post(format!("/api/runtimes/{runtime}/integration"),
+                    json!({"expected_integration_uid":expected_integration_uid,"selection":selection}),
+                    confirmation("Bind this exact Runtime integration and invalidate the previous Session?",details,"integration"));
+            }
             Self::IntegrationHistory { runtime_uid, before } =>
                 page(format!("/api/runtimes/{}/integration-history",uid(&runtime_uid)?), before)?,
             Self::Observations { runtime_uid, before } =>

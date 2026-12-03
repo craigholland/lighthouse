@@ -1,10 +1,10 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import {
   capabilityManifest, currentIntegration, integrationHistory, observationHistory, revisionHistory,
-  runtimeParticipation, runtimePresence, verificationHistory, type RuntimeStatus,
+  runtimeParticipation, runtimePresence, verificationHistory, type RuntimeStatus, type PrefilledClaim,
 } from '../api/runtimeStatus';
 import { label, useRuntimeEvidence } from './runtimeEvidence';
-import { CapabilityForms, ParticipationForm } from './CapabilityForms';
+import { CapabilityForms, IntegrationForm, ParticipationForm } from './CapabilityForms';
 
 type Page<T> = { rows: T[]; before: string | null };
 
@@ -44,7 +44,7 @@ function useEvidenceClock(data: RuntimeStatus | null) {
   const [, setTick] = useState(0);
   useEffect(() => {
     if (!data) return;
-    const deadlines = [data.leaseDeadline, data.connector.deadline, data.context.deadline, data.execution.deadline];
+    const deadlines = [data.leaseDeadline, data.connector.deadline, data.context.deadline, data.execution.deadline, data.proposalDeadline];
     const schedule = deadlines.filter((value): value is number => value !== null && value > performance.now());
     const timers = schedule.map(until => window.setTimeout(() => setTick(tick => tick+1), Math.max(1, Math.ceil(until-performance.now()))));
     const refreshClock = () => setTick(tick => tick+1);
@@ -57,7 +57,7 @@ function useEvidenceClock(data: RuntimeStatus | null) {
   return performance.now();
 }
 
-export function CapabilityReadPanel({ subject, uid, revision }: { subject: 'agents' | 'runtimes'; uid: string; revision: number }) {
+export function CapabilityReadPanel({ subject, uid, revision, proposals }: { subject: 'agents' | 'runtimes'; uid: string; revision: number; proposals?: PrefilledClaim[] }) {
   const [refresh, setRefresh] = useState(0);
   const manifest = useRuntimeEvidence(uid + ':' + revision, refresh, signal => capabilityManifest(subject, uid, signal));
   return <section aria-label="Capability declarations" className="space-y-2">
@@ -83,7 +83,7 @@ export function CapabilityReadPanel({ subject, uid, revision }: { subject: 'agen
     </div> : <p>No published manifest.</p>)}
     {manifest.phase === 'ready' && <CapabilityForms key={manifest.value?.revision ?? uid} subject={subject}
       uid={uid} revision={manifest.value?.revision ?? null} ordinal={manifest.value?.ordinal ?? 0}
-      document={manifest.value?.document ?? {version:1,claims:[]}} changed={() => setRefresh(n => n+1)} />}
+      document={manifest.value?.document ?? {version:1,claims:[]}} proposals={proposals} changed={() => setRefresh(n => n+1)} />}
   </section>;
 }
 
@@ -117,8 +117,12 @@ export function RuntimePresencePane({ uid, revision }: { uid: string; revision: 
     {integration.phase === 'ready' && <p className="break-all">{integration.value
       ? 'Integration: ' + integration.value.adapter + ' ' + integration.value.version + ' · Environment ' +
         integration.value.environment + ' · Context ' + integration.value.context : 'No current integration binding.'}</p>}
+    {integration.phase === 'ready' && <IntegrationForm key={integration.value?.uid ?? uid} uid={uid}
+      current={integration.value} changed={() => setReload(n => n+1)} />}
     <History title="Integration history" target={uid} revision={revision} read={integrationHistory}
       render={row => <>{row.adapter} {row.version} · {row.boundAt} {row.closedAt ? ' to ' + row.closedAt : ' (open)'}</>} />
+    <CapabilityReadPanel subject="runtimes" uid={uid} revision={revision}
+      proposals={value?.proposalDeadline != null && at<value.proposalDeadline ? value.proposals : []} />
     <History title="Historical observation changes" target={uid} revision={revision} read={observationHistory}
       render={row => <>{row.recorded}: {label(row.connector)}, {label(row.context)}, {label(row.execution)}</>} />
   </section>;

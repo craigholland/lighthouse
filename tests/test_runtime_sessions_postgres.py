@@ -354,7 +354,10 @@ class RuntimeSessionPostgresTests(PostgresTestCase):
                     "context_generation_source": "unknown", "observer_generation_uid": uuid4(),
                     "connector_health": dim("healthy"), "context_availability": dim("available"),
                     "operational_state": dim("idle"), "adapter_version": "test", "environment_fingerprint": "b"*64,
-                    "manifest_revision_uid": None, "capability_proposals": [], "technical_reports": [],
+                    "manifest_revision_uid": None,
+                    "capability_proposals": [{"name":"heartbeat","kind":"integration","source":"adapter",
+                                              "version":"test","digest":"d"*64}],
+                    "technical_reports": [],
                 }})
                 path = "/runtime/v1/heartbeats"
             else:
@@ -398,6 +401,17 @@ class RuntimeSessionPostgresTests(PostgresTestCase):
             live = scope.runtime_metadata.presence(runtime_uid, 1, now)
             self.assertEqual((live["connection"], live["operational_state"]["value"]), ("connected", "idle"))
             self.assertEqual(live["last_accepted_at"], receipt.accepted_at)
+            from src.backend.domain.runtime_capability_manifest import ManifestSubject
+            candidates = scope.runtime_capabilities.observed_claims(ManifestSubject.RUNTIME,runtime_uid,first["sample_uid"],1)
+            self.assertEqual(len(candidates),1)
+            self.assertEqual(candidates[0].implementation_source,"sha256:"+"d"*64)
+            self.assertEqual(live["proposal_sample_uid"],str(first["sample_uid"]))
+            self.assertEqual(scope.runtime_capabilities.observed_claims(ManifestSubject.RUNTIME,uuid4(),first["sample_uid"],1),())
+            self.assertEqual(scope.runtime_capabilities.observed_claims(ManifestSubject.RUNTIME,runtime_uid,first["sample_uid"],2),())
+            scope_factors = scope.runtime_metadata.known_verification_factors(runtime_uid,1,now)
+            self.assertEqual(scope_factors["integration_uid"],str(bound))
+            self.assertEqual(scope_factors["authentication_key_uid"],str(self.binding["authentication_key_uid"]))
+            self.assertNotIn("context_generation_uid",scope_factors)
             self.assertEqual(live["valid_until"], receipt.lease_expires_at)
             aged = scope.runtime_metadata.presence(runtime_uid, 1, now+timedelta(seconds=31))
             self.assertEqual((aged["connection"], aged["operational_state"]["value"]), ("connected", "unknown"))

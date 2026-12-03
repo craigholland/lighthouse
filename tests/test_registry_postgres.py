@@ -229,6 +229,13 @@ class RegistryPostgresTests(PostgresTestCase):
         self.assertEqual(self.inventory(f"/api/runtimes/{uid}/presence")["connection"], "disconnected")
         self.assertEqual(self.inventory(f"/api/runtimes/{uid}/observations"), {"items":[], "before":None})
         self.assertEqual(self.inventory(f"/api/runtimes/{uid}/integration-history"), {"items":[], "before":None})
+        selection = {"adapter_id":"codex","adapter_version":"fixture","protocol_profile_digest":"a"*64,
+                     "configuration_fingerprint":"b"*64,"environment_uid":str(uuid4()),"context_id":"synthetic fixture"}
+        bound, operation = self.mutate(f"/api/runtimes/{uid}/integration",
+                                       {"expected_integration_uid":None,"selection":selection})
+        self.assertEqual(self.inventory("/api/runtime-integration-operations/"+operation),bound)
+        self.assertEqual(self.client.get("/api/runtime-integration-operations/"+str(uuid4()),
+                                         headers=self.headers).status_code,404)
         self.assertEqual(self.client.post(route, json={"expected_version": 0, "mode": "draining"},
                                           headers=self.headers).status_code, 401)
         changed, op = self.mutate(route, {"expected_version": 0, "mode": "draining"})

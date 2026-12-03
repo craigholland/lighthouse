@@ -443,3 +443,24 @@ production behavior was authorized, exercised, or accepted.
 - Pending G1: exact source proposal attribution/current-factor projection,
   native integration binding/reconciliation and remaining acceptance/load
   coverage. No live operation, production material, Hello/UAC, or G2/G3.
+
+### Exact prefill, applicability, and native integration binding
+
+- Baseline `57b7855da583dc32789796edbb21fc45274a7fe4`. Current signed
+  proposal prefills carry the exact sample/subject, source, version and
+  digest. Fresh Owner publication compares the draft against the current
+  eligible signed sample; refreshed heartbeat traffic cannot re-age the
+  underlying context proposal. D5 compares known binding and exact current
+  Session factors while leaving unknown build, environment or generation
+  factors unverified. Historical and latest results remain distinguishable.
+- Native integration binding displays the exact Runtime, prior binding,
+  environment, public context and digests before fresh approval. The
+  operation receipt is read-only and scoped to the original operation UID.
+  Initial disposable receipt comparison failed on inconsistent date-time
+  spelling in GET versus POST, not on identity; both now use the same view.
+- Three focused tests passed on PostgreSQL 17.12 in 3.439 seconds with
+  cleanup: integration receipt plus mode CAS, signed-transport publication
+  source/factor projection, and verification failure/withdrawal history.
+  KEVEN offline Cargo and renderer checks passed: 24 Rust tests, production
+  frontend build and 176 frontend tests. No Hello, UAC, Agent or live run.
+- Complete S13 load and remaining matrix acceptance are not yet established.

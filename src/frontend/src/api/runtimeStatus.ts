@@ -39,6 +39,27 @@ function dimension<T extends string>(value: unknown, states: readonly T[], measu
     deadline:deadline(row.valid_until, measuredAt, started) };
 }
 
+export interface PrefilledClaim {
+  name:string; kind:'agent'|'integration'; source_kind:'adapter'|'agent';
+  description:string; implementation_source:string; sample_uid:string;
+}
+
+function prefilled(row: Record<string, unknown>): PrefilledClaim[] {
+  if (row.proposal_sample_uid == null) return [];
+  const sample = id(row.proposal_sample_uid);
+  if (!Array.isArray(row.capability_proposals) || row.capability_proposals.length>8) return invalid();
+  return row.capability_proposals.map(raw => {
+    const candidate = object(raw);
+    const name = text(candidate.name,96), version = text(candidate.version,96);
+    const kind = oneOf(candidate.kind,['agent','integration'] as const);
+    return {
+      name, kind, source_kind:oneOf(candidate.source,['adapter','agent'] as const),
+      description:'Observed ' + kind + ' proposal ' + name + ' (' + version + ').',
+      implementation_source:'sha256:' + digest(candidate.digest), sample_uid:sample,
+    };
+  }).filter(item => /^[a-z][a-z0-9_]{0,63}$/.test(item.name));
+}
+
 export type RuntimeStatus = Awaited<ReturnType<typeof runtimePresence>>;
 
 export async function runtimePresence(uid: string, signal: AbortSignal) {
@@ -52,6 +73,7 @@ export async function runtimePresence(uid: string, signal: AbortSignal) {
   return {
     connection, leaseDeadline, accepted:nullable(row.last_accepted_at, stamp), lease:nullable(row.lease_expires_at, stamp),
     adopted:nullable(row.adopted_manifest_uid, id), diagnostic:row.missed_heartbeat_diagnostic === true,
+    proposals:prefilled(row), proposalDeadline:deadline(row.proposal_valid_until,measuredAt,started),
     connector:dimension(row.connector_health, ['healthy','degraded','integration_failure','unknown'], measuredAt, started),
     context:dimension(row.context_availability, ['available','unavailable','unknown'], measuredAt, started),
     execution:dimension(row.operational_state, ['idle','busy','awaiting_input','paused','unknown'], measuredAt, started),
@@ -69,7 +91,8 @@ function binding(value: unknown, uid: string) {
   if (id(row.runtime_uid) !== uid) return invalid();
   const selection = object(row.selection);
   return { uid:id(row.uid), adapter:text(selection.adapter_id, 96), version:text(selection.adapter_version, 96),
-    context:text(selection.context_id, 128), environment:id(selection.environment_uid),
+    context:text(selection.context_id, 256), environment:id(selection.environment_uid),
+    protocol:digest(selection.protocol_profile_digest), configuration:digest(selection.configuration_fingerprint),
     boundAt:stamp(row.bound_at), closedAt:nullable(row.closed_at, stamp) };
 }
 
@@ -123,6 +146,8 @@ export const verificationHistory = (uid: string, cursor: string | null, signal: 
       producer:report && text(report.producer,96), verifier:report && text(report.verifier,96), outcome:nullable(row.outcome, raw => text(raw,32)) };
   });
 
+export const bindIntegration = (uid: string, before: string | null, selection: object, signal: AbortSignal) =>
+  localRequest('/runtimes/' + id(uid) + '/integration', signal, { expected_integration_uid:before === null ? null : id(before), selection });
 export const changeParticipation = (uid: string, version: number, mode: 'normal' | 'draining', signal: AbortSignal) =>
   localRequest('/runtimes/' + id(uid) + '/participation-mode', signal, { expected_version:String(positive(version)), mode });
 export const publishManifest = (subject: 'agents'|'runtimes', uid: string, previous: string|null, ordinal: number, document: object, signal: AbortSignal) =>
@@ -140,9 +165,13 @@ export async function reconcileCapability(operation: PendingOwnerOperation, runt
     const mode = await runtimeParticipation(runtimeUid, signal);
     return mode.operation === operation.uid;
   }
-  const collection = operation.kind === 'manifest' ? '/capability-manifest-operations/' : '/capability-verification-operations/';
+  const collection = operation.kind === 'manifest' ? '/capability-manifest-operations/' :
+    operation.kind === 'integration' ? '/runtime-integration-operations/' : '/capability-verification-operations/';
   try {
-    return id(object(await read(collection + id(operation.uid), signal)).operation_uid) === operation.uid;
+    const row = object(await read(collection + id(operation.uid), signal));
+    return operation.kind === 'integration'
+      ? id(row.owner_operation_uid) === operation.uid && id(row.runtime_uid) === runtimeUid
+      : id(row.operation_uid) === operation.uid;
   } catch (error) {
     if (error instanceof LocalRequestError && error.status === 404) return false;
     throw error;

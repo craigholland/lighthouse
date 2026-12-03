@@ -7,13 +7,13 @@ import { LocalRequestError } from '../api/localSession';
 
 vi.mock('../api/runtimeStatus', () => ({
   runtimePresence:vi.fn(), runtimeParticipation:vi.fn(), currentIntegration:vi.fn(),
-  capabilityManifest:vi.fn(), integrationHistory:vi.fn(), observationHistory:vi.fn(),
+  capabilityManifest:vi.fn(async () => null), integrationHistory:vi.fn(), observationHistory:vi.fn(),
   revisionHistory:vi.fn(), verificationHistory:vi.fn(), changeParticipation:vi.fn(), reconcileCapability:vi.fn(),
 }));
 
 const state: RuntimeStatus = {
   connection:'connected', leaseDeadline:100, accepted:'2026-12-03T00:00:00Z', lease:'2026-12-03T00:01:00Z',
-  adopted:null, diagnostic:false,
+  adopted:null, diagnostic:false, proposals:[], proposalDeadline:null,
   connector:{ value:'healthy', source:'adapter_observed', deadline:70 },
   context:{ value:'available', source:'adapter_observed', deadline:55 },
   execution:{ value:'busy', source:'adapter_observed', deadline:45 },

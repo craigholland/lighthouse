@@ -88,13 +88,14 @@ function pass4Read(path: string, body?: Payload): Payload | null {
   if (!before && collection === 'agents' && part === 'capability-manifest') return { action: 'agent_manifest', agent_uid: uid };
   if (collection === 'capability-manifests' && part === 'revisions') return { action: 'manifest_revisions', manifest_uid: uid, before: before ?? null };
   if (collection === 'capability-manifest-revisions' && part === 'verifications') return { action: 'verifications', revision_uid: uid, before: before ?? null };
+  if (!before && !part && collection === 'runtime-integration-operations') return { action:'integration_receipt', operation_uid:uid };
   if (!before && !part && collection === 'capability-manifest-operations') return { action: 'manifest_receipt', operation_uid: uid };
   if (!before && !part && collection === 'capability-verification-operations') return { action: 'verification_receipt', operation_uid: uid };
   return null;
 }
 
 
-const PASS4_WRITE = new RegExp('^/(agents|runtimes|capability-manifest-revisions)/(' + PUBLIC_ID + ')/(capability-manifest|participation-mode|verifications(?:/withdrawal)?)$');
+const PASS4_WRITE = new RegExp('^/(agents|runtimes|capability-manifest-revisions)/(' + PUBLIC_ID + ')/(capability-manifest|integration|participation-mode|verifications(?:/withdrawal)?)$');
 function pass4Write(path: string, body?: Payload): Payload | null {
   if (!body) return null;
   const match = PASS4_WRITE.exec(path);
@@ -103,6 +104,8 @@ function pass4Write(path: string, body?: Payload): Payload | null {
   if (part === 'capability-manifest' && (collection === 'agents' || collection === 'runtimes'))
     return { action:'publish_manifest', subject:collection === 'agents' ? 'agent' : 'runtime', subject_uid:uid,
       expected_revision_uid:body.expected_revision_uid, expected_high_water:body.expected_high_water, document:body.document };
+  if (collection === 'runtimes' && part === 'integration')
+    return { action:'bind_integration', runtime_uid:uid, expected_integration_uid:body.expected_integration_uid, selection:body.selection };
   if (collection === 'runtimes' && part === 'participation-mode')
     return { action:'change_participation', runtime_uid:uid, expected_version:body.expected_version, mode:body.mode };
   if (collection === 'capability-manifest-revisions' && part === 'verifications')

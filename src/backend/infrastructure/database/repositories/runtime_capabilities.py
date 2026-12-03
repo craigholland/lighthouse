@@ -1,13 +1,20 @@
 """Persist capability manifests via the narrow, exact Owner SQL mutation."""
 
+from datetime import timedelta
 from uuid import UUID, uuid4
 
-from sqlalchemy import and_, select, text, tuple_
+from sqlalchemy import and_, func, select, text, tuple_
 from sqlalchemy.orm import Session
 
-from src.backend.domain.runtime_capability_manifest import CapabilityEvidenceReceipt, CapabilityPublication, ManifestSubject
+from src.backend.domain.runtime_capability_policy import (
+    AcceptedEvidenceScope, EvidenceOutcome, VerificationProfile, applicability,
+)
+from src.backend.domain.runtime_capability_manifest import CapabilityEvidenceReceipt, CapabilityPublication, ManifestSubject, ObservedProposalClaim
 from src.backend.infrastructure.database.models.capability_records import CAPABILITY_MANIFESTS, CAPABILITY_REVISIONS, CAPABILITY_VERIFICATIONS
 from src.backend.infrastructure.database.repositories._operations import operation
+from src.backend.infrastructure.database.models.registry_records import RuntimeRecord
+from src.backend.infrastructure.database.models.runtime_presence_records import RuntimeIntegrationRecord, RuntimeSessionPresenceRecord
+from src.backend.infrastructure.database.repositories.runtime_metadata_store import SqlRuntimeMetadataStore, proposal_valid_until
 
 
 class SqlCapabilityManifests:
@@ -16,6 +23,37 @@ class SqlCapabilityManifests:
     def __init__(self, db: Session) -> None:
         """Retain the session scoped to the protected Owner write."""
         self._db = db
+
+    def observed_claims(self, subject: ManifestSubject, uid: UUID, sample_uid: UUID,
+                        epoch: int) -> tuple[ObservedProposalClaim, ...]:
+        """Find a currently signed sample for this exact Runtime or its logical Agent."""
+        p = RuntimeSessionPresenceRecord
+        matched = RuntimeRecord.uid == uid if subject is ManifestSubject.RUNTIME else RuntimeRecord.agent_uid == uid
+        with operation(self._db):
+            choices = self._db.scalars(select(RuntimeRecord.uid).join(p,p.runtime_uid==RuntimeRecord.uid).where(
+                matched,p.authority_epoch==epoch,p.observation_snapshot["sample_uid"].astext==str(sample_uid),
+                p.current_lease_expires_at>func.clock_timestamp(),
+            ).limit(2)).all()
+            if len(choices)!=1:
+                return ()
+            now = self._db.scalar(select(func.clock_timestamp()))
+            base, authority = SqlRuntimeMetadataStore._lease_scope(choices[0],epoch,now)
+            query = base.with_only_columns(p.observation_snapshot,maintain_column_froms=True).where(
+                authority,p.execution_verifier.is_not(None),p.integration_uid.is_not(None),
+                p.current_lease_expires_at>now,p.last_accepted_at>now-timedelta(seconds=30),
+                p.observation_snapshot["sample_uid"].astext==str(sample_uid),
+            )
+            row = self._db.execute(query.add_columns(p.last_accepted_at,p.current_lease_expires_at)).one_or_none()
+            if row is None:
+                return ()
+            snapshot, accepted, lease_end = row
+            deadline = proposal_valid_until(snapshot,accepted,lease_end)
+            if deadline is None or deadline<=now:
+                return ()
+        return tuple(
+            ObservedProposalClaim(row["name"],row["kind"],row["source"],row["version"],row["digest"],sample_uid)
+            for row in (snapshot or {}).get("capability_proposals",())
+        )
 
     def publish(self, subject: ManifestSubject, uid: UUID, operation_uid: UUID, raw: bytes,
                 canonical_document: bytes) -> CapabilityPublication | None:
@@ -97,7 +135,7 @@ class SqlCapabilityManifests:
         m, r, v = CAPABILITY_MANIFESTS.c, CAPABILITY_REVISIONS.c, CAPABILITY_VERIFICATIONS.c
         child = CAPABILITY_VERIFICATIONS.alias("successor")
         with operation(self._db):
-            head = self._db.execute(select(m.revision_uid, m.confirmed_epoch).select_from(
+            head = self._db.execute(select(m.revision_uid, m.confirmed_epoch, m.runtime_uid, m.agent_uid, r.digest, r.document).select_from(
                 CAPABILITY_REVISIONS).join(CAPABILITY_MANIFESTS, m.uid == r.manifest_uid).where(
                     r.uid == revision_uid,
                 )).one_or_none()
@@ -117,19 +155,31 @@ class SqlCapabilityManifests:
                     return None
                 query = query.where(tuple_(v.recorded_at, v.uid) < tuple_(*cursor))
             rows = self._db.execute(query.order_by(v.recorded_at.desc(), v.uid.desc()).limit(129)).mappings().all()
-            return {"items":[_evidence_view(row, current_revision, authority_epoch) for row in rows[:128]],
+            now = self._db.scalar(select(func.clock_timestamp()))
+            known = (SqlRuntimeMetadataStore(self._db).known_verification_factors(head.runtime_uid,authority_epoch,now)
+                     if current_revision and head.runtime_uid is not None else {})
+            common = {"subject":str(head.runtime_uid or head.agent_uid),"revision_uid":str(revision_uid),
+                      "document_digest":head.digest.hex(),"format_version":str(head.document["version"]),
+                      "accepting_epoch":str(authority_epoch)}
+            return {"items":[_evidence_view(row, current_revision, authority_epoch, common, known) for row in rows[:128]],
                     "before":rows[127]["uid"] if len(rows)>128 else None}
 
 
-def _evidence_view(row, current_revision: bool, authority_epoch: int) -> dict:
+def _evidence_view(row, current_revision: bool, authority_epoch: int, common: dict, known: dict) -> dict:
     """Never turn a historical or unobserved criterion into current availability."""
     if not row["latest"] or not current_revision or row["accepting_epoch"] != authority_epoch:
         status = "historical"
     elif row["record_kind"] == "acceptance_withdrawal":
         status = "withdrawn"
-    elif row["profile"] != "manifest_structure_v1":
-        status = "inconclusive"
     else:
-        status = "applicable" if row["outcome"] == "passed" else row["outcome"]
+        recorded = row["report"]
+        exact = common | {"claim_kind":row["claim_kind"],"capability_name":row["capability"],
+                          "criterion_version":recorded["criterion_version"]}
+        reported = exact | recorded["factors"]
+        compared = exact | known
+        status = applicability(
+            AcceptedEvidenceScope(VerificationProfile(row["profile"]),EvidenceOutcome(row["outcome"]),tuple(reported.items())),
+            compared,active_revision=True,current_head=True,eligible_authority=True,
+        ).value
     return dict(row) | {"criterion_digest":row["criterion_digest"].hex(), "scope_digest":row["scope_digest"].hex(),
                         "applicability":status}

@@ -130,7 +130,6 @@ function RuntimeDetail({ runtime, agent, machines, revision, write }: {
       </ul>
     </>}
     <RuntimePresencePane uid={runtime.uid} revision={revision} />
-    <CapabilityReadPanel subject="runtimes" uid={runtime.uid} revision={revision} />
     <RuntimeTrustPane runtime={runtime} machines={options} records={history.phase === 'ready' ? records : null}
       snapshot={snapshot} activeParent={agent.status === 'active'} revision={revision} write={write} />
   </Record>;

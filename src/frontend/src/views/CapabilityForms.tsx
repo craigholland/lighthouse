@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { LocalRequestError, type PendingOwnerOperation } from '../api/localSession';
 import {
-  acceptVerification, changeParticipation, publishManifest, reconcileCapability, withdrawVerification,
+  acceptVerification, bindIntegration, changeParticipation, currentIntegration, publishManifest, reconcileCapability, withdrawVerification, type PrefilledClaim,
 } from '../api/runtimeStatus';
 
 function useOperation(target: string, changed: () => void) {
@@ -72,9 +72,9 @@ export function ParticipationForm({ uid, version, mode, changed }: {
   </div>;
 }
 
-export function CapabilityForms({ subject, uid, revision, ordinal, document, changed }: {
+export function CapabilityForms({ subject, uid, revision, ordinal, document, proposals = [], changed }: {
   subject:'agents'|'runtimes'; uid:string; revision:string|null; ordinal:number;
-  document: object; changed: () => void;
+  document: object; proposals?: PrefilledClaim[]; changed: () => void;
 }) {
   const operation = useOperation(uid, changed);
   const [documentText, setDocument] = useState(JSON.stringify(document, null, 2));
@@ -99,11 +99,22 @@ export function CapabilityForms({ subject, uid, revision, ordinal, document, cha
       void operation.submit(signal => acceptVerification(revision, prior || null, contents, signal));
     } catch { setInvalid(true); }
   }
+  function prefill(proposal: PrefilledClaim) {
+    try {
+      const draft = publicObject(documentText) as { version?:unknown; claims?: Array<{name?:unknown}> };
+      if (draft.version !== 1 || !Array.isArray(draft.claims)) throw new Error('invalid');
+      setDocument(JSON.stringify({...draft,claims:[...draft.claims.filter(claim => claim.name !== proposal.name),proposal]},null,2));
+      setInvalid(false);
+    } catch { setInvalid(true); }
+  }
   return <details>
     <summary>Owner capability changes</summary>
     <p>These changes need a separate native confirmation. Use public data only.</p>
     {operation.feedback}
     {invalid && <p role="status">Enter a valid JSON object.</p>}
+    {!!proposals.length && <ul aria-label="Fresh observed proposals">{proposals.map(proposal =>
+      <li key={proposal.kind+':'+proposal.name}><button type="button" disabled={operation.blocked} onClick={() => prefill(proposal)}>
+        Prefill {proposal.name} ({proposal.source_kind} reported)</button></li>)}</ul>}
     <form onSubmit={publish}>
       <label className="block">Capability document JSON
         <textarea className="block" value={documentText} onChange={event => setDocument(event.target.value)} maxLength={16000} />
@@ -127,5 +138,34 @@ export function CapabilityForms({ subject, uid, revision, ordinal, document, cha
         onClick={() => void operation.submit(signal => withdrawVerification(revision, prior, reason, signal))}>
         Review withdrawal…</button>
     </>}
+  </details>;
+}
+
+export function IntegrationForm({ uid, current, changed }: {
+  uid:string; current:Awaited<ReturnType<typeof currentIntegration>>; changed:() => void;
+}) {
+  const operation = useOperation(uid, changed);
+  const [fields, setFields] = useState({
+    adapter_id:current?.adapter ?? '', adapter_version:current?.version ?? '', environment_uid:current?.environment ?? '',
+    context_id:current?.context ?? '', protocol_profile_digest:current?.protocol ?? '', configuration_fingerprint:current?.configuration ?? '',
+  });
+  const labels = {
+    adapter_id:'Adapter ID', adapter_version:'Adapter version', environment_uid:'Environment UUID',
+    context_id:'Public context ID', protocol_profile_digest:'Protocol profile SHA-256', configuration_fingerprint:'Configuration SHA-256',
+  } as const;
+  return <details>
+    <summary>Owner integration binding</summary>
+    <p>Choose one known context. Saving does not discover or start a provider or Agent.</p>
+    {operation.feedback}
+    <form onSubmit={event => {
+      event.preventDefault();
+      void operation.submit(signal => bindIntegration(uid,current?.uid ?? null,fields,signal));
+    }}>
+      {(Object.keys(labels) as Array<keyof typeof labels>).map(field => <label key={field} className="block">
+        {labels[field]} <input value={fields[field]} required maxLength={field === 'context_id' ? 256 : 96}
+          onChange={event => setFields({ ...fields, [field]:event.target.value })} />
+      </label>)}
+      <button type="submit" disabled={operation.blocked}>Review integration binding…</button>
+    </form>
   </details>;
 }
