@@ -41,7 +41,11 @@ public static class LighthouseObserverFixture
         ValidateRead(first.RootElement, context);
         id = first.RootElement.GetProperty("id").GetInt64();
         if (mode == "eof") return;
-        if (mode == "hang") { ExpectClose(server, stop.Token); return; }
+        if (mode == "hang") {
+            ExpectClose(server, stop.Token);
+            Console.WriteLine("observer-detached"); Console.Out.Flush();
+            Console.ReadLine(); return;
+        }
         if (mode == "foreign-notification")
             Reply(server, new { method="thread/status/changed", @params=new {
                 threadId=Guid.NewGuid().ToString("D"), status=new {type="active",activeFlags=Array.Empty<string>()}

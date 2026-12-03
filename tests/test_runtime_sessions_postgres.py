@@ -639,6 +639,7 @@ class RuntimeSessionPostgresTests(PostgresTestCase):
     def _presence_transition_order(self, *, kind, transition_first):
         """Use real signed candidate enrollment and activation around an original signed pulse."""
         fixture = self._prepare_presence()
+        draining = self._seed_draining()
         parent = fixture.body(1, 0)
         issued = fixture.issue(parent)
         if kind == "rotate":
@@ -674,6 +675,33 @@ class RuntimeSessionPostgresTests(PostgresTestCase):
                              (0 if transition_first else 1, None))
             self.assertEqual(db.scalar(text("SELECT count(*) FROM runtime_sessions WHERE terminated_at IS NULL")), 0)
             self.assertEqual(db.scalar(text("SELECT count(*) FROM runtime_machine_associations WHERE ended_at IS NULL")), 1)
+            self.assertEqual(self._read_mode(db), draining)
+
+    def _read_mode(self, db):
+        """Read the complete durable participation decision independently of presence."""
+        return tuple(db.execute(text("SELECT participation_mode,participation_version,"
+            "participation_owner_operation_uid,participation_changed_at,participation_recovery_uid "
+            "FROM agent_runtimes WHERE uid=:uid"), {"uid":self.binding["runtime_uid"]}).one())
+
+    def _seed_draining(self):
+        """Seed explicit prior Owner intent; transitions must preserve every field."""
+        with self.connection() as db:
+            session = db.scalar(text("SELECT uid FROM owner_sessions WHERE revoked_at IS NULL"))
+            if session is None:
+                session = uuid4()
+                db.execute(text("INSERT INTO owner_sessions(uid,owner_uid,authority_epoch,verifier,created_at,last_activity_at) "
+                    "VALUES (:uid,:owner,1,:verifier,statement_timestamp(),statement_timestamp())"),
+                    {"uid":session,"owner":self.owner_uid,"verifier":sha256(session.bytes).digest()})
+            operation = uuid4()
+            db.execute(text("""INSERT INTO owner_grants
+                (uid,operation_uid,session_uid,epoch,method,path,body_digest,challenge,issued_at,expires_at)
+                VALUES (:grant,:op,:session,1,'POST','/synthetic-mode',:digest,:digest,
+                        statement_timestamp(),statement_timestamp()+interval '1 minute')"""),
+                {"grant":uuid4(),"op":operation,"session":session,"digest":sha256(operation.bytes).digest()})
+            db.execute(text("UPDATE agent_runtimes SET participation_mode='draining',participation_version=7,"
+                "participation_owner_operation_uid=:op,participation_changed_at=clock_timestamp() WHERE uid=:uid"),
+                {"op":operation,"uid":self.binding["runtime_uid"]})
+            return self._read_mode(db)
 
     def test_presence_recovery_closes_never_issued_parent_and_prunes_terminal_detail(self):
         """Exercise recovery-first, child exact retries and the old-parent 410 boundary."""
@@ -816,6 +844,7 @@ class RuntimeSessionPostgresTests(PostgresTestCase):
             return
         issued = issue(first)
         if replacement_first is not None:
+            draining = self._seed_draining()
             replacement_op, next_secret = uuid4(), b"q" * 32
             proposal = self.issue(replacement_op, next_secret, RuntimeProofPurpose.SESSION_REPLACEMENT_PROPOSAL,
                                   session.uid, integration_uid=bound)
@@ -847,6 +876,7 @@ class RuntimeSessionPostgresTests(PostgresTestCase):
                                  (0 if replacement_first else 1, None))
                 self.assertEqual(db.scalar(text("SELECT count(*) FROM runtime_observations")),
                                  0 if replacement_first else 1)
+                self.assertEqual(self._read_mode(db), draining)
             return
         if new_worker:
             # No prior application/limiter instance is reused; the PG state is the same.
@@ -1377,6 +1407,7 @@ class RuntimeSessionPostgresTests(PostgresTestCase):
             ), fence)
 
     def test_runtime_suspension_rolls_back_with_audit_and_never_resumes_old_session(self):
+        draining = self._seed_draining()
         active = self.settle(self.sign(self.issue(uuid4(), b"a"*32), b"a"*32))
         pending = self.issue(uuid4(), b"b"*32)
         with self.assertRaises(PersistenceError):
@@ -1403,6 +1434,7 @@ class RuntimeSessionPostgresTests(PostgresTestCase):
         with self.connection() as db:
             rows = db.execute(text("SELECT fence_counter, terminated_at IS NULL FROM runtime_sessions ORDER BY 1")).all()
             self.assertEqual(rows, [(1, False), (3, True)])
+            self.assertEqual(self._read_mode(db), draining)
 
     def test_enrolled_association_cannot_be_reassigned_and_exact_close_revokes_authority(self):
         self.settle(self.sign(self.issue(uuid4(), b"a"*32), b"a"*32))

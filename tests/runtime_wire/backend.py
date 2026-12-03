@@ -213,7 +213,83 @@ def execute(db, action):
             session = scope.runtime_sessions.result_session(operation.result_session_uid, lock=False)
             return {"uid": str(session.uid), "counter": session.fence.counter,
                     "lease_expires_at": session.lease_expires_at.isoformat(), "outcome": operation.outcome}
+    if action in ("closure-state", "closure-fault", "closure-revoke"):
+        if os.environ.get("FIXTURE_G1_FAULTS") != "1":
+            raise ValueError("G1 closure fixture not selected")
+        if action == "closure-fault":
+            if set(data) != {"stage", "runtime_uid"} or data["stage"] not in (
+                    "before-heartbeat", "after-heartbeat", "after-recovery-issuance"):
+                raise ValueError("Unsupported fixture fault")
+            UUID(data["runtime_uid"])
+            path = ROOT / "closure-fault.json"
+            path.write_text(json.dumps(data), encoding="utf-8")
+            return {"armed":True}
+        if action == "closure-revoke":
+            with db.open() as scope:
+                enrollment(scope, control).revoke_public_authority(
+                    UUID(data["certificate_uid"]), machine_certificate=True,
+                    fence=SyntheticFence(control.read_ready()),
+                )
+            return {"revoked":True}
+        with db.open() as scope, scope.transactions.transaction(read_only=True):
+            connection = scope.runtime_sessions._db
+            row = connection.execute(text("SELECT sequence,closed_intent_number,current_lease_expires_at "
+                "FROM runtime_session_presence WHERE runtime_uid=:uid"), {"uid":UUID(data["runtime_uid"])}).one()
+            proofs = connection.execute(text("SELECT c.uid FROM runtime_presence_challenges c "
+                "JOIN runtime_session_presence p ON p.uid=c.presence_uid "
+                "WHERE p.runtime_uid=:uid ORDER BY c.uid"), {"uid":UUID(data["runtime_uid"])}).scalars().all()
+            return {"sequence":row.sequence, "closed":row.closed_intent_number,
+                    "lease":row.current_lease_expires_at.isoformat(), "proof_uids":[str(uid) for uid in proofs]}
     raise ValueError("Unexpected fixture action")
+
+
+def closure_fault_wrapper(original):
+    """Drop one explicitly armed synthetic request before or after its transaction."""
+    def build(*args, **kwargs):
+        app = original(*args, **kwargs)
+
+        async def withhold(scope, receive, send):
+            fault_path = ROOT / "closure-fault.json"
+            fault = json.loads(fault_path.read_text()) if fault_path.exists() else None
+            path = scope.get("path")
+            raw = b""
+            if fault is not None and path in ("/runtime/v1/heartbeats", "/runtime/v1/challenges"):
+                while True:
+                    message = await receive()
+                    raw += message.get("body", b"")
+                    if len(raw) > 32768:
+                        raise ValueError("Oversized synthetic fixture request")
+                    if not message.get("more_body", False):
+                        break
+                body = json.loads(raw)
+                matches = body.get("runtime_uid") == fault["runtime_uid"] and (
+                    path == "/runtime/v1/heartbeats" and fault["stage"] in ("before-heartbeat", "after-heartbeat")
+                    or path == "/runtime/v1/challenges" and body.get("purpose") == "heartbeat_recovery"
+                    and fault["stage"] == "after-recovery-issuance")
+                if matches:
+                    fault_path.unlink()
+                    if fault["stage"] == "before-heartbeat":
+                        await send({"type":"http.response.start", "status":200,
+                                    "headers":[(b"content-length", b"1")]})
+                        raise ConnectionAbortedError("synthetic pre-commit loss")
+                else:
+                    fault = None
+
+                async def replay_body():
+                    return {"type":"http.request", "body":raw}
+
+                receive = replay_body
+            else:
+                fault = None
+
+            async def forward(message):
+                if fault is not None and message["type"] == "http.response.body":
+                    raise ConnectionAbortedError("synthetic committed response loss")
+                await send(message)
+
+            await app(scope, receive, forward)
+        return withhold
+    return build
 
 
 def fault_wrapper(original):
@@ -252,6 +328,8 @@ def main():
             import runpy
             if selected == "serve":
                 runtime_startup.create_runtime_app = fault_wrapper(runtime_startup.create_runtime_app)
+            elif os.environ.get("FIXTURE_G1_FAULTS") == "1":
+                runtime_startup.create_runtime_app = closure_fault_wrapper(runtime_startup.create_runtime_app)
             elif os.environ.get("FIXTURE_CAPACITY_DIAGNOSTIC") == "1":
                 from capacity_diagnostics import install
                 install()

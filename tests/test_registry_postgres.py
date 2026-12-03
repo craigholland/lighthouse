@@ -243,6 +243,10 @@ class RegistryPostgresTests(PostgresTestCase):
         self.mutate(route, {"expected_version": 0, "mode": "normal"}, expected=409)
         snapshot = self.client.get(route, headers=self.headers).json()
         self.assertEqual(snapshot["mode"], "draining")
+        self.new_session()
+        self.mutate(f"/api/runtimes/{uid}/integration", {"expected_integration_uid":bound["uid"],
+            "selection":selection | {"context_id":"explicit replacement context", "environment_uid":str(uuid4())}})
+        self.assertEqual(self.client.get(route, headers=self.headers).json(), snapshot)
         with self.runtime.open() as scope, scope.transactions.transaction():
             self.assertFalse(scope.runtime_participation.change(uid, uuid4(), b'{"expected_version":1,"mode":"normal"}'))
         with self.assertRaises(DBAPIError), self.runtime.engine.begin() as db:

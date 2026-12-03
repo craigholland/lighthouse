@@ -363,6 +363,7 @@ class Stack:
                     *self.mount(self.root + "/edge/admitted", "/public-fixture-leaves"),
                     *self.env(FIXTURE_SPLIT_CERTIFICATES=str(self.split_certificates)),
                     *self.env(FIXTURE_CAPACITY_DIAGNOSTIC="1" if self.diagnostic_capacity else "0"),
+                    *self.env(FIXTURE_G1_FAULTS="1" if getattr(self, "g1_faults", False) else "0"),
                     *self.env(LIGHTHOUSE_DATABASE_URL=self.url("lighthouse_runtime"), LIGHTHOUSE_ENVIRONMENT="test",
                               LIGHTHOUSE_API_HOST="0.0.0.0", LIGHTHOUSE_API_PORT="8000",
                               LIGHTHOUSE_API_CERT_FILE="/tls/server.pem", LIGHTHOUSE_API_KEY_FILE="/tls/server.key",
@@ -713,7 +714,7 @@ def prepare_stack(stack, *, register_windows_cleanup=True):
     stack.initialize()
 
 
-def run_bounded_capacity(args, before):
+def run_bounded_capacity(args, before, *, exercise=None):
     """Own the load and its single verified teardown, including failure paths."""
     from tests.runtime_wire.capacity import capacity
 
@@ -726,15 +727,23 @@ def run_bounded_capacity(args, before):
     windows_attempted = False
     try:
         stack = Stack(resources, root, args)
+        stack.g1_faults = exercise is not None
         vm_hold = stack.hold_fixture_vm(args.capacity_seconds, register=False)
         fixture_boot = stack.await_fixture_vm(vm_hold)
         stack.translate_paths(args.deps)
         windows_attempted = True
         prepare_stack(stack,register_windows_cleanup=False)
         targets = stack.start()
-        capacity(stack, targets, args.capacity, args.capacity_seconds, vm_hold, fixture_boot,
-                 phased=args.capacity_starts == "phased", reuse=args.capacity_reuse_tls,
-                 diagnostic=args.capacity_diagnostic)
+        if exercise is None:
+            capacity(stack, targets, args.capacity, args.capacity_seconds, vm_hold, fixture_boot,
+                     phased=args.capacity_starts == "phased", reuse=args.capacity_reuse_tls,
+                     diagnostic=args.capacity_diagnostic)
+        else:
+            started = monotonic()
+            stack.measurement_limits(started, started + 180)
+            exercise(stack, targets, started + 180)
+            if stack.check_fixture_vm(vm_hold, deadline=stack.phase_deadline) != fixture_boot:
+                raise RuntimeError("Disposable WSL boot changed during acceptance")
     except BaseException as error:
         failure = error
         raise
