@@ -360,6 +360,12 @@ class RegistryPostgresTests(PostgresTestCase):
         self.assertEqual([item["applicability"] for item in items], ["withdrawn","historical","historical"])
         self.assertEqual(len(self.inventory(evidence+"?before="+changed["uid"])["items"]), 2)
         self.assertTrue(self.inventory(route)["confirmed"])
+        with self.runtime.open() as scope, scope.transactions.transaction(read_only=True):
+            capture = scope.runtime_trust.pass4_capture(remaining=32)
+            self.assertEqual(len(capture.modes),1)
+            self.assertEqual(str(capture.manifest_heads[0].revision_uid),published["revision_uid"])
+            self.assertEqual(str(capture.verification_heads[0].uid),changed["uid"])
+            self.assertEqual(len(capture.verification_heads[0].result_digest),64)
         self.assertEqual(self.inventory(f"/api/capability-manifests/{published['manifest_uid']}/revisions")["items"][0]["uid"],
                          published["revision_uid"])
         self.mutate(evidence+"/withdrawal", {"expected_verification_uid":failed["uid"], "reason":"stale"}, expected=409)

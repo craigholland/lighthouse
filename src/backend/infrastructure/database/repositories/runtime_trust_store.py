@@ -3,14 +3,18 @@
 from datetime import datetime
 from uuid import UUID, uuid4
 
-from sqlalchemy import case, func, select, update
+from sqlalchemy import cast, case, func, select, Text, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from src.backend.domain.errors.owner_security import OwnerRecoveryRequiredError
 from src.backend.domain.machine_certificate import issuer_serial_digest
 from src.backend.domain.runtime_trust_inventory import (
-    INVENTORY_MAX_ENTRIES, RuntimeRecoveryReceipt, RuntimeTrustInventory, TrustEntry, TrustKind,
+    INVENTORY_MAX_ENTRIES, ManifestCapture, ParticipationCapture, Pass4TrustCapture,
+    RuntimeRecoveryReceipt, RuntimeTrustInventory, TrustEntry, TrustKind, VerificationCapture,
+)
+from src.backend.infrastructure.database.models.capability_records import (
+    CAPABILITY_MANIFESTS, CAPABILITY_REVISIONS, CAPABILITY_VERIFICATIONS,
 )
 from src.backend.infrastructure.database.models.registry_records import (
     AgentRecord as Agent, AssociationRecord as Association, MachineRecord as Machine, RuntimeRecord as Runtime,
@@ -59,6 +63,31 @@ class SqlRuntimeTrustStore:
                 entries.extend(self._entry(kind,row) for row in rows)
         return tuple(entries)
 
+
+    def pass4_capture(self, *, remaining: int) -> Pass4TrustCapture:
+        """Capture public high-water summaries with one shared non-truncating bound."""
+        m, r, v = CAPABILITY_MANIFESTS.c, CAPABILITY_REVISIONS.c, CAPABILITY_VERIFICATIONS.c
+        child = CAPABILITY_VERIFICATIONS.alias("successor")
+        shapes = (
+            (ParticipationCapture, select(Runtime.uid, Runtime.participation_mode, Runtime.participation_version,
+                Runtime.participation_owner_operation_uid, Runtime.participation_changed_at).order_by(Runtime.uid)),
+            (ManifestCapture, select(m.uid, m.agent_uid, m.runtime_uid, r.uid, func.encode(r.digest, "hex"), m.high_water
+                ).select_from(CAPABILITY_MANIFESTS).join(CAPABILITY_REVISIONS, r.uid == m.revision_uid).order_by(m.uid)),
+            (VerificationCapture, select(v.uid, v.revision_uid, func.encode(v.criterion_digest, "hex"),
+                func.encode(v.scope_digest, "hex"), func.encode(func.sha256(func.convert_to(
+                    cast(func.to_jsonb(CAPABILITY_VERIFICATIONS.table_valued()), Text), "UTF8")), "hex")
+                ).where(~select(child.c.uid).where(child.c.previous_uid == v.uid).exists()).order_by(v.uid)),
+        )
+        results = []
+        with operation(self._db):
+            for convert, query in shapes:
+                rows = self._db.execute(query.limit(remaining + 1)).all()
+                if len(rows) > remaining:
+                    raise OwnerRecoveryRequiredError()
+                results.append(tuple(convert(*row) for row in rows))
+                remaining -= len(rows)
+        return Pass4TrustCapture(*results)
+
     @staticmethod
     def _entry(kind: TrustKind | None, row) -> TrustEntry:
         """Map each query's finite projection without selecting a secret-bearing column."""
@@ -101,10 +130,16 @@ class SqlRuntimeTrustStore:
                   digest: str, now: datetime) -> RuntimeRecoveryReceipt:
         """Hold until the earlier public authority is retired and its evidence committed."""
         resident = self.entries()
+        # Until durable high-water reconciliation is composed, never activate
+        # a restored installation carrying unhandled Pass 4 authority facts.
+        if (inventory.pass4.manifest_heads or inventory.pass4.verification_heads
+                or any(row.version > 0 for row in inventory.pass4.modes)):
+            raise OwnerRecoveryRequiredError()
         if (epoch != inventory.source_epoch+1
                 or inventory.recovery_operation_uid != operation_uid or now < inventory.captured_at
                 or any(row.epoch is not None and row.epoch>inventory.source_epoch for row in resident)
-                or inventory.restore_intent_uid is None and resident != inventory.entries):
+                or inventory.restore_intent_uid is None and (resident != inventory.entries
+                    or inventory.pass4 != self.pass4_capture(remaining=INVENTORY_MAX_ENTRIES-len(resident)))):
             raise OwnerRecoveryRequiredError()
         prior = {(row.kind,row.uid):row for row in resident}
         self._check_identity(inventory,prior)

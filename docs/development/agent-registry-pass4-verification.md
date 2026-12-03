@@ -391,3 +391,22 @@ production behavior was authorized, exercised, or accepted.
   actual Agent activity were not used. Remaining: integration binding UX,
   source-prefill/current applicability, protected recovery v2/high-water,
   and uncovered acceptance and load.
+
+### Protected public inventory v2 boundary
+
+- Baseline `7c6c3ca75900b5434d92ae0b92b40a290999b345`. Source capture and
+  native private operator now use required version 2. Public summaries
+  carry versioned Runtime participation, current manifest identity/digest/
+  high-water, and latest exact verification IDs/digests. The common 4 MiB
+  and 16,384-entry limits include all summaries; no report bodies, nonce,
+  credentials, or proof hashes are exported. Version 1 is rejected.
+- KEVEN `cargo test --offline --locked --features owner-operator` passed
+  15 private operator and 24 desktop unit tests (no platform ceremony).
+  The first PostgreSQL command included an invalid test module selector;
+  both restore tests ran successfully, but the command failed overall.
+  Correct selector `tests.test_owner_restore_postgres tests.test_registry_postgres.RegistryPostgresTests.test_capability_verification_preserves_history_and_refuses_old_pass_after_failure`
+  passed all three tests on disposable PostgreSQL 17.12, including actual
+  restore/current capture and nonempty capability result digest. Cleanup
+  confirmed after both attempts.
+- Captured nontrivial Pass 4 state is held closed pending the durable
+  reconciliation change. No real recovery or live provisioning ran. G2/G3 held.

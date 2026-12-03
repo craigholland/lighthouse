@@ -41,6 +41,55 @@ class TrustEntry:
     issuer_serial_digest: str | None = None
 
 
+
+@dataclass(frozen=True, slots=True)
+class ParticipationCapture:
+    """Retain current Owner participation and its version, never execution state."""
+
+    runtime_uid: UUID
+    mode: str
+    version: int
+    operation_uid: UUID | None
+    changed_at: datetime | None
+
+
+@dataclass(frozen=True, slots=True)
+class ManifestCapture:
+    """Keep public identity and known publication high-water, not the declaration."""
+
+    uid: UUID
+    agent_uid: UUID
+    runtime_uid: UUID | None
+    revision_uid: UUID
+    revision_digest: str
+    high_water: int
+
+
+@dataclass(frozen=True, slots=True)
+class VerificationCapture:
+    """Keep exactly a latest chain identity and digest, without report content."""
+
+    uid: UUID
+    revision_uid: UUID
+    criterion_digest: str
+    scope_digest: str
+    result_digest: str
+
+
+@dataclass(frozen=True, slots=True)
+class Pass4TrustCapture:
+    """Bound the complete public recovery summary independently of a backup."""
+
+    modes: tuple[ParticipationCapture, ...] = ()
+    manifest_heads: tuple[ManifestCapture, ...] = ()
+    verification_heads: tuple[VerificationCapture, ...] = ()
+
+    @property
+    def size(self) -> int:
+        """Count every summary against the common inventory limit."""
+        return len(self.modes) + len(self.manifest_heads) + len(self.verification_heads)
+
+
 @dataclass(frozen=True, slots=True)
 class RuntimeTrustInventory:
     """Bind a complete export to a captured source and an exact protected operation."""
@@ -55,6 +104,7 @@ class RuntimeTrustInventory:
     captured_at: datetime
     entries: tuple[TrustEntry, ...]
     allowlist: tuple[str, ...]
+    pass4: Pass4TrustCapture = Pass4TrustCapture()
 
 
 @dataclass(frozen=True, slots=True)

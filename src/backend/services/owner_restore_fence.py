@@ -11,7 +11,7 @@ from src.backend.domain.owner_audit import (
     AuditActor, AuditEntry, AuditEventKind, AuditOutcome, AuditReason, AuditTarget,
 )
 from src.backend.domain.owner_security import InstallationSecurity, ProtectedOwnerState, SecurityMode
-from src.backend.domain.runtime_trust_inventory import RuntimeTrustInventory
+from src.backend.domain.runtime_trust_inventory import INVENTORY_MAX_ENTRIES, RuntimeTrustInventory
 from src.backend.services.contracts.registry_repository import RegistryRepository
 from src.backend.services.contracts.runtime_trust_store import RuntimeTrustStore
 from src.backend.services.contracts.owner_audit_repository import OwnerAuditStore
@@ -84,8 +84,9 @@ class OwnerRestoreFence:
             now = self._clock.now()
             require_operator_binding(intent,uid,proof,mode=SecurityMode.RECOVERY_PENDING,
                                      database=guard.database,now=now)
+            entries = trust.entries()
             return RuntimeTrustInventory(guard.installation_uid,guard.owner_uid,guard.database,
-                                         guard.authority_epoch,uid,uid,None,now,trust.entries(),())
+                                         guard.authority_epoch,uid,uid,None,now,entries,(),trust.pass4_capture(remaining=INVENTORY_MAX_ENTRIES-len(entries)))
 
     def _authorize(self, uid: UUID, proof: bytes) -> tuple[ProtectedOwnerState, ProtectedOwnerState]:
         """Read both bounded records before taking any database transaction."""

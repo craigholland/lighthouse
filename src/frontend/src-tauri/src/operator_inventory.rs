@@ -26,6 +26,57 @@ struct Entry {
     issuer_serial_digest: Option<String>,
 }
 
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct ParticipationCapture {
+    runtime_uid: Uuid, mode: String, version: u64, operation_uid: Option<Uuid>, changed_at: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct ManifestCapture {
+    uid: Uuid, agent_uid: Uuid, runtime_uid: Option<Uuid>, revision_uid: Uuid, revision_digest: String, high_water: u64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct VerificationCapture {
+    uid: Uuid, revision_uid: Uuid, criterion_digest: String, scope_digest: String, result_digest: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Pass4Capture {
+    modes: Vec<ParticipationCapture>, manifest_heads: Vec<ManifestCapture>, verification_heads: Vec<VerificationCapture>,
+}
+
+impl Pass4Capture {
+    fn size(&self) -> usize { self.modes.len() + self.manifest_heads.len() + self.verification_heads.len() }
+
+    fn valid(&self, entries: &[Entry]) -> bool {
+        let runtimes: BTreeSet<_> = entries.iter().filter(|row| row.kind == "runtime").map(|row| row.uid).collect();
+        let agents: BTreeSet<_> = entries.iter().filter(|row| row.kind == "agent").map(|row| row.uid).collect();
+        let captured: BTreeSet<_> = self.modes.iter().map(|row| row.runtime_uid).collect();
+        captured == runtimes && captured.len() == self.modes.len()
+            && self.modes.iter().all(|row| row.version <= i64::MAX as u64 && match row.version {
+                0 => row.mode == "normal" && row.operation_uid.is_none() && row.changed_at.is_none(),
+                _ => matches!(row.mode.as_str(), "normal" | "draining")
+                    && row.operation_uid.is_some_and(|uid| !uid.is_nil())
+                    && row.changed_at.as_deref().is_some_and(|v| time::OffsetDateTime::parse(v, &time::format_description::well_known::Rfc3339).is_ok()),
+            })
+            && self.manifest_heads.iter().all(|row| !row.uid.is_nil() && !row.revision_uid.is_nil()
+                && agents.contains(&row.agent_uid) && row.runtime_uid.is_none_or(|uid| runtimes.contains(&uid))
+                && row.high_water > 0 && row.high_water <= i64::MAX as u64 && valid_digest(&row.revision_digest))
+            && self.manifest_heads.iter().map(|row| row.uid).collect::<BTreeSet<_>>().len()==self.manifest_heads.len()
+            && self.manifest_heads.iter().map(|row| row.revision_uid).collect::<BTreeSet<_>>().len()==self.manifest_heads.len()
+            && self.manifest_heads.iter().map(|row| (row.agent_uid,row.runtime_uid)).collect::<BTreeSet<_>>().len()==self.manifest_heads.len()
+            && self.verification_heads.iter().all(|row| !row.uid.is_nil() && !row.revision_uid.is_nil()
+                && valid_digest(&row.criterion_digest) && valid_digest(&row.scope_digest) && valid_digest(&row.result_digest))
+            && self.verification_heads.iter().map(|row| row.uid).collect::<BTreeSet<_>>().len()==self.verification_heads.len()
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct TrustInventory {
@@ -41,6 +92,7 @@ pub(super) struct TrustInventory {
     captured_at: String,
     entries: Vec<Entry>,
     allowlist: Vec<String>,
+    pass4: Pass4Capture,
 }
 
 impl TrustInventory {
@@ -49,14 +101,15 @@ impl TrustInventory {
             return Err(());
         }
         let value: Self = serde_json::from_slice(bytes).map_err(|_| ())?;
-        if value.version != 1
+        if value.version != 2
             || value.installation_uid.is_nil()
             || value.owner_uid.is_nil()
             || value.operation_uid.is_nil()
             || value.source_system_identifier == 0
             || value.source_database_oid == 0
             || value.source_epoch == 0
-            || value.entries.len() + value.allowlist.len() > MAX_ENTRIES
+            || value.entries.len() + value.allowlist.len() + value.pass4.size() > MAX_ENTRIES
+            || !value.pass4.valid(&value.entries)
             || value.allowlist.iter().any(|fp| !valid_digest(fp))
             || value.allowlist.iter().collect::<BTreeSet<_>>().len() != value.allowlist.len()
             || value.entries.iter().any(|row| {
@@ -163,7 +216,7 @@ impl TrustInventory {
         {
             return Err(());
         }
-        let available = MAX_ENTRIES - self.entries.len();
+        let available = MAX_ENTRIES - self.entries.len() - self.pass4.size();
         let first = public_leaves(path, available)?;
         if first != public_leaves(path, available)? {
             return Err(());
@@ -297,7 +350,7 @@ mod tests {
         };
         let original = Uuid::new_v4();
         let value = TrustInventory {
-            version: 1,
+            version: 2,
             installation_uid: scope.installation_uid,
             owner_uid: scope.owner_uid,
             source_system_identifier: 70,
@@ -308,6 +361,7 @@ mod tests {
             recovery_operation_uid: None,
             captured_at: "2026-12-02T00:00:00Z".to_string(),
             entries: vec![],
+            pass4: Pass4Capture::default(),
             allowlist: vec![],
         };
         assert!(TrustInventory::decode(&vec![b' '; MAX_BYTES + 1]).is_err());

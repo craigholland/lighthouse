@@ -13,7 +13,7 @@ from src.backend.domain.owner_audit import (
 )
 from src.backend.domain.owner_operator import OperatorBinding, OperatorOperation
 from src.backend.domain.owner_security import InstallationSecurity, ProtectedOwnerState, SecurityMode
-from src.backend.domain.runtime_trust_inventory import RuntimeTrustInventory
+from src.backend.domain.runtime_trust_inventory import INVENTORY_MAX_ENTRIES, RuntimeTrustInventory
 from src.backend.services.contracts.registry_repository import RegistryRepository
 from src.backend.services.contracts.runtime_trust_store import RuntimeTrustStore
 from src.backend.services.contracts.owner_audit_repository import OwnerAuditStore
@@ -113,8 +113,9 @@ class OwnerOperator:
             if current!=op:
                 raise OwnerHeldOperationError()
             b = op.binding
+            entries = trust.entries()
             return RuntimeTrustInventory(b.installation_uid,b.owner_uid,b.database,b.prior_epoch,uid,None,uid,
-                                         now,trust.entries(),())
+                                         now,entries,(),trust.pass4_capture(remaining=INVENTORY_MAX_ENTRIES-len(entries)))
 
     def abandon_expired(self, uid: UUID, proof: bytes) -> OperatorBinding:
         """Retire only an expired uncommitted operation; never reopen ordinary access."""

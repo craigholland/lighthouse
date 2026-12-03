@@ -4,7 +4,7 @@ from datetime import datetime
 from typing import Protocol
 from uuid import UUID
 
-from src.backend.domain.runtime_trust_inventory import RuntimeRecoveryReceipt, RuntimeTrustInventory, TrustEntry
+from src.backend.domain.runtime_trust_inventory import Pass4TrustCapture, RuntimeRecoveryReceipt, RuntimeTrustInventory, TrustEntry
 
 
 class ProtectedTrustReader(Protocol):
@@ -25,6 +25,10 @@ class RuntimeTrustStore(Protocol):
 
     def entries(self) -> tuple[TrustEntry, ...]:
         """Read every public lifecycle and fingerprint row or reject the export."""
+        ...
+
+    def pass4_capture(self, *, remaining: int) -> Pass4TrustCapture:
+        """Read exact bounded public participation, manifest and evidence high-water summaries."""
         ...
 
     def reconcile(self, inventory: RuntimeTrustInventory, *, epoch: int,

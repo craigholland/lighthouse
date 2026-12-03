@@ -259,6 +259,14 @@ class OwnerRestorePostgresTests(PostgresTestCase):
                                        401)
                     exported = operation(original, "runtime-trust-inventory", intent, proof, source="restore")
                     self.assert_status(exported, 200)
+                    self.assertEqual(exported.json()["version"], 2)
+                    from src.backend.services.models.runtime_trust_inventory import parse_inventory
+                    previous = exported.json() | {"version":1}
+                    del previous["pass4"]
+                    with self.assertRaises(ValueError):
+                        parse_inventory(json.dumps(previous).encode())
+                    self.assertEqual({row["runtime_uid"] for row in exported.json()["pass4"]["modes"]},
+                                     {str(registry_runtime), str(permit_runtime)})
                     captured = exported.json() | {"allowlist": [permit_holder.fingerprint]}
                     self.assertEqual(captured["restore_intent_uid"], intent["pending_operation_uid"])
                     self.assertIsNone(captured["recovery_operation_uid"])
@@ -332,6 +340,13 @@ class OwnerRestorePostgresTests(PostgresTestCase):
                 else:
                     exported = operation(restarted, "runtime-trust-inventory", recovery, proof, source="recovery")
                     self.assert_status(exported, 200)
+                    self.assertEqual(exported.json()["version"], 2)
+                    from src.backend.services.models.runtime_trust_inventory import parse_inventory
+                    previous = exported.json() | {"version":1}
+                    del previous["pass4"]
+                    with self.assertRaises(ValueError):
+                        parse_inventory(json.dumps(previous).encode())
+                    self.assertEqual(len(exported.json()["pass4"]["modes"]), 2)
                     inventory_payload = exported.json() | {"allowlist": [obsolete.fingerprint, permit_holder.fingerprint]}
                 self.denied(reopened, restarted_runtime, obsolete, permit_holder, permit, 503)
                 current = synthetic.OwnerWebAuthnTests()
