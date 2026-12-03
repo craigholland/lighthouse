@@ -198,6 +198,9 @@ class RuntimeOwnerHttp:
 
         reads = {
             "/api/runtimes/{uid}/integration":"integration",
+            "/api/runtimes/{uid}/integration-history":"integration_history",
+            "/api/runtimes/{uid}/presence":"presence",
+            "/api/runtimes/{uid}/observations":"observations",
             "/api/runtimes/{uid}/participation-mode":"participation",
             "/api/runtimes/{uid}/authentication":"authentication",
             "/api/machines/{uid}/certificates":"certificates",
@@ -223,20 +226,37 @@ class RuntimeOwnerHttp:
             owner = getattr(request.app.state,"owner_write_api",None)
             if owner is None:
                 raise OwnerAuthorizationError()
-            if (request.scope.get("query_string")
-                    or request.scope.get("raw_path") != request.url.path.encode("utf-8")):
+            if request.scope.get("raw_path") != request.url.path.encode("utf-8"):
                 raise ValueError()
+            cursor = None
+            query = tuple(request.query_params.multi_items())
+            if query:
+                if reader not in ("integration_history", "observations") or len(query) != 1 or query[0][0] != "before":
+                    raise ValueError()
+                cursor = canonical_v4(query[0][1])
+                if request.scope["query_string"] != b"before=" + str(cursor).encode("ascii"):
+                    raise ValueError()
             uid = canonical_v4(request.path_params["uid"])
             with self._db.open() as scope:
                 fence = owner.session_fence(scope,request)
-                if reader in ("participation", "integration"):
+                if reader in ("participation", "integration", "integration_history", "presence", "observations"):
                     context = fence.prepare_final()
                     with scope.transactions.transaction(read_only=True):
                         fence.authority.require_in_scope(context, fence.digest, lock=False)
                         if scope.registry.runtime(uid) is None:
                             raise RegistryNotFoundError()
-                        value = (scope.runtime_participation.read(uid) if reader == "participation"
-                                 else scope.runtime_integrations.current(uid, lock=False))
+                        if reader == "presence":
+                            value = scope.runtime_metadata.presence(uid, context.authority_epoch, scope.owner_sessions.now())
+                        elif reader == "observations":
+                            value = scope.runtime_observations.history(uid, scope.owner_sessions.now(), cursor)
+                        elif reader == "integration_history":
+                            value = scope.runtime_integrations.history(uid, cursor)
+                        elif reader == "participation":
+                            value = scope.runtime_participation.read(uid)
+                        else:
+                            value = scope.runtime_integrations.current(uid, lock=False)
+                        if value is None and cursor is not None:
+                            raise RegistryNotFoundError()
                 elif reader == "transition":
                     value = self._enrollment(scope).read_transition(uid,fence)
                 else:

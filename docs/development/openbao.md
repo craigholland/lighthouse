@@ -242,10 +242,16 @@ docker compose --env-file "$LIGHTHOUSE_COMPOSE_ENV" stop backend
 umask 077
 docker compose --env-file "$LIGHTHOUSE_COMPOSE_ENV" exec -T db \
   pg_dump -U postgres -d lighthousedb --format=custom --no-owner --no-acl \
+  --exclude-table-data=public.runtime_presence_challenges \
   > "$LIGHTHOUSE_BACKUP_DIRECTORY/lighthousedb.dump"
 ```
 
 This controlled DB-container socket administration passes no password in argv.
+The data-only exclusion preserves the proof-cache schema but omits every
+transient presence nonce and challenge row. Do not omit durable Session,
+observation, authority or capability history. Review the archive inventory:
+the cache table definition must exist and its table-data entry must not.
+The recovered installation must still perform its normal authority retirement.
 In the private operator console with recovered maintenance root, run
 `snapshot /backups/vault.snapshot`: supported Raft API, exclusive protected file and
 SHA256 receipt. Bound 128MiB, socket inactivity 30s and 60s sampling deadline (one read

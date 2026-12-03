@@ -25,3 +25,18 @@ class CapabilityPublication:
     operation_uid: UUID
     epoch: int
     recorded_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class CapabilityEvidenceReceipt:
+    """Identify a committed result or withdrawal without returning the report."""
+
+    uid: UUID
+    revision_uid: UUID
+    record_kind: str
+    previous_uid: UUID | None
+    owner_uid: UUID
+    operation_uid: UUID
+    accepting_epoch: int
+    recorded_at: datetime
+    outcome: str | None

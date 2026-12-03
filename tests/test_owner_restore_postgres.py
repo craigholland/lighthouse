@@ -211,7 +211,19 @@ class OwnerRestorePostgresTests(PostgresTestCase):
                 proof = bytes(range(32))
                 if restore:
                     archive = str(folder / "historical.dump")
-                    self.admin_client("pg_dump", self.database_name, "--format=custom", "--file", archive)
+                    canary = sha256(b"synthetic excluded presence nonce").digest()
+                    with self.connection() as connection:
+                        inserted = connection.execute(text("""
+                            INSERT INTO runtime_presence_challenges
+                                (uid,presence_uid,intent_number,fingerprint,nonce_hash,public_nonce,issued_at,expires_at)
+                            SELECT :uid,uid,1,:fingerprint,:digest,:nonce,now(),now()+interval '30 seconds'
+                              FROM runtime_session_presence WHERE session_uid=:session
+                            RETURNING uid
+                        """), dict(uid=uuid4(), fingerprint="a"*64, digest=sha256(canary).digest(),
+                                   nonce=canary, session=obsolete.session["uid"])).scalar_one()
+                        self.assertIsNotNone(inserted)
+                    self.admin_client("pg_dump", self.database_name, "--format=custom",
+                                      "--exclude-table-data=public.runtime_presence_challenges", "--file", archive)
                     # Consume a permit backed up as outstanding. Its new candidate
                     # key is known to the external inventory but absent in the dump.
                     consumed = permit_holder.send(original_runtime, ENROLL, permit)
@@ -280,6 +292,11 @@ class OwnerRestorePostgresTests(PostgresTestCase):
                 if restore:
                     self.assertFalse(graph.runtime_enrollment.fingerprint_retired("runtime_key", permit_holder.key_digest))
             with restored.engine.begin() as connection:
+                if restore:
+                    self.assertEqual(connection.scalar(text("SELECT count(*) FROM runtime_presence_challenges")), 0)
+                    self.assertTrue(connection.scalar(text(
+                        "SELECT EXISTS(SELECT 1 FROM runtime_session_presence WHERE session_uid=:uid)"),
+                        {"uid":obsolete.session["uid"]}))
                 self.assertEqual(connection.scalar(text(
                     "SELECT state FROM runtime_authentication_keys WHERE fingerprint=:fp"),
                     {"fp": obsolete.key_digest}), "active")

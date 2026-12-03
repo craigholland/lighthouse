@@ -392,6 +392,22 @@ class RuntimeSessionPostgresTests(PostgresTestCase):
         self.assertEqual(inspected.session, session)
         self.assertEqual(inspected.current_presence.lease_expires_at, receipt.lease_expires_at)
         self.assertEqual(inspected.current_presence.heartbeat_sequence, 1)
+        with self.test_runtime.open() as scope, scope.transactions.transaction(read_only=True):
+            runtime_uid = self.binding["runtime_uid"]
+            now = scope.owner_sessions.now()
+            live = scope.runtime_metadata.presence(runtime_uid, 1, now)
+            self.assertEqual((live["connection"], live["operational_state"]["value"]), ("connected", "idle"))
+            self.assertEqual(live["last_accepted_at"], receipt.accepted_at)
+            self.assertEqual(live["valid_until"], receipt.lease_expires_at)
+            aged = scope.runtime_metadata.presence(runtime_uid, 1, now+timedelta(seconds=31))
+            self.assertEqual((aged["connection"], aged["operational_state"]["value"]), ("connected", "unknown"))
+            expired = scope.runtime_metadata.presence(runtime_uid, 1, receipt.lease_expires_at)
+            self.assertEqual(expired["connection"], "session_expired")
+            self.assertTrue(expired["missed_heartbeat_diagnostic"])
+            self.assertEqual(scope.runtime_metadata.presence(runtime_uid, 2, now)["connection"], "disconnected")
+            self.assertEqual(len(scope.runtime_observations.history(runtime_uid, now, None)["items"]), 1)
+            self.assertEqual(len(scope.runtime_integrations.history(runtime_uid, None)["items"]), 1)
+            self.assertIsNone(scope.runtime_observations.history(runtime_uid, now, uuid4()))
         self.assertIsNone(issue(first).nonce)
         with self.assertRaises(RuntimeProofError):
             signed(first, issued)

@@ -318,3 +318,33 @@ production behavior was authorized, exercised, or accepted.
   passed: exact grant, cross-route denial, consumed-grant hold, no-store
   receipt, direct writes denied, and cleanup verified. Selector suffix:
   `tests.test_registry_postgres.RegistryPostgresTests.test_capability_publication_native_owner_route_never_discovers_an_agent tests.test_registry_postgres.RegistryPostgresTests.test_capability_publication_is_scope_bound_audited_and_compare_and_set`.
+
+### Capability evidence chain, Owner visibility and cache exclusion
+
+- Baseline `0d680143bd9297df7aef150ca48d3cb7bf06bd5c`. Migration
+  `20261203_16` makes evidence acceptance and withdrawal exact Owner writes.
+  It locks the manifest, rechecks current epoch and grants, compares the
+  latest exact criterion/scope and refuses an older/reused run. The audit
+  and typed operation receipt commit with the result; withdrawal has no
+  outcome or tested-at time. Active Agent demonstrations are not admitted.
+- Isolated Linux/Python 3.15.1/PostgreSQL 17.12: the synthetic evidence
+  acceptance/failure/withdrawal test passed, including historical labels
+  and a scoped cursor. The combined disposable launcher with
+  `tests.test_owner_restore_postgres tests.test_registry_postgres tests.test_postgres_persistence`
+  ran 44 tests, all passing (38.502 seconds). A real custom dump/restore
+  omitted seeded presence cache data while preserving its schema and the
+  durable Session projection. The runbook now specifies this exact data-only
+  exclusion; no deployed backup command was run or changed.
+- Owner-only metadata reads share the same exact trust and lease projection.
+  They show independent sample freshness, last accepted heartbeat, bounded
+  observation history and integration history. The intermediate focused
+  test failed due to a test-only missing UUID import; using its existing
+  native Runtime identity corrected it. The final three-test disposable
+  run passed the current-lease projection, actual signed synthetic heartbeat
+  with connected/stale/expired cases, and the Owner participation route with
+  empty historical views. Fixture container and network absence verified.
+- Pending: exact evidence factor reconstruction for nonstructural current
+  applicability (these remain inconclusive), source-prefill provenance,
+  desktop typed confirmation and presentation, protected trust inventory v2
+  and high-water reconciliation, plus uncovered G1 acceptance/load. The
+  archive canary is not a claim of completed Pass 4 recovery. G2/G3 held.

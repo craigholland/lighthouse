@@ -14,9 +14,12 @@ _ACTIONS = re.compile(
 )
 
 
+_EVIDENCE = re.compile(rf"/api/capability-manifest-revisions/{UID}/verifications(?:/withdrawal)?")
+
+
 def runtime_owner_write(path: str) -> bool:
     """Recognize only individually implemented typed Runtime administration actions."""
-    return _ACTIONS.fullmatch(path) is not None or _MANIFEST.fullmatch(path) is not None
+    return any(pattern.fullmatch(path) for pattern in (_ACTIONS, _MANIFEST, _EVIDENCE))
 
 
 def owner_body_limit(path: str) -> int:

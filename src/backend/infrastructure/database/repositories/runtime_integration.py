@@ -3,7 +3,7 @@
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import insert, select, update
+from sqlalchemy import insert, select, tuple_, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -29,12 +29,31 @@ class SqlRuntimeIntegrationStore:
             row = self._db.scalar(query)
             if row is None:
                 return None
-            return RuntimeIntegrationBinding(
-                row.uid, row.runtime_uid, row.agent_uid,
-                RuntimeIntegrationSelection(row.adapter_id, row.adapter_version, row.protocol_profile_digest,
-                                            row.configuration_fingerprint, row.environment_uid, row.context_id),
-                row.owner_operation_uid, row.bound_at, row.closed_at,
-            )
+            return self._binding(row)
+
+    @staticmethod
+    def _binding(row: Record) -> RuntimeIntegrationBinding:
+        """Keep an exact integration identity and sanitized selector."""
+        return RuntimeIntegrationBinding(
+            row.uid, row.runtime_uid, row.agent_uid,
+            RuntimeIntegrationSelection(row.adapter_id, row.adapter_version, row.protocol_profile_digest,
+                                        row.configuration_fingerprint, row.environment_uid, row.context_id),
+            row.owner_operation_uid, row.bound_at, row.closed_at,
+        )
+
+    def history(self, runtime_uid: UUID, before: UUID | None) -> dict | None:
+        """Return at most 128 exact public history rows scoped to this Runtime."""
+        with operation(self._db):
+            query = select(Record).where(Record.runtime_uid == runtime_uid)
+            if before is not None:
+                cursor = self._db.execute(select(Record.bound_at, Record.uid).where(
+                    Record.runtime_uid == runtime_uid, Record.uid == before,
+                )).one_or_none()
+                if cursor is None:
+                    return None
+                query = query.where(tuple_(Record.bound_at, Record.uid) < tuple_(*cursor))
+            rows = self._db.scalars(query.order_by(Record.bound_at.desc(), Record.uid.desc()).limit(129)).all()
+            return {"items":[self._binding(row) for row in rows[:128]], "before":rows[127].uid if len(rows)>128 else None}
 
     def append(self, binding: RuntimeIntegrationBinding) -> None:
         """Persist one open revision and translate only the known uniqueness conflicts."""

@@ -1,7 +1,7 @@
 """Exercise Registry integration with PostgreSQL 17 and synthetic Owner credentials."""
 
 from concurrent.futures import ThreadPoolExecutor
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from threading import Barrier
 from time import monotonic, sleep
 import base64
@@ -226,6 +226,9 @@ class RegistryPostgresTests(PostgresTestCase):
         RuntimeOwnerHttp(app.state.database, ProtectedOwnerControlFile(self.control),
                          ca.public_bytes(serialization.Encoding.PEM)).configure(app)
         self.assertEqual(self.client.get(route, headers=self.headers).json()["mode"], "normal")
+        self.assertEqual(self.inventory(f"/api/runtimes/{uid}/presence")["connection"], "disconnected")
+        self.assertEqual(self.inventory(f"/api/runtimes/{uid}/observations"), {"items":[], "before":None})
+        self.assertEqual(self.inventory(f"/api/runtimes/{uid}/integration-history"), {"items":[], "before":None})
         self.assertEqual(self.client.post(route, json={"expected_version": 0, "mode": "draining"},
                                           headers=self.headers).status_code, 401)
         changed, op = self.mutate(route, {"expected_version": 0, "mode": "draining"})
@@ -320,6 +323,54 @@ class RegistryPostgresTests(PostgresTestCase):
         with self.connection() as db:
             self.assertIsNone(db.scalar(text("SELECT runtime_uid FROM capability_manifests WHERE agent_uid=:agent"),
                                                {"agent":UUID(agent["uid"])}))
+
+
+    def test_capability_verification_preserves_history_and_refuses_old_pass_after_failure(self):
+        """Accept/withdraw synthetic reports only through exact current Owner authority."""
+        from src.backend.services.models.runtime_capabilities import CapabilityDocumentInput
+
+        agent, _, _, _, _ = self.graph()
+        route = f"/api/agents/{agent['uid']}/capability-manifest"
+        doc = CapabilityDocumentInput(version=1, claims=[{
+            "name":"heartbeat", "kind":"integration", "description":"Integration claim", "source_kind":"owner",
+            "implementation_source":"fixture.v1", "sample_uid":None,
+        }])
+        published, _ = self.mutate(route, dict(expected_revision_uid=None, expected_high_water=0,
+                                               document=doc.model_dump(mode="json"), document_digest=doc.digest().hex()))
+        evidence = f"/api/capability-manifest-revisions/{published['revision_uid']}/verifications"
+        tested = datetime.now(UTC) - timedelta(seconds=30)
+        report = dict(capability="heartbeat", claim_kind="integration", profile="manifest_structure_v1",
+                      criterion="document_v1", criterion_version="v1", criterion_digest="a"*64, outcome="passed",
+                      implementation_source="fixture.v1", reference="fixture-result:one", evidence_digest="b"*64,
+                      digest_source="measured", evidence_run_uid=str(uuid4()), producer="Fixture",
+                      verifier="Controller", tested_at=tested.isoformat(), factors={})
+        first, _ = self.mutate(evidence, {"expected_verification_uid":None, "report":report})
+        self.assertEqual(first["outcome"], "passed")
+        self.new_session()
+        failed_report = report | {"outcome":"failed", "tested_at":(tested+timedelta(seconds=5)).isoformat(),
+                                  "evidence_run_uid":str(uuid4())}
+        failed, _ = self.mutate(evidence, {"expected_verification_uid":first["uid"], "report":failed_report})
+        self.mutate(evidence, {"expected_verification_uid":failed["uid"], "report":report}, expected=409)
+        self.new_session()
+        changed, op = self.mutate(evidence+"/withdrawal", {"expected_verification_uid":failed["uid"], "reason":"fixture withdrawal"})
+        self.assertEqual((changed["previous_uid"],changed["record_kind"],changed["outcome"]),
+                         (failed["uid"],"acceptance_withdrawal",None))
+        self.assertEqual(self.inventory("/api/capability-verification-operations/"+op), changed)
+        items = self.inventory(evidence)["items"]
+        self.assertEqual([item["applicability"] for item in items], ["withdrawn","historical","historical"])
+        self.assertEqual(len(self.inventory(evidence+"?before="+changed["uid"])["items"]), 2)
+        self.assertTrue(self.inventory(route)["confirmed"])
+        self.assertEqual(self.inventory(f"/api/capability-manifests/{published['manifest_uid']}/revisions")["items"][0]["uid"],
+                         published["revision_uid"])
+        self.mutate(evidence+"/withdrawal", {"expected_verification_uid":failed["uid"], "reason":"stale"}, expected=409)
+        with self.connection() as db:
+            rows = tuple(db.execute(text("SELECT outcome, tested_at, report->>'producer', report->>'verifier', owner_uid "
+                                         "FROM capability_verifications ORDER BY recorded_at")).all())
+            self.assertEqual(tuple(row[0] for row in rows), ("passed","failed",None))
+            self.assertEqual(tuple(rows[0][2:]), ("Fixture","Controller",self.owner_uid))
+            self.assertIsNone(rows[-1][1])
+            self.assertEqual(db.scalar(text("SELECT count(*) FROM audit_events WHERE outcome='succeeded' "
+                                            "AND kind IN ('capability_verification_accept','capability_verification_withdraw')")), 3)
 
     def test_runtime_owner_native_action_retains_exact_signature_and_one_time_result(self):
         _, runtime, machine, _, association = self.graph()
@@ -704,5 +755,5 @@ class RegistryUpgradeTests(PostgresTestCase):
             before = signature(db)
             command.upgrade(config, "head")
             self.assertEqual(signature(db), before)
-            self.assertEqual(db.scalar(text("SELECT version_num FROM alembic_version")), "20261203_15")
+            self.assertEqual(db.scalar(text("SELECT version_num FROM alembic_version")), "20261203_16")
             self.assertEqual(db.scalar(text("SELECT count(*) FROM agents")), 0)

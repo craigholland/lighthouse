@@ -11,6 +11,9 @@ from src.backend.domain.runtime_authentication_metadata import (
     AuditEvidence, AuthenticationOperationEvidence, AuthorizationEvidence, KeyEvidence, LeaseEvidence,
 )
 from src.backend.domain.runtime_key_transition import RuntimeKeyTransition
+from src.backend.domain.runtime_presence import (
+    ConnectionState, HEARTBEAT_INTERVAL, MISSED_HEARTBEATS_DIAGNOSTIC, project_connection,
+)
 from src.backend.domain.runtime_session import RuntimeFence, SessionProposal
 from src.backend.infrastructure.database.models.owner_audit_record import OwnerAuditRecord as Audit
 from src.backend.infrastructure.database.models.registry_records import (
@@ -69,24 +72,70 @@ class SqlRuntimeMetadataStore:
             .order_by((k.state=="active").desc(),k.created_at.desc(),k.uid))
         return tuple(KeyEvidence(*row) for row in rows)
 
-    def leases(self, runtime_uid: UUID, epoch: int, now: datetime) -> tuple[LeaseEvidence,...]:
-        """Check the exact lease tuple; another valid leaf never substitutes for it."""
+    @staticmethod
+    def _lease_scope(runtime_uid: UUID, epoch: int, now: datetime):
+        """Share lifecycle, fence, exact trust and integration filters between Owner views."""
         l,r,a,m,j,k,c = Lease,Runtime,Agent,Machine,Association,Key,Certificate
         p, i = RuntimeSessionPresenceRecord, RuntimeIntegrationRecord
-        current = and_(l.terminated_at.is_(None),p.current_lease_expires_at>now,l.authority_epoch==epoch,
-            p.integration_uid.is_not_distinct_from(i.uid), p.execution_verifier.is_not(None),
+        authority = and_(l.terminated_at.is_(None),l.authority_epoch==epoch,
+            p.integration_uid.is_not_distinct_from(i.uid),
             l.fence_counter==r.fence_counter,r.status=="active",a.status=="active",m.status=="active",
             j.ended_at.is_(None),k.state=="active",c.state=="active",c.not_before<=now,c.not_after>now,
             ~exists().where(Tombstone.kind=="runtime_key",Tombstone.fingerprint==k.fingerprint),
             ~exists().where(Tombstone.kind=="machine_certificate",Tombstone.fingerprint==c.fingerprint))
-        query = select(l.uid,l.machine_uid,l.machine_certificate_uid,l.association_uid,l.authentication_key_uid,
-            l.authority_epoch,l.fence_counter,l.created_at,l.lease_expires_at,l.terminated_at,l.termination_reason,current,
-            p.current_lease_expires_at,p.sequence,p.closed_intent_number,p.integration_uid,
-            ).select_from(l).join(p,p.session_uid==l.uid).outerjoin(i,and_(i.runtime_uid==l.runtime_uid,i.closed_at.is_(None))
+        base = select(l.uid).select_from(l).join(p,p.session_uid==l.uid).outerjoin(
+            i,and_(i.runtime_uid==l.runtime_uid,i.closed_at.is_(None))
             ).join(r,r.uid==l.runtime_uid).join(a,a.uid==r.agent_uid).join(m,m.uid==l.machine_uid
             ).join(j,j.uid==l.association_uid).join(k,k.uid==l.authentication_key_uid).join(c,c.uid==l.machine_certificate_uid
-            ).where(l.runtime_uid==runtime_uid).order_by(l.created_at.desc(),l.uid)
+            ).where(l.runtime_uid==runtime_uid)
+        return base, authority
+
+    def leases(self, runtime_uid: UUID, epoch: int, now: datetime) -> tuple[LeaseEvidence,...]:
+        """Check the exact lease tuple; another valid leaf never substitutes for it."""
+        l,p = Lease, RuntimeSessionPresenceRecord
+        base, authority = self._lease_scope(runtime_uid, epoch, now)
+        current = and_(authority,p.current_lease_expires_at>now,p.execution_verifier.is_not(None))
+        query = base.with_only_columns(
+            l.uid,l.machine_uid,l.machine_certificate_uid,l.association_uid,l.authentication_key_uid,
+            l.authority_epoch,l.fence_counter,l.created_at,l.lease_expires_at,l.terminated_at,l.termination_reason,current,
+            p.current_lease_expires_at,p.sequence,p.closed_intent_number,p.integration_uid,
+            maintain_column_froms=True,
+        ).order_by(l.created_at.desc(),l.uid)
         return tuple(LeaseEvidence(*row) for row in self._rows(query))
+
+
+    def presence(self, runtime_uid: UUID, epoch: int, now: datetime) -> dict:
+        """Read five independent dimensions, only using the exact admissible Session and binding."""
+        p, i = RuntimeSessionPresenceRecord, RuntimeIntegrationRecord
+        base, authority = self._lease_scope(runtime_uid, epoch, now)
+        query = base.with_only_columns(
+            Lease.uid, Lease.created_at, p.current_lease_expires_at, p.sequence, p.last_accepted_at,
+            p.integration_uid, p.observation_snapshot, Certificate.not_after, authority.label("eligible"),
+            p.execution_verifier.is_not(None).label("verifier_exists"), maintain_column_froms=True,
+        ).where(p.integration_uid.is_not(None)).order_by(authority.desc(), Lease.created_at.desc(), Lease.uid).limit(1)
+        with operation(self._db):
+            row = self._db.execute(query).one_or_none()
+        if row is None:
+            return {"connection":"disconnected", "server_time":now, "session_uid":None, "valid_until":None,
+                    "connector_health":{"value":"unknown"}, "context_availability":{"value":"unknown"},
+                    "operational_state":{"value":"unknown"}}
+        expiry = min(row.current_lease_expires_at, row.not_after)
+        eligible = row.eligible and (row.verifier_exists or row.current_lease_expires_at <= now)
+        state = project_connection(authority_current=eligible, open_session=row.eligible,
+                                   lease_expires_at=expiry, now=now)
+        observed = row.observation_snapshot or {}
+        active = state is ConnectionState.CONNECTED
+        return {
+            "connection":state, "server_time":now, "session_uid":row.uid,
+            "integration_uid":row.integration_uid, "valid_until":expiry if active else None,
+            "lease_expires_at":row.current_lease_expires_at, "last_accepted_at":row.last_accepted_at,
+            "sequence":row.sequence,
+            "missed_heartbeat_diagnostic":bool(row.eligible and now-(row.last_accepted_at or row.created_at) >= HEARTBEAT_INTERVAL * MISSED_HEARTBEATS_DIAGNOSTIC),
+            "adopted_manifest_uid":observed.get("manifest_revision_uid") if active else None,
+            **{name:_public_dimension(observed.get(name), now, expiry, active) for name in (
+                "connector_health","context_availability","operational_state",
+            )},
+        }
 
     @staticmethod
     def _operation_query():
@@ -133,3 +182,12 @@ class SqlRuntimeMetadataStore:
         rows = self._rows(select(a.uid,a.kind,a.outcome,a.reason,a.occurred_at)
             .where(a.runtime_uid==runtime_uid).order_by(a.occurred_at.desc(),a.uid))
         return tuple(AuditEvidence(*row) for row in rows)
+
+
+def _public_dimension(value: dict | None, now: datetime, lease_end: datetime, active: bool) -> dict:
+    """Strip stale observations of their current value without losing sample provenance."""
+    if value is None:
+        return {"value":"unknown"}
+    last_valid = min(datetime.fromisoformat(value["valid_until"]), lease_end)
+    fresh = active and now < last_valid
+    return {**value, "value":value["value"] if fresh else "unknown", "fresh":fresh, "valid_until":last_valid}

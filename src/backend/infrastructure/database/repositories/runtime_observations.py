@@ -1,9 +1,9 @@
 """Persist the bounded metadata-only observation and read the independent Owner mode."""
 
 from datetime import datetime, timedelta
-from uuid import uuid4
+from uuid import UUID, uuid4
 
-from sqlalchemy import delete, insert, or_, select, update
+from sqlalchemy import delete, insert, or_, select, tuple_, update
 from sqlalchemy.orm import Session
 
 from src.backend.domain.errors.persistence import PersistenceError
@@ -104,3 +104,20 @@ class SqlRuntimeObservations:
                 or_(History.recorded_at < accepted_at - _HISTORY_AGE, History.uid.in_(older)),
             ))
             return mode
+
+    def history(self, runtime_uid: UUID, now: datetime, before: UUID | None) -> dict | None:
+        """Return bounded historical observations, not current states or credentials."""
+        cutoff = now - _HISTORY_AGE
+        with operation(self._db):
+            query = select(History.uid, History.integration_uid, History.recorded_at, History.snapshot).where(
+                History.runtime_uid == runtime_uid, History.recorded_at >= cutoff,
+            )
+            if before is not None:
+                cursor = self._db.execute(select(History.recorded_at, History.uid).where(
+                    History.runtime_uid == runtime_uid, History.uid == before, History.recorded_at >= cutoff,
+                )).one_or_none()
+                if cursor is None:
+                    return None
+                query = query.where(tuple_(History.recorded_at, History.uid) < tuple_(*cursor))
+            rows = self._db.execute(query.order_by(History.recorded_at.desc(), History.uid.desc()).limit(129)).mappings().all()
+            return {"items":[dict(row) for row in rows[:128]], "before":rows[127]["uid"] if len(rows)>128 else None}
