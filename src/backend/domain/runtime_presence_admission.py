@@ -5,7 +5,7 @@ from datetime import datetime, timedelta
 
 from src.backend.domain.errors.runtime_presence import PresenceAdmissionExhaustedError, PresenceAdmissionHeldError
 
-PRESENCE_ISSUANCE_LIMIT = 750
+PRESENCE_ISSUANCE_LIMIT = 600
 PRESENCE_SIGNED_LIMIT = 1200
 PRESENCE_OPEN_LIMIT = 400
 COMBINED_PAIR_OPEN_LIMIT = 4

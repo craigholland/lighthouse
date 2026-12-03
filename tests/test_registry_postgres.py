@@ -737,11 +737,11 @@ class RegistryPostgresTests(PostgresTestCase):
 
 
 class RegistryUpgradeTests(PostgresTestCase):
-    def test_trial_upgrade_preserves_existing_issuance_timestamps(self):
+    def test_baseline_recovery_upgrade_retains_full_issuance_window(self):
         with self.connection() as db:
             config = Config(str(ROOT / "alembic.ini"))
             config.attributes["connection"] = db
-            command.downgrade(config, "20261203_17")
+            command.downgrade(config, "20261203_16")
             uid = uuid4()
             db.execute(text("INSERT INTO runtime_presence_admission VALUES "
                             "(:uid, NULL, array_fill(clock_timestamp(), ARRAY[600]))"), {"uid": uid})
@@ -753,9 +753,6 @@ class RegistryUpgradeTests(PostgresTestCase):
         # Reopen from another database transaction; the migration did not depend on process memory.
         with self.connection() as db:
             self.assertEqual(db.scalar(query, {"uid": uid}), original)
-            db.execute(text("UPDATE runtime_presence_admission SET accepted=accepted || "
-                            "array_fill(clock_timestamp(), ARRAY[150]) WHERE uid=:uid"), {"uid": uid})
-            self.assertEqual(len(db.scalar(query, {"uid": uid})), 750)
         with self.assertRaises(DBAPIError), self.connection() as db:
             db.execute(text("UPDATE runtime_presence_admission SET accepted=accepted || clock_timestamp() "
                             "WHERE uid=:uid"), {"uid": uid})
@@ -791,5 +788,5 @@ class RegistryUpgradeTests(PostgresTestCase):
             before = signature(db)
             command.upgrade(config, "head")
             self.assertEqual(signature(db), before)
-            self.assertEqual(db.scalar(text("SELECT version_num FROM alembic_version")), "20261203_18")
+            self.assertEqual(db.scalar(text("SELECT version_num FROM alembic_version")), "20261203_17")
             self.assertEqual(db.scalar(text("SELECT count(*) FROM agents")), 0)

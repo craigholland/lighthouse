@@ -18,6 +18,7 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from http_message_signatures import HTTPMessageSigner, MappingKeyResolver, algorithms
 
+from src.backend.domain.runtime_presence_admission import PRESENCE_ISSUANCE_LIMIT
 from tests.runtime_wire.bounds import DRAIN_SECONDS, OwnedSockets, remaining, run_lanes
 from tests.runtime_wire.exercise import token
 
@@ -370,7 +371,8 @@ def capacity(stack, seeds, count, seconds, vm_hold, fixture_boot, *, phased=Fals
     complete = (error is None and not unfinished and len(latencies)==count*rounds
                 and recoveries==expected_recoveries and legacy_inspections==rounds
                 and limits.get("healthy")==count and limits.get("pending")==0
-                and limits.get("issuance_high_water",751)<=750 and p99 is not None and p99<5)
+                and limits.get("issuance_high_water", PRESENCE_ISSUANCE_LIMIT + 1) <= PRESENCE_ISSUANCE_LIMIT
+                and p99 is not None and p99<5)
     print(json.dumps({"cell":"separate" if stack.split_certificates else "all_shared",
                       "starts":"phased" if phased else "synchronized","phase_span_seconds":span,
                       "diagnostic":diagnostic,"complete":complete,"unfinished_lanes":unfinished,
@@ -388,6 +390,7 @@ def capacity(stack, seeds, count, seconds, vm_hold, fixture_boot, *, phased=Fals
     if error is not None:
         raise error
     assert complete and recoveries==expected_recoveries
-    assert limits["healthy"]==count and limits["pending"]==0 and limits["issuance_high_water"]<=750
+    assert limits["healthy"]==count and limits["pending"]==0
+    assert limits["issuance_high_water"] <= PRESENCE_ISSUANCE_LIMIT
     if p99 is None or p99>=5:
         raise AssertionError("Issue-to-commit p99 exceeded design target")
