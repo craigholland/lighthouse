@@ -593,3 +593,16 @@ production behavior was authorized, exercised, or accepted.
   Python tests passed with the synthetic heartbeat/Connector command
   `python -B -m unittest tests.test_runtime_heartbeat_client tests.test_runtime_connector -v`.
   This does not resolve the measured 100/shared capacity shortfall.
+
+- Full disposable backend discovery at `c94777f61b815dc208dc8c1d22eb1b4825274563`
+  ran 390 tests in 110.670 seconds (379 passed, 11 skipped); the isolated
+  PostgreSQL container and bridge were verified absent. Same synthetic
+  PostgreSQL 17.12/Python 3.15.1 launcher as the previous full discovery.
+  Externally configured vault and native-only skips remain explicit.
+- The next capacity comparison keeps the 15-second nominal cadence
+  and identical DB admission. For phased cells of at least one minute,
+  it spreads first sends over a full 15-second phase and can reuse one
+  verified TLS connection per synthetic Runtime. The overlapping
+  legacy request uses an independent connection. No signed replay or
+  weakening of validation; the harness reports reused connections to
+  distinguish a genuine reuse comparison from repeated TLS handshakes.

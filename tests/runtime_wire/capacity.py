@@ -49,7 +49,7 @@ class FixtureLoopback(HTTPSConnection):
 class SyntheticPulse:
     """Keep one synthetic identity and signer in process, without disk state."""
 
-    def __init__(self, https, port, host, origin, facts, private, secret):
+    def __init__(self, https, port, host, origin, facts, private, secret, *, reuse=False):
         self.https,self.port,self.host,self.origin = https,port,host,origin
         self.facts = {k:v for k,v in facts.items() if k!="fingerprint"}
         self.key = facts["authentication_key_uid"]
@@ -60,6 +60,13 @@ class SyntheticPulse:
         self.rate_denials = 0
         self.retry_delay = 0.25 + (UUID(self.facts["runtime_uid"]).int % 100)/400
         self.observer = str(uuid4())
+        self.connection = FixtureLoopback(host,port,context=https,timeout=8) if reuse else None
+        self.reused_requests = 0
+
+    def close(self):
+        """Close only this synthetic client's owned keep-alive connection."""
+        if self.connection is not None:
+            self.connection.close()
 
     def post(self, path, payload, proof=None, *, timeout=8):
         assert path in _PATHS
@@ -72,7 +79,12 @@ class SyntheticPulse:
             self.signer.sign(msg,key_id=self.key,body=body,label="runtime",tag="lighthouse-runtime-v1",
                              nonce=proof["nonce"],created=datetime.fromtimestamp(proof["issued_at"],UTC),
                              expires=datetime.fromtimestamp(proof["expires_at"],UTC),covered_component_ids=_FIELDS)
-        client = FixtureLoopback(self.host,self.port,context=self.https,timeout=timeout)
+        persistent = self.connection if path != _INSPECT and payload.get("purpose") != "session_inspect" else None
+        client = persistent or FixtureLoopback(self.host,self.port,context=self.https,timeout=timeout)
+        client.timeout = timeout
+        if client.sock is not None:
+            client.sock.settimeout(timeout)
+            self.reused_requests += 1
         try:
             client.request("POST",path,body=body,headers=headers)
             r = client.getresponse()
@@ -83,8 +95,14 @@ class SyntheticPulse:
             if r.status != 200 or not 0<len(raw)<=32768:
                 raise AssertionError(f"Capacity transport {path} returned status {r.status}")
             return json.loads(raw)
-        finally:
+        except FixturePresenceLimited:
+            raise  # The complete bounded 429 body was read; the channel is still reusable.
+        except Exception:
             client.close()
+            raise
+        finally:
+            if persistent is None:
+                client.close()
 
     def issue_presence(self, descriptor, *, deadline):
         """Retry only an exact unchanged 429 descriptor; never replay a signed write."""
@@ -148,7 +166,7 @@ class SyntheticPulse:
         assert reply["session"]["uid"]==self.facts["session_uid"]
 
 
-def warm_clients(stack, seeds, count, host):
+def warm_clients(stack, seeds, count, host, *, reuse=False):
     """Warm selected fixture topology before issuing any signed heartbeat."""
     shared = ssl.create_default_context(cafile=str(stack.workspace/"edge/ca.pem"))
     shared.load_cert_chain(stack.workspace/"edge/admitted/linux.pem",stack.workspace/"linux-machine.key")
@@ -173,7 +191,9 @@ def warm_clients(stack, seeds, count, host):
                 tls = ssl.create_default_context(cafile=str(stack.workspace/"edge/ca.pem"))
                 leaf = f"capacity-{index:03d}"
                 tls.load_cert_chain(stack.workspace/f"edge/admitted/{leaf}.pem",stack.workspace/f"{leaf}.key")
-            clients.append(SyntheticPulse(tls,stack.port,host,stack.origin,facts,key,secret))
+            client = SyntheticPulse(tls,stack.port,host,stack.origin,facts,key,secret,reuse=reuse)
+            stack.resources.callback(client.close)
+            clients.append(client)
     fingerprints = {client.fingerprint for client in clients}
     assert len(fingerprints) == (count if stack.split_certificates else 1)
     return clients
@@ -187,12 +207,13 @@ def scheduled_pulse(client, scheduled, recover):
     return client.pulse(recover)
 
 
-def capacity(stack, seeds, count, seconds, vm_hold, fixture_boot, *, phased=False):
+def capacity(stack, seeds, count, seconds, vm_hold, fixture_boot, *, phased=False, reuse=False):
     """Verify one chosen cell and fail if a healthy Session expires."""
     if count not in (1,5,10,25,50,100) or seconds not in (10,60,900):
         raise ValueError("Unsupported bounded capacity cell")
     host = "runtime-pass3-fixture.invalid"
-    clients = warm_clients(stack, seeds, count, host)
+    clients = warm_clients(stack, seeds, count, host, reuse=reuse)
+    phase_span = min(15.0,seconds*0.75) if phased else 0.0
     start, round_no, recoveries, latencies, lock_samples = monotonic(),0,0,[],[]
     with ThreadPoolExecutor(max_workers=count+2) as workers:
         while True:
@@ -203,7 +224,7 @@ def capacity(stack, seeds, count, seconds, vm_hold, fixture_boot, *, phased=Fals
             legacy = workers.submit(clients[0].legacy_inspect)
             recovery_choices = [(index+round_no)%2==0 for index in range(count)]
             results = [
-                workers.submit(scheduled_pulse, client, round_start + (7.5*index/count if phased else 0), recover)
+                workers.submit(scheduled_pulse, client, round_start + phase_span*index/count, recover)
                 for index,(client,recover) in enumerate(zip(clients,recovery_choices,strict=True))
             ]
             waits = workers.submit(stack.admin,"capacity-locks",{})
@@ -234,7 +255,8 @@ def capacity(stack, seeds, count, seconds, vm_hold, fixture_boot, *, phased=Fals
     assert limits["healthy"]==count and limits["pending"]==0 and limits["issuance_high_water"]<=600
     p99 = sorted(latencies)[ceil(len(latencies)*.99)-1]
     print(json.dumps({"cell":"separate" if stack.split_certificates else "all_shared",
-                      "starts":"phased" if phased else "synchronized",
+                      "starts":"phased" if phased else "synchronized","phase_span_seconds":phase_span,
+                      "tls_reuse":reuse,"requests_on_reused_tls":sum(client.reused_requests for client in clients),
                       "runtimes":count,"scheduled_seconds":seconds,"elapsed_seconds":round(measured,3),
                       "heartbeats":len(latencies),"recoveries":recoveries,"legacy_inspections":round_no,
                       "max_sampled_lock_waiters":max(lock_samples),"lock_samples":len(lock_samples),

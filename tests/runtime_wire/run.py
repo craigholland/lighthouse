@@ -539,10 +539,13 @@ def main():
     parser.add_argument("--capacity-seconds",type=int,choices=(10,60,900),default=10)
     parser.add_argument("--capacity-certificates", choices=("shared","separate"), default="shared")
     parser.add_argument("--capacity-starts", choices=("synchronized","phased"), default="synchronized")
+    parser.add_argument("--capacity-reuse-tls", action="store_true",
+                        help="Reuse one verified TLS connection per synthetic Runtime when available")
     args = parser.parse_args()
     if args.capacity and (args.native_helper or args.journaled_client):
         parser.error("Use separate disposable runs for capacity and the native/journal proof")
-    if not args.capacity and (args.capacity_certificates != "shared" or args.capacity_starts != "synchronized"):
+    if not args.capacity and (args.capacity_certificates != "shared" or args.capacity_starts != "synchronized"
+                              or args.capacity_reuse_tls):
         parser.error("Capacity topology and start timing require --capacity")
     if args.deps is not None and not args.deps.is_dir():
         parser.error("Pinned fixture dependency directory is absent")
@@ -563,7 +566,7 @@ def main():
             if args.capacity:
                 from tests.runtime_wire.capacity import capacity
                 capacity(stack, targets, args.capacity, args.capacity_seconds, vm_hold, fixture_boot,
-                         phased=args.capacity_starts == "phased")
+                         phased=args.capacity_starts == "phased", reuse=args.capacity_reuse_tls)
             else:
                 stack.run_clients(targets)
         print("PASS: named Docker fixtures, TLS files and Windows keys removed", flush=True)
