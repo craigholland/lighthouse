@@ -7,6 +7,22 @@ Codex took implementation ownership, and Craig approved the
 The current design/client/specification govern that profile. G2/G3 remain closed;
 historical sizing calculations and trial results are not current acceptance.
 
+**Owner-selected provider refresh, 2026-12-03:** Craig chose the installed
+`codex-cli 0.173.0-alpha.4.1` as the next G2 target, with offline pin preparation
+only. Its binary SHA256 is
+`47240fce05f01962ab3b12ee04b2cccdb225e8f9b7be1da8143da0ff7422f30e`;
+generated non-experimental aggregate schema SHA256 is
+`b10b8bc4435e24ea060b2b3f5e6126f651f6412f5c94929d3eea742b5b9d1387`.
+Schema generation used a disposable empty Codex home and scrubbed credential
+environment. No App Server/context, TUI or model was started. `InitializeParams`,
+`InitializeResponse`, `ClientInfo` and v2 `ThreadReadParams`, `ThreadReadResponse`,
+`ThreadStatus` exactly match the original snapshot. This is a scoped static
+comparison, not proof of actual TUI coexistence or all transitive schema types.
+The Windows observer and packaged-source pin use this selected build; five actual
+native journal/observer tests passed, including malformed/foreign/version/EOF,
+no-approval-response, crash-before-promotion and owned-helper stall cases. The
+original inventory below is retained as dated evidence. G2/G3 remain closed.
+
 Date: 2026-12-02. Investigator: Codex, Lead Engineer / Technical Architect.
 Status: **design preparation only; implementation is not authorized**.
 Current decision status: **all nine decisions approved; final design and Dot

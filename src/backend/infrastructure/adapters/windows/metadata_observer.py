@@ -9,7 +9,7 @@ from src.backend.domain.runtime_provider_observation import ProviderFacts
 from src.backend.infrastructure.adapters.windows.runtime_helper import WindowsRuntimeHelper
 from src.backend.services.models.runtime_presence import ObservationDiagnostic
 
-_PINNED_SCHEMA = "6207620bfd8e98a03a36330ed5e416b551086b91202f93a3759a937065bf2ca7"
+_PINNED_SCHEMA = "b10b8bc4435e24ea060b2b3f5e6126f651f6412f5c94929d3eea742b5b9d1387"
 
 
 class WindowsCodexMetadataObserver:

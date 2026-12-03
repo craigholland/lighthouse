@@ -16,7 +16,7 @@ _CLOSE_SECONDS = 5
 _SOURCE_DIGESTS = {
     "runtime-helper.ps1": "79acc794738aeb7d83ad03fba9a374361f7dfb6ede6f90ad947d5d9b1340333d",
     "RuntimeHelper.cs": "b41894c831ccbb9f7eced0b16e14f6957e3b885c1fb372b610cd09ca0a48b85c",
-    "RuntimeObserver.cs": "39ac71a6f18eec42502a544143a92b54eac035758624d4c3822b77e2d92f1a07",
+    "RuntimeObserver.cs": "09c5b9b6ddab5bfd072b7c0b306e19e5c5f1eff59bba2d786524d7bc496a0f76",
     "RuntimeJournal.cs": "efb229986533a2eda21752798b195915c4b3ae8d8046d84d7de4f88945f88bd3",
 }
 _ENVIRONMENT = frozenset({

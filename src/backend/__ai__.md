@@ -103,6 +103,11 @@ the same adapter, with test-owned fakes and actual disposable TLS vault tests.
   `20261203_17` preserves existing windows; it holds downgrade above 600 rather
   than truncating charges. Historical discarded trial revision 18 is not reused.
   No runtime policy switch, native run or production migration follows from this.
+  Craig selected Codex `0.173.0-alpha.4.1` for the next integration proposal on
+  2026-12-03. The Windows observer pins its non-experimental schema digest
+  `b10b8bc4435e24ea060b2b3f5e6126f651f6412f5c94929d3eea742b5b9d1387`
+  and matching packaged helper source. Unsupported builds/schemas fail closed;
+  metadata-only reads, Unknown incarnation and separate G2/G3 gates remain.
 - Owner mode, integration binding, manifest/evidence and recovery remain exact,
   scoped native operations with transactional audit. Current metadata separates
   connection, health, context, operation and mode; it is not authority or proof

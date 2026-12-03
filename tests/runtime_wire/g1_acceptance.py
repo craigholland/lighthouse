@@ -226,7 +226,7 @@ def connector(stack, targets, deadline):
 
         shell = Path(shutil.which("pwsh")).resolve()
         context = uuid4()
-        tag = "codex/0.171.0-alpha.13.2 (synthetic)"
+        tag = "codex/0.173.0-alpha.4.1 (synthetic)"
         peer = await asyncio.create_subprocess_exec(str(shell), "-NoProfile", "-NonInteractive", "-Command", _FIXTURE,
             env=os.environ | {"LIGHTHOUSE_OBSERVER_FIXTURE":str(Path(__file__).with_name("ObserverFixture.cs")),
                 "LIGHTHOUSE_OBSERVER_SOCKET":str(root/"owned.sock"), "LIGHTHOUSE_OBSERVER_CONTEXT":str(context),
@@ -237,7 +237,7 @@ def connector(stack, targets, deadline):
         try:
             assert (await asyncio.wait_for(peer.stdout.readline(),10)).strip() == b"ready"
             observer = WindowsCodexMetadataObserver(shell, root/"owned.sock", context,
-                schema_digest="6207620bfd8e98a03a36330ed5e416b551086b91202f93a3759a937065bf2ca7",
+                schema_digest="b10b8bc4435e24ea060b2b3f5e6126f651f6412f5c94929d3eea742b5b9d1387",
                 expected_user_agent=tag)
             worker = AutonomousRuntimeConnector(observer, Pulse(), adapter_version="capacity",
                 environment_fingerprint="b"*64, interval=1, timeout=2)

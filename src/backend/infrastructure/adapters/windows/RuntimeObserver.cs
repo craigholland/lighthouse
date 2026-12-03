@@ -15,7 +15,7 @@ using System.Threading;
 
 public sealed class LighthouseRuntimeObserver : IDisposable
 {
-    private const string Schema = "6207620bfd8e98a03a36330ed5e416b551086b91202f93a3759a937065bf2ca7";
+    private const string Schema = "b10b8bc4435e24ea060b2b3f5e6126f651f6412f5c94929d3eea742b5b9d1387";
     private readonly HttpMessageInvoker _channel;
     private readonly ClientWebSocket _socket;
     private readonly string _context;
@@ -27,7 +27,7 @@ public sealed class LighthouseRuntimeObserver : IDisposable
     {
         if (schema != Schema || !Guid.TryParseExact(context, "D", out Guid id) || id.ToString("D") != context
             || expectedAgent.Length is < 10 or > 200 || !Regex.IsMatch(expectedAgent,
-                @"(?:^|[/ ])0\.171\.0-alpha\.13\.2(?:$|[ (;])") || !Path.IsPathFullyQualified(path)
+                @"(?:^|[/ ])0\.173\.0-alpha\.4\.1(?:$|[ (;])") || !Path.IsPathFullyQualified(path)
             || path.StartsWith(@"\\", StringComparison.Ordinal))
             throw new InvalidDataException();
         _context = context;

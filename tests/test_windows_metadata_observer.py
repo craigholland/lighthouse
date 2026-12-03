@@ -31,7 +31,7 @@ class WindowsMetadataObserverTests(NativeWindowsFixture):
             with self.subTest(mode=mode):
                 endpoint = self.root / f"owned-{number}.sock"
                 context = uuid4()  # Every peer independently checks this exact selector.
-                tag = "codex/0.171.0-alpha.13.2 (synthetic)"
+                tag = "codex/0.173.0-alpha.4.1 (synthetic)"
                 peer = await asyncio.create_subprocess_exec(
                     str(self.executable), "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", _FIXTURE,
                     env=os.environ | {"LIGHTHOUSE_OBSERVER_FIXTURE":str(Path(__file__).parent/"runtime_wire/ObserverFixture.cs"),
@@ -41,7 +41,7 @@ class WindowsMetadataObserverTests(NativeWindowsFixture):
                     creationflags=subprocess.CREATE_NO_WINDOW,
                 )
                 observer = WindowsCodexMetadataObserver(self.executable, endpoint, context,
-                    schema_digest="6207620bfd8e98a03a36330ed5e416b551086b91202f93a3759a937065bf2ca7",
+                    schema_digest="b10b8bc4435e24ea060b2b3f5e6126f651f6412f5c94929d3eea742b5b9d1387",
                     expected_user_agent=tag)
                 try:
                     self.assertEqual((await asyncio.wait_for(peer.stdout.readline(), 10)).strip(), b"ready")
@@ -63,7 +63,7 @@ class WindowsMetadataObserverTests(NativeWindowsFixture):
     async def test_owned_metadata_socket_never_answers_approval(self):
         endpoint = self.root / "owned.sock"
         context = uuid4()
-        tag = "codex/0.171.0-alpha.13.2 (synthetic)"
+        tag = "codex/0.173.0-alpha.4.1 (synthetic)"
         environment = os.environ | dict(
             LIGHTHOUSE_OBSERVER_FIXTURE=str(Path(__file__).resolve().parent/"runtime_wire"/"ObserverFixture.cs"),
             LIGHTHOUSE_OBSERVER_SOCKET=str(endpoint), LIGHTHOUSE_OBSERVER_CONTEXT=str(context), LIGHTHOUSE_OBSERVER_AGENT=tag,
@@ -77,7 +77,7 @@ class WindowsMetadataObserverTests(NativeWindowsFixture):
                 raise AssertionError((await peer.stderr.read()).decode(errors="replace"))
             observer = WindowsCodexMetadataObserver(
                 self.executable, endpoint, context,
-                schema_digest="6207620bfd8e98a03a36330ed5e416b551086b91202f93a3759a937065bf2ca7",
+                schema_digest="b10b8bc4435e24ea060b2b3f5e6126f651f6412f5c94929d3eea742b5b9d1387",
                 expected_user_agent=tag,
             )
             try:

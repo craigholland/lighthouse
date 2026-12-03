@@ -4,15 +4,26 @@ Status: approved with Craig's 2026-12-02 release of Issue #73 for bounded Pass 3
 implementation/disposable tests; no implementation or production client is
 supplied by this document. Production operations remain separately gated.
 All nine Pass 4 decisions are Owner-approved: D1–D5, autonomous Connector and
-A1/B1/C1. The final design/handoff is prepared; only explicit implementation release
-remains pending. **Issue #75 and
-G1/G2/G3 remain CLOSED.** This contract is design, not a shipped Connector.
+A1/B1/C1. **Issue #75 G1 is released; PR #77 is its implementation candidate.
+G2 and G3 remain CLOSED.** Source and synthetic acceptance do not activate a
+production Connector or authorize an actual Agent context.
 Date: 2026-12-02. Codex owns the design/review; Dot implements the approved Pass 3
 backend and test harness. The [Pass 3 brief](agent-registry-pass3-design.md) owns
 protocol policy, exact routes, Session proposals, recovery and acceptance. The
 [Owner handoff](agent-registry-pass3-handoff.md) and
 [current specification v2.5](../architecture/agent-registry-identity.md) remain
 authoritative; its version note preserves immutable v2.3 for the original Pass 3 scope.
+
+**Current Windows Codex profile, Owner-selected 2026-12-03:** CLI
+`0.173.0-alpha.4.1`, non-experimental aggregate schema SHA256
+`b10b8bc4435e24ea060b2b3f5e6126f651f6412f5c94929d3eea742b5b9d1387`.
+The initial `0.171.0-alpha.13.2` inventory remains historical evidence in the
+[investigation](agent-registry-pass4-investigation.md#4-installed-codex-and-public-interface-evidence).
+The six consumed initialization/read/status definitions match that snapshot;
+the full schema and exact build pins changed. The observer still polls only its
+selected context with `includeTurns=false`, rejects unsupported profiles, never
+answers approvals, and reports context incarnation as Unknown. This offline
+compatibility update is not G2 acceptance or permission to open a real context.
 
 Pass 4 consumes this provider-independent boundary. Pass 3 must not implement
 production Codex/Dot adapters, model-provider SDKs, Connector process management,

@@ -171,6 +171,14 @@ never blindly repeat a binding change. No global Connector Registry is introduce
 
 For the approved initial Codex profile:
 
+Craig selected the installed `0.173.0-alpha.4.1` build for the next G2 proposal
+on 2026-12-03. Its current non-experimental aggregate schema is
+`b10b8bc4435e24ea060b2b3f5e6126f651f6412f5c94929d3eea742b5b9d1387`;
+initialize/client-info/thread-read/status definitions consumed below match the
+historical 0.171 snapshot. Source/helper pins and native synthetic tests use the
+new build; this changes no observation vocabulary or authority. Unknown builds
+and schemas still fail closed. G2/G3 stay closed pending their separate release.
+
 - An explicit protected local socket is supplied by the operator; never scan homes
   or attach to the existing desktop automatically. Native ClientWebSocket performs
   its HTTP upgrade over that local socket, with no TCP fallback. The CLI byte proxy
