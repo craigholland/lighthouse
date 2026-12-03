@@ -27,7 +27,7 @@ def stable_digest(value: object) -> bytes:
 
 def canonical_public_bytes(value: object) -> bytes:
     """Serialize a narrow public value into the exact bytes used for its digest."""
-    return json.dumps(value, ensure_ascii=True, sort_keys=True, separators=(",", ":"), allow_nan=False).encode("ascii")
+    return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False).encode("utf-8")
 
 
 class CapabilityClaimInput(ProtocolModel):

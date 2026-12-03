@@ -304,3 +304,17 @@ production behavior was authorized, exercised, or accepted.
   All attempts reported the disposable container and network absent on exit.
 - Acceptance/withdrawal application wiring, Owner/native views, restore,
   and matrix/load verification remain pending. G2/G3 stayed closed.
+
+#### Owner HTTPS publication transport
+
+- Mounted only the exact Agent/Runtime Owner publication routes and the
+  nonrenewing read-only operation receipt on the HTTPS Owner app. Manifest
+  publication gets the 32 KiB limit; unrelated routes retain their bounds.
+  Canonical public documents hash compact sorted UTF-8 JSON. No native broker
+  action or browser route is enabled by this source change alone.
+- Initial HTTP assertion expected 401 for a consumed grant; the existing
+  Owner fence correctly returned the explicit held status 409. With the
+  assertion corrected and receipt added, the two focused disposable PG tests
+  passed: exact grant, cross-route denial, consumed-grant hold, no-store
+  receipt, direct writes denied, and cleanup verified. Selector suffix:
+  `tests.test_registry_postgres.RegistryPostgresTests.test_capability_publication_native_owner_route_never_discovers_an_agent tests.test_registry_postgres.RegistryPostgresTests.test_capability_publication_is_scope_bound_audited_and_compare_and_set`.

@@ -376,6 +376,9 @@ def configure_owner_api(app: FastAPI, control_path: Path, *, owner_api=None) -> 
     api = owner_api if owner_api is not None else OwnerApi(app.state.database, control_path)
     if owner_api is None:
         app.state.owner_write_api = api
+        from src.backend.services.api.capability_owner_api import configure_capability_owner
+
+        configure_capability_owner(app)
 
     @app.middleware("http")
     async def owner_boundary(request: Request, call_next):

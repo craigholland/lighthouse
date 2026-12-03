@@ -28,7 +28,13 @@ class SqlCapabilityManifests:
                     aggregate=uuid4(), revision=uuid4()))
             if revision_uid is None:
                 return None
-            table = CAPABILITY_REVISIONS.c
+            return self.receipt(operation_uid)
+
+    def receipt(self, operation_uid: UUID) -> CapabilityPublication | None:
+        """Read one exact committed operation, without renewing Owner authority."""
+        table = CAPABILITY_REVISIONS.c
+        with operation(self._db):
             row = self._db.execute(select(table.manifest_uid, table.uid, table.ordinal, table.digest, table.owner_uid,
-                table.owner_operation_uid, table.accepting_epoch, table.recorded_at).where(table.uid == revision_uid)).one()
-            return CapabilityPublication(*row)
+                table.owner_operation_uid, table.accepting_epoch, table.recorded_at
+            ).where(table.owner_operation_uid == operation_uid)).one_or_none()
+            return None if row is None else CapabilityPublication(*row)

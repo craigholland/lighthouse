@@ -293,6 +293,34 @@ class RegistryPostgresTests(PostgresTestCase):
             with self.subTest(statement=statement), self.assertRaises(DBAPIError), self.runtime.engine.begin() as db:
                 db.execute(text(statement))
 
+    def test_capability_publication_native_owner_route_never_discovers_an_agent(self):
+        """Use actual disposable HTTPS ASGI, the existing fresh gate and PostgreSQL."""
+        from src.backend.services.models.runtime_capabilities import CapabilityDocumentInput
+
+        agent, runtime, _, _, _ = self.graph()
+        route = f"/api/agents/{agent['uid']}/capability-manifest"
+        sibling = f"/api/runtimes/{runtime['uid']}/capability-manifest"
+        document = CapabilityDocumentInput(version=1, claims=[])
+        payload = dict(expected_revision_uid=None, expected_high_water=0, document=document.model_dump(mode="json"),
+                       document_digest=document.digest().hex())
+        body = json.dumps(payload, separators=(",", ":")).encode()
+        self.assertEqual(self.client.post(route, json=payload, headers=self.headers).status_code, 401)
+        headers = self.approve(route, body)
+        self.assertEqual(self.client.post(sibling, content=body, headers=headers).status_code, 401)
+        response = self.client.post(route, content=body, headers=headers)
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.headers["Cache-Control"], "no-store")
+        self.assertEqual(response.json()["document_digest"], document.digest().hex())
+        self.assertEqual(response.json()["operation_uid"], headers["X-Lighthouse-Operation"])
+        self.assertEqual(self.client.post(route, content=body, headers=headers).status_code, 409)
+        receipt_route = "/api/capability-manifest-operations/" + headers["X-Lighthouse-Operation"]
+        self.assertEqual(self.inventory(receipt_route), response.json())
+        self.assertEqual(self.client.get(receipt_route + "?refresh=1", headers=self.headers).status_code, 422)
+        self.assertEqual(self.client.get(receipt_route).status_code, 401)
+        with self.connection() as db:
+            self.assertIsNone(db.scalar(text("SELECT runtime_uid FROM capability_manifests WHERE agent_uid=:agent"),
+                                               {"agent":UUID(agent["uid"])}))
+
     def test_runtime_owner_native_action_retains_exact_signature_and_one_time_result(self):
         _, runtime, machine, _, association = self.graph()
         control = ProtectedOwnerControlFile(self.control)
