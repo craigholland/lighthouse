@@ -135,8 +135,12 @@ def wire_faults(stack, targets, deadline):
 def saturation(stack, targets, deadline):
     """Fill actual issuance allowance with signed traffic and observe sibling expiry."""
     sockets = OwnedSockets()
-    clients = warm_clients(stack, targets, 27, "runtime-pass3-fixture.invalid", reuse=True, owned=sockets)
+    clients = warm_clients(stack, targets, 27, "runtime-pass3-fixture.invalid", reuse=True)
     noisy, victim, legacy = clients[:25], clients[25], clients[26]
+    # run_lanes always closes its socket registry, including on success. Only
+    # the completed noisy lanes belong to it; later control traffic does not.
+    for client in noisy:
+        client.owned = client.connection.owned = sockets
     assert len({item.fingerprint for item in clients}) == 1
     initial = state(stack, victim, deadline)
     legacy.pulse(False, hard_deadline=deadline)
