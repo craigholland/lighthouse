@@ -7,7 +7,9 @@ import json
 
 from pydantic import AwareDatetime
 
-from src.backend.domain.errors.runtime_client import RuntimeClientProtocolError, RuntimeJournalHeldError
+from src.backend.domain.errors.runtime_client import (
+    RuntimeClientProtocolError, RuntimeJournalHeldError, RuntimePresenceRateLimitedError,
+)
 from src.backend.domain.runtime_client_attempt import HeartbeatAttemptPhase, PresenceAttempt, RuntimeAttemptPhase, RuntimeJournalState
 from src.backend.domain.runtime_enrollment import EnrollmentTarget
 from src.backend.domain.runtime_presence import PresenceIntent
@@ -18,7 +20,7 @@ from src.backend.services.models.runtime_presence import (
     PresenceChallengeView, PresenceIssuanceInput, PresenceObservation, PublicDigest, SignedPresenceHeartbeat, SignedPresenceRecovery,
 )
 from src.backend.services.models.runtime_sessions import Counter, Epoch, FenceView, ProtocolModel, SessionBindingInput, Uid, decode_256, encode_256
-from src.backend.services.runtime_client import _response
+from src.backend.services.runtime_client import _response, _unique
 
 _CHALLENGE = "/runtime/v1/challenges"
 _HEARTBEAT = "/runtime/v1/heartbeats"
@@ -55,6 +57,19 @@ class _Recovery(ProtocolModel):
     outcome: str
     closed_intent_number: Epoch
     receipt: _Receipt | None
+
+
+def _presence_response(wire, model):
+    """Treat only the explicit and bounded presence 429 as a transient hold."""
+    if wire.status == 429 and 0 < len(wire.body) <= 128:
+        try:
+            payload = json.loads(wire.body.decode("utf-8"), object_pairs_hook=_unique)
+        except (ValueError, TypeError, RecursionError):
+            pass
+        else:
+            if payload == {"code": "presence_rate_limited"}:
+                raise RuntimePresenceRateLimitedError("Runtime presence temporarily rate limited")
+    return _response(wire, model)
 
 
 class RuntimeHeartbeatClient:
@@ -117,7 +132,7 @@ class RuntimeHeartbeatClient:
     async def _challenge(self, data: PresenceIssuanceInput, body: bytes, deadline: float) -> PresenceChallengeView:
         """Verify exact response echo, nonce and original interval before any signature."""
         request = PreparedRuntimeRequest("POST", self._origin+_CHALLENGE, body, (("Content-Type","application/json"),))
-        view = _response(await self._transport.send(request, deadline=deadline), PresenceChallengeView)
+        view = _presence_response(await self._transport.send(request, deadline=deadline), PresenceChallengeView)
         facts = view.model_dump(exclude={"status", "request_fingerprint", "challenge_uid", "nonce", "issued_at", "expires_at"})
         if facts != data.model_dump() or view.request_fingerprint != data.fingerprint():
             raise RuntimeClientProtocolError("Heartbeat challenge differs from its protected intent")
@@ -159,7 +174,7 @@ class RuntimeHeartbeatClient:
                           nonce=proof.nonce, signature_issued_at=proof.issued_at, signature_expires_at=proof.expires_at)
         state = await self._save(state, deadline, pending_heartbeat=attempt)
         wire = await self._signed(state, data, proof, request.model_dump_json().encode(), _HEARTBEAT, deadline)
-        return await self._accept(state, data, _response(wire, _Receipt), deadline)
+        return await self._accept(state, data, _presence_response(wire, _Receipt), deadline)
 
     async def _signed(self, state, data, proof, raw, path, deadline):
         """Prepare and send only the exact original proof and execution secret."""
@@ -207,7 +222,7 @@ class RuntimeHeartbeatClient:
             return await self._save(state, deadline, pending_heartbeat=replace(attempt, intent=next_intent))
         request = SignedPresenceRecovery(**data.model_dump(), challenge_uid=proof.challenge_uid)
         wire = await self._signed(state, data, proof, request.model_dump_json().encode(), _RECOVER, deadline)
-        reply = _response(wire, _Recovery)
+        reply = _presence_response(wire, _Recovery)
         if reply.closed_intent_number != parent.intent_number:
             raise RuntimeClientProtocolError("Recovery did not close the original pending intent")
         if reply.outcome == "accepted" and reply.receipt is not None:

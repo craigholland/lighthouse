@@ -3,7 +3,9 @@ import asyncio
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 
-from src.backend.domain.errors.runtime_client import RuntimeJournalHeldError, RuntimeTransportUnconfirmedError
+from src.backend.domain.errors.runtime_client import (
+    RuntimeJournalHeldError, RuntimePresenceRateLimitedError, RuntimeTransportUnconfirmedError,
+)
 from src.backend.domain.runtime_client_attempt import HeartbeatAttemptPhase, RuntimeAttemptPhase, RuntimeJournalBinding
 from src.backend.infrastructure.adapters.runtime_request_preparation import RuntimeRequestPreparation
 from src.backend.infrastructure.adapters.windows.custody import WindowsMachineChannel
@@ -69,6 +71,10 @@ class WindowsBoundPulse:
                 await client.recover(deadline=deadline)
             else:
                 await client.pulse(envelope, deadline=deadline)
+        except RuntimePresenceRateLimitedError:
+            # A verified response did not break the selected Machine channel.
+            # Keep the journal and let the independent schedule run again.
+            raise
         except (RuntimeTransportUnconfirmedError, asyncio.CancelledError):
             await self._close_wire(asyncio.get_running_loop().time()+2)
             raise

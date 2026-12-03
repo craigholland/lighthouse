@@ -561,3 +561,35 @@ production behavior was authorized, exercised, or accepted.
   the old receipt. Signed recovery returned or closed the same intent
   without renewal. Fixture PostgreSQL container and bridge verified absent.
   This is historical synthetic evidence, not a 25-hour live or real Agent run.
+
+### Capacity matrix follow-up and Connector admission handling
+
+- At `296293bc684ca1aa8cdb8f9ba051796aba53f364`, ran the same
+  `tests.runtime_wire.run` command above with explicit
+  `--capacity-certificates` and `--capacity-starts`:
+  - 10 separate/synchronized / 60 s: 40 heartbeats, 20 recoveries,
+    four legacy inspections, 10 healthy, zero pending, high-water 60,
+    zero 429s, p99 and max 0.5501 s.
+  - 50 shared/phased / 60 s: 200 heartbeats, 100 recoveries,
+    four legacy inspections, 50 healthy, zero pending, high-water 300,
+    zero 429s, p99 0.1421 s, max 0.1799 s.
+  - 100 separate/phased / 60 s: 400 heartbeats, 200 recoveries,
+    four legacy inspections, 100 healthy, zero pending, high-water 600,
+    zero 429s, p99 0.1579 s, max 0.2003 s.
+  - 100 shared/phased / 900 s requested: five rounds completed; failed
+    on typed presence issuance admission after 111 rate-limit responses
+    in round 6 at 80.444 s. No 15-minute or p99 result. Same server
+    budgets and nominal interval; phase offsets span 7.5 seconds.
+- The three completed cells each had four lock snapshots with no observed
+  waiters, not proof of no lock contention. All four cells ran actual
+  PostgreSQL 17.12 and Caddy 2.11.9; actual pair SIGTERM took 0.89/0.95/
+  0.88/0.92 s respectively. Scoped CNG/leaf, Docker and firewall cleanup
+  verified; follow-up scoped names absent after the failed cell.
+- Source review found a separate client defect: an exact presence-rate
+  denial was treated as a fatal protocol failure. The presence-only
+  mapper now keeps it transient with the previous transport and journal.
+  No generic 429 relaxation, immediate replay, automatic lease extension,
+  legacy behavior change, or admission change. Five targeted Windows
+  Python tests passed with the synthetic heartbeat/Connector command
+  `python -B -m unittest tests.test_runtime_heartbeat_client tests.test_runtime_connector -v`.
+  This does not resolve the measured 100/shared capacity shortfall.
