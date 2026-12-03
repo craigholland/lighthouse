@@ -834,3 +834,11 @@ drain overrun, cause propagation and unconfirmed cleanup.
   The original cleanup remains unconfirmed in-bound; later resource
   absence is unchanged. No cause assigned to either 503. No capacity
   rerun, 15-minute run, live operations or acceptance.
+
+### S13 fresh reviewed short diagnostic: global window clock guard held
+
+- Authority: Issue #75 comment 7384219326; exact candidate `a063175f0472d7a0d20565ed9f0dc66214d28e8a`; one attempt consumed. KEVEN Windows build 26200, Python 3.15.1, mirrored Ubuntu-22.04 WSL2 kernel 6.6.87.2; Docker 29.0.0, pinned Caddy 2.11.9, PostgreSQL 17.12.
+- Command (local disposable dependency path represented by `$d`): `build/dot-pass4-venv/Scripts/python.exe -B -W error::ResourceWarning -m tests.runtime_wire.run --distribution Ubuntu-22.04 --python-image lighthouse-dot69-restore-verifier:local --deps $d --capacity 100 --capacity-certificates shared --capacity-starts phased --capacity-reuse-tls --capacity-diagnostic --capacity-seconds 120`.
+- Exit 1. First failure at 35.7747 s (lane 38, parent issuance, first attempt), HTTP 503 `presence_admission_unavailable`. Correlated server request 358 held at global `window_charge`: count 357, valid timestamp types/timezones/order, `now_minus_last_ms = -4257.072` unclipped, no open proofs, 0.246 ms registry wait, 10.468 ms handler time. The sampled PostgreSQL time was behind the latest recorded charge; this identifies the guard that held, not why the sampled time regressed or whether either historical 503 had the same cause.
+- Partial at 35.784 s: 238 heartbeats, 119 recoveries, three legacy inspections, 615 requests on reused TLS, issuance high-water 357, zero 429s, 100 healthy, zero pending/unfinished. Completed-heartbeat p99 0.1143 s, max 0.1695 s; not acceptance.
+- Exact cleanup confirmed: fixture stopped, paired SIGTERM 1.03 s; fixture containers/networks, Windows and WSL listener on port 59865, and TLS workspace absent; exact CNG keys/leaves clean, scoped hold process verified, same-run firewall digest matched. Supplemental loopback probe indeterminate. No 15-minute run, policy change, time/WSL adjustment, production operation, or G2/G3 acceptance.
