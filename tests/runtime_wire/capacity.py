@@ -30,6 +30,10 @@ _FIELDS = ("@method","@authority","@target-uri","content-type","content-digest",
            "lighthouse-runtime","lighthouse-machine-certificate","authorization")
 
 
+class FixturePresenceLimited(Exception):
+    """The disposable server returned its exact recoverable issuance denial."""
+
+
 class FixtureLoopback(HTTPSConnection):
     """Dial only the nominated disposable 127.0.0.1 port with verified fixture SNI."""
 
@@ -43,7 +47,7 @@ class FixtureLoopback(HTTPSConnection):
 
 
 class SyntheticPulse:
-    """Keep one synthetic identity and signer in process; avoid disk or retries."""
+    """Keep one synthetic identity and signer in process, without disk state."""
 
     def __init__(self, https, port, host, origin, facts, private, secret):
         self.https,self.port,self.host,self.origin = https,port,host,origin
@@ -53,9 +57,11 @@ class SyntheticPulse:
         self.signer = HTTPMessageSigner(signature_algorithm=algorithms.ECDSA_P256_SHA256,
                                        key_resolver=MappingKeyResolver(private_keys={self.key:private},public_keys={}))
         self.sequence = 0
+        self.rate_denials = 0
+        self.retry_delay = 0.25 + (UUID(self.facts["runtime_uid"]).int % 100)/400
         self.observer = str(uuid4())
 
-    def post(self, path, payload, proof=None):
+    def post(self, path, payload, proof=None, *, timeout=8):
         assert path in _PATHS
         body = json.dumps(payload,separators=(",",":"),allow_nan=False).encode()
         headers = {"Content-Type":"application/json"}
@@ -66,16 +72,34 @@ class SyntheticPulse:
             self.signer.sign(msg,key_id=self.key,body=body,label="runtime",tag="lighthouse-runtime-v1",
                              nonce=proof["nonce"],created=datetime.fromtimestamp(proof["issued_at"],UTC),
                              expires=datetime.fromtimestamp(proof["expires_at"],UTC),covered_component_ids=_FIELDS)
-        client = FixtureLoopback(self.host,self.port,context=self.https,timeout=8)
+        client = FixtureLoopback(self.host,self.port,context=self.https,timeout=timeout)
         try:
             client.request("POST",path,body=body,headers=headers)
             r = client.getresponse()
             raw = r.read(32769)
+            if path == _ISSUE and r.status == 429 and 0<len(raw)<=512:
+                if json.loads(raw).get("code") == "presence_rate_limited":
+                    raise FixturePresenceLimited()
             if r.status != 200 or not 0<len(raw)<=32768:
                 raise AssertionError(f"Capacity transport {path} returned status {r.status}")
             return json.loads(raw)
         finally:
             client.close()
+
+    def issue_presence(self, descriptor, *, deadline):
+        """Retry only an exact unchanged 429 descriptor; never replay a signed write."""
+        for attempt in range(5):
+            remaining = deadline-monotonic()
+            if remaining <= 0:
+                raise TimeoutError("Fixture presence issuance deadline expired")
+            try:
+                return self.post(_ISSUE,descriptor,timeout=remaining)
+            except FixturePresenceLimited:
+                self.rate_denials += 1
+                if attempt == 4 or remaining <= self.retry_delay:
+                    raise
+                sleep(min(self.retry_delay,max(0,deadline-monotonic())))
+        raise AssertionError("Unreachable fixture retry state")
 
     def parent(self):
         number = self.sequence+1
@@ -96,7 +120,7 @@ class SyntheticPulse:
                   "connector_health":dimension("healthy"),"context_availability":dimension("available"),
                   "operational_state":dimension("idle")}
         started = monotonic()
-        proof = self.post(_ISSUE,parent)
+        proof = self.issue_presence(parent, deadline=started+5)
         assert proof["status"]=="issued" and proof["intent_uid"]==parent["intent_uid"]
         write = {k:v for k,v in parent.items() if k!="sample_uid"} | {"challenge_uid":proof["challenge_uid"],"observation":sample}
         receipt = self.post(_WRITE,write,proof)
@@ -108,7 +132,7 @@ class SyntheticPulse:
         if recover:
             child = parent | {"purpose":"heartbeat_recovery","recovery_number":1,
                 "recovery_uid":str(uuid5(UUID(parent["intent_uid"]),"lighthouse-presence-recovery-v1:1"))}
-            proof = self.post(_ISSUE,child)
+            proof = self.issue_presence(child, deadline=started+9)
             reconciled = self.post(_RECOVER,child | {"challenge_uid":proof["challenge_uid"]},proof)
             assert reconciled["outcome"]=="accepted" and reconciled["receipt"]==receipt
         return latency
@@ -194,8 +218,8 @@ def capacity(stack, seeds, count, seconds, vm_hold, fixture_boot, *, phased=Fals
                     print(f"Fixture boot unchanged after error: {stable}", flush=True)
                 except (RuntimeError, OSError, subprocess.SubprocessError, ValueError) as error:
                     print(f"Fixture VM diagnostic unavailable: {type(error).__name__}", flush=True)
-                print(f"First failed capacity round: {round_no + 1}; "
-                      f"elapsed {monotonic() - start:.3f}s", flush=True)
+                print(f"First failed capacity round: {round_no + 1}; elapsed {monotonic() - start:.3f}s; "
+                      f"issuance 429s so far: {sum(client.rate_denials for client in clients)}", flush=True)
                 raise
             round_no += 1
             if monotonic()>=start+seconds or start+round_no*15>=start+seconds:
@@ -214,6 +238,7 @@ def capacity(stack, seeds, count, seconds, vm_hold, fixture_boot, *, phased=Fals
                       "runtimes":count,"scheduled_seconds":seconds,"elapsed_seconds":round(measured,3),
                       "heartbeats":len(latencies),"recoveries":recoveries,"legacy_inspections":round_no,
                       "max_sampled_lock_waiters":max(lock_samples),"lock_samples":len(lock_samples),
+                      "issuance_429s":sum(client.rate_denials for client in clients),
                       "p99_seconds":round(p99,4),
                       "max_seconds":round(max(latencies),4),**limits}),flush=True)
     if p99>=5:

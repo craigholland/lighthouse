@@ -514,3 +514,20 @@ production behavior was authorized, exercised, or accepted.
   zero observed lock waiters in one snapshot. Elapsed 10.076 seconds,
   p99/max 0.2185 seconds; pair SIGTERM 0.87 seconds; cleanup and firewall
   comparisons passed. One snapshot is not proof of no contention.
+
+- At `3356f9f4bd4d95bd955965c909f2659d3aa49cfd`, the 100-Runtime
+  synchronized shared-certificate run stopped at round 7 after 91.350 s:
+  the challenge POST returned HTTP 429. WSL boot was unchanged, actual
+  SIGTERM took 0.94 s, and fixture cleanup/firewall checks passed. This
+  replaced the prior VM interruption with an observed application denial.
+  The challenge endpoint maps the dedicated issuance window and open-proof
+  bounds to the same 429; the response does not independently distinguish
+  them. With one outstanding presence proof per synthetic Runtime and one
+  legacy inspection, the 400/4 open bounds were not reached by the workload
+  absent lingering proofs. Four nominal rounds of 150 issues equal all
+  600 slots, so arrival jitter at a rolling boundary can deny a request.
+  The fixture now retries only the exact unchanged issuance descriptor
+  after the typed 429. It never retries a signed write or changes budgets,
+  Session leases, or the nominal 15-second cadence. It counts denials and
+  measures from the first issue request, including any retry delay.
+  Final S13 acceptance remains pending.
