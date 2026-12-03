@@ -763,3 +763,37 @@ replay or generic 503 retry. Python 3.15.1 focused verification:
 13 passed, including a fake pipeline from 119.85 to 120.05 s, exact
 cutoff rejection, expired stage budget, socket cancellation ownership,
 drain overrun, cause propagation and unconfirmed cleanup.
+
+#### Corrected 120-second trial: stopped on admission hold
+
+- Exact candidate: 628951dc831075f589d63da3fd0f052d899fe917.
+  One authorized repeat with the same exact command and environment as
+  the first 750 trial: Python 3.15.1, PostgreSQL 17.12, pinned Caddy
+  2.11.9, KEVEN/Ubuntu-22.04 mirrored WSL, 100 shared-certificate
+  synthetic Runtimes, full 15-second phase, TLS reuse and diagnostics.
+- First failure: recovery issuance on lane 67, request 252, intent 2,
+  recovery 1, first attempt, at 25.2006 s. The server recorded
+  admission held after open-counts and before completing a window
+  charge; the known public error maps to HTTP 503
+  presence_admission_unavailable. Open proof counts 0/0/0, database
+  sample 1796312295.296174, Registry wait 0.199 ms, handler 10.581 ms.
+  The persisted window validity reason and timestamp comparison were
+  not sampled. The domain checks can hold invalid persisted windows or
+  time regression; no exact cause or link to the prior early 503 is
+  proven. The 750 threshold and final-pulse cutoff were not reached.
+- Partial, 25.21 s: 168 heartbeats, 83 recoveries, two legacy
+  inspections, zero 429s, rolling high-water 251, 403 reused-TLS
+  requests, 100 healthy, zero pending proofs, no unfinished lanes.
+  Completed-heartbeat p99/max 0.1147/0.1706 s do not establish acceptance.
+- Paired SIGTERM 0.86 s, all exact leaves and three CNG keys verified
+  absent. The harness marked cleanup unconfirmed because its single
+  loopback-refusal check did not positively establish listener absence,
+  and that exception skipped the final firewall comparison. Follow-up
+  listings found no named fixture containers, networks or listener.
+  Do not report this as an in-bound pass or claim a matched firewall
+  digest. No host configuration change was attempted.
+- No additional short run, long run, live activity or merge. Proposed
+  follow-up: report sanitized window validity booleans and bounded
+  PostgreSQL time deltas under controlled faults without changing any
+  admission rule; independently verify listener and firewall with
+  bounded teardown checks so one failed probe does not suppress others.
