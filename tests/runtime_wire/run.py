@@ -1,6 +1,7 @@
 """Run two disposable signed Runtime clients on KEVEN and WSL, never the live stack."""
 
 import argparse
+import errno
 from contextlib import ExitStack
 from hashlib import sha256
 import json
@@ -13,6 +14,7 @@ from threading import Thread
 from time import monotonic, sleep
 from uuid import UUID, uuid4
 
+from tests.runtime_wire.bounds import CLEANUP_SECONDS, bounded_cleanup, remaining
 from tests.runtime_wire.exercise import Client
 
 SOURCE = Path(__file__).resolve().parent
@@ -22,10 +24,10 @@ PG = "postgres:17-bookworm@sha256:1eff563f6c868b9b433566e9f3cf6e5c79fbd3b95bf70e
 HOST = "runtime-pass3-fixture.invalid"
 
 
-def firewall_scope():
+def firewall_scope(*, timeout=15):
     """Compare full read-only firewall scope without persisting or displaying it."""
     args = ("netsh", "advfirewall", "firewall", "show", "rule", "name=all", "verbose")
-    return sha256(subprocess.check_output(args, timeout=15)).hexdigest()
+    return sha256(subprocess.check_output(args, timeout=timeout)).hexdigest()
 
 
 class Bridge:
@@ -88,37 +90,40 @@ class Stack:
         self.postgres, self.backend, self.caddy = (self.tag + "-" + role for role in ("pg", "api", "caddy"))
         self.storage, self.proxy, self.edge = (self.tag + "-" + role for role in ("db", "proxy", "ingress"))
         self.origin = ""
+        self.setup_deadline = monotonic() + 120 if self.capacity else float("inf")
+        self.phase_deadline = float("inf")
+        self.cleanup_deadline = float("inf")
+        self.port = None
         self.deps = self.lex(options.deps) if options.deps else None
         self.root, self.checkout, self.source = map(self.lex, (workspace, CHECKOUT, SOURCE))
 
-    def hold_fixture_vm(self, seconds):
+    def hold_fixture_vm(self, seconds, *, register=True):
         """Keep the already selected WSL fixture running while Windows drives the edge."""
         # Background Linux services alone do not hold an interactive WSL session.
         # This bounded process changes no WSL settings and owns no network listeners.
         process = subprocess.Popen((*self.wsl, "timeout", str(seconds + 240), "cat"),
                                    stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
                                    stderr=subprocess.DEVNULL)
-        self.resources.callback(self.close_fixture_vm_hold, process)
-        self.check_fixture_vm(process)
+        if register:
+            self.resources.callback(self.close_fixture_vm_hold, process)
         return process
 
-    @staticmethod
-    def close_fixture_vm_hold(process):
+    def close_fixture_vm_hold(self, process):
         """Close the input pipe so the exact bounded WSL hold exits."""
         process.stdin.close()
         try:
-            process.wait(timeout=5)
-        except subprocess.TimeoutExpired:
+            process.wait(timeout=self.cleanup_budget(5))
+        except (subprocess.TimeoutExpired, TimeoutError):
             process.kill()
-            process.wait(timeout=5)
+            process.wait(timeout=self.cleanup_budget(5))
             raise RuntimeError("Disposable WSL hold did not acknowledge closed input")
 
-    def check_fixture_vm(self, process):
+    def check_fixture_vm(self, process, *, deadline=float('inf')):
         """Return this WSL boot ID; fail if the bounded hold exited."""
         if process.poll() is not None:
             raise RuntimeError("Disposable WSL hold exited unexpectedly")
         boot_id = subprocess.check_output((*self.wsl, "cat", "/proc/sys/kernel/random/boot_id"),
-                                          text=True, timeout=10).strip()
+                                          text=True, timeout=remaining(deadline,10)).strip()
         return UUID(boot_id)
 
     def lex(self, path):
@@ -126,9 +131,41 @@ class Stack:
         return subprocess.check_output((*self.wsl, "wslpath", "-a", path.resolve().as_posix()),
                                        text=True, timeout=10).strip()
 
+    def measurement_limits(self, start, drain):
+        """Record the measured phase bounds; do not extend teardown if it overruns."""
+        remaining(self.setup_deadline,120)
+        self.setup_deadline = float("inf")
+        self.phase_deadline = drain
+        print(f"Fixture phase wall bound {drain-start:.0f}s plus up to {CLEANUP_SECONDS}s cleanup",
+              flush=True)
+
+    def cleanup_budget(self, ceiling):
+        """Keep the existing step cap inside the shared teardown allowance."""
+        return remaining(self.cleanup_deadline,ceiling)
+
+    def cleanup_windows(self):
+        """Delete and positively verify only this fixture's named CNG material."""
+        subprocess.run(self.powershell("cleanup"),check=True,timeout=self.cleanup_budget(20))
+
+    def verify_teardown(self, before):
+        """Require successful listings, an absent listener, and unchanged firewall."""
+        names = self.docker("ps","-a","--format","{{.Names}}",timeout=self.cleanup_budget(10)).stdout.splitlines()
+        networks = self.docker("network","ls","--format","{{.Name}}",
+                               timeout=self.cleanup_budget(10)).stdout.splitlines()
+        if {self.postgres,self.backend,self.caddy}.intersection(names) or {self.storage,self.proxy,self.edge}.intersection(networks):
+            raise RuntimeError("Exact Docker fixture resources still present")
+        if self.port is not None:
+            with socket.socket() as probe:
+                probe.settimeout(self.cleanup_budget(2))
+                if probe.connect_ex(("127.0.0.1",self.port)) not in (errno.ECONNREFUSED,errno.WSAECONNREFUSED):
+                    raise RuntimeError("Fixture listener absence unconfirmed")
+        if firewall_scope(timeout=self.cleanup_budget(15)) != before:
+            raise RuntimeError("Windows firewall/source scope changed during fixture")
+        print("Windows firewall/source scope unchanged",flush=True)
+
     def docker(self, *args, payload=None, check=True, timeout=40):
         """Use only the provided dispatcher selected for this disposable run."""
-        process = subprocess.run((*self.wsl, "docker", *args), input=payload, timeout=timeout,
+        process = subprocess.run((*self.wsl, "docker", *args), input=payload, timeout=remaining(self.setup_deadline,timeout),
                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8")
         if check and process.returncode:
             diagnostic = process.stderr[-2500:].replace(self.password, "[fixture credential]")
@@ -137,13 +174,13 @@ class Stack:
 
     def container_cleanup(self, name):
         """Remove only the named synthetic container and verify it no longer exists."""
-        self.docker("rm", "-f", name, check=False)
-        assert self.docker("inspect", name, check=False).returncode != 0
+        self.docker("rm", "-f", name, check=False, timeout=self.cleanup_budget(40))
+        assert self.docker("inspect", name, check=False, timeout=self.cleanup_budget(40)).returncode != 0
 
     def network_cleanup(self, name):
         """Remove only the named bridge after its synthetic processes are gone."""
-        self.docker("network", "rm", name)
-        assert self.docker("network", "inspect", name, check=False).returncode != 0
+        self.docker("network", "rm", name, timeout=self.cleanup_budget(40))
+        assert self.docker("network", "inspect", name, check=False, timeout=self.cleanup_budget(40)).returncode != 0
 
     def mount(self, source, target, *, writable=False):
         return ("--mount", f"type=bind,src={source},dst={target}" + ("" if writable else ",readonly"))
@@ -184,22 +221,22 @@ class Stack:
         """Return only the synthetic per-run test account pointed at the new bridge alias."""
         return f"postgresql+psycopg://{user}:{self.password}@fixture-pg/lighthousedb"
 
-    def admin(self, action, data):
+    def admin(self, action, data, *, deadline=float('inf')):
         """Mutate/read fixture state via admin services, never direct Runtime endpoints."""
         result = self.docker("exec", "-i", self.backend, "python", "/harness/backend.py", action,
-                             payload=json.dumps(data))
+                             payload=json.dumps(data),timeout=remaining(deadline,40))
         return json.loads(result.stdout)
 
-    def capacity_diagnostics(self):
+    def capacity_diagnostics(self, *, deadline=float('inf')):
         """Return only bounded structured records emitted by the private test backend."""
         recent = self.docker(
             "exec", self.backend, "python", "-c",
             "from pathlib import Path; p=Path('/state/capacity-failures.json'); "
-            "print(p.read_text() if p.is_file() else '[]')",
+            "print(p.read_text() if p.is_file() else '[]')",timeout=remaining(deadline,40),
         )
         for record in json.loads(recent.stdout)[-24:]:
             print("fixture-capacity-final-sample "+json.dumps(record),flush=True)
-        logs = self.docker("logs",self.backend).stdout.splitlines()
+        logs = self.docker("logs",self.backend,timeout=remaining(deadline,40)).stdout.splitlines()
         for name, limit in (("fixture-capacity-sample ",24),("fixture-capacity-counts ",12)):
             selected = [line.removeprefix(name) for line in logs if line.startswith(name)]
             for record in selected[-limit:]:
@@ -219,7 +256,7 @@ class Stack:
         for name, internal in ((self.storage, True), (self.proxy, True), (self.edge, False)):
             self.docker("network", "create", *(("--internal",) if internal else ()), name)
             self.resources.callback(self.network_cleanup, name)
-        subprocess.run(self.powershell("create"), check=True, timeout=20)
+        subprocess.run(self.powershell("create"), check=True, timeout=remaining(self.setup_deadline,20))
         self.docker("run", "--rm", "--pull=never", "--network", "none",
                     *self.mount(self.root, "/fixture", writable=True),
                     *self.env(FIXTURE_SPLIT_CERTIFICATES=str(self.split_certificates)),
@@ -289,8 +326,9 @@ class Stack:
         """Use actual SIGTERM and verify the pair stopped before removing only this container."""
         try:
             start = monotonic()
-            self.docker("stop", "-t", "12", self.backend)
-            code = self.docker("inspect", "--format", "{{.State.ExitCode}}", self.backend).stdout.strip()
+            self.docker("stop", "-t", "12", self.backend, timeout=self.cleanup_budget(40))
+            code = self.docker("inspect", "--format", "{{.State.ExitCode}}", self.backend,
+                               timeout=self.cleanup_budget(40)).stdout.strip()
             if code != "0":
                 raise RuntimeError(f"Paired backend exited with status {code}")
             print(f"Actual paired backend SIGTERM shutdown {monotonic() - start:.2f}s", flush=True)
@@ -559,10 +597,10 @@ def main():
     parser.add_argument("--capacity-reuse-tls", action="store_true",
                         help="Reuse one verified TLS connection per synthetic Runtime when available")
     parser.add_argument("--capacity-diagnostic",action="store_true",
-                        help="Enable bounded sanitized backend traces for the 100/120-second case")
+                        help="Enable bounded sanitized backend traces for approved 100-Runtime cells")
     args = parser.parse_args()
-    if args.capacity_diagnostic and (args.capacity != 100 or args.capacity_seconds != 120):
-        parser.error("Diagnostic tracing requires the 100-Runtime, 120-second fixture")
+    if args.capacity_diagnostic and (args.capacity != 100 or args.capacity_seconds not in (120,900)):
+        parser.error("Diagnostic tracing requires a 100-Runtime, 120- or 900-second fixture")
     if args.capacity and (args.native_helper or args.journaled_client):
         parser.error("Use separate disposable runs for capacity and the native/journal proof")
     if not args.capacity and (args.capacity_certificates != "shared" or args.capacity_starts != "synchronized"
@@ -571,29 +609,73 @@ def main():
     if args.deps is not None and not args.deps.is_dir():
         parser.error("Pinned fixture dependency directory is absent")
     before = firewall_scope()
+    if args.capacity:
+        run_bounded_capacity(args, before)
+        return
     try:
         with TemporaryDirectory(prefix="lhwire-") as directory, ExitStack() as resources:
             stack = Stack(resources, Path(directory), args)
-            mode = subprocess.check_output((*stack.wsl, "wslinfo", "--networking-mode"), text=True, timeout=10).strip()
-            if mode != "mirrored":
-                raise RuntimeError("KEVEN proof requires existing WSL mirrored networking")
-            print("WSL mode:", mode, flush=True)
-            vm_hold = stack.hold_fixture_vm(args.capacity_seconds) if args.capacity else None
-            fixture_boot = stack.check_fixture_vm(vm_hold) if vm_hold else None
-            # Register cleanup before the first CNG creation, including partial failures.
-            resources.callback(lambda: subprocess.run(stack.powershell("cleanup"), check=True, timeout=20))
-            stack.initialize()
+            prepare_stack(stack)
             targets = stack.start()
-            if args.capacity:
-                from tests.runtime_wire.capacity import capacity
-                capacity(stack, targets, args.capacity, args.capacity_seconds, vm_hold, fixture_boot,
-                         phased=args.capacity_starts == "phased", reuse=args.capacity_reuse_tls, diagnostic=args.capacity_diagnostic)
-            else:
-                stack.run_clients(targets)
+            stack.run_clients(targets)
         print("PASS: named Docker fixtures, TLS files and Windows keys removed", flush=True)
     finally:
         assert firewall_scope() == before, "Windows firewall/source scope changed during fixture"
         print("Windows firewall/source scope unchanged", flush=True)
+
+
+def prepare_stack(stack):
+    """Register exact Windows cleanup before the first key is created."""
+    mode = subprocess.check_output((*stack.wsl, "wslinfo", "--networking-mode"), text=True, timeout=10).strip()
+    if mode != "mirrored":
+        raise RuntimeError("KEVEN proof requires existing WSL mirrored networking")
+    print("WSL mode:", mode, flush=True)
+    stack.resources.callback(stack.cleanup_windows)
+    stack.initialize()
+
+
+def run_bounded_capacity(args, before):
+    """Own the load and its single verified teardown, including failure paths."""
+    from tests.runtime_wire.capacity import capacity
+
+    directory = TemporaryDirectory(prefix="lhwire-",delete=False)
+    resources = ExitStack()
+    stack = vm_hold = None
+    try:
+        stack = Stack(resources, Path(directory.name), args)
+        vm_hold = stack.hold_fixture_vm(args.capacity_seconds, register=False)
+        fixture_boot = stack.check_fixture_vm(vm_hold)
+        prepare_stack(stack)
+        targets = stack.start()
+        capacity(stack, targets, args.capacity, args.capacity_seconds, vm_hold, fixture_boot,
+                 phased=args.capacity_starts == "phased", reuse=args.capacity_reuse_tls,
+                 diagnostic=args.capacity_diagnostic)
+    finally:
+        deadline = min(monotonic(), stack.phase_deadline if stack is not None else float("inf")) + CLEANUP_SECONDS
+        if stack is not None:
+            stack.cleanup_deadline = deadline
+            stack.setup_deadline = float("inf")
+
+        def teardown():
+            with ExitStack() as verify:
+                def remove_workspace():
+                    remaining(deadline,CLEANUP_SECONDS)
+                    directory.cleanup()
+                verify.callback(remove_workspace)
+                if stack is not None:
+                    if vm_hold is not None:
+                        verify.callback(stack.close_fixture_vm_hold,vm_hold)
+                    verify.callback(stack.verify_teardown,before)
+                resources.close()
+            if Path(directory.name).exists():
+                raise RuntimeError("Fixture TLS workspace absence unconfirmed")
+
+        try:
+            bounded_cleanup(teardown,deadline)
+        except Exception:
+            print("Fixture cleanup unconfirmed; do not run another cell",flush=True)
+            raise
+        print("PASS: exact fixture containers, networks, listener, TLS workspace and Windows keys removed",flush=True)
 
 
 if __name__ == "__main__":

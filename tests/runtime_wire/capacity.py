@@ -1,7 +1,6 @@
 """Exercise only disposable, pre-warmed synthetic capacity Sessions through Caddy."""
 
 from base64 import b64encode
-from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import UTC, datetime
 from hashlib import sha256
 from http.client import HTTPSConnection
@@ -10,7 +9,6 @@ from math import ceil
 from secrets import token_bytes
 import socket
 import ssl
-import subprocess
 from threading import Event
 from time import monotonic, sleep
 from types import SimpleNamespace
@@ -20,6 +18,7 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from http_message_signatures import HTTPMessageSigner, MappingKeyResolver, algorithms
 
+from tests.runtime_wire.bounds import DRAIN_SECONDS, OwnedSockets, remaining, run_lanes
 from tests.runtime_wire.exercise import token
 
 _ISSUE = "/runtime/v1/challenges"
@@ -58,19 +57,44 @@ def safe_fixture_error(body):
 class FixtureLoopback(HTTPSConnection):
     """Dial only the nominated disposable 127.0.0.1 port with verified fixture SNI."""
 
+    def __init__(self, *args, owned=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.owned = owned
+        self.deadline = float("inf")
+
+    def arm(self):
+        timeout = remaining(self.deadline, 8, clock=monotonic)
+        if self.sock is not None:
+            self.sock.settimeout(timeout)
+        return timeout
+
     def connect(self):
-        raw = socket.create_connection(("127.0.0.1",self.port),timeout=self.timeout)
+        raw = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        channel = raw
         try:
-            self.sock = self._context.wrap_socket(raw,server_hostname=self.host)
+            if self.owned is not None:
+                self.owned.replace(self, raw)
+            raw.settimeout(self.arm())
+            raw.connect(("127.0.0.1", self.port))
+            channel = self._context.wrap_socket(raw, server_hostname=self.host, do_handshake_on_connect=False)
+            if self.owned is not None:
+                self.owned.replace(self, channel)
+            self.sock = channel
+            self.arm()
+            channel.do_handshake()
         except BaseException:
+            self.close()
+            channel.close()
             raw.close()
             raise
+
 
 
 class SyntheticPulse:
     """Keep one synthetic identity and signer in process, without disk state."""
 
-    def __init__(self, https, port, host, origin, facts, private, secret, *, reuse=False):
+    def __init__(self, https, port, host, origin, facts, private, secret, *, reuse=False, owned=None):
+        self.owned = owned
         self.https,self.port,self.host,self.origin = https,port,host,origin
         self.facts = {k:v for k,v in facts.items() if k!="fingerprint"}
         self.key = facts["authentication_key_uid"]
@@ -86,7 +110,7 @@ class SyntheticPulse:
         self.latencies = []
         self.recoveries = 0
         self.max_start_lateness = 0.0
-        self.connection = FixtureLoopback(host,port,context=https,timeout=8) if reuse else None
+        self.connection = FixtureLoopback(host,port,context=https,timeout=8,owned=owned) if reuse else None
         self.reused_requests = 0
 
     def close(self):
@@ -96,6 +120,7 @@ class SyntheticPulse:
 
     def post(self, path, payload, proof=None, *, timeout=8):
         assert path in _PATHS
+        deadline = monotonic() + min(timeout, 8)
         body = json.dumps(payload,separators=(",",":"),allow_nan=False).encode()
         headers = {"Content-Type":"application/json"}
         if proof is not None:
@@ -106,20 +131,27 @@ class SyntheticPulse:
                              nonce=proof["nonce"],created=datetime.fromtimestamp(proof["issued_at"],UTC),
                              expires=datetime.fromtimestamp(proof["expires_at"],UTC),covered_component_ids=_FIELDS)
         persistent = self.connection if path != _INSPECT and payload.get("purpose") != "session_inspect" else None
-        client = persistent or FixtureLoopback(self.host,self.port,context=self.https,timeout=timeout)
-        client.timeout = timeout
-        if client.sock is not None:
-            client.sock.settimeout(timeout)
-            self.reused_requests += 1
+        client = persistent or FixtureLoopback(self.host,self.port,context=self.https,timeout=timeout,owned=self.owned)
+        client.deadline = deadline
         try:
+            if client.sock is not None:
+                self.reused_requests += 1
+            client.arm()
             client.request("POST",path,body=body,headers=headers)
-            r = client.getresponse()
-            raw = r.read(32769)
-            if r.status != 200 or not 0<len(raw)<=32768:
+            client.arm()
+            response_socket = client.sock
+            with client.getresponse() as response:
+                # Connection: close can transfer socket ownership to the response.
+                # The registry still holds the exact socket for aggregate cancel.
+                response_socket.settimeout(remaining(deadline,8,clock=monotonic))
+                raw = response.read(32769)
+                status = response.status
+            remaining(deadline,8,clock=monotonic)
+            if status != 200 or not 0<len(raw)<=32768:
                 code = safe_fixture_error(raw)
-                if path == _ISSUE and r.status == 429 and code == "presence_rate_limited":
+                if path == _ISSUE and status == 429 and code == "presence_rate_limited":
                     raise FixturePresenceLimited()
-                raise AssertionError(f"Capacity transport {path} returned status {r.status} ({code})")
+                raise AssertionError(f"Capacity transport {path} returned status {status} ({code})")
             return json.loads(raw)
         except FixturePresenceLimited:
             raise  # The complete bounded 429 body was read; the channel is still reusable.
@@ -127,8 +159,10 @@ class SyntheticPulse:
             client.close()
             raise
         finally:
-            if persistent is None:
+            if persistent is None or client.sock is None:
                 client.close()
+                if self.owned is not None:
+                    self.owned.remove(client)
 
     def issue_presence(self, descriptor, *, deadline):
         """Retry only the unchanged issuance and keep bounded per-stage timing."""
@@ -192,18 +226,18 @@ class SyntheticPulse:
         self.stage = "complete"
         return latency
 
-    def legacy_inspect(self):
+    def legacy_inspect(self, deadline):
         """Keep Pass 3 traffic active alongside the exact dedicated presence class."""
         legacy = {k:v for k,v in self.facts.items() if k not in ("installation_uid","session_fence")}
         legacy |= {"purpose":"session_inspect","execution_verifier":token(sha256(self.secret).digest())}
-        proof = self.post(_ISSUE,legacy)
+        proof = self.post(_ISSUE,legacy,timeout=remaining(deadline,8,clock=monotonic))
         signed = {k:v for k,v in legacy.items() if k!="execution_verifier"} | {
             "challenge_uid":proof["challenge_uid"],"session_fence":self.facts["session_fence"]}
-        reply = self.post(_INSPECT,signed,proof)
+        reply = self.post(_INSPECT,signed,proof,timeout=remaining(deadline,8,clock=monotonic))
         assert reply["session"]["uid"]==self.facts["session_uid"]
 
 
-def warm_clients(stack, seeds, count, host, *, reuse=False):
+def warm_clients(stack, seeds, count, host, *, reuse=False, owned=None):
     """Warm selected fixture topology before issuing any signed heartbeat."""
     shared = ssl.create_default_context(cafile=str(stack.workspace/"edge/ca.pem"))
     shared.load_cert_chain(stack.workspace/"edge/admitted/linux.pem",stack.workspace/"linux-machine.key")
@@ -228,7 +262,7 @@ def warm_clients(stack, seeds, count, host, *, reuse=False):
                 tls = ssl.create_default_context(cafile=str(stack.workspace/"edge/ca.pem"))
                 leaf = f"capacity-{index:03d}"
                 tls.load_cert_chain(stack.workspace/f"edge/admitted/{leaf}.pem",stack.workspace/f"{leaf}.key")
-            client = SyntheticPulse(tls,stack.port,host,stack.origin,facts,key,secret,reuse=reuse)
+            client = SyntheticPulse(tls,stack.port,host,stack.origin,facts,key,secret,reuse=reuse,owned=owned)
             stack.resources.callback(client.close)
             clients.append(client)
     fingerprints = {client.fingerprint for client in clients}
@@ -254,14 +288,17 @@ def exact_issuance(send, deadline, *, delay, denied, clock=monotonic, pause=slee
     raise AssertionError("Unreachable fixture retry state")
 
 
-def drive_lane(run_pulse, start, first_phase, rounds, stop, *, clock=monotonic):
+def drive_lane(run_pulse, start, first_phase, rounds, stop, *, clock=monotonic, cutoff=float("inf")):
     """Use absolute ticks, independent of other lanes; serialize only this lane."""
     for index in range(rounds):
         target = start + first_phase + 15*index
         if stop.is_set() or stop.wait(max(0,target-clock())):
             return
         try:
-            run_pulse(index,max(0,clock()-target))
+            now = clock()
+            if now >= cutoff:
+                raise TimeoutError("A scheduled capacity tick missed the measurement window")
+            run_pulse(index,max(0,now-target))
         except Exception:
             stop.set()
             raise
@@ -271,9 +308,13 @@ def capacity(stack, seeds, count, seconds, vm_hold, fixture_boot, *, phased=Fals
     """Verify one topology; stop future pulses after the first unexpected failure."""
     if count not in (1,5,10,25,50,100) or seconds not in (10,60,120,900):
         raise ValueError("Unsupported bounded capacity cell")
-    clients = warm_clients(stack, seeds, count, "runtime-pass3-fixture.invalid", reuse=reuse)
+    owned = OwnedSockets()
+    clients = warm_clients(stack, seeds, count, "runtime-pass3-fixture.invalid", reuse=reuse, owned=owned)
     span = min(15.0,seconds*0.75) if phased else 0.0
     stop, start, rounds = Event(),monotonic()+0.25,ceil(seconds/15)
+    cutoff = start + seconds
+    drain = cutoff + DRAIN_SECONDS
+    stack.measurement_limits(start, drain)
     lock_samples = []
     legacy_inspections = 0
     failures = []
@@ -281,9 +322,9 @@ def capacity(stack, seeds, count, seconds, vm_hold, fixture_boot, *, phased=Fals
     def runtime_lane(client,index):
         def tick(round_index,lateness):
             client.max_start_lateness = max(lateness,client.max_start_lateness)
-            client.pulse((index+round_index)%2==0,hard_deadline=start+seconds if diagnostic else None)
+            client.pulse((index+round_index)%2==0,hard_deadline=drain)
         try:
-            drive_lane(tick,start,span*index/count,rounds,stop)
+            drive_lane(tick,start,span*index/count,rounds,stop,cutoff=cutoff)
         except Exception as error:
             failures.append({"lane":index,"stage":client.stage,"attempts":client.last_issuance_attempts,
                              "elapsed_seconds":round(monotonic()-start,4),"kind":type(error).__name__})
@@ -292,33 +333,32 @@ def capacity(stack, seeds, count, seconds, vm_hold, fixture_boot, *, phased=Fals
     def legacy_lane():
         def tick(_index,_lateness):
             nonlocal legacy_inspections
-            clients[0].legacy_inspect()
+            clients[0].legacy_inspect(drain)
             legacy_inspections += 1
-            lock_samples.append(stack.admin("capacity-locks",{})["lock_waiters"])
-        drive_lane(tick,start,0,rounds,stop)
+            if not stop.is_set() and monotonic() < cutoff:
+                lock_samples.append(stack.admin("capacity-locks",{},deadline=min(cutoff,drain))["lock_waiters"])
+        try:
+            drive_lane(tick,start,0,rounds,stop,cutoff=cutoff)
+        except Exception as error:
+            failures.append({"lane":"legacy","stage":"legacy_inspect_or_sample",
+                             "elapsed_seconds":round(monotonic()-start,4),"kind":type(error).__name__})
+            raise
 
-    error = None
-    with ThreadPoolExecutor(max_workers=count+1) as workers:
-        futures = [workers.submit(runtime_lane,client,index) for index,client in enumerate(clients)]
-        futures.append(workers.submit(legacy_lane))
-        for result in as_completed(futures):
-            try:
-                result.result()
-            except Exception as exc:
-                if error is None:
-                    error = exc
-                stop.set()
+    actions = [lambda client=client,index=index: runtime_lane(client,index)
+               for index,client in enumerate(clients)]
+    actions.append(legacy_lane)
+    error, unfinished = run_lanes(actions,drain,stop,owned.cancel)
     if error is None:
-        stop.wait(max(0,start+seconds-monotonic()))
+        sleep(max(0,cutoff-monotonic()))
     elapsed = monotonic()-start
     latencies = sorted(value for client in clients for value in client.latencies)
     recoveries = sum(client.recoveries for client in clients)
     limits = {}
     try:
-        limits = stack.admin("capacity-counts",{})
+        limits = stack.admin("capacity-counts",{},deadline=drain)
         if diagnostic:
-            stack.capacity_diagnostics()
-        if stack.check_fixture_vm(vm_hold) != fixture_boot:
+            stack.capacity_diagnostics(deadline=drain)
+        if stack.check_fixture_vm(vm_hold,deadline=drain) != fixture_boot:
             raise RuntimeError("Disposable WSL boot changed during measurement")
     except Exception as exc:
         if error is None:
@@ -326,11 +366,14 @@ def capacity(stack, seeds, count, seconds, vm_hold, fixture_boot, *, phased=Fals
         else:
             print(f"Fixture aggregate diagnostics unavailable: {type(exc).__name__}",flush=True)
     p99 = latencies[ceil(len(latencies)*.99)-1] if latencies else None
-    complete = error is None and len(latencies)==count*rounds and legacy_inspections==rounds
     expected_recoveries = sum((index+round_number)%2==0 for index in range(count) for round_number in range(rounds))
+    complete = (error is None and not unfinished and len(latencies)==count*rounds
+                and recoveries==expected_recoveries and legacy_inspections==rounds
+                and limits.get("healthy")==count and limits.get("pending")==0
+                and limits.get("issuance_high_water",751)<=750 and p99 is not None and p99<5)
     print(json.dumps({"cell":"separate" if stack.split_certificates else "all_shared",
                       "starts":"phased" if phased else "synchronized","phase_span_seconds":span,
-                      "diagnostic":diagnostic,"complete":complete,
+                      "diagnostic":diagnostic,"complete":complete,"unfinished_lanes":unfinished,
                       "tls_reuse":reuse,"requests_on_reused_tls":sum(client.reused_requests for client in clients),
                       "runtimes":count,"scheduled_seconds":seconds,"elapsed_seconds":round(elapsed,3),
                       "heartbeats":len(latencies),"recoveries":recoveries,"legacy_inspections":legacy_inspections,
@@ -340,6 +383,7 @@ def capacity(stack, seeds, count, seconds, vm_hold, fixture_boot, *, phased=Fals
                       "p99_seconds":round(p99,4) if p99 is not None else None,
                       "max_seconds":round(latencies[-1],4) if latencies else None,
                       "earliest_worker_failure":min(failures,key=lambda item:item["elapsed_seconds"],default=None),
+                      "controller_error":type(error).__name__ if error is not None else None,
                       **limits}),flush=True)
     if error is not None:
         raise error

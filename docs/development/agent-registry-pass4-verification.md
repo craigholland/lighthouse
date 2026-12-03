@@ -747,3 +747,19 @@ production behavior was authorized, exercised, or accepted.
 - No repeat or 900-second acceptance run: the approval requires a
   passing short diagnostic and cleanup first. Seek review of the
   finite cell cutoff before another measurement. No production change.
+
+#### Corrected test-only cutoff
+
+[Lead review](https://github.com/craigholland/lighthouse/issues/75#issuecomment-7383114843)
+and [recorded Owner authorization](https://github.com/craigholland/lighthouse/issues/75#issuecomment-7383213659):
+the 120/900 seconds bound starts, not completion of already-started
+pipelines. No new starts at or after cutoff; a missed scheduled tick fails.
+The fixture reserves at most 20 seconds for final in-flight work,
+cancellation and bounded joins, then at most 60 seconds for exact
+teardown and positive verification. The +5/+9 issuance deadlines,
+8-second socket ceiling, deterministic recovery selection, 750 trial
+limits, workload and acceptance criteria are unchanged. No signed
+replay or generic 503 retry. Python 3.15.1 focused verification:
+13 passed, including a fake pipeline from 119.85 to 120.05 s, exact
+cutoff rejection, expired stage budget, socket cancellation ownership,
+drain overrun, cause propagation and unconfirmed cleanup.
