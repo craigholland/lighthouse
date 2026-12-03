@@ -1,5 +1,5 @@
 // Pass 4 Owner metadata only; the renderer has no direct HTTP fallback.
-import { LocalRequestError, localRequest } from './localSession';
+import { LocalRequestError, localRequest, type PendingOwnerOperation } from './localSession';
 
 const invalid = (): never => { throw new LocalRequestError(502); };
 const object = (value: unknown): Record<string, unknown> =>
@@ -60,7 +60,8 @@ export async function runtimePresence(uid: string, signal: AbortSignal) {
 
 export async function runtimeParticipation(uid: string, signal: AbortSignal) {
   const row = object(await read('/runtimes/' + id(uid) + '/participation-mode', signal));
-  return { mode:oneOf(row.mode, ['normal','draining'] as const), changed:nullable(row.changed_at, stamp) };
+  return { mode:oneOf(row.mode, ['normal','draining'] as const), changed:nullable(row.changed_at, stamp),
+    version:positive(row.version), operation:nullable(row.owner_operation_uid,id) };
 }
 
 function binding(value: unknown, uid: string) {
@@ -101,7 +102,7 @@ export async function capabilityManifest(subject: 'agents' | 'runtimes', uid: st
   if ((subject === 'agents' ? id(row.agent_uid) !== uid || row.runtime_uid !== null : id(row.runtime_uid) !== uid)
       || !Array.isArray(document.claims) || document.claims.length > 16 || typeof row.confirmed !== 'boolean') return invalid();
   return { uid:id(row.manifest_uid), revision:id(row.revision_uid), digest:digest(row.document_digest), ordinal:positive(row.high_water),
-    confirmed:row.confirmed, claims:document.claims.map(value => {
+    confirmed:row.confirmed, document, claims:document.claims.map(value => {
       const claim = object(value);
       return { name:text(claim.name,64), kind:oneOf(claim.kind,['agent','integration'] as const),
         source:text(claim.implementation_source,128), description:text(claim.description) };
@@ -121,3 +122,29 @@ export const verificationHistory = (uid: string, cursor: string | null, signal: 
       owner:id(row.owner_uid), reference:report && text(report.reference,128), evidence:report && digest(report.evidence_digest),
       producer:report && text(report.producer,96), verifier:report && text(report.verifier,96), outcome:nullable(row.outcome, raw => text(raw,32)) };
   });
+
+export const changeParticipation = (uid: string, version: number, mode: 'normal' | 'draining', signal: AbortSignal) =>
+  localRequest('/runtimes/' + id(uid) + '/participation-mode', signal, { expected_version:String(positive(version)), mode });
+export const publishManifest = (subject: 'agents'|'runtimes', uid: string, previous: string|null, ordinal: number, document: object, signal: AbortSignal) =>
+  localRequest('/' + subject + '/' + id(uid) + '/capability-manifest', signal,
+    { expected_revision_uid:previous === null ? null : id(previous), expected_high_water:String(positive(ordinal)), document });
+export const acceptVerification = (revision: string, previous: string|null, report: object, signal: AbortSignal) =>
+  localRequest('/capability-manifest-revisions/' + id(revision) + '/verifications', signal,
+    { expected_verification_uid:previous === null ? null : id(previous), report });
+export const withdrawVerification = (revision: string, previous: string, reason: string, signal: AbortSignal) =>
+  localRequest('/capability-manifest-revisions/' + id(revision) + '/verifications/withdrawal', signal,
+    { expected_verification_uid:id(previous), reason:text(reason) });
+
+export async function reconcileCapability(operation: PendingOwnerOperation, runtimeUid: string, signal: AbortSignal): Promise<boolean> {
+  if (operation.kind === 'participation') {
+    const mode = await runtimeParticipation(runtimeUid, signal);
+    return mode.operation === operation.uid;
+  }
+  const collection = operation.kind === 'manifest' ? '/capability-manifest-operations/' : '/capability-verification-operations/';
+  try {
+    return id(object(await read(collection + id(operation.uid), signal)).operation_uid) === operation.uid;
+  } catch (error) {
+    if (error instanceof LocalRequestError && error.status === 404) return false;
+    throw error;
+  }
+}

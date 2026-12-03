@@ -8,7 +8,7 @@ function actionFor(path: string, body?: object): Payload {
   const fields = body as Payload | undefined;
   const registry = registryAction(path, fields);
   if (registry) return { kind: 'registry', request: registry };
-  const runtime = pass4Read(path, fields) ?? runtimeAction(path, fields);
+  const runtime = pass4Read(path, fields) ?? pass4Write(path, fields) ?? runtimeAction(path, fields);
   if (runtime) return { kind: 'runtime', request: runtime };
   if (path === '/github/configuration' && !body) return { kind: 'configuration' };
   if (path === '/projects') {
@@ -90,6 +90,25 @@ function pass4Read(path: string, body?: Payload): Payload | null {
   if (collection === 'capability-manifest-revisions' && part === 'verifications') return { action: 'verifications', revision_uid: uid, before: before ?? null };
   if (!before && !part && collection === 'capability-manifest-operations') return { action: 'manifest_receipt', operation_uid: uid };
   if (!before && !part && collection === 'capability-verification-operations') return { action: 'verification_receipt', operation_uid: uid };
+  return null;
+}
+
+
+const PASS4_WRITE = new RegExp('^/(agents|runtimes|capability-manifest-revisions)/(' + PUBLIC_ID + ')/(capability-manifest|participation-mode|verifications(?:/withdrawal)?)$');
+function pass4Write(path: string, body?: Payload): Payload | null {
+  if (!body) return null;
+  const match = PASS4_WRITE.exec(path);
+  if (!match || match[0] !== path) return null;
+  const [, collection, uid, part] = match;
+  if (part === 'capability-manifest' && (collection === 'agents' || collection === 'runtimes'))
+    return { action:'publish_manifest', subject:collection === 'agents' ? 'agent' : 'runtime', subject_uid:uid,
+      expected_revision_uid:body.expected_revision_uid, expected_high_water:body.expected_high_water, document:body.document };
+  if (collection === 'runtimes' && part === 'participation-mode')
+    return { action:'change_participation', runtime_uid:uid, expected_version:body.expected_version, mode:body.mode };
+  if (collection === 'capability-manifest-revisions' && part === 'verifications')
+    return { action:'accept_verification', revision_uid:uid, expected_verification_uid:body.expected_verification_uid, report:body.report };
+  if (collection === 'capability-manifest-revisions' && part === 'verifications/withdrawal')
+    return { action:'withdraw_verification', revision_uid:uid, expected_verification_uid:body.expected_verification_uid, reason:body.reason };
   return null;
 }
 

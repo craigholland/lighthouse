@@ -368,3 +368,26 @@ production behavior was authorized, exercised, or accepted.
 - Typed Owner mutations/uncertain-write reconciliation UI, recovery inventory
   v2/high-water, source-prefill/current applicability and uncovered acceptance
   remain pending. G2/G3 remain held.
+
+### Native Owner confirmation and operation reconciliation
+
+- Baseline `f3c24622562e61ed18f5463e9826a82fb52a7997`. Finite desktop actions
+  carry the exact subject and compare-and-set counter/revision. Manifest
+  confirmation shows the digest computed from the document sent to the
+  backend; verification confirms claim, criterion, result, evidence and
+  factors digest. The native broker returns the public operation UID when
+  the already-authorized send ends unconfirmed; the form holds additional
+  submissions and can query the exact receipt or matching participation
+  operation. This is not an automatic retry.
+- KEVEN `cargo test --offline --locked`: 24 passed. An initial new test's
+  incorrect expected digest failed; Python and Rust independently showed
+  `b9f83700c2b9b83fbe7a48601abcfc11010e944904425c5c1789c3ea45be3c38`
+  for the same empty version-one fixture, and the corrected test passed.
+  A counter above JavaScript's exact integer range remains exact natively.
+- `npm.cmd run build` passed on Node 24.13.0 and Vite 8.4.0.
+  Final `npm.cmd run typecheck` and `npm.cmd test` passed (176 tests).
+  The renderer fake confirmed no second mutation while the first result
+  was uncertain and only a scoped read on check. Windows Hello, UAC and
+  actual Agent activity were not used. Remaining: integration binding UX,
+  source-prefill/current applicability, protected recovery v2/high-water,
+  and uncovered acceptance and load.

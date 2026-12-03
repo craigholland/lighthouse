@@ -2,7 +2,7 @@
 
 use super::owner_action::{uuid, Confirmation, InvalidAction, Request};
 use base64::{engine::general_purpose::STANDARD, Engine as _};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sha2::{Digest, Sha256};
 
@@ -57,9 +57,81 @@ pub(super) struct TransitionPlan {
     pub reason: String,
 }
 
+
+#[derive(Clone, Copy, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum PublicClaimKind { Integration, Agent }
+
+#[derive(Clone, Copy, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum PublicClaimSource { Owner, Adapter, Agent }
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct ManifestClaim {
+    name: String, kind: PublicClaimKind, description: String, source_kind: PublicClaimSource,
+    implementation_source: String, sample_uid: Option<String>,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct ManifestDocument { version: u8, claims: Vec<ManifestClaim> }
+
+#[derive(Clone, Copy, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum CapabilitySubject { Agent, Runtime }
+
+#[derive(Clone, Copy, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum ParticipationChoice { Normal, Draining }
+
+#[derive(Clone, Copy, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum ReportProfile { ManifestStructureV1, AdapterConformanceV1, EnvironmentSnapshotV1 }
+
+#[derive(Clone, Copy, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum ReportOutcome { Passed, Failed, Unsupported, Inconclusive }
+
+#[derive(Clone, Copy, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum DigestSource { Measured, Supplied }
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct VerificationReport {
+    capability: String, claim_kind: PublicClaimKind, profile: ReportProfile,
+    criterion: String, criterion_version: String, criterion_digest: String,
+    outcome: ReportOutcome, implementation_source: String, reference: String,
+    evidence_digest: String, digest_source: DigestSource, evidence_run_uid: String,
+    producer: String, verifier: String, tested_at: String, factors: std::collections::BTreeMap<String, Option<String>>,
+}
+
+fn confirmation(label: &'static str, details: Vec<String>, receipt: &'static str) -> Option<Confirmation> {
+    Some(Confirmation::Pass4Change { label, details, receipt })
+}
+
+fn optional_uid(value: &Option<String>) -> Result<(), InvalidAction> {
+    if let Some(value) = value { uid(value)?; }
+    Ok(())
+}
+
+fn public_text(value: &str, max: usize) -> bool {
+    !value.is_empty() && value.chars().count() <= max && !value.chars().any(char::is_control)
+}
+
+fn json_string<T: Serialize>(value: T) -> Result<String, InvalidAction> {
+    Ok(serde_json::to_value(value).map_err(|_| InvalidAction)?.as_str().ok_or(InvalidAction)?.to_owned())
+}
 #[derive(Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 pub(super) enum RuntimeAction {
+    ChangeParticipation { runtime_uid: String, expected_version: String, mode: ParticipationChoice },
+    PublishManifest { subject: CapabilitySubject, subject_uid: String, expected_revision_uid: Option<String>,
+                      expected_high_water: String, document: ManifestDocument },
+    AcceptVerification { revision_uid: String, expected_verification_uid: Option<String>, report: VerificationReport },
+    WithdrawVerification { revision_uid: String, expected_verification_uid: String, reason: String },
+
     Authentication {
         runtime_uid: String,
     },
@@ -127,6 +199,74 @@ pub(super) enum RuntimeAction {
 impl RuntimeAction {
     pub fn request(self) -> Result<Request, InvalidAction> {
         let path = match self {
+            Self::ChangeParticipation { runtime_uid, expected_version, mode } => {
+                let target = uid(&runtime_uid)?;
+                let version = counter(&expected_version)?;
+                let mode_text = json_string(mode)?;
+                return Request::post(format!("/api/runtimes/{target}/participation-mode"),
+                    json!({"expected_version":version,"mode":mode}),
+                    confirmation("Set this Runtime's participation mode?",vec![
+                        format!("Runtime UUID: {target}"), format!("Current version: {version}"),
+                        format!("Requested mode: {mode_text}"),
+                    ],"participation"));
+            }
+            Self::PublishManifest { subject, subject_uid, expected_revision_uid, expected_high_water, document } => {
+                let target = uid(&subject_uid)?;
+                optional_uid(&expected_revision_uid)?;
+                let ordinal = counter(&expected_high_water)?;
+                if expected_revision_uid.is_none() != (ordinal==0) || document.version!=1 || document.claims.len()>16 {
+                    return Err(InvalidAction);
+                }
+                if document.claims.iter().any(|claim| !public_text(&claim.name,64)
+                    || !public_text(&claim.description,240) || !public_text(&claim.implementation_source,128)
+                    || optional_uid(&claim.sample_uid).is_err()) { return Err(InvalidAction); }
+                let value = serde_json::to_value(&document).map_err(|_| InvalidAction)?;
+                let bytes = serde_json::to_vec(&value).map_err(|_| InvalidAction)?;
+                let digest: String = Sha256::digest(bytes).iter().map(|byte| format!("{byte:02x}")).collect();
+                let (collection, scope) = match subject { CapabilitySubject::Agent => ("agents","Agent"), CapabilitySubject::Runtime => ("runtimes","Runtime") };
+                let kinds = document.claims.iter().filter(|claim| claim.kind == PublicClaimKind::Agent).count();
+                return Request::post(format!("/api/{collection}/{target}/capability-manifest"),
+                    json!({"expected_revision_uid":expected_revision_uid,"expected_high_water":ordinal,
+                        "document":value,"document_digest":digest}),
+                    confirmation("Publish this exact capability declaration?",vec![
+                        format!("{scope} UUID: {target}"), format!("Current ordinal: {ordinal}"),
+                        format!("Expected revision: {}", expected_revision_uid.as_deref().unwrap_or("None")),
+                        format!("Claims: {kinds} Agent, {} integration",document.claims.len()-kinds),
+                        format!("Document SHA-256: {digest}"),
+                    ],"manifest"));
+            }
+            Self::AcceptVerification { revision_uid, expected_verification_uid, report } => {
+                let revision = uid(&revision_uid)?;
+                optional_uid(&expected_verification_uid)?;
+                uid(&report.evidence_run_uid)?;
+                if !fingerprint_bytes(&report.criterion_digest) || !fingerprint_bytes(&report.evidence_digest)
+                    || !public_text(&report.capability,64) || !public_text(&report.criterion,64) || !public_text(&report.criterion_version,96)
+                    || !public_text(&report.reference,128) || report.factors.len()>24 { return Err(InvalidAction); }
+                let scope_bytes = serde_json::to_vec(&report.factors).map_err(|_| InvalidAction)?;
+                let scope_digest: String = Sha256::digest(scope_bytes).iter().map(|byte| format!("{byte:02x}")).collect();
+                let details = vec![format!("Revision UUID: {revision}"),
+                    format!("Claim: {} ({})",report.capability,json_string(report.claim_kind)?),
+                    format!("Profile: {} · Reported factors SHA-256: {scope_digest}",json_string(report.profile)?),
+                    format!("Criterion: {} {} · {}",report.criterion,report.criterion_version,report.criterion_digest),
+                    format!("Evidence SHA-256: {}",report.evidence_digest),
+                    format!("Recorded outcome: {}",json_string(report.outcome)?),
+                    format!("Evidence reference: {}",report.reference),
+                    format!("Previous result: {}",expected_verification_uid.as_deref().unwrap_or("None"))];
+                return Request::post(format!("/api/capability-manifest-revisions/{revision}/verifications"),
+                    json!({"expected_verification_uid":expected_verification_uid,"report":report}),
+                    confirmation("Accept this exact capability result as Owner?",details,"verification"));
+            }
+            Self::WithdrawVerification { revision_uid, expected_verification_uid, reason } => {
+                let revision = uid(&revision_uid)?;
+                let result = uid(&expected_verification_uid)?;
+                if !public_text(&reason,240) { return Err(InvalidAction); }
+                return Request::post(format!("/api/capability-manifest-revisions/{revision}/verifications/withdrawal"),
+                    json!({"expected_verification_uid":result,"reason":reason}),
+                    confirmation("Withdraw Owner acceptance without deleting the evidence?",vec![
+                        format!("Revision UUID: {revision}"), format!("Result UUID: {result}"), format!("Reason: {reason}"),
+                    ],"verification"));
+            }
+
             Self::Authentication { runtime_uid } => format!("/api/runtimes/{}/authentication",uid(&runtime_uid)?),
             Self::Presence { runtime_uid } => format!("/api/runtimes/{}/presence",uid(&runtime_uid)?),
             Self::Integration { runtime_uid } => format!("/api/runtimes/{}/integration",uid(&runtime_uid)?),
@@ -309,6 +449,12 @@ fn fingerprint_bytes(value: &str) -> bool {
             .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
+fn counter(value: &str) -> Result<u64, InvalidAction> {
+    let number = value.parse::<u64>().map_err(|_| InvalidAction)?;
+    if number > i64::MAX as u64 || number.to_string() != value { return Err(InvalidAction); }
+    Ok(number)
+}
+
 fn page(path: String, before: Option<String>) -> Result<String, InvalidAction> {
     match before {
         None => Ok(path),
@@ -375,6 +521,25 @@ mod tests {
                                    format!("Submitted leaf SHA-256: {expected}")]
             ));
         }
+    }
+
+    #[test]
+    fn capability_publication_binds_exact_document_and_preserves_large_base_ordinal() {
+        let agent = uuid::Uuid::new_v4().to_string();
+        let before = uuid::Uuid::new_v4().to_string();
+        let command: RuntimeAction = serde_json::from_value(json!({
+            "action":"publish_manifest", "subject":"agent", "subject_uid":agent,
+            "expected_revision_uid":before, "expected_high_water":"9007199254740993",
+            "document":{"version":1,"claims":[]},
+        })).unwrap();
+        let req = command.request().unwrap();
+        assert_eq!(req.path,format!("/api/agents/{agent}/capability-manifest"));
+        let encoded: serde_json::Value = serde_json::from_slice(&req.body.unwrap()).unwrap();
+        assert_eq!(encoded["expected_high_water"].as_u64(),Some(9007199254740993));
+        let known = "b9f83700c2b9b83fbe7a48601abcfc11010e944904425c5c1789c3ea45be3c38";
+        assert_eq!(encoded["document_digest"],known);
+        assert!(matches!(req.confirmation,Some(Confirmation::Pass4Change{details,receipt:"manifest",..})
+            if details.iter().any(|line| line.contains(known))));
     }
 
     #[test]

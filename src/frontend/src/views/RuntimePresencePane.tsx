@@ -4,6 +4,7 @@ import {
   runtimeParticipation, runtimePresence, verificationHistory, type RuntimeStatus,
 } from '../api/runtimeStatus';
 import { label, useRuntimeEvidence } from './runtimeEvidence';
+import { CapabilityForms, ParticipationForm } from './CapabilityForms';
 
 type Page<T> = { rows: T[]; before: string | null };
 
@@ -57,7 +58,8 @@ function useEvidenceClock(data: RuntimeStatus | null) {
 }
 
 export function CapabilityReadPanel({ subject, uid, revision }: { subject: 'agents' | 'runtimes'; uid: string; revision: number }) {
-  const manifest = useRuntimeEvidence(uid, revision, signal => capabilityManifest(subject, uid, signal));
+  const [refresh, setRefresh] = useState(0);
+  const manifest = useRuntimeEvidence(uid + ':' + revision, refresh, signal => capabilityManifest(subject, uid, signal));
   return <section aria-label="Capability declarations" className="space-y-2">
     <h4 className="font-semibold">{subject === 'agents' ? 'Agent capability declarations' : 'Runtime capability declarations'}</h4>
     <p>Declarations and accepted results do not grant access or imply availability.</p>
@@ -79,6 +81,9 @@ export function CapabilityReadPanel({ subject, uid, revision }: { subject: 'agen
           <p>Accepting Owner: {row.owner}</p>
         </div>} />
     </div> : <p>No published manifest.</p>)}
+    {manifest.phase === 'ready' && <CapabilityForms key={manifest.value?.revision ?? uid} subject={subject}
+      uid={uid} revision={manifest.value?.revision ?? null} ordinal={manifest.value?.ordinal ?? 0}
+      document={manifest.value?.document ?? {version:1,claims:[]}} changed={() => setRefresh(n => n+1)} />}
   </section>;
 }
 
@@ -107,6 +112,8 @@ export function RuntimePresencePane({ uid, revision }: { uid: string; revision: 
     </dl>}
     {value?.diagnostic && <p>Four or more heartbeat intervals elapsed. This is diagnostic only.</p>}
     <p>Owner participation: {mode.phase === 'ready' ? mode.value.mode : 'unavailable'}</p>
+    {mode.phase === 'ready' && <ParticipationForm uid={uid} mode={mode.value.mode} version={mode.value.version}
+      changed={() => setReload(n => n+1)} />}
     {integration.phase === 'ready' && <p className="break-all">{integration.value
       ? 'Integration: ' + integration.value.adapter + ' ' + integration.value.version + ' · Environment ' +
         integration.value.environment + ' · Context ' + integration.value.context : 'No current integration binding.'}</p>}

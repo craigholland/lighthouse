@@ -414,14 +414,25 @@ impl OwnerBroker {
             None
         };
         self.check_generation(lease.generation, true)?;
-        let response = client.send(
+        let transmitted = client.send(
             request.method,
             &request.path,
             request.body,
             Some(&lease.bearer),
             Some(&config.csrf_token),
             operation.as_deref(),
-        )?;
+        );
+        let response = match transmitted {
+            Err(TransportError::Unconfirmed) => {
+                self.check_generation(lease.generation, true)?;
+                if let (Some(Confirmation::Pass4Change{receipt,..}), Some(uid)) = (&request.confirmation, &operation) {
+                    return Ok(PublicResponse { status:503, retry_after:None,
+                        body:json!({"code":"owner_operation_unconfirmed","operation_uid":uid,"receipt_kind":receipt}).to_string() });
+                }
+                return Err(BrokerError::Unconfirmed);
+            }
+            other => other?,
+        };
         if let Some(Confirmation::RuntimeEnrollment {
             ref target,
             transition,
@@ -431,6 +442,12 @@ impl OwnerBroker {
             return self.present_enrollment(lease, response, window, target, transition);
         }
         self.check_generation(lease.generation, true)?;
+        if response.status == StatusCode::SERVICE_UNAVAILABLE {
+            if let (Some(Confirmation::Pass4Change{receipt,..}), Some(uid)) = (&request.confirmation, &operation) {
+                return Ok(PublicResponse { status:503, retry_after:response.retry_after,
+                    body:json!({"code":"owner_operation_unconfirmed","operation_uid":uid,"receipt_kind":receipt}).to_string() });
+            }
+        }
         if response.status == StatusCode::UNAUTHORIZED {
             return Err(BrokerError::Locked);
         }
@@ -627,7 +644,7 @@ fn confirmation_text(
     match target {
         Confirmation::Registry(target) => registry_confirm(client, lease, csrf, target),
         Confirmation::RuntimeReplacement{..} => Err(BrokerError::Unconfirmed),
-        Confirmation::RuntimeChange{label,details} => {
+        Confirmation::RuntimeChange{label,details} | Confirmation::Pass4Change{label,details,..} => {
             let values = details.iter().map(|value|native_display_size(value,512)).collect::<Result<Vec<_>,_>>()?;
             Ok(format!("{label}\n\n{}",values.join("\n")))
         },
