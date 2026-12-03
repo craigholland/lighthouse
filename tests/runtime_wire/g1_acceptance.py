@@ -169,6 +169,7 @@ def saturation(stack, targets, deadline):
         pass
     else:
         raise AssertionError("Saturated sibling received a fresh presence challenge")
+    print(json.dumps({"saturation_stage":"window_full_sibling_denied", "real_issuances":750}), flush=True)
     inspections = 0
     expiry = datetime.fromisoformat(initial["lease"])
     while datetime.now(UTC) <= expiry:
@@ -176,6 +177,10 @@ def saturation(stack, targets, deadline):
         legacy.legacy_inspect(deadline)
         inspections += 1
         sleep(min(5, max(.05, (expiry-datetime.now(UTC)).total_seconds()+.05)))
+    # The intentional missed-heartbeat interval may outlive the edge's idle
+    # keep-alive. The terminal authorization assertion uses a fresh fixed-origin
+    # TLS channel; a stale-socket error must never count as a security denial.
+    victim.close()
     expect_denied(lambda: victim.post("/runtime/v1/challenges", victim.parent()))
     legacy.legacy_inspect(deadline)
     assert state(stack, victim, deadline)["lease"] == initial["lease"]
