@@ -4,6 +4,7 @@ from datetime import datetime
 from uuid import UUID
 
 from sqlalchemy import BigInteger, CheckConstraint, DateTime, ForeignKey, ForeignKeyConstraint, Index, LargeBinary, Text, UniqueConstraint, text
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from src.backend.infrastructure.database.sqlalchemy.base import Base
@@ -57,6 +58,10 @@ class RuntimeSessionPresenceRecord(Base):
                                                                  "runtime_integrations.runtime_uid"],
                              name="fk_runtime_presence_exact_integration"),
         CheckConstraint("sequence >= 0 AND closed_intent_number >= sequence", name="counters"),
+        *(CheckConstraint(
+            f"{name} IS NULL OR (jsonb_typeof({name}) = 'object' AND octet_length({name}::text) <= 2048 "
+            f"AND NOT jsonb_path_exists({name}, '$.**.nonce'::jsonpath))", name=f"{name}_bounds",
+        ) for name in ("pending_intent", "closed_intent", "recovery_intent", "accepted_receipt")),
         CheckConstraint("execution_verifier IS NULL OR octet_length(execution_verifier) = 32", name="verifier"),
     )
 
@@ -70,3 +75,53 @@ class RuntimeSessionPresenceRecord(Base):
     execution_verifier: Mapped[bytes | None] = mapped_column(LargeBinary)
     sequence: Mapped[int] = mapped_column(BigInteger)
     closed_intent_number: Mapped[int] = mapped_column(BigInteger)
+
+    pending_intent: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))
+    closed_intent: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))
+    recovery_intent: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))
+    accepted_receipt: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))
+    last_accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class RuntimePresenceChallengeRecord(Base):
+    """Retain raw public nonce bytes only in this disposable bounded cache."""
+
+    __tablename__ = "runtime_presence_challenges"
+    __table_args__ = (
+        CheckConstraint("intent_number > 0 AND (recovery_number IS NULL OR recovery_number > 0)", name="numbers"),
+        CheckConstraint("fingerprint ~ '^[0-9a-f]{64}$' AND octet_length(public_nonce) = 32 "
+                        "AND octet_length(nonce_hash) = 32", name="material"),
+        CheckConstraint("issued_at < expires_at AND expires_at <= issued_at + interval '60 seconds'", name="period"),
+        Index("uq_runtime_presence_normal_proof", "presence_uid", "intent_number", unique=True,
+              postgresql_where=text("recovery_number IS NULL")),
+        Index("uq_runtime_presence_recovery_proof", "presence_uid", "intent_number", "recovery_number", unique=True,
+              postgresql_where=text("recovery_number IS NOT NULL")),
+        Index("ix_runtime_presence_proof_expiry", "expires_at"),
+    )
+    uid: Mapped[UUID] = mapped_column(primary_key=True)
+    presence_uid: Mapped[UUID] = mapped_column(ForeignKey("runtime_session_presence.uid",
+                                                          name="fk_runtime_presence_challenge_exact_presence"))
+    intent_number: Mapped[int] = mapped_column(BigInteger)
+    recovery_number: Mapped[int | None] = mapped_column(BigInteger)
+    fingerprint: Mapped[str] = mapped_column(Text)
+    nonce_hash: Mapped[bytes] = mapped_column(LargeBinary)
+    public_nonce: Mapped[bytes] = mapped_column(LargeBinary)
+    issued_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class RuntimePresenceAdmissionRecord(Base):
+    """Bound durable issuance accounting to one global and registered-certificate rows."""
+
+    __tablename__ = "runtime_presence_admission"
+    __table_args__ = (
+        UniqueConstraint("machine_certificate_uid", name="uq_runtime_presence_admission_certificate"),
+        Index("uq_runtime_presence_admission_global", text("(machine_certificate_uid IS NULL)"), unique=True,
+              postgresql_where=text("machine_certificate_uid IS NULL")),
+        CheckConstraint("cardinality(accepted) <= 600 AND array_position(accepted, NULL) IS NULL", name="window"),
+    )
+    uid: Mapped[UUID] = mapped_column(primary_key=True)
+    machine_certificate_uid: Mapped[UUID | None] = mapped_column(ForeignKey(
+        "machine_certificates.uid", name="fk_runtime_presence_admission_certificate",
+    ))
+    accepted: Mapped[list[datetime]] = mapped_column(ARRAY(DateTime(timezone=True)))

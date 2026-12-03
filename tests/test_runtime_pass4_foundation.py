@@ -16,7 +16,7 @@ from src.backend.domain.runtime_presence import (
     observation_fresh_until,
     project_connection,
 )
-from src.backend.services.models.runtime_presence import PresenceIssuanceInput
+from src.backend.services.models.runtime_presence import PresenceIssuanceInput, SignedPresenceHeartbeat
 
 
 def heartbeat_body() -> dict:
@@ -73,6 +73,32 @@ class RuntimePass4FoundationTests(unittest.TestCase):
         del body["recovery_uid"]
         with self.assertRaises(ValidationError):
             PresenceIssuanceInput.model_validate(body)
+
+
+    def test_signed_heartbeat_echo_has_one_envelope_sample_and_unknown_context(self):
+        original = heartbeat_body()
+        signed = dict(original)
+        sample = signed.pop("sample_uid")
+        def observation(value):
+            return {"sample_uid": str(uuid4()), "sequence": 2, "age_ms": 0, "value": value,
+                    "source": "adapter_observed", "inference": None, "diagnostic_code": None}
+        signed["challenge_uid"] = str(uuid4())
+        signed["observation"] = {
+            "sample_uid": sample, "sequence": 1, "context_generation_uid": None,
+            "context_generation_source": "unknown", "observer_generation_uid": str(uuid4()),
+            "connector_health": observation("healthy"), "context_availability": observation("available"),
+            "operational_state": observation("awaiting_input"), "adapter_version": "1.0",
+            "environment_fingerprint": "d" * 64, "manifest_revision_uid": None,
+            "capability_proposals": [], "technical_reports": [],
+        }
+        pulse = SignedPresenceHeartbeat.model_validate(signed)
+        self.assertEqual(pulse.issuance().fingerprint(), PresenceIssuanceInput.model_validate(original).fingerprint())
+        with self.assertRaises(ValidationError):
+            SignedPresenceHeartbeat.model_validate(signed | {"sample_uid": sample})
+        for bogus in ({"context_generation_uid": str(uuid4())}, {"connected": True},
+                      {"context_generation_evidence": {"raw": "synthetic"}}):
+            with self.subTest(bogus=bogus), self.assertRaises(ValidationError):
+                SignedPresenceHeartbeat.model_validate(signed | {"observation": signed["observation"] | bogus})
 
     def test_authority_overrides_lease_and_exact_expiry_is_not_connected(self) -> None:
         now = datetime(2026, 12, 2, tzinfo=UTC)

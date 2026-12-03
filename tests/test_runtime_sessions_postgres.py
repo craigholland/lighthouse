@@ -27,17 +27,21 @@ from sqlalchemy.engine import make_url
 from src.backend.domain.errors.persistence import PersistenceError
 from src.backend.domain.errors.registry import RegistryConflictError
 from src.backend.domain.registry_lifecycle import LifecycleAction, RuntimeStatus
+from src.backend.domain.errors.runtime_presence import PresenceAdmissionExhaustedError, RuntimePresenceConflictError
 from src.backend.domain.errors.runtime_proof import RuntimeProofError
 from src.backend.domain.errors.runtime_session import RuntimeSessionConflictError
 from src.backend.domain.owner_operator import OperatorBinding, OperatorOperation
 from src.backend.domain.owner_security import OperatorCapability, ReadyOwnerControl, SecurityMode
 from src.backend.domain.runtime_trust_inventory import RuntimeTrustInventory, TrustEntry, TrustKind
+from src.backend.domain.runtime_presence import PresenceIntent
 from src.backend.domain.runtime_operation import RuntimeOperationOutcome, RuntimeProofPurpose
 from src.backend.infrastructure.adapters.runtime_signatures import ALGORITHM, TAG, RuntimeSignatureVerifier, RuntimeWireRequest
 from src.backend.infrastructure.database.sqlalchemy.session import Database
 from src.backend.services.api.runtime_app import create_runtime_app
 from src.backend.services.models.runtime_sessions import SessionChallengeInput, SessionChallengeView, SignedSessionInput, encode_256
 from src.backend.services.runtime_sessions import RuntimeSessions
+from src.backend.services.runtime_presence_issuance import RuntimePresenceIssuance
+from src.backend.services.models.runtime_presence import PresenceIssuanceInput
 from src.backend.services.runtime_enrollment import RuntimeEnrollment
 from src.backend.services.runtime_metadata import RuntimeMetadata
 from src.backend.services.models.runtime_enrollment import PrepareTransition
@@ -205,8 +209,8 @@ class RuntimeSessionPostgresTests(PostgresTestCase):
 
 
 
-    def test_bound_session_requires_the_exact_signed_integration(self):
-        """Never let an omitted or different revision inherit Runtime authority."""
+    def _select_fixture_integration(self):
+        """Create one synthetic immutable selection in this test-owned database."""
         bound, owner_session, owner_grant, owner_operation = (uuid4() for _ in range(4))
         with self.connection() as db:
             fields = dict(runtime=self.binding["runtime_uid"], owner=self.owner_uid, session=owner_session,
@@ -228,6 +232,11 @@ class RuntimeSessionPostgresTests(PostgresTestCase):
                 SELECT :bound,r.uid,r.agent_uid,'fixture','test',repeat('1',64),repeat('2',64),:environment,
                        'synthetic',:operation,statement_timestamp() FROM agent_runtimes AS r WHERE r.uid=:runtime
             """), fields)
+        return bound
+
+    def test_bound_session_requires_the_exact_signed_integration(self):
+        """Never let an omitted or different revision inherit Runtime authority."""
+        bound = self._select_fixture_integration()
         op, secret = uuid4(), b"v" * 32
         for supplied in (None, uuid4()):
             with self.assertRaises(RuntimeProofError):
@@ -246,6 +255,52 @@ class RuntimeSessionPostgresTests(PostgresTestCase):
         with self.assertRaises(DBAPIError), self.connection() as db:
             db.execute(text("UPDATE runtime_session_presence SET integration_uid=NULL WHERE session_uid=:uid"),
                        {"uid": result.session.uid})
+
+
+    def test_presence_issuance_exact_retry_costs_no_charge_at_capacity(self):
+        """Concurrent exact requests retain one proof and one charge per authority scope."""
+        bound = self._select_fixture_integration()
+        op, secret = uuid4(), b"v" * 32
+        session = self.settle(self.sign(self.issue(op, secret, integration_uid=bound), secret)).session
+        body = {
+            **self.binding, "purpose": "heartbeat", "installation_uid": self.installation_uid,
+            "authority_epoch": self.epoch, "audience": self.audience, "integration_uid": bound,
+            "operation_uid": op, "session_uid": session.uid, "session_fence": session.fence,
+            "intent_number": 1, "intent_uid": str(PresenceIntent(session.uid, 1).uid),
+            "expected_sequence": 0, "proposed_sequence": 1, "sample_uid": uuid4(),
+            "execution_verifier": encode_256(sha256(secret).digest()), "recovery_number": None, "recovery_uid": None,
+        }
+
+        def issue(data):
+            with self.test_runtime.open() as scope:
+                service = RuntimePresenceIssuance(sessions=scope.runtime_sessions, presence=scope.runtime_presence,
+                    store=scope.runtime_presence_issuance, registry=scope.registry, security=scope.owner_security,
+                    control=self.control, transactions=scope.transactions)
+                return service.issue(PresenceIssuanceInput.model_validate(data), self.certificate)
+
+        barrier = Barrier(2)
+        def duplicate(_):
+            barrier.wait(timeout=5)
+            return issue(body)
+        with ThreadPoolExecutor(max_workers=2) as workers:
+            first, retry = workers.map(duplicate, (1, 2))
+        self.assertEqual(first, retry)
+        self.assertEqual(first.status.value, "issued")
+        with self.connection() as db:
+            self.assertEqual(db.scalar(text("SELECT count(*) FROM runtime_presence_challenges")), 1)
+            self.assertEqual(db.scalars(text("SELECT cardinality(accepted) FROM runtime_presence_admission")).all(), [1, 1])
+            self.assertFalse(db.scalar(text("SELECT jsonb_path_exists(pending_intent, '$.**.nonce') FROM runtime_session_presence")))
+            db.execute(text("UPDATE runtime_presence_admission SET accepted=array_fill(clock_timestamp(), ARRAY[600])"))
+        self.assertEqual(issue(body), first)
+        with self.assertRaises(RuntimePresenceConflictError):
+            issue(body | {"sample_uid": uuid4()})
+        recovery = PresenceIntent(session.uid, 1, 1)
+        with self.assertRaises(PresenceAdmissionExhaustedError):
+            issue(body | {"purpose": "heartbeat_recovery", "recovery_number": 1, "recovery_uid": str(recovery.recovery_uid)})
+        with self.connection() as db:
+            self.assertEqual(db.scalar(text("SELECT count(*) FROM runtime_presence_challenges")), 1)
+            self.assertEqual(db.scalar(text("SELECT current_lease_expires_at FROM runtime_session_presence")),
+                             session.lease_expires_at)
 
     def test_current_projection_backfill_preserves_original_session(self):
         """A populated Pass 3 upgrade creates no new Session or lease authority."""

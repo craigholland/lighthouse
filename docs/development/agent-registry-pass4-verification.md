@@ -179,3 +179,35 @@ Fixture PostgreSQL 17.12 container and internal network were verified absent.
   exact elapsed boundary, clock regression holds, and presence global/combined
   per-pair limits stay distinct. No A1 or capacity acceptance is claimed by
   these policy tests. Durable proof/window state and renewal are not wired yet.
+
+
+## Durable A1 issuance checkpoint
+
+- Full backend regression of signed-binding checkpoint
+  `e92382dfa2d51f12da7974a0ceddf33a8da83f8a`: 370 found, 360 passed,
+  nine external OpenBao skips and one separate Windows native helper skip.
+  Disposable PostgreSQL cleanup verified.
+- Migration `20261202_12` appends bounded per-Session descriptor slots,
+  certificate/global rolling windows and a transient nonce cache. The
+  cache has no UPDATE grant; it uses exact scoped insert/delete. The
+  first real duplicate test failed because requesting a row UPDATE lock
+  on this immutable table exceeded the restricted fixture role. That
+  lookup now uses existing Registry serialization while charge/projection
+  rows are locked. No INSERT/UPDATE history authorization was widened.
+- Actual disposable PostgreSQL test now confirms simultaneous identical
+  issuance returns exactly the same input echo, nonce, deadline and proof
+  UID, and charges the two windows only once. Exact retry still works when
+  both windows are full; changed content/new recovery fails; the original
+  current lease does not move. Verification also checks raw nonce is
+  absent from the descriptor. Schema comparison and populated upgrades
+  pass. Twenty-six focused actual PostgreSQL 17.12 regressions passed; the
+  disposable container and internal network were verified absent.
+- Eight focused native Python domain/model tests passed. Signed heartbeat
+  shape derives its sample only from the nested observation; unknown
+  context generation cannot be supplied as a made-up UID or evidence
+  object. The initial optional nonce model emitted a Pydantic repr warning;
+  field-level repr metadata removed it without exposing the value.
+
+The issuance service and signed models are unmounted. Signed settlement,
+authoritative renewal, recovery closure, wiring, backup/cache exclusion and
+capacity acceptance remain pending. Nothing here releases G2 or G3.

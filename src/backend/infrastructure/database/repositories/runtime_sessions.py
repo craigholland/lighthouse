@@ -18,6 +18,9 @@ from src.backend.infrastructure.database.models.runtime_authority_records import
     MachineCertificateRecord, RuntimeAuthenticationChallengeRecord, RuntimeAuthenticationKeyRecord,
     RuntimeAuthenticationOperationRecord, RuntimeCredentialRetirementRecord, RuntimeSessionRecord,
 )
+from src.backend.infrastructure.database.models.runtime_presence_records import (
+    RuntimePresenceChallengeRecord, RuntimeSessionPresenceRecord,
+)
 from src.backend.infrastructure.database.repositories._operations import operation
 
 _Challenge = RuntimeAuthenticationChallengeRecord
@@ -149,7 +152,14 @@ class SqlRuntimeSessionStore:
                 func.count().filter(recent & cert), func.count().filter(recent),
                 func.count().filter(open_now & cert & target), func.count().filter(open_now),
             ).select_from(_Challenge).where(recent | open_now)).one()
-        return row[0], row[1], row[2], row[3]
+            presence_proof, presence = RuntimePresenceChallengeRecord, RuntimeSessionPresenceRecord
+            presence_pair = self._db.scalar(select(func.count()).select_from(presence_proof).join(
+                presence, presence.uid == presence_proof.presence_uid,
+            ).join(_Session, _Session.uid == presence.session_uid).where(
+                presence_proof.expires_at > now, presence.runtime_uid == binding.runtime_uid,
+                _Session.machine_certificate_uid == binding.machine_certificate_uid,
+            ))
+        return row[0], row[1], row[2] + presence_pair, row[3]
 
     def consume(self, challenge_uid: UUID, now: datetime) -> bool:
         """Conditionally consume a current nonce; consumed and invalidated rows stay terminal."""

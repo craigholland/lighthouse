@@ -96,6 +96,7 @@ class PostgresPersistenceTests(PostgresTestCase):
                 "enrollment_authorizations", "runtime_authentication_operations",
                 "runtime_authentication_challenges", "runtime_sessions", "runtime_credential_retirements",
                 "runtime_recovery_receipts", "runtime_integrations", "runtime_session_presence",
+                "runtime_presence_challenges", "runtime_presence_admission",
             }
             self.assertEqual(set(inspector.get_table_names(schema="public")),
                              entities | {"alembic_version"})

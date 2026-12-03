@@ -25,6 +25,7 @@ from src.backend.infrastructure.database.repositories.runtime_enrollment import 
 from src.backend.infrastructure.database.repositories.runtime_metadata_store import SqlRuntimeMetadataStore
 from src.backend.infrastructure.database.repositories.runtime_integration import SqlRuntimeIntegrationStore
 from src.backend.infrastructure.database.repositories.runtime_presence import SqlRuntimePresenceStore
+from src.backend.infrastructure.database.repositories.runtime_presence_issuance import SqlRuntimePresenceIssuanceStore
 from src.backend.infrastructure.database.repositories.runtime_sessions import SqlRuntimeSessionStore
 from src.backend.infrastructure.database.repositories.runtime_trust_store import SqlRuntimeTrustStore
 from src.backend.infrastructure.database.sqlalchemy.engine import build_engine
@@ -52,6 +53,7 @@ class RepositoryScope:
     runtime_metadata: SqlRuntimeMetadataStore
     runtime_integrations: SqlRuntimeIntegrationStore
     runtime_presence: SqlRuntimePresenceStore
+    runtime_presence_issuance: SqlRuntimePresenceIssuanceStore
 
 
 class Database:
@@ -96,7 +98,7 @@ class Database:
                 OwnerCeremonyRepository(session), OwnerGrantRepository(session),
                 OwnerOperatorRepository(session), SqlRegistryRepository(session), SqlRuntimeSessionStore(session, runtime_presence, runtime_integrations),
                 SqlRuntimeEnrollmentStore(session), SqlRuntimeTrustStore(session), SqlRuntimeMetadataStore(session),
-                runtime_integrations, runtime_presence,
+                runtime_integrations, runtime_presence, SqlRuntimePresenceIssuanceStore(session),
             )
         finally:
             transactions.close()
