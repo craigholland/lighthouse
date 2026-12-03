@@ -114,6 +114,9 @@ class ObservationDiagnostic(StrEnum):
     SCHEMA_MISMATCH = "schema_mismatch"
     UNSUPPORTED_PAUSE = "unsupported_pause"
     GENERATION_UNCONFIRMED = "generation_unconfirmed"
+    WAITING_ON_APPROVAL = "waiting_on_approval"
+    WAITING_ON_USER_INPUT = "waiting_on_user_input"
+    WAITING_ON_APPROVAL_AND_INPUT = "waiting_on_approval_and_input"
 
 
 BoundedName = Annotated[str, Field(strict=True, pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,95}$")]

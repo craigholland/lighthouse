@@ -44,6 +44,16 @@ public static class LighthouseRuntimeHelper
                 using var wire = new Wire(start);
                 Send(stdout, new { version = Protocol, ready = true });
                 Pump(stdin, stdout, wire.Execute);
+            } else if (channel == "observer") {
+                VerifyFields(start, "version", "channel", "socket_path", "context_uid", "schema_digest", "expected_user_agent");
+                using var observer = new LighthouseRuntimeObserver(Required(start, "socket_path"), Required(start, "context_uid"),
+                    Required(start, "schema_digest"), Required(start, "expected_user_agent"));
+                Send(stdout, new { version = Protocol, ready = true });
+                Pump(stdin, stdout, value => {
+                    VerifyFields(value, "action");
+                    if (Required(value, "action") != "observe") throw new InvalidDataException();
+                    return observer.Observe();
+                });
             } else if (channel == "journal") {
                 VerifyFields(start, "version", "channel", "root", "binding_entropy");
                 using var journal = new LighthouseRuntimeJournal(Required(start, "root"),

@@ -270,6 +270,8 @@ class Stack:
                 self.check_native_helper(client, descriptor, secret)
         logs = self.docker("logs", self.backend)
         assert logs.stdout.count("Fixture withheld committed Session result") == 4
+        if self.journaled_client:
+            assert logs.stdout.count("Fixture withheld committed heartbeat result") == 1
         print("Verified four post-commit losses: create and replacement per platform", flush=True)
 
 
@@ -288,6 +290,8 @@ class Stack:
         from src.backend.infrastructure.adapters.windows.custody import WindowsMachineChannel
         from src.backend.infrastructure.adapters.windows.runtime_journal import WindowsRuntimeJournal
         from src.backend.services.runtime_client import RuntimeClientEnrollment, RuntimeClientSessions
+        from src.backend.services.runtime_heartbeat_client import RuntimeHeartbeatClient
+        from tests.test_runtime_heartbeat_client import sample
         from tests.runtime_wire.exercise import CHALLENGE
         from tests.test_windows_runtime_journal import _LOCK_DOWN
 
@@ -304,8 +308,9 @@ class Stack:
         selected = {key: UUID(value) for key, value in client.target.items()}
         fingerprint = sha256(client.spki).hexdigest()
         installation = UUID(client.binding["audience"].split(":")[3])
+        integration = UUID(self.admin("bind", client.target)["uid"])
         scope = RuntimeJournalBinding(installation, client.binding["authority_epoch"], client.binding["audience"],
-                                      EnrollmentTarget(**selected), None, fingerprint)
+                                      EnrollmentTarget(**selected), integration, fingerprint)
         ca = x509.load_pem_x509_certificate((self.workspace / "edge/ca.pem").read_bytes()).public_bytes(Encoding.DER)
         client.get(client.send("/health/ready"))
         client._edge_negatives()
@@ -380,7 +385,26 @@ class Stack:
                 assert str(newer.original.session_uid) == second["uid"]
                 assert newer.original.session_uid != original.session_uid
                 assert newer.original.fence_counter == original.fence_counter + 1
-                print("Windows protected client: enrollment and two exact post-commit DPAPI restart recoveries", flush=True)
+                def heartbeat():
+                    return RuntimeHeartbeatClient(
+                        scope=scope, origin=self.origin, machine_fingerprint=client.fingerprint,
+                        journal=journal, transport=wire, encoder=RuntimeRequestPreparation(self.origin, wire),
+                    )
+                try:
+                    await heartbeat().pulse(sample(1), deadline=deadline())
+                except RuntimeTransportUnconfirmedError:
+                    pass
+                else:
+                    raise AssertionError("Fixture did not withhold the committed heartbeat")
+                await wire.close(deadline=deadline())
+                wire = await open_wire()
+                await journal.close(deadline=deadline())
+                journal = await WindowsRuntimeJournal.open(shell, root, scope, deadline=deadline())
+                renewed = await heartbeat().recover(deadline=deadline())
+                assert renewed.heartbeat_sequence == 1 and renewed.last_closed_intent_number == 1
+                assert renewed.original == newer.original and renewed.current_lease_expires_at > newer.original.original_lease_expires_at
+                assert await sessions().inspect(deadline=deadline()) == newer.original
+                print("Windows protected client: bound enrollment, two Session recoveries and one signed heartbeat recovery", flush=True)
             finally:
                 if journal is not None:
                     await journal.close(deadline=deadline())

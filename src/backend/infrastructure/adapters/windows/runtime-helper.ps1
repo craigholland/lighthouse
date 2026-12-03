@@ -14,9 +14,9 @@ try {
         'System.Security.Cryptography.ProtectedData', 'System.Text.Json', 'System.Text.RegularExpressions',
         'System.Memory', 'System.Net.Http', 'System.Net.Primitives', 'System.Net.Sockets',
         'System.Net.Security', 'System.Security.Cryptography.X509Certificates',
-        'System.Threading', 'System.Threading.Tasks', 'System.Console'
+        'System.Threading', 'System.Threading.Tasks', 'System.Console', 'System.Net.WebSockets', 'System.Net.WebSockets.Client'
     )
-    $sources = @((Join-Path $PSScriptRoot 'RuntimeJournal.cs'), (Join-Path $PSScriptRoot 'RuntimeHelper.cs'))
+    $sources = @((Join-Path $PSScriptRoot 'RuntimeJournal.cs'), (Join-Path $PSScriptRoot 'RuntimeHelper.cs'), (Join-Path $PSScriptRoot 'RuntimeObserver.cs'))
     Add-Type -LiteralPath $sources -ReferencedAssemblies $references | Out-Null
     exit [LighthouseRuntimeHelper]::Serve()
 } catch {

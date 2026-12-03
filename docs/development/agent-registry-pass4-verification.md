@@ -239,3 +239,42 @@ capacity acceptance remain pending. Nothing here releases G2 or G3.
 The actual observation/history sink, authoritative Owner participation
 state, endpoint and Caddy wiring, client pulse, adapter, UI/restore and
 full acceptance remain pending. There is no real heartbeat listener yet.
+
+### Bound heartbeat, read-only observations, and participation checkpoint
+
+- Baseline for this implementation checkpoint: local branch at
+  `e8e889fe2bbb8d8b94fe917d722d4d36ef2312b7`, with approved
+  documentation head `5efcc2191f69f788c45ad8a07d83be0587b2095a`.
+- On KEVEN, the Windows Python 3.15.1 command
+  `python -W error::ResourceWarning -m tests.runtime_wire.run --distribution Ubuntu-22.04 --python-image lighthouse-dot69-restore-verifier:local --deps <disposable-fixture>/deps --journaled-client`
+  completed a scoped enrollment and a lost signed heartbeat through real
+  Caddy 2.11.9 and disposable PostgreSQL 17.12. The original Session receipt
+  stayed immutable, the renewed lease was separately recoverable, and the
+  signed write was not replayed. The Windows identity and certificates
+  were synthetic. Paired shutdown took 0.94 seconds and the fixture
+  removed disposable resources without changing firewall configuration.
+- The complete backend discovery run at this checkpoint (before the two
+  standalone capability policy tests were added) ran 378 tests in 98.720
+  seconds: 367 passed and 11 skipped. The isolated Linux Python 3.15.1 /
+  PostgreSQL 17.12 launcher command was
+  `wsl -d Ubuntu-22.04 -- python3 <disposable-fixture>/pg-suite.py <disposable-fixture>/deps`.
+  It confirmed the disposable container and network were absent on exit.
+- The disposable PostgreSQL Session, schema and upgrade checks passed 29
+  tests. Separate schema/upgrade and protected Owner HTTP checks verified
+  participation version conflicts, fresh approval and denial of direct
+  runtime-role writes. All fixture cleanup checks passed.
+- On KEVEN, `LIGHTHOUSE_TEST_NATIVE_HELPER=1` and
+  `python -W error -m unittest tests.test_windows_metadata_observer tests.test_windows_runtime_journal tests.test_runtime_connector tests.test_runtime_heartbeat_client -v`
+  passed five tests (Python 3.15.1, PowerShell 7.6.9, .NET 10.0.14).
+  The metadata adapter used a synthetic local AF_UNIX peer, refused an
+  inbound request without sending a reply, and removed its fixture. No
+  actual Agent context was discovered or operated.
+- `python -m unittest tests.test_runtime_capability_policy -v` passed two
+  policy tests for the fixed capability profiles. This does not verify
+  durable declarations, independent evidence, Owner publication, or
+  invalidation after restore.
+
+Pending in G1: complete durable capability/evidence and Owner projections,
+verify the native/UI and restore paths, and complete the uncovered
+acceptance matrix including load. G2 and G3 remain closed; no live or
+production behavior was authorized, exercised, or accepted.

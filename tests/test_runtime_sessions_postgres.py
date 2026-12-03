@@ -33,7 +33,7 @@ from src.backend.domain.errors.runtime_session import RuntimeSessionConflictErro
 from src.backend.domain.owner_operator import OperatorBinding, OperatorOperation
 from src.backend.domain.owner_security import OperatorCapability, ReadyOwnerControl, SecurityMode
 from src.backend.domain.runtime_trust_inventory import RuntimeTrustInventory, TrustEntry, TrustKind
-from src.backend.domain.runtime_presence import ParticipationMode, PresenceIntent, RuntimeParticipation
+from src.backend.domain.runtime_presence import PresenceIntent
 from src.backend.domain.runtime_operation import RuntimeOperationOutcome, RuntimeProofPurpose
 from src.backend.infrastructure.adapters.runtime_signatures import ALGORITHM, TAG, RuntimeSignatureVerifier, RuntimeWireRequest
 from src.backend.infrastructure.database.sqlalchemy.session import Database
@@ -293,6 +293,17 @@ class RuntimeSessionPostgresTests(PostgresTestCase):
             self.assertFalse(db.scalar(text("SELECT jsonb_path_exists(pending_intent, '$.**.nonce') FROM runtime_session_presence")))
             db.execute(text("UPDATE runtime_presence_admission SET accepted=array_fill(clock_timestamp(), ARRAY[600])"))
         self.assertEqual(issue(body), first)
+        with TestClient(create_runtime_app(self.test_runtime, self.control, self.origin),
+                        base_url="https://127.0.0.1") as http:
+            headers = {"Content-Type": "application/json", "Lighthouse-Machine-Certificate": self.certificate}
+            payload = PresenceIssuanceInput.model_validate(body).model_dump_json()
+            exact = http.post("/runtime/v1/challenges", content=payload, headers=headers)
+            self.assertEqual(exact.status_code, 200)
+            self.assertEqual(exact.json(), first.model_dump(mode="json"))
+            wrong = http.post("/runtime/v1/heartbeats/recover", content=payload, headers=headers)
+            self.assertEqual(wrong.status_code, 422)
+            alias = http.post("/runtime/v1/challenges?discard=1", content=payload, headers=headers)
+            self.assertEqual(alias.status_code, 404)
         with self.assertRaises(RuntimePresenceConflictError):
             issue(body | {"sample_uid": uuid4()})
         recovery = PresenceIntent(session.uid, 1, 1)
@@ -331,12 +342,6 @@ class RuntimeSessionPostgresTests(PostgresTestCase):
                     control=self.control, transactions=scope.transactions)
                 return svc.issue(PresenceIssuanceInput.model_validate(raw), self.certificate)
 
-        touched = []
-        class _SyntheticObservationSink:
-            def record(inner, issuance, observation, *, accepted_at, lease_expires_at):
-                touched.append(observation.sample_uid)
-                return RuntimeParticipation(ParticipationMode.DRAINING, 2, None, None)
-
         def signed(raw, challenge):
             base_request = raw | {"challenge_uid": challenge.challenge_uid}
             if raw["purpose"] == "heartbeat":
@@ -370,7 +375,7 @@ class RuntimeSessionPostgresTests(PostgresTestCase):
             wire = RuntimeWireRequest(path.encode(), payload, tuple((k.encode(),v.encode()) for k,v in ms.headers.items()))
             with self.test_runtime.open() as scope:
                 service = RuntimePresenceSettlement(sessions=scope.runtime_sessions, presence=scope.runtime_presence,
-                    store=scope.runtime_presence_issuance, observations=_SyntheticObservationSink(), registry=scope.registry,
+                    store=scope.runtime_presence_issuance, observations=scope.runtime_observations, registry=scope.registry,
                     security=scope.owner_security, control=self.control, transactions=scope.transactions)
                 spki = service.public_key(request.issuance(), self.certificate)
                 proof = RuntimeSignatureVerifier(self.origin).verify(wire, key_id=key_id, public_spki=spki,
@@ -380,7 +385,7 @@ class RuntimeSessionPostgresTests(PostgresTestCase):
         first = body(1, 0)
         issued = issue(first)
         receipt = signed(first, issued)
-        self.assertEqual((receipt.intent_number, receipt.sequence, receipt.participation_version), (1, 1, 2))
+        self.assertEqual((receipt.intent_number, receipt.sequence, receipt.participation_version), (1, 1, 0))
         self.assertGreater(receipt.lease_expires_at, session.lease_expires_at)
         inspection = self.issue(op, secret, RuntimeProofPurpose.SESSION_INSPECT, session.uid, integration_uid=bound)
         inspected = self.settle(self.sign(inspection, secret))
@@ -409,7 +414,10 @@ class RuntimeSessionPostgresTests(PostgresTestCase):
                 "SELECT closed_intent_number, sequence, current_lease_expires_at FROM runtime_session_presence"
             )).one(), (2, 1, receipt.lease_expires_at))
             self.assertEqual(db.scalar(text("SELECT lease_expires_at FROM runtime_sessions")), session.lease_expires_at)
-        self.assertEqual(touched, [first["sample_uid"]])
+        with self.connection() as db:
+            self.assertEqual(db.scalar(text("SELECT count(*) FROM runtime_observations")), 1)
+            self.assertEqual(db.scalar(text("SELECT snapshot->>'sample_uid' FROM runtime_observations")),
+                             str(first["sample_uid"]))
 
     def test_current_projection_backfill_preserves_original_session(self):
         """A populated Pass 3 upgrade creates no new Session or lease authority."""

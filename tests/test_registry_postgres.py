@@ -213,6 +213,34 @@ class RegistryPostgresTests(PostgresTestCase):
                   AND ((operation_uid=:op1 AND target_uid=:v1) OR (operation_uid=:op2 AND target_uid=:v2))
             """), dict(op1=first.owner_operation_uid, v1=first.uid, op2=second.owner_operation_uid, v2=second.uid)), 2)
 
+
+    def test_runtime_participation_requires_fresh_exact_owner_cas(self):
+        _, runtime, _, _, _ = self.graph()
+        uid = UUID(runtime["uid"])
+        route = f"/api/runtimes/{uid}/participation-mode"
+        now = datetime.now(UTC)
+        key = ec.generate_private_key(ec.SECP256R1())
+        name = _name("synthetic participation fixture")
+        ca = _issue(key=key, issuer_key=key, subject=name, issuer=name, now=now, root=True)
+        app = self.client.app
+        RuntimeOwnerHttp(app.state.database, ProtectedOwnerControlFile(self.control),
+                         ca.public_bytes(serialization.Encoding.PEM)).configure(app)
+        self.assertEqual(self.client.get(route, headers=self.headers).json()["mode"], "normal")
+        self.assertEqual(self.client.post(route, json={"expected_version": 0, "mode": "draining"},
+                                          headers=self.headers).status_code, 401)
+        changed, op = self.mutate(route, {"expected_version": 0, "mode": "draining"})
+        self.assertEqual((changed["mode"], changed["version"], changed["owner_operation_uid"]), ("draining", 1, op))
+        self.mutate(route, {"expected_version": 0, "mode": "normal"}, expected=409)
+        snapshot = self.client.get(route, headers=self.headers).json()
+        self.assertEqual(snapshot["mode"], "draining")
+        with self.runtime.open() as scope, scope.transactions.transaction():
+            self.assertFalse(scope.runtime_participation.change(uid, uuid4(), b'{"expected_version":1,"mode":"normal"}'))
+        with self.assertRaises(DBAPIError), self.runtime.engine.begin() as db:
+            db.execute(text("UPDATE agent_runtimes SET participation_mode='normal' WHERE uid=:uid"), {"uid": uid})
+        with self.connection() as db:
+            self.assertTrue(db.scalar(text("SELECT EXISTS (SELECT 1 FROM audit_events WHERE operation_uid=:op "
+                "AND kind='runtime_participation_change' AND outcome='succeeded')"), {"op": op}))
+
     def test_runtime_owner_native_action_retains_exact_signature_and_one_time_result(self):
         _, runtime, machine, _, association = self.graph()
         control = ProtectedOwnerControlFile(self.control)
@@ -596,5 +624,5 @@ class RegistryUpgradeTests(PostgresTestCase):
             before = signature(db)
             command.upgrade(config, "head")
             self.assertEqual(signature(db), before)
-            self.assertEqual(db.scalar(text("SELECT version_num FROM alembic_version")), "20261202_12")
+            self.assertEqual(db.scalar(text("SELECT version_num FROM alembic_version")), "20261203_14")
             self.assertEqual(db.scalar(text("SELECT count(*) FROM agents")), 0)

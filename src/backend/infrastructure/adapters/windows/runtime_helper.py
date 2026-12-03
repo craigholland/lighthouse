@@ -14,8 +14,9 @@ from src.backend.domain.errors.runtime_client import RuntimeJournalHeldError, Ru
 _FRAME_LIMIT = 144 * 1024
 _CLOSE_SECONDS = 5
 _SOURCE_DIGESTS = {
-    "runtime-helper.ps1": "0e20b94d550af79b3c0c15753fb3bb6837355798599f29cd10687bf636cebfd5",
-    "RuntimeHelper.cs": "17b34ed781411e65d1b0f5fa094089bd8ca948aedb7a097b2e0f6cd3f478f76b",
+    "runtime-helper.ps1": "79acc794738aeb7d83ad03fba9a374361f7dfb6ede6f90ad947d5d9b1340333d",
+    "RuntimeHelper.cs": "b41894c831ccbb9f7eced0b16e14f6957e3b885c1fb372b610cd09ca0a48b85c",
+    "RuntimeObserver.cs": "39ac71a6f18eec42502a544143a92b54eac035758624d4c3822b77e2d92f1a07",
     "RuntimeJournal.cs": "efb229986533a2eda21752798b195915c4b3ae8d8046d84d7de4f88945f88bd3",
 }
 _ENVIRONMENT = frozenset({

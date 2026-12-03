@@ -15,6 +15,7 @@ from src.backend.domain.errors.owner_security import OwnerAuthorizationError, Ow
 from src.backend.domain.errors.persistence import PersistenceError
 from src.backend.domain.errors.registry import RegistryConflictError, RegistryNotFoundError
 from src.backend.domain.errors.runtime_proof import RuntimeProofError
+from src.backend.domain.errors.runtime_presence import RuntimeIntegrationConflictError, RuntimePresenceConflictError
 from src.backend.domain.errors.runtime_session import RuntimeSessionConflictError
 from src.backend.domain.owner_audit import AuditEventKind, AuditTarget
 from src.backend.infrastructure.adapters.machine_leaf import MachineLeafVerifier
@@ -27,9 +28,14 @@ from src.backend.services.runtime_metadata import RuntimeMetadata
 from src.backend.services.models.runtime_sessions import ProtocolModel, SessionProposalView, canonical_v4
 from src.backend.services.runtime_enrollment import RuntimeEnrollment
 from src.backend.services.runtime_sessions import RuntimeSessions
+from src.backend.services.runtime_integration import RuntimeIntegrations
+from src.backend.services.models.runtime_integration import BindRuntimeIntegration
+from src.backend.services.runtime_participation import ChangeParticipation, RuntimeParticipationAdmin
 
 _NO_CACHE = {"Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}
 _ACTIONS = {
+    "integration": (AuditEventKind.RUNTIME_INTEGRATION_BIND, AuditTarget.RUNTIME_INTEGRATION),
+    "participation": (AuditEventKind.RUNTIME_PARTICIPATION_CHANGE, AuditTarget.RUNTIME),
     "issue": (AuditEventKind.ENROLLMENT_ISSUE,AuditTarget.RUNTIME_AUTHORIZATION),
     "register": (AuditEventKind.MACHINE_CERTIFICATE_REGISTER,AuditTarget.MACHINE_CERTIFICATE),
     "activate": (AuditEventKind.MACHINE_CERTIFICATE_ACTIVATE,AuditTarget.MACHINE_CERTIFICATE),
@@ -79,6 +85,10 @@ class RuntimeOwnerHttp:
 
     def _parse(self, action: str, uid: UUID, data: object):
         """Validate wire values and public X.509 before opening a database scope."""
+        if action == "integration":
+            return BindRuntimeIntegration.model_validate(data)
+        if action == "participation":
+            return ChangeParticipation.model_validate(data)
         if action == "issue":
             command = EnrollmentTargetInput.model_validate(data)
             if command.runtime_uid != uid:
@@ -107,7 +117,8 @@ class RuntimeOwnerHttp:
                 raise OwnerAuthorizationError()
             uid = canonical_v4(request.path_params["uid"])
             bearer, operation = await write_arguments(request)
-            wire = json.loads(await request.body(),object_pairs_hook=_fields)
+            raw = await request.body()
+            wire = json.loads(raw,object_pairs_hook=_fields)
             command = self._parse(action,uid,wire)
             kind,target = _ACTIONS[action]
 
@@ -115,6 +126,13 @@ class RuntimeOwnerHttp:
                 """Run the exact selected operation and receipt in worker-local state."""
                 with self._db.open() as scope:
                     fence = owner.admit_write(scope,bearer,operation,kind,target)
+                    if action == "integration":
+                        service = RuntimeIntegrations(scope.runtime_integrations, scope.registry,
+                                                      scope.runtime_sessions, scope.transactions)
+                        return service.bind(uid, command, fence).model_dump(mode="json")
+                    if action == "participation":
+                        service = RuntimeParticipationAdmin(scope.runtime_participation, scope.registry, scope.transactions)
+                        return jsonable_encoder(service.change(uid, raw, fence))
                     enrollment = self._enrollment(scope)
                     if action == "issue":
                         return enrollment.issue(command,fence).model_dump(mode="json")
@@ -143,7 +161,8 @@ class RuntimeOwnerHttp:
             return JSONResponse(result,headers=_NO_CACHE)
         except OwnerAuthorizationError:
             return _reply("owner_authorization_required",401)
-        except (RuntimeSessionConflictError,RegistryConflictError,OwnerHeldOperationError):
+        except (RuntimeSessionConflictError, RegistryConflictError, OwnerHeldOperationError,
+                RuntimeIntegrationConflictError, RuntimePresenceConflictError):
             return _reply("runtime_owner_operation_held",409)
         except OwnerRecoveryRequiredError:
             return _reply("owner_recovery_required",503)
@@ -155,6 +174,8 @@ class RuntimeOwnerHttp:
     def configure(self, app: FastAPI) -> None:
         """Attach current Runtime admin actions to the native Owner app only."""
         routes = {
+            "/api/runtimes/{uid}/integration":"integration",
+            "/api/runtimes/{uid}/participation-mode":"participation",
             "/api/runtimes/{uid}/enrollment-authorizations":"issue",
             "/api/machines/{uid}/certificates":"register",
             "/api/machine-certificates/{uid}/activate":"activate",
@@ -176,6 +197,8 @@ class RuntimeOwnerHttp:
             return route
 
         reads = {
+            "/api/runtimes/{uid}/integration":"integration",
+            "/api/runtimes/{uid}/participation-mode":"participation",
             "/api/runtimes/{uid}/authentication":"authentication",
             "/api/machines/{uid}/certificates":"certificates",
             "/api/machine-certificates/{uid}":"certificate",
@@ -206,7 +229,15 @@ class RuntimeOwnerHttp:
             uid = canonical_v4(request.path_params["uid"])
             with self._db.open() as scope:
                 fence = owner.session_fence(scope,request)
-                if reader == "transition":
+                if reader in ("participation", "integration"):
+                    context = fence.prepare_final()
+                    with scope.transactions.transaction(read_only=True):
+                        fence.authority.require_in_scope(context, fence.digest, lock=False)
+                        if scope.registry.runtime(uid) is None:
+                            raise RegistryNotFoundError()
+                        value = (scope.runtime_participation.read(uid) if reader == "participation"
+                                 else scope.runtime_integrations.current(uid, lock=False))
+                elif reader == "transition":
                     value = self._enrollment(scope).read_transition(uid,fence)
                 else:
                     metadata = RuntimeMetadata(scope.runtime_metadata,scope.runtime_enrollment,

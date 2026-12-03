@@ -9,7 +9,7 @@ _ACTIONS = re.compile(
     rf"/api/(?:runtimes/{UID}/enrollment-authorizations|enrollment-authorizations/{UID}/revoke|"
     rf"machines/{UID}/certificates|machine-certificates/{UID}/(?:activate|revoke|revocation-confirmations)|runtime-authentication-keys/{UID}/revoke|"
     rf"runtime-authentication-operations/{UID}/authorize-replacement|"
-    rf"runtimes/{UID}/key-transitions|runtime-key-transitions/{UID}/(?:activate|cancel))"
+    rf"runtimes/{UID}/(?:integration|participation-mode|key-transitions)|runtime-key-transitions/{UID}/(?:activate|cancel))"
 )
 
 

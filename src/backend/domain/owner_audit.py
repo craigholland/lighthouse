@@ -69,6 +69,7 @@ class AuditEventKind(StrEnum):
     RUNTIME_KEY_TRANSITION = "runtime_key_transition"
     RUNTIME_AUTHORITY_RETIRE = "runtime_authority_retire"
     RUNTIME_INTEGRATION_BIND = "runtime_integration_bind"
+    RUNTIME_PARTICIPATION_CHANGE = "runtime_participation_change"
 
 
 class AuditTarget(StrEnum):

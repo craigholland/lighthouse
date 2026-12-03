@@ -50,6 +50,8 @@ class RuntimeSessionPresenceRecord(Base):
     __tablename__ = "runtime_session_presence"
     __table_args__ = (
         UniqueConstraint("session_uid", name="uq_runtime_session_presence_session"),
+        UniqueConstraint("uid", "runtime_uid", "integration_uid", name="uq_runtime_presence_observation_scope"),
+        CheckConstraint("observation_snapshot IS NULL OR (jsonb_typeof(observation_snapshot) = 'object' AND octet_length(observation_snapshot::text) <= 8192)", name="observation_bounds"),
         ForeignKeyConstraint(["session_uid", "runtime_uid", "authority_epoch", "fence_counter"],
                              ["runtime_sessions.uid", "runtime_sessions.runtime_uid",
                               "runtime_sessions.authority_epoch", "runtime_sessions.fence_counter"],
@@ -81,6 +83,7 @@ class RuntimeSessionPresenceRecord(Base):
     recovery_intent: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))
     accepted_receipt: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))
     last_accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    observation_snapshot: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))
 
 
 class RuntimePresenceChallengeRecord(Base):
@@ -125,3 +128,21 @@ class RuntimePresenceAdmissionRecord(Base):
         "machine_certificates.uid", name="fk_runtime_presence_admission_certificate",
     ))
     accepted: Mapped[list[datetime]] = mapped_column(ARRAY(DateTime(timezone=True)))
+
+class RuntimeObservationRecord(Base):
+    """A bounded observation change of one exact Session and integration."""
+
+    __tablename__ = "runtime_observations"
+    __table_args__ = (
+        ForeignKeyConstraint(["presence_uid", "runtime_uid", "integration_uid"],
+            ["runtime_session_presence.uid", "runtime_session_presence.runtime_uid", "runtime_session_presence.integration_uid"],
+            name="fk_runtime_observation_exact_scope"),
+        CheckConstraint("jsonb_typeof(snapshot) = 'object' AND octet_length(snapshot::text) <= 8192", name="payload"),
+        Index("ix_runtime_observation_retention", "runtime_uid", "recorded_at", "uid"),
+    )
+    uid: Mapped[UUID] = mapped_column(primary_key=True)
+    presence_uid: Mapped[UUID]
+    runtime_uid: Mapped[UUID]
+    integration_uid: Mapped[UUID]
+    recorded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    snapshot: Mapped[dict] = mapped_column(JSONB())

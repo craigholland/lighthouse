@@ -30,7 +30,7 @@ $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new(
 
 @unittest.skipUnless(os.name == "nt" and os.getenv("LIGHTHOUSE_TEST_NATIVE_HELPER") == "1",
                      "requires explicit disposable Windows helper fixture")
-class WindowsRuntimeJournalTests(unittest.IsolatedAsyncioTestCase):
+class NativeWindowsFixture(unittest.IsolatedAsyncioTestCase):
     """Exercise exact-byte custody, interprocess lock, rejection and verified cleanup."""
 
     def setUp(self) -> None:
@@ -62,6 +62,11 @@ class WindowsRuntimeJournalTests(unittest.IsolatedAsyncioTestCase):
 
         self.addAsyncCleanup(close)
         return channel
+
+
+
+class WindowsRuntimeJournalTests(NativeWindowsFixture):
+    """Check exact native journal ownership and restart."""
 
     async def test_native_restart_and_competing_process(self) -> None:
         journal = await self.open_channel(self.entropy)

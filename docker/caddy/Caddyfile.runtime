@@ -109,7 +109,7 @@ https://{$LIGHTHOUSE_LAN_HOST}:{$LIGHTHOUSE_LAN_HTTPS_PORT:8443} {
 
 	# Match the raw original target, not Caddy's normalized path matcher.
 	@health expression `{http.request.method} == "GET" && {http.request.orig_uri} in ["/health/live", "/health/ready"]`
-	@runtime expression `{http.request.method} == "POST" && {http.request.orig_uri} in ["/runtime/v1/challenges", "/runtime/v1/enrollments", "/runtime/v1/enrollments/complete", "/runtime/v1/sessions", "/runtime/v1/operations/recover", "/runtime/v1/sessions/inspect"]`
+	@runtime expression `{http.request.method} == "POST" && {http.request.orig_uri} in ["/runtime/v1/challenges", "/runtime/v1/enrollments", "/runtime/v1/enrollments/complete", "/runtime/v1/sessions", "/runtime/v1/operations/recover", "/runtime/v1/sessions/inspect", "/runtime/v1/heartbeats", "/runtime/v1/heartbeats/recover"]`
 	@encoded header Content-Encoding *
 	@trailer header Trailer *
 	@te header TE *

@@ -29,9 +29,16 @@ class RuntimeRecord(Base):
         UniqueConstraint("uid", "agent_uid", name="uq_runtime_agent_binding"),
         CheckConstraint("status IN ('pending_enrollment','active','suspended','retired')", name="valid_status"),
         CheckConstraint("fence_counter >= 0", name="fence_counter"),
+        CheckConstraint("(participation_mode = 'normal' AND participation_version = 0 AND participation_owner_operation_uid IS NULL AND participation_changed_at IS NULL) OR (participation_mode IN ('normal','draining') AND participation_version > 0 AND participation_owner_operation_uid IS NOT NULL AND participation_changed_at IS NOT NULL)", name="participation_shape"),
     )
     uid: Mapped[UUID] = mapped_column(PostgreSQLUUID(as_uuid=True), primary_key=True)
     fence_counter: Mapped[int] = mapped_column(BigInteger, server_default=text("0"))
+    participation_mode: Mapped[str] = mapped_column(Text, server_default="normal")
+    participation_version: Mapped[int] = mapped_column(BigInteger, server_default=text("0"))
+    participation_owner_operation_uid: Mapped[UUID | None] = mapped_column(ForeignKey(
+        "owner_grants.operation_uid", name="fk_runtime_participation_operation",
+    ))
+    participation_changed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     agent_uid: Mapped[UUID] = mapped_column(ForeignKey("agents.uid"), index=True)
     name: Mapped[str] = mapped_column(Text)
     description: Mapped[str] = mapped_column(Text)

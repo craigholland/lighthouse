@@ -20,6 +20,8 @@ from src.backend.services.models.runtime_enrollment import EnrollmentTargetInput
 from src.backend.services.models.runtime_sessions import SessionProposalView
 from src.backend.services.runtime_enrollment import RuntimeEnrollment
 from src.backend.services.runtime_sessions import RuntimeSessions
+from src.backend.services.runtime_integration import RuntimeIntegrations
+from src.backend.services.models.runtime_integration import BindRuntimeIntegration
 
 TAG = os.environ["FIXTURE_TAG"]
 ROOT = Path("/state")
@@ -149,6 +151,37 @@ def grant(db, operation, proposal, control):
         admin.dispose()
 
 
+
+def bind_integration(db, runtime_uid, control):
+    """Give only the selected disposable Runtime one synthetic protected binding."""
+    admin = Database(db.engine.url.set(username="postgres"))
+    try:
+        session, grant_uid, operation = uuid4(), uuid4(), uuid4()
+        params = dict(session=session, grant=grant_uid, operation=operation, owner=control.read_ready().owner_uid,
+                      verifier=session.bytes + operation.bytes)
+        with admin.engine.begin() as conn:
+            conn.execute(text("UPDATE owner_sessions SET revoked_at=clock_timestamp() WHERE revoked_at IS NULL"))
+            conn.execute(text("INSERT INTO owner_sessions(uid,owner_uid,authority_epoch,verifier,created_at,last_activity_at) "
+                              "VALUES (:session,:owner,1,:verifier,statement_timestamp(),statement_timestamp())"), params)
+            conn.execute(text("""INSERT INTO owner_grants(uid,operation_uid,session_uid,epoch,method,path,
+                body_digest,challenge,issued_at,expires_at,attempted_at,verified_at,claimed_at,outcome)
+                VALUES (:grant,:operation,:session,1,'POST','/synthetic',:verifier,:verifier,statement_timestamp(),
+                statement_timestamp()+interval '2 minutes',statement_timestamp(),statement_timestamp(),
+                statement_timestamp(),'succeeded')"""), params)
+        command = BindRuntimeIntegration.model_validate({
+            "expected_integration_uid": None, "selection": {"adapter_id":"synthetic", "adapter_version":"test",
+            "protocol_profile_digest":"a"*64, "configuration_fingerprint":"a"*64, "environment_uid":str(uuid4()),
+            "context_id":"fixture-only"},
+        })
+        with db.open() as scope:
+            fence = SyntheticFence(control.read_ready(), session, grant_uid)
+            fence.receipt.operation.uid = operation
+            service = RuntimeIntegrations(scope.runtime_integrations, scope.registry,
+                                          scope.runtime_sessions, scope.transactions)
+            return {"uid":str(service.bind(UUID(runtime_uid), command, fence).uid)}
+    finally:
+        admin.dispose()
+
 def execute(db, action):
     """Run one guarded test-only Owner action or observe the original durable result."""
     control = ProtectedOwnerControlFile(ROOT / "control.json")
@@ -160,6 +193,8 @@ def execute(db, action):
             workflow = enrollment(scope, control)
             workflow.activate(target.machine_certificate_uid, signer)
             return workflow.issue(target, signer).model_dump(mode="json")
+    if action == "bind":
+        return bind_integration(db, data["runtime_uid"], control)
     if action == "approve":
         return grant(db, data["operation"], data["proposal"], control)
     if action == "observe":
@@ -184,9 +219,11 @@ def fault_wrapper(original):
             async def forward(message):
                 nonlocal drop
                 if message["type"] == "http.response.start":
-                    drop = (scope.get("path") == "/runtime/v1/sessions" and message["status"] == 200)
+                    path = scope.get("path")
+                    drop = path in ("/runtime/v1/sessions", "/runtime/v1/heartbeats") and message["status"] == 200
                 elif drop:
-                    print("Fixture withheld committed Session result", flush=True)
+                    kind = "heartbeat" if scope.get("path") == "/runtime/v1/heartbeats" else "Session"
+                    print(f"Fixture withheld committed {kind} result", flush=True)
                     raise ConnectionAbortedError("synthetic response loss")
                 await send(message)
 

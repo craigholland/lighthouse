@@ -33,6 +33,7 @@ from src.backend.infrastructure.database.models.runtime_authority_records import
 
 from src.backend.infrastructure.database.models.runtime_presence_records import (
     RuntimeIntegrationRecord, RuntimeSessionPresenceRecord, RuntimePresenceAdmissionRecord, RuntimePresenceChallengeRecord,
+    RuntimeObservationRecord,
 )
 
 __all__ = ["RuntimePresenceAdmissionRecord", "RuntimePresenceChallengeRecord", "RuntimeIntegrationRecord", "RuntimeSessionPresenceRecord", "RuntimeRecoveryRecord", "RuntimeAuthenticationKeyRecord", "MachineCertificateRecord", "RuntimeKeyTransitionRecord", "EnrollmentAuthorizationRecord", "RuntimeAuthenticationOperationRecord", "RuntimeAuthenticationChallengeRecord", "RuntimeSessionRecord", "RuntimeCredentialRetirementRecord", "AgentRecord", "AssociationRecord", "MachineRecord", "RuntimeRecord", "OwnerOperatorRecord", "OwnerGrantRecord", "OwnerAuthenticatorRecord", "OwnerLoginChallengeRecord", "OwnerSessionRecord", "InstallationSecurityRecord", "OwnerAuditRecord", "OwnerRecord", "AuthorizationBindingRecord", "ProjectRecord", "RepoAccountRecord"]

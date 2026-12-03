@@ -8,6 +8,7 @@ from time import monotonic
 from uuid import uuid4
 
 from fastapi import Request
+from fastapi.encoders import jsonable_encoder
 from pydantic import ValidationError
 from starlette.concurrency import run_in_threadpool
 from starlette.responses import JSONResponse
@@ -15,6 +16,8 @@ from starlette.responses import JSONResponse
 from src.backend.domain.errors.owner_security import OwnerRecoveryRequiredError
 from src.backend.domain.errors.persistence import PersistenceError
 from src.backend.domain.errors.runtime_proof import RuntimeProofError
+from src.backend.domain.errors.runtime_presence import (PresenceAdmissionExhaustedError, PresenceAdmissionHeldError,
+    RuntimePresenceConflictError, RuntimePresenceDetailExpiredError)
 from src.backend.domain.errors.runtime_session import RuntimeSessionConflictError
 from src.backend.domain.owner_audit import AuditActor, AuditEntry, AuditEventKind, AuditOutcome, AuditReason, AuditTarget
 from src.backend.domain.runtime_operation import RuntimeOperationOutcome, RuntimeProofPurpose
@@ -29,6 +32,10 @@ from src.backend.services.models.runtime_enrollment import (
 from src.backend.services.models.runtime_sessions import SessionChallengeInput, SignedSessionInput
 from src.backend.services.runtime_sessions import RuntimeSessions
 from src.backend.services.runtime_enrollment import RuntimeEnrollment
+from src.backend.domain.runtime_presence_admission import PRESENCE_SIGNED_LIMIT
+from src.backend.services.models.runtime_presence import PresenceIssuanceInput, SignedPresenceHeartbeat, SignedPresenceRecovery
+from src.backend.services.runtime_presence_issuance import RuntimePresenceIssuance
+from src.backend.services.runtime_presence_settlement import PresenceRecoveryDecision, RuntimePresenceSettlement
 
 _SESSION_ROUTES = {
     b"/runtime/v1/sessions": frozenset({
@@ -38,6 +45,8 @@ _SESSION_ROUTES = {
     b"/runtime/v1/sessions/inspect": frozenset({RuntimeProofPurpose.SESSION_INSPECT}),
     b"/runtime/v1/operations/recover": frozenset({RuntimeProofPurpose.OPERATION_RECOVERY}),
 }
+_PRESENCE_ROUTES = {b"/runtime/v1/heartbeats": SignedPresenceHeartbeat,
+                    b"/runtime/v1/heartbeats/recover": SignedPresenceRecovery}
 _CHALLENGE = b"/runtime/v1/challenges"
 _ENROLL = b"/runtime/v1/enrollments"
 _COMPLETE = b"/runtime/v1/enrollments/complete"
@@ -129,6 +138,7 @@ class RuntimeSessionHttp:
         self._database, self._control = database, control
         self._verifier = RuntimeSignatureVerifier(origin)
         self._rate = _ProofRate()
+        self._presence_rate = _ProofRate(per_certificate=PRESENCE_SIGNED_LIMIT, global_limit=PRESENCE_SIGNED_LIMIT)
         self._failure_audit = _ProofRate(per_certificate=2, global_limit=24)
 
     def _record_rejection(self, certificate: str) -> None:
@@ -154,9 +164,10 @@ class RuntimeSessionHttp:
         """Admit exact POST paths, then validate bounded bytes in their original form."""
         target = request.scope.get("raw_path")
         if (request.method != "POST" or request.scope.get("query_string")
-                or (target not in (_CHALLENGE,_ENROLL,_COMPLETE) and target not in _SESSION_ROUTES)):
+                or (target not in (_CHALLENGE,_ENROLL,_COMPLETE) and target not in _SESSION_ROUTES and target not in _PRESENCE_ROUTES)):
             return _error(404,"runtime_route_not_found")
         certificate = None
+        presence = None
         try:
             headers = tuple(request.scope["headers"])
             _framing(headers)
@@ -171,6 +182,15 @@ class RuntimeSessionHttp:
                                 parse_constant=self._reject_json_constant)
             if not isinstance(parsed,dict):
                 return _error(422,"invalid_runtime_request")
+            if target == _CHALLENGE and parsed.get("purpose") in ("heartbeat", "heartbeat_recovery"):
+                presence = PresenceIssuanceInput.model_validate(parsed)
+                return await run_in_threadpool(self._presence_challenge, presence, certificate)
+            if target in _PRESENCE_ROUTES:
+                command = _PRESENCE_ROUTES[target].model_validate(parsed)
+                presence = command.issuance()
+                if not self._presence_rate.take(certificate):
+                    return _error(429, "presence_rate_limited")
+                return await run_in_threadpool(self._signed_presence, command, RuntimeWireRequest(target, body, headers), certificate)
             if target == _CHALLENGE and parsed.get("purpose") == "certificate_probe":
                 if not self._rate.take(certificate):
                     return _error(429,"runtime_rate_limited")
@@ -204,6 +224,15 @@ class RuntimeSessionHttp:
             if certificate is not None:
                 await run_in_threadpool(self._record_rejection, certificate)
             return _error(401,"runtime_proof_rejected")
+        except RuntimePresenceDetailExpiredError:
+            identity = presence.model_dump(mode="json", include={"intent_number", "intent_uid", "recovery_number", "recovery_uid"})
+            return JSONResponse({"code":"retired_intent_details_unavailable"} | identity, status_code=410, headers=_NO_CACHE)
+        except RuntimePresenceConflictError:
+            return _error(409, "presence_intent_conflict")
+        except PresenceAdmissionExhaustedError:
+            return _error(429, "presence_rate_limited")
+        except PresenceAdmissionHeldError:
+            return _error(503, "presence_admission_unavailable")
         except RuntimeSessionConflictError:
             return _error(409,"runtime_operation_held")
         except OwnerRecoveryRequiredError:
@@ -217,6 +246,45 @@ class RuntimeSessionHttp:
     def _reject_json_constant(_: str) -> None:
         """Reject JSON extensions such as NaN and Infinity."""
         raise ValueError("Invalid JSON constant")
+
+
+    def _presence_challenge(self, data: PresenceIssuanceInput, certificate: str) -> JSONResponse:
+        """Return the exact A1 descriptor or its bounded terminal representation."""
+        with self._database.open() as scope:
+            service = RuntimePresenceIssuance(sessions=scope.runtime_sessions, presence=scope.runtime_presence,
+                store=scope.runtime_presence_issuance, registry=scope.registry, security=scope.owner_security,
+                control=self._control, transactions=scope.transactions)
+            result = service.issue(data, certificate)
+        return JSONResponse(result.model_dump(mode="json"), headers=_NO_CACHE)
+
+    def _signed_presence(self, command: SignedPresenceHeartbeat | SignedPresenceRecovery,
+                         wire: RuntimeWireRequest, certificate: str) -> JSONResponse:
+        """Verify outside SQL and return only finite public acceptance or recovery fields."""
+        data = command.issuance()
+        key_id = str(data.authentication_key_uid)
+        with self._database.open() as scope:
+            service = RuntimePresenceSettlement(sessions=scope.runtime_sessions, presence=scope.runtime_presence,
+                store=scope.runtime_presence_issuance, observations=scope.runtime_observations, registry=scope.registry,
+                security=scope.owner_security, control=self._control, transactions=scope.transactions)
+            spki = service.public_key(data, certificate)
+            proof = self._verifier.verify(wire, key_id=key_id, public_spki=spki, needs_execution_secret=True)
+            outcome = service.settle(command, proof, verified_spki=spki)
+        binding = data.model_dump(mode="json", include={
+            "installation_uid", "authority_epoch", "audience", "runtime_uid", "authentication_key_uid",
+            "machine_uid", "machine_certificate_uid", "association_uid", "integration_uid", "operation_uid",
+            "session_uid", "session_fence",
+        })
+        def receipt(value):
+            result = jsonable_encoder(value)
+            result["current_lease_expires_at"] = result.pop("lease_expires_at")
+            return binding | result
+
+        if isinstance(outcome, PresenceRecoveryDecision):
+            result = {"outcome": outcome.outcome.value, "closed_intent_number": outcome.closed_intent_number,
+                      "receipt": None if outcome.receipt is None else receipt(outcome.receipt)}
+        else:
+            result = receipt(outcome)
+        return JSONResponse(result, headers=_NO_CACHE)
 
     def _challenge(self, command: SessionChallengeInput, certificate: str) -> JSONResponse:
         """Return exact public proposal values, with no cache or authority claim."""
