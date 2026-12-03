@@ -94,8 +94,22 @@ class Stack:
         self.phase_deadline = float("inf")
         self.cleanup_deadline = float("inf")
         self.port = None
-        self.deps = self.lex(options.deps) if options.deps else None
-        self.root, self.checkout, self.source = map(self.lex, (workspace, CHECKOUT, SOURCE))
+        if not self.capacity:
+            self.translate_paths(options.deps)
+
+    def translate_paths(self, dependencies):
+        """Resolve fixture mounts only after capacity startup has verified WSL."""
+        def translate(label, path):
+            try:
+                return self.lex(path)
+            except (TimeoutError, OSError, subprocess.SubprocessError) as error:
+                error.add_note(f"Fixture path translation failed: {label}")
+                raise
+
+        self.deps = translate("dependencies", dependencies) if dependencies else None
+        self.root = translate("workspace", self.workspace)
+        self.checkout = translate("checkout", CHECKOUT)
+        self.source = translate("source", SOURCE)
 
     def hold_fixture_vm(self, seconds, *, register=True):
         """Keep the already selected WSL fixture running while Windows drives the edge."""
@@ -118,18 +132,32 @@ class Stack:
             process.wait(timeout=self.cleanup_budget(5))
             raise RuntimeError("Disposable WSL hold did not acknowledge closed input")
 
-    def check_fixture_vm(self, process, *, deadline=float('inf')):
-        """Return this WSL boot ID; fail if the bounded hold exited."""
+    def await_fixture_vm(self, process):
+        """Allow one initial WSL readiness command within the original setup budget."""
+        try:
+            return self._read_fixture_boot(process, self.setup_deadline, 30)
+        except (TimeoutError, OSError, subprocess.SubprocessError, RuntimeError, ValueError) as error:
+            error.add_note("Initial disposable WSL boot-ID readiness failed")
+            raise
+
+    def check_fixture_vm(self, process, *, deadline=float("inf")):
+        """Return the WSL boot ID with the ordinary ten-second ceiling."""
+        return self._read_fixture_boot(process, min(deadline, self.setup_deadline), 10)
+
+    def _read_fixture_boot(self, process, deadline, ceiling):
+        """Require the owned hold to be alive on both sides of the boot-ID read."""
         if process.poll() is not None:
-            raise RuntimeError("Disposable WSL hold exited unexpectedly")
+            raise RuntimeError("Disposable WSL hold exited before boot-ID read")
         boot_id = subprocess.check_output((*self.wsl, "cat", "/proc/sys/kernel/random/boot_id"),
-                                          text=True, timeout=remaining(deadline,10)).strip()
+                                          text=True, timeout=remaining(deadline, ceiling)).strip()
+        if process.poll() is not None:
+            raise RuntimeError("Disposable WSL hold exited during boot-ID read")
         return UUID(boot_id)
 
     def lex(self, path):
-        """Translate one already resolved local fixture path."""
+        """Translate one resolved fixture path within the ordinary setup step cap."""
         return subprocess.check_output((*self.wsl, "wslpath", "-a", path.resolve().as_posix()),
-                                       text=True, timeout=10).strip()
+                                       text=True, timeout=remaining(self.setup_deadline, 10)).strip()
 
     def measurement_limits(self, start, drain):
         """Record the measured phase bounds; do not extend teardown if it overruns."""
@@ -674,7 +702,8 @@ def main():
 
 def prepare_stack(stack, *, register_windows_cleanup=True):
     """Register exact Windows cleanup before the first key is created."""
-    mode = subprocess.check_output((*stack.wsl, "wslinfo", "--networking-mode"), text=True, timeout=10).strip()
+    mode = subprocess.check_output((*stack.wsl, "wslinfo", "--networking-mode"),
+                                   text=True, timeout=remaining(stack.setup_deadline, 10)).strip()
     if mode != "mirrored":
         raise RuntimeError("KEVEN proof requires existing WSL mirrored networking")
     print("WSL mode:", mode, flush=True)
@@ -697,7 +726,8 @@ def run_bounded_capacity(args, before):
     try:
         stack = Stack(resources, root, args)
         vm_hold = stack.hold_fixture_vm(args.capacity_seconds, register=False)
-        fixture_boot = stack.check_fixture_vm(vm_hold)
+        fixture_boot = stack.await_fixture_vm(vm_hold)
+        stack.translate_paths(args.deps)
         windows_attempted = True
         prepare_stack(stack,register_windows_cleanup=False)
         targets = stack.start()
@@ -729,15 +759,22 @@ def run_bounded_capacity(args, before):
             print("fixture-cleanup " + json.dumps({"check":name,"result":result}),flush=True)
 
         steps = [("fixture_stop",lambda: completed(resources.close))]
-        if stack is not None:
+        if stack is not None and windows_attempted:
             steps.extend(stack.teardown_checks(before))
-            if windows_attempted and stack.port is not None:
+            if stack.port is not None:
                 steps.append(("windows_cng_and_leaves",lambda: completed(stack.cleanup_windows)))
             else:
                 steps.append(("windows_cng_and_leaves",lambda: "not_allocated"))
         else:
-            steps.append(("firewall",lambda: "matched" if before is not None and
-                          firewall_scope(timeout=remaining(deadline,15))==before else "unconfirmed_check"))
+            steps.extend((name, lambda: "not_allocated") for name in (
+                "docker_containers", "docker_networks", "windows_listener", "wsl_listener",
+                "loopback_probe", "windows_cng_and_leaves",
+            ))
+            if stack is not None:
+                steps.append(("firewall", lambda: stack._firewall_comparison(before)))
+            else:
+                steps.append(("firewall",lambda: "matched" if before is not None and
+                              firewall_scope(timeout=remaining(deadline,15))==before else "unconfirmed_check"))
         if vm_hold is not None:
             steps.append(("wsl_fixture_hold",lambda: completed(stack.close_fixture_vm_hold,vm_hold)))
         steps.append(("tls_workspace",remove_workspace))

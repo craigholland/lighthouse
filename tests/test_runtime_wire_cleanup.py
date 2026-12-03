@@ -74,7 +74,8 @@ class CleanupEvidenceTests(unittest.TestCase):
         stack = fixture_stack()
         stack.phase_deadline = float("inf")
         stack.hold_fixture_vm = Mock()
-        stack.check_fixture_vm = Mock()
+        stack.await_fixture_vm = Mock()
+        stack.translate_paths = Mock()
         stack.start = Mock()
         stack.teardown_checks = lambda _before: (("inventory",lambda:"present"),)
         stack.close_fixture_vm_hold = Mock()
@@ -85,7 +86,7 @@ class CleanupEvidenceTests(unittest.TestCase):
              redirect_stdout(StringIO()) as output:
             with self.assertRaises(AssertionError) as raised:
                 run_bounded_capacity(Namespace(capacity=100,capacity_seconds=120,capacity_starts="phased",
-                                               capacity_reuse_tls=True,capacity_diagnostic=True),"before")
+                                               capacity_reuse_tls=True,capacity_diagnostic=True,deps=None),"before")
         self.assertIs(raised.exception,failure)
         self.assertIn("cleanup remained unconfirmed",failure.__notes__[0])
         self.assertIn('"check": "tls_workspace", "result": "absent"',output.getvalue())
