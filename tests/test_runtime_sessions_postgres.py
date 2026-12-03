@@ -348,7 +348,47 @@ class RuntimeSessionPostgresTests(PostgresTestCase):
         """A 25-hour-old receipt is gone while Busy presence still uses the current lease."""
         self._exercise_presence(historical=True)
 
-    def _exercise_presence(self, *, historical):
+    def test_presence_expiration_is_rechecked_after_real_registry_lock_wait(self):
+        """Proof verification and a prior live read cannot extend an expired lease."""
+        self._exercise_presence(historical=False, expire_while_waiting=True)
+
+    def _wait_past_presence_lease(self, sender, session_uid):
+        """Hold the real Registry lock until a separately sampled PG deadline has passed."""
+        with self.connection() as db:
+            before = db.execute(text("""UPDATE runtime_session_presence
+                SET current_lease_expires_at=clock_timestamp()+interval '3 seconds'
+                WHERE session_uid=:uid RETURNING current_lease_expires_at,sequence,closed_intent_number"""),
+                {"uid":session_uid}).one()
+            audit_before = db.scalar(text("SELECT count(*) FROM audit_events"))
+        with ThreadPoolExecutor(max_workers=1) as executor:
+            with self.test_runtime.open() as blocker, blocker.transactions.transaction():
+                blocker.registry.serialize()
+                pending = executor.submit(sender)
+                seen_until = monotonic()+2
+                with self.connection() as observer:
+                    while monotonic()<seen_until:
+                        if observer.scalar(text("""SELECT EXISTS (SELECT 1 FROM pg_locks
+                            WHERE locktype='advisory' AND NOT granted
+                            AND database=(SELECT oid FROM pg_database WHERE datname=current_database()))""")):
+                            break
+                        sleep(.02)
+                    else:
+                        self.fail("No real heartbeat lock waiter observed")
+                    self.assertLess(observer.scalar(text("SELECT clock_timestamp()")),before[0])
+                    wait_until = monotonic()+5
+                    while observer.scalar(text("SELECT clock_timestamp()")) < before[0]:
+                        if monotonic() >= wait_until:
+                            self.fail("Disposable PostgreSQL lease did not expire by the test deadline")
+                        sleep(.025)
+            with self.assertRaises(RuntimeProofError):
+                pending.result(timeout=5)
+        with self.connection() as db:
+            self.assertEqual(db.execute(text("""SELECT current_lease_expires_at,sequence,closed_intent_number
+                FROM runtime_session_presence WHERE session_uid=:uid"""),{"uid":session_uid}).one(),before)
+            self.assertEqual(db.scalar(text("SELECT count(*) FROM runtime_observations")),0)
+            self.assertEqual(db.scalar(text("SELECT count(*) FROM audit_events")),audit_before)
+
+    def _exercise_presence(self, *, historical, expire_while_waiting=False):
         """Use the same real signing/renewal path in both original and aged tests."""
         bound = self._select_fixture_integration()
         op, secret = uuid4(), b"p" * 32
@@ -432,6 +472,12 @@ class RuntimeSessionPostgresTests(PostgresTestCase):
 
         first = body(1, 0)
         issued = issue(first)
+        if expire_while_waiting:
+            self._wait_past_presence_lease(lambda: signed(first,issued),session.uid)
+            recovery_request = recovery(first,1)
+            with self.assertRaises(RuntimeProofError):
+                issue(recovery_request)
+            return
         receipt = signed(first, issued)
         self.assertEqual((receipt.intent_number, receipt.sequence, receipt.participation_version), (1, 1, 0))
         self.assertGreater(receipt.lease_expires_at, session.lease_expires_at)

@@ -606,3 +606,35 @@ production behavior was authorized, exercised, or accepted.
   legacy request uses an independent connection. No signed replay or
   weakening of validation; the harness reports reused connections to
   distinguish a genuine reuse comparison from repeated TLS handshakes.
+
+### S13 shared-certificate capacity remains open
+
+- At `bf91ceea8585c0daeb6c0e3eee054cadd5014982` the comparison used
+  `--capacity 100 --capacity-seconds 900 --capacity-certificates shared
+  --capacity-starts phased --capacity-reuse-tls`. Cold WSL path startup
+  first timed out before provisioning. Read-only WSL readiness returned
+  mirrored mode, then the actual disposable comparison ran.
+- Five rounds completed. In round six at 89.520 seconds a recovery-child
+  issuance exhausted its bounded retries after a cumulative 74 typed
+  429s. A completed p99 and final connection-reuse count were not
+  emitted. The setup used the same PostgreSQL 17.12 and Caddy 2.11.9.
+  WSL boot was unchanged, actual paired SIGTERM took 0.95 seconds,
+  exact CNG keys/leaves were removed, firewall comparison passed, and
+  scoped Docker containers and bridges were verified absent.
+- This is an S13 shortfall under the unchanged approved limit and interval,
+  not a reason to silently change either, accept the one-minute separate
+  result in its place, or claim full G1 readiness. At the requested pace
+  the nominal load equals 600 issues per minute, leaving no margin for
+  arrival variation inside a rolling window. Sizing/serialization review
+  is needed before changing the binding profile; no G2/G3 work was done.
+
+### Presence expiration across an actual Registry lock wait
+
+- PostgreSQL 17.12 disposable selector
+  `tests.test_runtime_sessions_postgres.RuntimeSessionPostgresTests.test_presence_expiration_is_rechecked_after_real_registry_lock_wait`
+  passed in 3.854 seconds. The fixture observed a real pending advisory
+  lock while the Session lease was still valid. After PostgreSQL's own
+  clock crossed expiry and the blocker released, signed settlement and
+  subsequent recovery issuance denied; lease, sequence, closed intent
+  and audit count were unchanged, and no observation was recorded.
+  Temporary PostgreSQL container and network were verified absent.
