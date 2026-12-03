@@ -6,6 +6,8 @@ import unittest
 from unittest.mock import patch
 from uuid import uuid4
 
+from pydantic import ValidationError
+
 from src.backend.domain.errors.runtime_client import (
     RuntimeClientProtocolError, RuntimeJournalHeldError, RuntimePresenceRateLimitedError,
     RuntimeTransportUnconfirmedError,
@@ -86,6 +88,42 @@ class _Wire:
 
 
 class RuntimeHeartbeatClientTests(unittest.IsolatedAsyncioTestCase):
+    def test_observation_allows_eight_combined_claims_but_rejects_nine(self):
+        raw = sample(1).model_dump(mode="json")
+        claim = {"kind":"integration", "source":"adapter", "version":"v1", "digest":"d"*64}
+        raw["capability_proposals"] = [claim | {"name":f"claim{i}"} for i in range(4)]
+        raw["technical_reports"] = [claim | {"name":f"report{i}", "outcome":"unsupported"} for i in range(4)]
+        accepted = PresenceObservation.model_validate(raw)
+        self.assertEqual(len(accepted.capability_proposals)+len(accepted.technical_reports), 8)
+        raw["technical_reports"].append(claim | {"name":"ninth", "outcome":"inconclusive"})
+        with self.assertRaises(ValidationError):
+            PresenceObservation.model_validate(raw)
+
+    def test_observation_accepts_exactly_four_kib_and_rejects_one_byte_more(self):
+        raw = sample(1).model_dump(mode="json")
+        for name in ("context_availability", "operational_state"):
+            raw[name]["source"] = "adapter_inferred"
+            raw[name]["inference"] = {"method":"m"*96, "version":"v"*96, "evidence_digest":"e"*64}
+        raw["capability_proposals"] = [
+            {"kind":"integration", "source":"adapter", "name":f"claim{i}", "version":"v1", "digest":"d"*64}
+            for i in range(8)
+        ]
+        def size():
+            return len(json.dumps(raw, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
+
+        for claim in raw["capability_proposals"]:
+            for field in ("name", "version"):
+                claim[field] += "a" * min(96-len(claim[field]), max(0, 4096-size()))
+        self.assertEqual(size(), 4096)
+        accepted = PresenceObservation.model_validate(raw)
+        self.assertEqual(len(accepted.model_dump_json().encode("utf-8")), 4096)
+        expandable = next((claim, field) for claim in raw["capability_proposals"]
+                          for field in ("name", "version") if len(claim[field]) < 96)
+        expandable[0][expandable[1]] += "a"
+        self.assertEqual(size(), 4097)
+        with self.assertRaises(ValidationError):
+            PresenceObservation.model_validate(raw)
+
     def fixture(self):
         """Bind the fake wire to one original confirmed synthetic execution."""
         scope = RuntimeJournalBinding(uuid4(), 1, "synthetic", RuntimeBinding(*(uuid4() for _ in range(5))), uuid4())

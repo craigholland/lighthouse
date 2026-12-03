@@ -377,13 +377,18 @@ class RuntimeSessionPostgresTests(PostgresTestCase):
         """Proof verification and a prior live read cannot extend an expired lease."""
         self._exercise_presence(historical=False, expire_while_waiting=True)
 
-    def _wait_past_presence_lease(self, sender, session_uid):
+    def _wait_past_presence_lease(self, sender, session_uid, *, deadline=None):
         """Hold the real Registry lock until a separately sampled PG deadline has passed."""
         with self.connection() as db:
-            before = db.execute(text("""UPDATE runtime_session_presence
-                SET current_lease_expires_at=clock_timestamp()+interval '3 seconds'
-                WHERE session_uid=:uid RETURNING current_lease_expires_at,sequence,closed_intent_number"""),
-                {"uid":session_uid}).one()
+            if deadline is None:
+                before = db.execute(text("""UPDATE runtime_session_presence
+                    SET current_lease_expires_at=clock_timestamp()+interval '3 seconds'
+                    WHERE session_uid=:uid RETURNING current_lease_expires_at,sequence,closed_intent_number"""),
+                    {"uid":session_uid}).one()
+                deadline = before[0]
+            else:
+                before = db.execute(text("""SELECT current_lease_expires_at,sequence,closed_intent_number
+                    FROM runtime_session_presence WHERE session_uid=:uid"""), {"uid":session_uid}).one()
             audit_before = db.scalar(text("SELECT count(*) FROM audit_events"))
         with ThreadPoolExecutor(max_workers=1) as executor:
             with self.test_runtime.open() as blocker, blocker.transactions.transaction():
@@ -399,11 +404,11 @@ class RuntimeSessionPostgresTests(PostgresTestCase):
                         sleep(.02)
                     else:
                         self.fail("No real heartbeat lock waiter observed")
-                    self.assertLess(observer.scalar(text("SELECT clock_timestamp()")),before[0])
+                    self.assertLess(observer.scalar(text("SELECT clock_timestamp()")),deadline)
                     wait_until = monotonic()+5
-                    while observer.scalar(text("SELECT clock_timestamp()")) < before[0]:
+                    while observer.scalar(text("SELECT clock_timestamp()")) < deadline:
                         if monotonic() >= wait_until:
-                            self.fail("Disposable PostgreSQL lease did not expire by the test deadline")
+                            self.fail("Disposable PostgreSQL deadline did not pass within the test bound")
                         sleep(.025)
             with self.assertRaises(RuntimeProofError):
                 pending.result(timeout=5)
@@ -420,6 +425,179 @@ class RuntimeSessionPostgresTests(PostgresTestCase):
     def test_presence_settlement_rechecks_suspension_and_reactivation_after_public_key_read(self):
         """Committing a lifecycle cascade between proof lookup and settlement retires the old Session."""
         self._exercise_presence(historical=False, cutover="runtime")
+
+    def test_presence_settlement_rechecks_key_revocation_after_public_key_read(self):
+        self._exercise_presence(historical=False, cutover="key")
+
+    def test_presence_settlement_rechecks_closed_association_after_public_key_read(self):
+        self._exercise_presence(historical=False, cutover="association")
+
+    def test_presence_settlement_rechecks_parent_agent_suspension_after_public_key_read(self):
+        self._exercise_presence(historical=False, cutover="agent")
+
+    def test_presence_settlement_rechecks_machine_retirement_after_public_key_read(self):
+        self._exercise_presence(historical=False, cutover="machine")
+
+    def test_presence_certificate_expiry_is_rechecked_after_real_lock_wait(self):
+        """Authoritative certificate metadata expires while proof and lease stay live; no TLS claim."""
+        fixture = self._prepare_presence()
+        request = fixture.body(1, 0)
+        issued = fixture.issue(request)
+        with self.connection() as db:
+            deadline = db.scalar(text("""UPDATE machine_certificates
+                SET not_after=clock_timestamp()+interval '3 seconds' RETURNING not_after"""))
+        self.assertLess(deadline.timestamp(), issued.expires_at)
+        self._wait_past_presence_lease(lambda: fixture.signed(request, issued), fixture.session.uid, deadline=deadline)
+
+    def test_presence_nonce_expiry_is_rechecked_with_live_lease_after_real_lock_wait(self):
+        """Issue a genuinely short descriptor, then keep only the fixture lease live across its expiry."""
+        fixture = self._prepare_presence()
+        request = fixture.body(1, 0)
+        with self.connection() as db:
+            db.execute(text("UPDATE runtime_session_presence "
+                            "SET current_lease_expires_at=clock_timestamp()+interval '3 seconds'"))
+        issued = fixture.issue(request)
+        with self.connection() as db:
+            deadline = db.scalar(text("SELECT expires_at FROM runtime_presence_challenges"))
+            db.execute(text("UPDATE runtime_session_presence "
+                            "SET current_lease_expires_at=clock_timestamp()+interval '60 seconds'"))
+        self.assertEqual(int(deadline.timestamp()), issued.expires_at)
+        self._wait_past_presence_lease(lambda: fixture.signed(request, issued), fixture.session.uid, deadline=deadline)
+
+    def test_failed_issuance_transaction_leaves_no_charge_or_descriptor(self):
+        """An actual rollback before commit differs from the already-covered lost committed response."""
+        from src.backend.infrastructure.database.repositories.runtime_presence_issuance import SqlRuntimePresenceIssuanceStore
+
+        fixture = self._prepare_presence()
+        request = fixture.body(1, 0)
+        with patch.object(SqlRuntimePresenceIssuanceStore, "save_slots", return_value=False):
+            with self.assertRaises(PersistenceError):
+                fixture.issue(request)
+        with self.connection() as db:
+            self.assertEqual(db.scalar(text("SELECT count(*) FROM runtime_presence_challenges")), 0)
+            self.assertEqual(db.scalar(text("SELECT count(*) FROM runtime_presence_admission")), 0)
+            self.assertEqual(db.execute(text("SELECT pending_intent,closed_intent,recovery_intent "
+                                            "FROM runtime_session_presence")).one(), (None, None, None))
+        issued = fixture.issue(request)
+        self.assertEqual(fixture.issue(request), issued)
+        self.assertEqual(fixture.signed(request, issued).sequence, 1)
+        with self.connection() as db:
+            self.assertEqual(db.scalars(text("SELECT cardinality(accepted) FROM runtime_presence_admission")).all(), [1, 1])
+
+    def test_expired_recovery_child_advances_once_after_lost_issuance_reply(self):
+        """Retry the exact committed child, let it expire, then use only its next numbered successor."""
+        fixture = self._prepare_presence()
+        parent = fixture.body(1, 0)
+        first = fixture.recovery(parent, 1)
+        with self.connection() as db:
+            db.execute(text("UPDATE runtime_session_presence "
+                            "SET current_lease_expires_at=clock_timestamp()+interval '2 seconds'"))
+        lost = fixture.issue(first)  # Committed result withheld from the hypothetical client.
+        self.assertEqual(fixture.issue(first), lost)
+        with self.connection() as db:
+            deadline = db.scalar(text("SELECT expires_at FROM runtime_presence_challenges"))
+            db.execute(text("UPDATE runtime_session_presence "
+                            "SET current_lease_expires_at=clock_timestamp()+interval '60 seconds'"))
+            until = monotonic()+4
+            while db.scalar(text("SELECT clock_timestamp()")) < deadline:
+                if monotonic() >= until:
+                    self.fail("Recovery child did not expire within its fixture bound")
+                sleep(.025)
+        terminal = fixture.issue(first)
+        self.assertEqual((terminal.status.value, terminal.nonce), ("expired", None))
+        second = fixture.recovery(parent, 2)
+        next_proof = fixture.issue(second)
+        self.assertNotEqual(next_proof.challenge_uid, lost.challenge_uid)
+        self.assertEqual(fixture.issue(second), next_proof)
+        with self.assertRaises(RuntimePresenceDetailExpiredError):
+            fixture.issue(first)
+        result = fixture.signed(second, next_proof)
+        self.assertEqual((result.outcome.value, result.closed_intent_number), ("not_accepted", 1))
+        with self.connection() as db:
+            self.assertEqual(db.scalars(text("SELECT cardinality(accepted) FROM runtime_presence_admission")).all(), [2, 2])
+            self.assertEqual(db.scalar(text("SELECT sequence FROM runtime_session_presence")), 0)
+            self.assertEqual(db.scalar(text("SELECT count(*) FROM runtime_observations")), 0)
+
+    def test_observation_pruning_preserves_nonempty_audit_and_authority_history(self):
+        """Pressure the disposable observation cache, never use empty security tables as a witness."""
+        fixture = self._prepare_presence()
+        first = fixture.body(1, 0)
+        fixture.signed(first, fixture.issue(first))
+        durable_tables = ("audit_events", "runtime_sessions", "runtime_authentication_operations",
+                          "runtime_authentication_keys", "machine_certificates", "runtime_integrations")
+        with self.connection() as db:
+            before = {name:db.execute(text(f"SELECT * FROM {name} ORDER BY uid")).all() for name in durable_tables}
+            self.assertTrue(all(before.values()))
+            db.execute(text("""INSERT INTO runtime_observations
+                (uid,presence_uid,runtime_uid,integration_uid,recorded_at,snapshot)
+                SELECT gen_random_uuid(),presence_uid,runtime_uid,integration_uid,
+                       recorded_at-(n*interval '1 second'),snapshot
+                FROM runtime_observations CROSS JOIN generate_series(1,260) AS n"""))
+            db.execute(text("""INSERT INTO runtime_observations
+                (uid,presence_uid,runtime_uid,integration_uid,recorded_at,snapshot)
+                SELECT gen_random_uuid(),presence_uid,runtime_uid,integration_uid,
+                       recorded_at-interval '8 days',snapshot FROM runtime_observations LIMIT 1"""))
+            self.assertEqual(db.scalar(text("SELECT count(*) FROM runtime_observations")), 262)
+        second = fixture.body(2, 1)
+        receipt = fixture.signed(second, fixture.issue(second))
+        self.assertEqual(receipt.sequence, 2)
+        with self.connection() as db:
+            self.assertEqual(db.scalar(text("SELECT count(*) FROM runtime_observations")), 256)
+            self.assertEqual(db.scalar(text("SELECT count(*) FROM runtime_observations "
+                                           "WHERE recorded_at < clock_timestamp()-interval '7 days'")), 0)
+            after = {name:db.execute(text(f"SELECT * FROM {name} ORDER BY uid")).all() for name in durable_tables}
+            self.assertEqual(after, before)
+
+    def test_rotation_activation_fences_prechecked_heartbeat(self):
+        self._presence_transition_order(kind="rotate", transition_first=True)
+
+    def test_heartbeat_does_not_rebase_preapproved_rotation(self):
+        self._presence_transition_order(kind="rotate", transition_first=False)
+
+    def test_migration_activation_fences_prechecked_heartbeat(self):
+        self._presence_transition_order(kind="migrate", transition_first=True)
+
+    def test_heartbeat_does_not_rebase_preapproved_migration(self):
+        self._presence_transition_order(kind="migrate", transition_first=False)
+
+    def _presence_transition_order(self, *, kind, transition_first):
+        """Use real signed candidate enrollment and activation around an original signed pulse."""
+        fixture = self._prepare_presence()
+        parent = fixture.body(1, 0)
+        issued = fixture.issue(parent)
+        if kind == "rotate":
+            machine, certificate, leaf = self.binding["machine_uid"], self.binding["machine_certificate_uid"], self.certificate
+        else:
+            machine, certificate, leaf = self._destination()
+        plan = self._plan(kind, machine, certificate)
+        with TestClient(create_runtime_app(self.test_runtime, self.control, self.origin),
+                        base_url="https://127.0.0.1") as client:
+            auth, private, fingerprint, query = self._upload_transition(client, plan, leaf)
+            candidate = self._prove_transition(client, query, private, fingerprint, leaf)
+        activated = None
+
+        def activate():
+            nonlocal activated
+            activated = self._settle_transition(auth.transition_uid)
+
+        if transition_first:
+            with self.assertRaises(RuntimeProofError):
+                fixture.signed(parent, issued, before_settlement=activate)
+        else:
+            self.assertEqual(fixture.signed(parent, issued).sequence, 1)
+            activate()
+        self.assertEqual(activated.state.value, "activated")
+        with self.assertRaises(RuntimeProofError):
+            fixture.issue(fixture.recovery(parent, 1))
+        with self.connection() as db:
+            self.assertEqual(db.scalar(text("SELECT termination_reason FROM runtime_sessions")), "key_transition")
+            self.assertEqual(db.scalar(text("SELECT fence_counter FROM agent_runtimes")), fixture.session.fence.counter+1)
+            self.assertEqual(str(db.scalar(text("SELECT uid FROM runtime_authentication_keys WHERE state='active'"))),
+                             candidate["authentication_key_uid"])
+            self.assertEqual(db.execute(text("SELECT sequence,execution_verifier FROM runtime_session_presence")).one(),
+                             (0 if transition_first else 1, None))
+            self.assertEqual(db.scalar(text("SELECT count(*) FROM runtime_sessions WHERE terminated_at IS NULL")), 0)
+            self.assertEqual(db.scalar(text("SELECT count(*) FROM runtime_machine_associations WHERE ended_at IS NULL")), 1)
 
     def test_presence_recovery_closes_never_issued_parent_and_prunes_terminal_detail(self):
         """Exercise recovery-first, child exact retries and the old-parent 410 boundary."""
@@ -441,10 +619,8 @@ class RuntimeSessionPostgresTests(PostgresTestCase):
         """A prepared heartbeat cannot renew after replacement wins serialization."""
         self._exercise_presence(historical=False, replacement_first=True)
 
-    def _exercise_presence(self, *, historical, expire_while_waiting=False,
-                           cutover=None, recovery_first=False, new_worker=False, concurrent=False,
-                           replacement_first=None):
-        """Use the same real signing/renewal path in both original and aged tests."""
+    def _prepare_presence(self, *, historical=False):
+        """Prepare an enrolled fixture and real signature path without settling a pulse."""
         bound = self._select_fixture_integration()
         op, secret = uuid4(), b"p" * 32
         session = self.settle(self.sign(self.issue(op, secret, integration_uid=bound), secret)).session
@@ -527,6 +703,17 @@ class RuntimeSessionPostgresTests(PostgresTestCase):
                     before_settlement()
                 return service.settle(request, proof, verified_spki=spki)
 
+        return SimpleNamespace(session=session, body=body, recovery=recovery, issue=issue, signed=signed,
+                               bound=bound, op=op, secret=secret, operation_state=operation_state)
+
+    def _exercise_presence(self, *, historical, expire_while_waiting=False,
+                           cutover=None, recovery_first=False, new_worker=False, concurrent=False,
+                           replacement_first=None):
+        """Use the same real signing/renewal path in both original and aged tests."""
+        fixture = self._prepare_presence(historical=historical)
+        session, body, recovery = fixture.session, fixture.body, fixture.recovery
+        issue, signed = fixture.issue, fixture.signed
+        bound, op, secret, operation_state = fixture.bound, fixture.op, fixture.secret, fixture.operation_state
         first = body(1, 0)
         if recovery_first:
             child = recovery(first, 1)
@@ -609,9 +796,24 @@ class RuntimeSessionPostgresTests(PostgresTestCase):
             def change_authority():
                 if cutover == "leaf":
                     self._revoke_authority(self.binding["machine_certificate_uid"], certificate=True)
-                else:
+                elif cutover == "key":
+                    self._revoke_authority(self.binding["authentication_key_uid"], certificate=False)
+                elif cutover == "association":
+                    with self.test_runtime.open() as scope:
+                        registry = RegistryService(scope.registry, scope.owner_audit, scope.transactions)
+                        registry.change_association(RegistryTarget(uid=self.binding["runtime_uid"]),
+                            CloseAssociation(expected_uid=self.binding["association_uid"]), Mock())
+                elif cutover == "agent":
+                    with self.connection() as db:
+                        self.binding["agent_uid"] = db.scalar(text("SELECT agent_uid FROM agent_runtimes"))
+                    self._registry_change(target="agent", action=LifecycleAction.SUSPEND)
+                elif cutover == "machine":
+                    self._registry_change(target="machine", action=LifecycleAction.RETIRE)
+                elif cutover == "runtime":
                     self._registry_change(target="runtime", action=LifecycleAction.SUSPEND)
                     self._registry_change(target="runtime", action=LifecycleAction.REACTIVATE)
+                else:
+                    self.fail("Unknown fixture authority change")
 
             with self.assertRaises(RuntimeProofError):
                 signed(first, issued, before_settlement=change_authority)
@@ -619,7 +821,9 @@ class RuntimeSessionPostgresTests(PostgresTestCase):
                 issue(recovery(first, 1))
             with self.connection() as db:
                 self.assertEqual(db.scalar(text("SELECT termination_reason FROM runtime_sessions")),
-                                 "certificate_revoked" if cutover == "leaf" else "runtime_suspended")
+                                 {"leaf":"certificate_revoked", "key":"key_revoked",
+                                  "association":"association_closed", "agent":"agent_suspended",
+                                  "machine":"machine_retired", "runtime":"runtime_suspended"}[cutover])
                 self.assertEqual(db.execute(text("SELECT sequence, closed_intent_number, execution_verifier "
                                                 "FROM runtime_session_presence")).one(), (0, 0, None))
                 self.assertEqual(db.scalar(text("SELECT count(*) FROM runtime_observations")), 0)

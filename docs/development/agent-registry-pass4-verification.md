@@ -919,3 +919,45 @@ $prefix='tests.test_runtime_sessions_postgres.RuntimeSessionPostgresTests.'
 $cases=@('test_presence_settlement_rechecks_revoked_leaf_after_public_key_read','test_presence_settlement_rechecks_suspension_and_reactivation_after_public_key_read','test_presence_recovery_closes_never_issued_parent_and_prunes_terminal_detail','test_presence_exact_issuance_and_charge_survive_fresh_worker_pool','test_presence_expiration_is_rechecked_after_real_registry_lock_wait','test_signed_presence_renewal_and_recovery_close_without_replay','test_competing_signed_heartbeats_accept_one_sequence_without_second_renewal','test_heartbeat_commit_does_not_rebase_preapproved_replacement','test_replacement_commit_fences_prechecked_old_heartbeat','test_replacement_requires_exact_signed_mode_then_swaps_the_approved_slot_once') | ForEach-Object { $prefix+$_ }
 wsl -d Ubuntu-22.04 -- python3 "$l/pg-suite.py" "$l/deps" @cases tests.test_registry_postgres.RegistryPostgresTests.test_capability_verification_preserves_history_and_refuses_old_pass_after_failure
 ```
+
+### Codex takeover: focused transaction boundaries
+
+Craig transferred Issue #75/PR #77 implementation and acceptance coordination to
+Codex. Work continues in the existing PR, from Codex's isolated checkout and Lead
+App identity. Dot's checkout/history is preserved. No product, migration or policy
+change is part of this checkpoint. G1 is incomplete; new native/load execution
+awaits its explicit release and G2/G3 remain closed.
+
+Fifteen additional tests close specific gaps in S05/S06/S08/S09/S15/S16/M01 and
+part of A01. Real signatures and restricted-role PostgreSQL transactions check
+independent certificate/proof expiry after an observed Registry lock wait;
+post-lookup key, association and parent lifecycle changes; both heartbeat versus
+rotation/migration activation orders; pre-commit issuance rollback; expired
+recovery-child succession; and observation-cache pressure with nonempty audit
+and authority history. Observation DTOs accept eight combined claims and exactly
+4 KiB, rejecting nine and 4,097 bytes. The retained signed-heartbeat fixture was
+factored into a test-owned preparation helper, without production abstraction.
+
+Exploratory verification used baseline
+`3ee10a44f91f6ede1dc47cf5d4a4dd2cc4e17ec4` plus the working test delta:
+
+- Python 3.15.1 Windows heartbeat-client tests: **9 passed**. The first byte-limit
+  test fixture could grow only to 3,621 bytes, so its boundary assertion failed.
+  Adding valid inference metadata made a legal 4,096-byte envelope; no product
+  code was changed to make it pass.
+- Actual isolated Linux/Python 3.15.1/PostgreSQL 17.12, restricted runtime role:
+  Session suite **42 passed** in 50.282 s, then the five new transition/pruning
+  cases **5 passed** in 3.907 s. No skips/errors/failures. Each invocation used
+  read-only source mounts, an internal temporary network, no published DB port,
+  bounded execution, and positively confirmed exact containers/network absent.
+- Commands inside the already configured development/test environment:
+  `python -B -W error::ResourceWarning -m unittest tests.test_runtime_heartbeat_client -v`
+  and `python -B -W error::ResourceWarning -m unittest tests.test_runtime_sessions_postgres -v`.
+  The five later additions were selected by their explicit unittest names before
+  the combined checkpoint verification below.
+
+These are DB/typed-input witnesses. Seeded certificate expiry is not TLS/DER
+expiry; withholding a committed recovery return value is not actual packet loss.
+Pruning checks six populated security/history tables, not an empty capability
+history table. Remaining native, load, capability-history and G2 assertions stay
+explicit in the [closure matrix](agent-registry-pass4-g1-closure.md).
