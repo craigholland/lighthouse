@@ -1,8 +1,8 @@
 # Lighthouse — Agent Registry & Identity Architecture Specification
 
-**Version:** 2.3
+**Version:** 2.5
 
-**Status:** Architecture Approved — Implementation Pending
+**Status:** Architecture Approved — phased implementation; Pass 4 gate CLOSED
 
 **Document Type:** Foundational Architecture Specification
 
@@ -24,6 +24,42 @@ authorization, audit and recovery remain required. Implementation remains pendin
 Craig subsequently authorized Pass 1 code and disposable testing through the
 [implementation handoff](../development/agent-registry-pass1-handoff.md); interactive
 Windows Hello and live operational changes require separate approval.
+
+## Version history and Pass 4 approval boundary
+
+- **v2.3, 2026-12-01:** trusted-local-agent amendment above. Its complete approved
+  text is preserved unchanged at [immutable v2.3](https://github.com/craigholland/lighthouse/blob/e5688cd7941134833ac6102fa8d2d4ab15c07ac4/docs/architecture/agent-registry-identity.md),
+  SHA-256 `5a4522330b3bc772b3fafa9c75e5683538d916a75a6fd65c66a2786e158ee04e`. The v2.4 revision advanced the active path;
+  the prior approved version is not silently relabelled or changed.
+- **v2.4, 2026-12-02:** Craig approved Pass 4 D1–D5 and the autonomous Machine-local
+  Connector. Adds five-dimensional state, observed-execution Busy, Owner-only
+  ParticipationMode, independent UI/heartbeat operation, Windows-first support,
+  dedicated presence capacity and capability/acceptance/invalidation semantics.
+  Reconciles §§3.3, 9, 10, 11.9, 15, 22.6, 24, 26–28. The new Busy/Draining meanings
+  are amendments, not claims about v2.3's original wording.
+
+- **v2.4 historical text:** preserved unchanged at [immutable v2.4](https://github.com/craigholland/lighthouse/blob/1681d4094bced9b9559583b428fcbbff05d1929c/docs/architecture/agent-registry-identity.md),
+  SHA-256 `e52d6923e83d2eaaa0f996b90e045b4847a4315deb2e847843be25b5d667536b`.
+- **v2.5, 2026-12-02:** Craig approved A1 idempotent presence issuance/UUIDv5/
+  bounded nonce and terminal detail, B1 initial Codex unknown actual generation
+  versus observer reconnect, and C1 shared-certificate/installation availability
+  risk for 1.0. All nine decisions (D1–D5, autonomous Connector, A1/B1/C1) are binding.
+  This active revision adds normative summaries and references the exact client
+  protocol; it does not rewrite the historical v2.3/v2.4 approvals.
+
+Documentation refinement under Craig's bounded follow-up: the
+[approved v2.5 baseline](https://github.com/craigholland/lighthouse/blob/60d038de14c95511201528c6cb74363318d35c89/docs/architecture/agent-registry-identity.md)
+is preserved immutably. The clarifications below specify G2 simultaneous TUI/
+Connector acceptance, current evidence-payload limits and limiter restart behavior;
+they do not change any of the nine approved decisions or release a gate.
+
+Passes 1–3 are merged; this document records architecture, not full operational
+acceptance. **All nine Pass 4 decisions are approved; no architecture decision is
+outstanding. No Pass 4 implementation/G1/G2/G3 release is granted.** Craig must
+review the final [design](../development/agent-registry-pass4-design.md) and
+[handoff](../development/agent-registry-pass4-handoff.md), then explicitly release
+Issue #75 at the final documentation SHA before Dot implements. Actual Agent
+operations and production deployment retain separate approvals.
 
 ---
 
@@ -511,12 +547,12 @@ A Runtime requires an actual mechanism through which Lighthouse communicates wit
 
 This mechanism is called the **Runtime Integration**, or **Connector**.
 
-The Connector may be:
-
-1. A native component of the Agent host application.
-2. A dedicated worker operating as part of the Agent's execution environment.
-3. A trusted local integration process acting on behalf of the Agent.
-4. An independently implemented adapter interfacing with a third-party Agent framework.
+For Pass 4, the Connector is an independently operated background service on the
+Runtime's Machine, separate from the Lighthouse desktop UI/backend and the
+Owner-operated Agent host. Provider-specific Agent adapters and platform-specific
+custody/transport adapters sit behind platform-independent application contracts.
+Other providers may be supported through independently verified adapters; Codex is
+the initial integration with a separately Owner-operated App Server context.
 
 Lighthouse must not assume that Codex, Claude, Dot or another Agent is itself a standalone network service.
 
@@ -527,7 +563,11 @@ Agent: Codex
     |
     +--- Runtime: Lead Engineer
     |       |
-    |       +--- Runtime Integration
+    |       +--- Runtime Integration / autonomous local Connector
+    |       |       +--- Internal Session manager / heartbeat / observer / protected journal
+    |       +--- Five independent Runtime state dimensions
+    |       |       +--- Connection / Connector Health / Context Availability
+    |       |       +--- Observed Operation / Owner ParticipationMode
     |       |       |
     |       |       +--- Connector process
     |       |
@@ -544,22 +584,23 @@ Agent: Codex
             +--- Agent execution context
 ```
 
-This is conceptual architecture, not a requirement that every implementation use two separate operating-system processes.
-
-A native Agent implementation may combine Connector and Agent execution in one process.
-
-Another Agent may require a separate Connector and worker.
+The diagram distinguishes Runtime identity, the local Connector and actual Agent
+context. The Pass 4 Connector operates independently; closing Lighthouse's desktop
+does not stop it. It does not start, resume, stop or terminate the independently
+operated Agent host. Heartbeat and observation are internal independent loops,
+not separately deployed microservices. Native helper processes remain narrow
+platform adapters, not another Runtime or heartbeat authority.
 
 ### 3.3.2 — Connector Responsibilities
 
 A Connector is responsible for interfacing with Lighthouse and the intended Agent execution environment.
 
-Potential responsibilities:
+Connector responsibilities include:
 
 - Runtime authentication.
 - Runtime Session maintenance.
-- Heartbeat transmission.
-- Capability manifest reporting.
+- Internal heartbeat scheduling/transmission independent of the desktop UI.
+- Adopted-manifest and bounded attributed capability observations/proposals; no authoritative self-publication.
 - Operational state reporting.
 - Receiving authorized work when the Communication Core exists.
 - Delivering requests into the Agent execution context.
@@ -571,7 +612,12 @@ A Connector does not independently own the logical Agent identity.
 
 A Connector does not independently grant ProjectRole permissions.
 
-A Connector cannot claim Owner authority.
+A Connector cannot claim Owner authority, publish authoritative manifests,
+self-accept verification or change ParticipationMode. It owns its protected journal,
+Session coordination, local recovery and diagnostics; Lighthouse owns authoritative
+Session validity/fencing/lifecycle. A hung observer cannot stop eligible heartbeat
+renewal. Connector failure eventually expires the existing lease; health never
+substitutes for Agent execution-context availability.
 
 ### 3.3.3 — Connector Identity
 
@@ -589,6 +635,23 @@ It may have:
 These values support capability verification and troubleshooting.
 
 They do not replace Agent or Runtime identity.
+
+The observer connection generation and actual Agent-context incarnation are
+distinct provenance. The Connector creates a new observer identity when its IPC
+connection is recreated; reconnect alone does not establish that the Agent changed.
+Initial Codex reports actual context generation as **Unknown/null** because its
+public metadata supplies no sufficiently reliable incarnation witness. Do not
+derive one from thread/tree IDs, PID, timestamps, reconnect or restart counters,
+or implement a speculative witness. Current Available/Busy facts remain observable;
+profiles requiring a known actual generation remain Inconclusive. Unrelated
+structural/adapter conformance is not invalidated just by observer reconnect.
+The current Codex observation schema carries null `context_generation_uid`, source
+`unknown` and the separate observer UID, with ordinary bounded adapter/sample
+provenance. It defines no context-generation evidence object or known-incarnation
+payload. A future real integration needing such evidence requires a reviewed,
+versioned observation-schema/profile revision with only necessary bounded public
+method/reference/digest attribution. No raw/private evidence, provider credentials
+or speculative witness service. See the [client representation](../development/agent-registry-runtime-client-contract.md#91-current-context-generation-evidence-representation).
 
 ### 3.3.4 — Connector Trust Limitations
 
@@ -608,11 +671,17 @@ Likewise, a Connector can remain healthy while the intended Agent context is:
 
 Lighthouse must not interpret Connector health as proof of Agent availability.
 
-The Registry shall distinguish:
+The Registry shall distinguish all five Runtime dimensions:
 
-- Connector connectivity.
-- Agent execution-context availability.
-- Runtime operational state.
+- Connection State, authoritatively determined by Lighthouse.
+- Connector Health, reported with provenance.
+- Agent-Context Availability, reported with provenance.
+- Observed Operational State.
+- Owner-controlled ParticipationMode.
+
+Waiting for input is operational state, not an additional context-availability
+value. Observer connection generation and actual Agent-context incarnation are
+different facts; unknown required evidence cannot be invented from a reconnect.
 
 A Connector heartbeat proves Connector presence, not necessarily Agent presence.
 
@@ -620,7 +689,8 @@ A Connector heartbeat proves Connector presence, not necessarily Agent presence.
 
 The Registry implementation must eventually demonstrate at least one actual intended Agent integration, not merely a synthetic Connector.
 
-The initial acceptance should use an actual Owner-selected Agent integration such as Codex or Dot.
+Initial Pass 4 acceptance uses the approved Owner-selected Codex App Server
+integration; other provider adapters remain future work.
 
 The acceptance must establish:
 
@@ -633,7 +703,27 @@ The acceptance must establish:
 - Connector failure.
 - Agent-context failure or unavailability.
 
+G2 must additionally prove **simultaneous** Owner-operated Codex TUI and Connector
+connections to the selected App Server/context. Owner interaction and approval
+handling continue normally within the separately approved G2 packet. The Connector
+observes availability/operation without intercepting/answering/interfering with
+approvals, submitting turns, invoking models or controlling execution. Its
+disconnect/reconnect leaves the TUI session undisrupted; its shutdown terminates
+neither the TUI nor App Server. Sequential disposable-client evidence is insufficient.
+This acceptance requirement grants no current Agent activity or test authorization.
+
 Messaging and actual Work Assignment execution remain Communication Core responsibilities.
+
+### 3.3.6 — Platform support and independent operation
+
+Windows is the first Connector implementation and production target: CNG Runtime
+signing, Schannel Machine mTLS, DPAPI journal and a pinned supported native .NET
+helper without a machine-wide SDK. No new Windows account/logon or mandatory
+commercial credential service. OS handles/types/paths stay in outer adapters.
+Linux production Connector support is deferred beyond Pass 4 and Lighthouse 1.0;
+neither requires it. Existing backend Linux compatibility and applicable Linux
+wire-conformance tests remain. Provider/platform-neutral contracts preserve future
+extension without claiming an implemented Linux custody adapter.
 
 ## 3.4 — Runtime Session
 
@@ -1255,6 +1345,10 @@ Capabilities describe what an Agent or Runtime claims it can technically do.
 Permissions describe what Lighthouse authorizes it to do.
 
 An Agent's declared capabilities never automatically grant Lighthouse permissions.
+Integration capabilities (e.g. context observation, authenticated heartbeat,
+Session recovery or manifest adoption) differ from Agent capabilities (e.g.
+engineering, research or review). The claim category and implementation source
+must be explicit. Verifying the integration never proves the Agent's competence.
 
 ## 9.2 — Agent-Level Manifest
 
@@ -1309,6 +1403,10 @@ Manifest changes do not:
 - Automatically authorize new operations.
 
 The manifest format version and communication protocol version are separate concepts.
+The Owner publishes authoritative Agent/Runtime revisions. Adapters may report
+bounded attributed proposals/technical observations and adopted revision/digest;
+they cannot publish or update an accepted manifest themselves. General Agent-level
+evidence does not certify every Runtime.
 
 ## 9.5 — Declared Versus Verified Capabilities
 
@@ -1340,16 +1438,37 @@ A verification failure must not silently delete the declaration.
 An adapter-generated capability must identify the adapter as its implementation source.
 
 An adapter-generated acknowledgement must not be represented as an Agent-confirmed acknowledgement.
+Declaration, observation, evidence, verification and Owner acceptance/attestation
+are separate facts. Record actual evidence producer, actual verifier, versioned
+method/criterion/scope, evidence reference/digest, tested time, server-recorded time
+and accepting Owner/authorization operation. Acceptance is an attributable Owner
+decision, not proof that the Owner performed the test or the Agent did useful work.
+Owner acceptance and withdrawal require authenticated auditable administration;
+withdrawal appends an immutable record, never alters the accepted result's history.
+No generic evidence engine, arbitrary script runner or remote evidence fetcher.
 
 ## 9.6 — Verification Freshness
 
-A capability verification applies to the specific manifest and integration environment against which it was performed.
+A capability verification applies only to its exact declaration/revision and the
+factors required by its identified method. Four initial profiles are approved:
+`manifest_structure_v1`, `adapter_conformance_v1`, `environment_snapshot_v1` and
+`agent_demonstration_v1`. Each defines required factors/evidence and invalidation;
+the [Pass 4 design](../development/agent-registry-pass4-design.md) binds them.
+Actual Agent demonstration still requires separately approved G2 activity.
 
-A materially changed adapter, version or execution environment may render previous verification evidence stale.
+No initial profile expires merely because time passes; there is no universal
+24-hour capability-verification age. The unrelated Pass 3 24-hour original Session-
+operation recovery cutoff stays. Material manifest/adapter/code/schema/config/
+environment/context/trust/epoch changes invalidate affected applicability; not
+every change affects pure structural verification. Unknown required factors are
+Inconclusive, never a wildcard match. A newer applicable failure, unsupported or
+inconclusive result, security invalidation or explicit withdrawal cannot be hidden
+by selecting an older success. Preserve historical evidence separately.
 
-Historical evidence remains preserved.
-
-Current applicability is determined separately.
+Heartbeat, metadata reads and Owner acknowledgement do not refresh tested-at or
+rerun verification. A future timed criterion requires a documented failure model,
+real revalidation and Craig-approved maximum age; no Runtime-selected TTL.
+Operational-observation freshness (§10.6) is independent of verification applicability.
 
 ## 9.7 — Capability Security
 
@@ -1367,57 +1486,38 @@ External provider permissions remain subject to the provider's own security mode
 
 # 10. Runtime Presence and Session Management
 
-## 10.1 — Three Independent Runtime State Dimensions
+## 10.1 — Five Independent Runtime State Dimensions
 
-Runtime connection state, operational state and work-assignment state remain independent.
+| Dimension | Values | Authority/meaning |
+| --- | --- | --- |
+| Connection State | Connected; Session expired; Disconnected | Lighthouse derives it from current installation readiness, exact authentication/Machine association/lifecycle/fence and fresh PostgreSQL lease validity. No reported `connected` field authorizes it. |
+| Connector Health | Healthy; Degraded; Integration failure; Unknown | Connector report with source/freshness; not Agent health. |
+| Agent-Context Availability | Available; Unavailable; Unknown | Whether the selected context is accessible to the integration; not work readiness or permission. |
+| Operational State | Idle; Busy; Awaiting input; Paused; Unknown | Validated observation of the selected Agent execution context. |
+| ParticipationMode | Normal; Draining | Explicit Owner-controlled administrative participation instruction, never set/cleared by a heartbeat. |
 
-### Connection State
+Busy means observed Agent execution; Idle means no execution observed there.
+Neither implies a Lighthouse WorkAssignment, progress, success, competence or
+additional authority. An accessible loaded context waiting for approval is
+Available with Operational State Awaiting input. Unsupported Paused evidence is
+Unknown; Codex goal-paused alone does not prove execution pause.
 
-Authoritatively determined by Lighthouse.
+Each dimension remains distinct through disconnection/lifecycle changes. Draining
+can coexist with Busy, Idle or Unknown. Stale is an observation-applicability label,
+not a second operational-state enumeration.
 
-| State | Meaning |
-|---|---|
-| Connected | Current authenticated Session with valid lease |
-| Disconnected | No valid active Session |
-| Session expired | Previously authenticated Session lease expired |
+### Future Work Assignment State
 
-### Operational State
-
-Reported by the Runtime Integration and validated by Lighthouse.
-
-| State | Meaning |
-|---|---|
-| Idle | Not currently executing a Work Assignment |
-| Busy | Executing a Work Assignment |
-| Awaiting input | Requires information or intervention |
-| Paused | Execution is temporarily paused |
-| Draining | Finishing current work but accepting no new Work Assignments |
-
-Connector health and Agent execution-context availability are separate observations.
-
-A connected Connector may report that its intended Agent context is unavailable.
-
-A Runtime cannot establish its own connection validity merely by reporting Connected.
-
-### Work Assignment State
-
-Managed by the future Communication Core/Work Assignment subsystem.
-
-Initial concepts include:
-
-- Assigned.
-- Acknowledged.
-- In progress.
-- Blocked.
-- Completed.
-- Failed.
-- Cancelled.
-
-Work Assignment state does not determine Session validity.
+Assigned, acknowledged, in-progress, blocked, completed, failed and cancelled work
+are future Communication Core concepts, separate from these Registry dimensions.
+No WorkAssignment persistence or execution is introduced in Pass 4. Work state
+never establishes Session validity or changes role occupancy by observation alone.
 
 ## 10.2 — Heartbeat and Lease
 
-Authenticated Runtimes periodically communicate their presence.
+The autonomous Connector periodically communicates authenticated presence.
+Heartbeat is internal to that Machine-local service and continues with the
+Lighthouse desktop UI closed; it is not another deployed service.
 
 Initial operating parameters:
 
@@ -1437,6 +1537,38 @@ A Runtime may remain Busy for 45 minutes or several hours.
 It remains connected provided its authenticated Session continues renewing its lease.
 
 A Connector heartbeat proves Connector connectivity, not Agent execution-context availability or Work Assignment progress.
+
+### Approved presence admission and capacity target
+
+Use fresh single-use challenges under the existing Runtime signature/secret/
+Machine trust/fencing model. Separate presence limits are 600 challenge issuances
+per certificate/global per rolling minute, 1,200 signed attempts per certificate/
+global per minute and 400 global open presence proofs. The four-open-proof bound
+per Runtime/certificate remains combined across classes. Existing Pass 3 controls
+retain 30/120 issuance, 60/240 signed attempts and 256 global proof slots.
+No limit increase, extra store, Redis or rate-limiting service is authorized.
+Challenge-issuance accounting is PostgreSQL-durable across backend restarts.
+Signed-attempt admission is a bounded in-memory deque and **resets on restart**,
+as in Pass 3; it is not a durable cross-restart rolling-window guarantee. Restart
+does not clear durable issuance, consumed-proof/intent state, Session fences or
+heartbeat sequence; replay/overload protections and lease rules remain in force.
+
+Target 100 concurrent Runtimes, including 100 sharing a Machine certificate; this
+is an acceptance target, not registration maximum or measured performance. Normal
+400 pulse issues/minute leaves 200 for recovery. Acceptance includes the
+1/5/10/25/50/100 matrix, shared/dispersed certificates, phased/synchronized traffic,
+50% additional recovery, legacy contention, invalid-proof floods, restart and
+bounded retention. A 15-minute healthy 100-Runtime run must avoid unintended expiry;
+p99 issuance-to-commit below five seconds remains a proposed measured criterion.
+Overload denies safely and never extends authority. Approved A1 specifies idempotent issuance below and in the client contract.
+Under C1, Machine-certificate and installation budgets are **accepted shared
+availability/failure domains for Lighthouse 1.0**. One noisy/compromised Runtime
+may exhaust admission and expire sibling Sessions. No per-Runtime challenge
+quota, pre-crypto claimed-UID quota, fairness scheduler or authenticated allocation
+infrastructure is introduced; post-signature fairness cannot reclaim prior issuance
+capacity. This is not shared authorization: each Runtime retains independent
+identity, signing key, execution secret, Session, fencing and authorization.
+Preserve bounded retries/backoff/diagnostics; never claim availability isolation.
 
 ## 10.3 — Authoritative Lease Rule
 
@@ -1499,30 +1631,104 @@ No Redis service or additional presence database is required initially.
 
 PostgreSQL remains the authoritative presence and lease store.
 
-## 10.6 — Runtime Operational State
+### 10.5.1 — Approved presence intent and exact issuance replay
 
-Runtime operational state is reported through the authenticated Runtime Integration.
+Before its first challenge request, the Connector persists a stable Session-local
+intent number in 1..2^63-1 and public transient UUIDv5 correlation derived from
+Session UUID and `lighthouse-presence-intent-v1:<decimal-number>`. Persistent entity,
+challenge and existing Pass 3 operation identities remain independently generated
+UUIDv4. This UUIDv5 is not a credential, proof, nonce or entity primary key.
 
-Lighthouse validates permitted transitions.
+Use SHA-256 of deterministic serialization of validated typed issuance fields;
+reject unknown/duplicate members. The [client contract](../development/agent-registry-runtime-client-contract.md#71-strict-typed-presence-issuance-input)
+pins the exact ordering/encoding, request echo and status shapes. This fingerprint
+identifies idempotency; RFC 9421 signing behavior remains unchanged.
 
-A Runtime cannot change its ProjectRole or permissions through a status update.
+Exact valid retries return the original descriptor/nonce/times with no new issue
+charge, proof slot or deadline. Concurrent duplicates commit one descriptor/nonce/
+charge atomically; rollback leaves none. Conflicting identity/input rejects.
+Consumed/expired/closed returns its recorded status, never a new proof. Detailed
+retired history returns `410 retired_intent_details_unavailable`, without implying
+success/failure or authorizing a new intent. Invalid current authority always denies.
 
-A heartbeat does not establish task progress.
+Retain the public random nonce only in the bounded live proof cache beside its
+verifier; redact on consume, expiry, closure or invalidation. No nonce in ordinary
+Owner history, logs, application/trust or backup exports. Session descriptor metadata
+contains no raw nonce; logical backups exclude data from the ephemeral proof cache.
+No server-secret escrow or deterministic nonce generation. Machine TLS, Runtime
+signature, original execution secret, current Session/fence and one-use validation
+remain independently required for authority.
 
-Lighthouse must not assume that a Runtime is making useful progress merely because its Connector continues communicating.
+### 10.5.2 — Closure, signed recovery and restart
 
-## 10.7 — Draining
+Maintain current pending issuance, latest closed descriptor, monotonic closed-intent
+watermark and separate latest accepted heartbeat receipt. Only committed signed
+heartbeat or signed serialized `not_accepted` recovery closes the parent/advances
+that watermark. Unsigned issuance cannot do so. Old numbers remain rejected after
+detail pruning; no permanent per-pulse history or counter wrap.
 
-Draining means:
+Recovery uses a journaled number and UUIDv5 under the parent intent with namespace
+name `lighthouse-presence-recovery-v1:<decimal-number>`. Exact retries return the
+same recovery descriptor; a genuinely new proof consumes normal capacity only
+after its predecessor is terminal/expired, without invalidating a live proof.
 
-- Finish existing Work Assignments.
-- Accept no new Work Assignments.
-- Retain current ProjectRole occupancy.
-- Retain valid Session connectivity while allowed.
-- Report the draining state.
-- Permit explicit Owner intervention.
+Signed final recovery serializes with delayed original issuance/submission: original
+mutation wins -> exact original receipt; recovery closes first -> delayed mutation
+denied. Unsigned absence is not nonacceptance proof. Neither issuance nor recovery
+renews a Session. Do not create a new mutation intent while its outcome is uncertain.
+Heartbeat sequence, intent closure and recovery proof numbering are distinct;
+sequence and watermark cannot regress or wrap. Original-result times never change.
 
-Draining does not close a RoleAssignment.
+Proof/descriptor/counter/window writes commit together. Journal intent before
+issuance, descriptor before signing/submitting; retain exact original input through
+backend/Connector restart. Lost signed-submission response uses fresh signed
+recovery, never mutation replay. Missing/corrupt material or expired authority holds
+closed under the existing Session recovery/replacement rules.
+
+## 10.6 — Runtime Operational State and Observation Freshness
+
+The Connector reports observations and Lighthouse validates source, binding,
+sequence and permitted transitions. Direct adapter facts, Agent reports and
+adapter inference remain distinguishable; inference includes method/version and
+supporting evidence. Each reported observation dimension (Connector Health,
+Agent-Context Availability, Operational State) carries source/sample identity/sequence,
+applicable context and observer generation metadata, adapter/environment/config,
+server acceptance time, measured sample age and freshness. Unknown required
+generation evidence cannot be fabricated or inferred just from reconnect.
+
+Operational observations have a 30-second maximum age, further capped by remaining
+Session lease and actual sample age. Each reported dimension ages independently; a healthy
+Connector heartbeat cannot refresh a stale context/execution sample. Reusing
+cached samples cannot manufacture freshness. Persistent Owner mode does not expire
+with observations; Connection State remains a current authority/lease calculation.
+A heartbeat does not establish work
+progress, permission, assignment or capability verification.
+
+Retain at most 256 meaningful operational changes per Runtime and at most seven
+days. Both limits apply. This pruning never deletes application audit, immutable
+manifests/verification or security/authority history. No maximum Busy duration.
+
+## 10.7 — Owner-Controlled ParticipationMode and Draining
+
+ParticipationMode is Normal or Draining. Draining is an Owner instruction to stop
+admitting/delivering new Lighthouse work while existing work finishes according
+to its applicable future policy. Entering Draining and clearing it to Normal both
+require explicit current Owner authority and application audit. A Runtime cannot
+set/clear mode through status, heartbeat, authentication or manifest reporting.
+
+Idle, unknown Agent state, Connector restart, Session replacement, Machine migration/
+rebind and ordinary suspension/reactivation do not clear Draining. Restoration
+cannot silently revert a current restriction; reconcile protected current evidence
+or restrict participation pending explicit Owner confirmation. Mode does not alter
+Session connectivity while eligible or release/modify ProjectRole occupancy.
+Only explicit RoleAssignment closure/reassignment releases that reservation.
+
+The future Communication Core enforces current mode with Session/fence/lifecycle/
+RoleAssignment at new-work admission/delivery. Pass 4 implements no such delivery
+path and cannot control manual work submitted to the independently operated Agent.
+Show Owner-requested Draining separately from observed execution; no assertion
+that the external Agent has stopped accepting work. Draining is not suspension,
+cancellation or a blanket prohibition of future communications.
 
 ## 10.8 — Suspension
 
@@ -1731,7 +1937,11 @@ For example:
 
 Completing work does not close its RoleAssignment.
 
-Draining prevents new Work Assignments without relinquishing the existing RoleAssignment.
+Owner-controlled Draining instructs the future Communication Core to deny new
+WorkAssignment admission/delivery without relinquishing the existing RoleAssignment.
+OperationalState Busy can represent independently observed Agent execution even
+when no Lighthouse WorkAssignment exists. Completing observed work never clears
+Draining. This example is future work behavior, not Pass 4 messaging scope.
 
 The Work Assignment entity and lifecycle belong to the future Communication Core/Coordination architecture.
 
@@ -2164,6 +2374,7 @@ src/backend/domain/
         runtime.py
         runtime_session.py
         runtime_integration.py
+        runtime_presence.py  # five state dimensions/provenance; no work execution
         enrollment.py
         capabilities.py
         runtime_key.py
@@ -2764,8 +2975,8 @@ The interface must clearly distinguish:
 - Busy.
 - Awaiting input.
 - Paused.
-- Draining.
-- Assigned.
+- ParticipationMode Normal/Draining (Owner instruction).
+- Assigned (future RoleAssignment).
 - Suspended.
 - Retired.
 
@@ -2774,6 +2985,9 @@ A Runtime being connected does not imply that it is idle or available for new wo
 A Runtime being busy does not imply that it is disconnected.
 
 A healthy Connector does not establish that the intended Agent execution context is available.
+Show five independent dimensions and their source/freshness. Context availability
+does not include Awaiting input; that is Operational State. Unknown incarnation
+evidence and observer reconnect must not be presented as a known context replacement.
 
 A suspended Runtime may retain an open RoleAssignment without being authorized to exercise it.
 
@@ -2892,6 +3106,9 @@ Verify:
 Verify:
 
 - Actual intended Agent integration.
+- Simultaneous Owner TUI/Connector operation under §3.3.5's separately approved G2
+  scenario, including independent approvals and undisrupted TUI/host after observer
+  reconnect/shutdown; no claim of acceptance from sequential probes.
 - Connector authentication.
 - Runtime identity.
 - Session creation.
@@ -2902,6 +3119,10 @@ Verify:
 - Connector failure.
 - Agent-context failure.
 - Runtime recovery.
+- Heartbeat/Session maintenance with Lighthouse's UI closed.
+- Hung observation cannot stall heartbeat; Connector does not control Agent host.
+- Pinned Windows custody/transport/helper and neutral contracts.
+- Existing backend Linux and wire tests; Linux production Connector remains deferred.
 
 ## 24.5 — Runtime Identity
 
@@ -2959,21 +3180,28 @@ Verify:
 - Session history.
 - Authentication key identity validation.
 
-## 24.8 — Presence and Operational State
+## 24.8 — Presence, Observed Operation and ParticipationMode
 
-Verify:
+Verify all five dimensions and independent per-dimension source/freshness:
 
-- Connected versus disconnected.
-- Connector health versus Agent availability.
-- Idle versus busy.
-- Awaiting input.
-- Paused.
-- Draining.
-- Session expiration during a long-running assignment.
-- Busy Runtime with continued heartbeats.
-- Busy Runtime without heartbeat.
-- No automatic role reassignment.
-- No assumption of progress from heartbeat activity.
+- Connected/expired/disconnected derives from current Session authority only.
+- Healthy Connector versus available/unavailable/unknown Agent context.
+- Idle, Busy, Awaiting input, Paused or Unknown, with supported evidence.
+- Loaded context waiting for approval is Available + Awaiting input.
+- Busy without a Lighthouse WorkAssignment; no progress/competence assumption.
+- Observer connection versus actual context generation; no fabricated incarnation.
+- Owner-only Normal/Draining, atomic audit and no Runtime-set/clear path.
+- Draining persists across Idle, restart, replacement, rebind, migration,
+  suspension/reactivation and recovery; no role-occupancy release or Agent control.
+- Lease expiry during long external work; heartbeat cannot revive expired authority.
+- Approved capacity/admission/retention matrix and safe overload, without claiming
+  it has already passed. Approved A1/B1/C1 details are binding; implementation still requires explicit Issue release.
+- No automatic role reassignment, work delivery or work progress from presence.
+- A1 lost issuance before/after commit, concurrent exact retry, conflict, terminal/
+  retired 410, nonce redaction/export exclusion, delayed original versus signed
+  recovery, restart, exhaustion and monotonic sequence/watermark cases.
+- C1 shared-certificate saturation demonstrates/documented possible sibling expiry,
+  without claiming per-Runtime fairness or changing the healthy-load requirement.
 
 ## 24.9 — Capability Manifests
 
@@ -2990,6 +3218,11 @@ Verify:
 - Invalid manifest rejection.
 - Capability changes do not grant permissions.
 - Capability changes do not alter assignments.
+- Integration versus Agent claim kind and actual producer/verifier/accepting Owner.
+- Authenticated/audited publication, acceptance and append-only withdrawal.
+- Fixed initial profile factor rules, no universal verification age expiry.
+- Latest failure/unsupported/inconclusive/withdrawal cannot leave an old pass green.
+- Operational pruning does not delete verification or audit history.
 
 ## 24.10 — RoleAssignment
 
@@ -3183,17 +3416,19 @@ Present the proposed roadmap to the Project Owner for approval.
 
 # 26. Deferred Technical Parameters
 
-The following details remain subject to technical investigation.
+The original deferred areas below are implemented or further specified by
+the approved pass briefs/client contract. They do not reopen settled decisions;
+remaining implementation evidence and separately gated operations stay explicit.
 
 Codex must recommend and justify implementation choices without silently treating recommendations as previously approved decisions.
 
-| Area | Approved direction | Outstanding specification |
+| Area | Approved direction | Detail/status |
 |---|---|---|
 | Owner authentication | Separate authenticated Owner principal | Protocol, credential storage and fresh verification |
 | Owner bootstrap | Protected first-time initialization | Exact bootstrap mechanism and custody |
 | Owner recovery | Independent recovery authority | Exact recovery credential and process |
 | Owner Session custody | Native custody and authenticated application authority with trusted local Agents | Broker details, credential hygiene and preservation of the current Windows workflow; no mandatory OS isolation |
-| Runtime Integration | Explicit adapter/Connector boundary | Native versus dedicated Connector implementation |
+| Runtime Integration | Autonomous Machine-local background Connector; independent heartbeat/observer; Windows first, Linux production deferred beyond 1.0 | Packaging/actual integration acceptance under the final approved handoff |
 | Enrollment expiry | 15-minute initial proposal | Final lifetime and entropy |
 | Enrollment token storage | Secure hash in PostgreSQL | Hashing and verification construction |
 | Runtime authentication | Asymmetric proof of possession | Established protocol and algorithms |
@@ -3204,11 +3439,11 @@ Codex must recommend and justify implementation choices without silently treatin
 | Machine identity propagation | Verified certificate-derived identity | Authenticated proxy assertion mechanism |
 | Proxy trust | Authenticated Caddy-to-backend connection | mTLS or equivalent |
 | Migration | Preparation followed by atomic activation | Durable recovery operation implementation |
-| Heartbeat | 15 seconds | Scheduling and request bounds |
+| Heartbeat | 15 seconds; approved dedicated 600 issue/1,200 attempts and bounded proof class | Approved A1/B1/C1 issuance/recovery/generation/risk contract; measured capacity still required |
 | Lease | 60 seconds | Expiration processing and tolerances |
 | Missed heartbeats | Four as diagnostic proposal | Operational alerting behavior |
 | Capability manifests | Versioned and immutable | Formal schema and compatibility policy |
-| Capability verification | Separate from declaration | Evidence freshness and authority |
+| Capability verification | Owner acceptance, four fixed change-driven profiles, no universal age expiry | Actual evidence, required-factor measurements and approved G2 demonstration |
 | Machine association | One active Machine per Runtime | Final migration and revocation protocol |
 | RoleAssignment | Two global uniqueness rules | Exact partial-index and transaction design |
 | WorkAssignment | Separate future concept | Communication Core specification |
@@ -3251,7 +3486,11 @@ LIGHTHOUSE
     |       |
     |       +--- Agent
     |       +--- Agent Runtime
-    |       +--- Runtime Integration
+    |       +--- Runtime Integration / autonomous local Connector
+    |       |       +--- Internal Session manager / heartbeat / observer / protected journal
+    |       +--- Five independent Runtime state dimensions
+    |       |       +--- Connection / Connector Health / Context Availability
+    |       |       +--- Observed Operation / Owner ParticipationMode
     |       +--- Runtime Session
     |       +--- Enrollment
     |       +--- Capability Manifests
@@ -3330,7 +3569,16 @@ Lighthouse enforces those decisions deterministically.
 
 Capabilities describe what an Agent or Runtime can do. Permissions describe what Lighthouse allows it to do.
 
-Presence describes whether a Runtime Session is currently connected. Connector health describes whether the integration is functioning. Agent-context availability describes whether the intended Agent execution environment can participate. Operational state describes what the Runtime reports doing. RoleAssignment describes which ProjectRole the Runtime occupies. WorkAssignment describes a particular unit of work.
+Connection State describes whether a Runtime Session is currently valid. Connector
+Health describes the integration's reported condition. Agent-Context Availability
+describes access to the selected context. Operational State describes observed
+execution, including Busy without a Lighthouse WorkAssignment. ParticipationMode
+is the Owner's Normal/Draining instruction. These are five independent Runtime
+dimensions, with provenance/freshness distinct from authority. The autonomous local
+Connector maintains heartbeat independently of the desktop, but never controls
+Agent execution or grants itself Owner/Project authority. RoleAssignment describes
+ProjectRole occupancy; future WorkAssignment describes a particular unit of work.
+Neither is inferred or implemented by Pass 4 observations.
 
 These concepts remain independent.
 

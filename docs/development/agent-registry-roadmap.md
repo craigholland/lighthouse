@@ -1,18 +1,27 @@
-# Agent Registry Repository Investigation and Proposed Roadmap
+# Agent Registry Repository Investigation and Roadmap
 
 Status: Pass 1 merged through [PR 70](https://github.com/craigholland/lighthouse/pull/70).
 Its independent security review and documented acceptance gaps remain outstanding.
 Pass 2 is independently reviewed and merged through
 [PR 72](https://github.com/craigholland/lighthouse/pull/72), at
 `dfa83675b26e55c3177b4ef3c4b164f1782395f6`.
-Craig released [Issue #73](https://github.com/craigholland/lighthouse/issues/73)
-on 2026-12-02 for Dot's bounded Pass 3 implementation and disposable tests. The
-[Pass 3 brief](agent-registry-pass3-design.md), including the approved recovery
-policy, KEVEN-local/Session challenge refinements and
-[Runtime client contract](agent-registry-runtime-client-contract.md), is approved
-at technical revision `1f01a8e7f6da358429e50027f04dea4338747979`.
-[Source/capability evidence](agent-registry-pass3-investigation.md) remains separate
-from acceptance. Production operations and Passes 4–5 remain unauthorized.
+Pass 3 ([Issue #73](https://github.com/craigholland/lighthouse/issues/73)) is
+independently approved at `60deb39c14f7ef734ffdc0b7330f9c10bbf3c872` and merged
+through [PR #74](https://github.com/craigholland/lighthouse/pull/74) at
+`e5688cd7941134833ac6102fa8d2d4ab15c07ac4`. Its
+[verification](agent-registry-pass3-verification.md) includes 339 passing backend
+tests with nine external OpenBao skips, 35 native tests and actual Windows/Linux
+Runtime wire evidence. Production enrollment and actual Agent integration were
+not established; Pass 1 operational acceptance gaps remain.
+Pass 4 has a consolidated [investigation](agent-registry-pass4-investigation.md),
+[technical design](agent-registry-pass4-design.md) and
+[gated handoff](agent-registry-pass4-handoff.md). Craig accepted a separate App
+Server context as the first Codex target. Craig has now approved all nine decisions
+(D1–D5, autonomous Connector,
+A1/B1/C1). Specification v2.5 preserves immutable v2.3/v2.4 traceability.
+No architecture decision remains open; explicit implementation release is pending.
+Creating or merging the design PR does not release the Issue.
+Production operations, Pass 4 implementation and Pass 5 remain unauthorized.
 
 Original investigation: 2026-12-01. Status updated: 2026-12-02.
 Lead Engineer: Codex. Implementation Engineer: Dot.
@@ -20,7 +29,7 @@ Lead Engineer: Codex. Implementation Engineer: Dot.
 ## Baseline and scope
 
 This roadmap implements the Owner's Agent Registry and Identity Architecture
-[Specification v2.3](../architecture/agent-registry-identity.md) through five passes.
+[Specification v2.5](../architecture/agent-registry-identity.md) through five passes.
 It incorporates Craig's approved trusted-local-agent amendment to Section 2.5 and
 preserves the current Windows workflow without separate accounts/logon sessions.
 It preserves the current PostgreSQL,
@@ -36,9 +45,9 @@ the locally stale development checkout were not used as implementation authority
 
 The original Owner-supplied v2.2 specification has SHA256
 `38690F9686A3F7275B989F5A6D4522BE46F04A72472E01B2288EA46D5EBF3688`.
-The repository's v2.3 specification records Craig's subsequent trusted-local-agent
-amendment and reconciles the related acceptance/planning clauses. Provide that
-versioned specification with the approved roadmap at worker handoff. The original
+The repository's historical v2.3 records Craig's trusted-local-agent amendment;
+active v2.5 includes all nine approved Pass 4 decisions and links unchanged v2.3/v2.4.
+Provide the current versioned specification with the final approved handoff. The original
 uploaded v2.2 remains unchanged. The bounded Pass 1 assignment and its technical
 preflight are recorded in the [handoff record](agent-registry-pass1-preflight.md).
 
@@ -331,11 +340,48 @@ Pass 4 consumes this implementation rather than redefining Session authority.
 
 ## Pass 4 Runtime Integration Operations and Presence
 
+**Current status:** all nine decisions approved; final design and Dot handoff
+prepared. Only Craig's final review and explicit Issue release remain.
+Implementation/G1/G2/G3 gates closed.
+The [technical design](agent-registry-pass4-design.md) identifies the renewable
+lease/original-receipt split, Session-lifetime verifier, bounded pulse proof storage,
+protected client journal, exact local Codex observation, capability/evidence policy
+and versioned recovery extension. See its D1–D5 decisions and the
+[acceptance matrix](agent-registry-pass4-handoff.md#4-acceptance-matrix). Actual
+Agent execution/provisioning requires a separate concrete approval even after
+implementation release. The Pass 5 boundary below is unchanged.
+
+The approved design uses dedicated bounded heartbeat issuance/attempt
+budgets with a **100-concurrent-Runtime target, including a shared Machine
+certificate**, while reserving unchanged Pass 3 control-operation limits. It
+records the formal v2.4 amendment separating observed operation (Busy means
+observed execution) from Owner-only Normal/Draining ParticipationMode. No
+WorkAssignment or occupancy change follows. Capability claims explicitly distinguish
+integration support from Agent ability; evidence producer, verifier and Owner
+attestation differ. Method-specific change-driven validity replaces an arbitrary
+universal 24-hour verification ceiling; per-dimension observation freshness stays
+separate. The Connector contracts remain provider/platform-neutral with Windows
+first; Linux production Connector is deferred beyond Pass 4 and Lighthouse 1.0,
+with backend Linux/wire compatibility preserved. D1–D5 are **approved architecture**,
+not measured capacity or implementation release. The Machine-local autonomous
+Connector owns Session manager/heartbeat/observer/journal/diagnostics independently
+of the desktop. Heartbeat is internal, not another deployed service. It cannot
+control the independently operated Agent host.
+
+A1/B1/C1 are **approved**, not final-review policy blockers: stable Session-local
+UUIDv5/counters, idempotent issuance and bounded nonce/terminal detail; distinct
+observer versus Unknown actual Codex context generation with Inconclusive dependent
+verification; certificate/installation shared availability failure domain for 1.0,
+without Runtime fairness quotas. Independent identity/key/secret/Session/fence/
+authorization remain. The exact typed protocol and nine ordered internal slices
+are in the client contract/handoff; no alternative scheduler or witness is delegated
+to Dot. One coherent implementation PR still requires explicit Issue #75 release.
+
 **Depends on:** Pass 3's authenticated transport, signing, Session and lease rules,
 and the selected real Agent integration. Provider/Agent operation stays outside
 the Lighthouse backend's execution ownership.
 
-**Implementation boundary:** a separately operated Connector entry point and a
+**Implementation boundary:** an autonomous background Connector entry point and a
 focused concrete Agent adapter, with inward-owned Runtime Integration contracts
 and domain observations. Keep concrete protocol/process operations in an outer
 integration package; select its exact package layout with the adapter design,
@@ -348,18 +394,27 @@ Use the Pass 3 key/Session/fence checks for every renewal and state update. Samp
 fresh PG time after locking; a delayed request must not renew an expired Session.
 Apply the specified 15-second heartbeat/60-second lease, with the four-miss count
 diagnostic only. Busy/draining and loss of Agent context never fabricate connection
-validity or release role reservations. Heartbeats do not prove work progress.
+validity or release role reservations. Under approved D3, Draining is the independent
+Owner participation mode, not a Runtime-reported execution state. Heartbeats do not
+prove work progress or refresh capability verification. Future new-work admission
+must consume mode atomically; Communication Core remains outside these five passes.
 
 **Migrations:** immutable Agent/Runtime manifest revisions, verification evidence
 and justified integration metadata; add operational/last-observation fields to
 their actual owners. Enforce revision uniqueness and schema/manifest identity.
 Capabilities never grant permissions. Extend restoration to current verification
-applicability and ensure restored observations cannot manufacture presence.
+applicability and ensure restored observations cannot manufacture presence or clear
+Draining. Bounded current capture includes mode and capability/result summaries;
+the same protected Owner epoch/recovery control remains authoritative.
 
 **Acceptance:** PG renewal/expiry races and lock-wait expiration; separate
 Connector failure and Agent-context failure while Connector remains alive;
 manifest revision immutability and stale evidence; UI shows unavailable/unknown
-honestly. Demonstrate the actual Owner-selected Codex integration with correct
+honestly. Measure the approved capacity/shared-certificate and
+recovery load against actual PG/wire, bounded storage and legacy admission; arithmetic
+alone is not performance evidence. Verify issuance idempotency/concurrent duplicates/
+restart/pruning, distinct generation/freshness and UI-closed autonomous operation.
+Demonstrate the actual Owner-selected Codex integration with correct
 Runtime, Session, key, context status and operational reporting. Fakes support
 negative-path tests but do not satisfy real integration acceptance. Any controlled
 Agent activity needed for the demonstration receives its concrete live approval.
@@ -408,11 +463,11 @@ Owner management and stale assignment rejection with a still-valid Session.
 Complete one integrated Registry acceptance sequence using the real selected
 Agent: Owner bootstrap/login, identities, enrollment, Session/presence, role
 assignment, reassignment and stale-authority rejection, suspension/reactivation,
-revocation and restoration. Perform v2.3 Section 24.13.1 before and after
+revocation and restoration. Perform current specification Section 24.13.1 before and after
 reconciliation, including restart during recovery and failed reconciliation.
 Preserve existing account/Project/provider workflows and network isolation.
 
-**Handoff:** the complete Agent Registry meets v2.3. Communication Core remains a
+**Handoff:** the complete Agent Registry meets v2.5. Communication Core remains a
 separate Owner-directed initiative. Craig approves final acceptance and merges;
 the team stops at this milestone.
 

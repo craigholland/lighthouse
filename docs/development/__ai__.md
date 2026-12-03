@@ -61,12 +61,32 @@ GitHub/account/Project workflow and PostgreSQL operator/verification steps.
   Pass 2 is merged. The [Pass 3 handoff](agent-registry-pass3-handoff.md),
   [approved security design](agent-registry-pass3-design.md) and
   [investigation/evidence](agent-registry-pass3-investigation.md) define the scope.
-  Craig released Issue #73 for Dot's bounded implementation and disposable tests
-  on 2026-12-02; production operations remain separately gated.
+  Pass 3 is merged through PR #74 at `e5688cd7941134833ac6102fa8d2d4ab15c07ac4`;
+  its reviewed head is `60deb39c14f7ef734ffdc0b7330f9c10bbf3c872`.
+  Production operations remain separately gated.
   The [Runtime client contract](agent-registry-runtime-client-contract.md) defines
   the provider-independent boundary for the Pass 3 harness and future Pass 4 adapters.
   See [Pass 3 disposable verification](agent-registry-pass3-verification.md) for
   proof of the paired listener and exact Caddy path, with acceptance limits.
+  Pass 4 is design preparation only: [investigation](agent-registry-pass4-investigation.md),
+  [consolidated design](agent-registry-pass4-design.md) and
+  [gated handoff](agent-registry-pass4-handoff.md). All nine Owner decisions are
+  approved: D1–D5, autonomous Connector and A1/B1/C1. Specification v2.5 preserves
+  immutable v2.3/v2.4 traceability. The Machine-local background Connector owns
+  internal heartbeat independent of the desktop. Approved idempotency/UUIDv5/cache,
+  honest Unknown actual Codex generation and accepted shared-certificate availability
+  risk are settled architecture, not pending policy. Final design and nine-slice
+  Dot handoff are prepared; Craig's final review and explicit Issue #75 release
+  remain required. No implementation is authorized.
+  Actual Agent operations/activation retain
+  their own approval gates; no executable behavior is supplied by these documents.
+  Approved decisions include dedicated bounded presence budgets/
+  sizing, separate Owner ParticipationMode and explicit Busy/specification
+  clarification, method-specific verification applicability, neutral contracts
+  with Windows-first custody, and distinct declaration/evidence/Owner attestation.
+  Linux production Connector support is deferred beyond Pass 4 and Lighthouse 1.0;
+  backend Linux/wire tests stay. Implementation/G1/G2/G3 remain **CLOSED**;
+  documentation does not release them by implication.
 
 ## Known Gaps / Future-State Notes
 
