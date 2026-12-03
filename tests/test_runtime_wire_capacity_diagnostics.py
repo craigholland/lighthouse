@@ -65,7 +65,7 @@ class CapacityDiagnosticTests(unittest.TestCase):
             (None,(now+timedelta(microseconds=1),),"window_charge","now_minus_last_ms",-.001),
             ("fake-cert",(now,earlier),"window_construction","ordered",False),
             ("fake-cert",(now.replace(tzinfo=None),),"window_construction","window_timezone_valid",False),
-            (None,(now,)*601,"window_construction","count_valid",False),
+            (None,(now,)*751,"window_construction","count_valid",False),
         )
         with TemporaryDirectory() as directory, ExitStack() as stack:
             ring = Path(directory)/"recent.json"

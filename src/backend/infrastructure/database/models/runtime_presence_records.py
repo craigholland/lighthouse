@@ -121,7 +121,7 @@ class RuntimePresenceAdmissionRecord(Base):
         UniqueConstraint("machine_certificate_uid", name="uq_runtime_presence_admission_certificate"),
         Index("uq_runtime_presence_admission_global", text("(machine_certificate_uid IS NULL)"), unique=True,
               postgresql_where=text("machine_certificate_uid IS NULL")),
-        CheckConstraint("cardinality(accepted) <= 600 AND array_position(accepted, NULL) IS NULL", name="window"),
+        CheckConstraint("cardinality(accepted) <= 750 AND array_position(accepted, NULL) IS NULL", name="window"),
     )
     uid: Mapped[UUID] = mapped_column(primary_key=True)
     machine_certificate_uid: Mapped[UUID | None] = mapped_column(ForeignKey(

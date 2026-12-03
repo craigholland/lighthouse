@@ -1069,3 +1069,43 @@ the capacity target. No helper or application change was made to obtain a pass.
 
 The Lead's [capacity decision proposal](agent-registry-pass4-g1-closure.md#capacity-decision-after-the-approved-600-run)
 separates measured failure from the next Owner policy decision.
+
+### Owner-approved 750 policy implementation — no renewed native execution
+
+Craig approved [750/minute in both presence issuance scopes](https://github.com/craigholland/lighthouse/issues/75#issuecomment-7391365791)
+on 2026-12-03. The application constant, ORM check and new forward migration
+`20261203_19` apply that amendment together. Revision 19 descends directly from
+17; number 18 is deliberately not reused because it identifies the discarded
+historical trial. No existing migration is rewritten or production database
+changed. There is no runtime 600/750 switch.
+
+The migration changes only the named array-bound constraint, preserving row
+identities, certificate scope and every recorded timestamp. Downgrade is held
+while any row contains more than 600 entries; it never truncates or clears a
+window. PostgreSQL tests verify both populated global/certificate rows survive,
+750 is accepted, 751 and NULL entries are refused, a held downgrade preserves
+the schema version and data, and a compatible 600-entry downgrade/upgrade
+preserves exact timestamps. The regular issuance test now independently denies
+full global and certificate windows while exact retries remain free and a failed
+certificate charge rolls the global write back.
+
+All other limits, original deadlines, cadence, recovery load, leases and one-use/
+replay semantics are unchanged. The fixture now echoes its generated public tag
+and loopback port before allocating networks/keys, closing the prior evidence
+identification omission. The conservative retry tail remains documented and
+unchanged; no backoff tuning is presented as a capacity fix.
+
+Exploratory Python 3.15.1 verification on the working delta: the first 28-test
+offline selection produced eight failure entries from one diagnostic test whose
+old 601-entry invalid-window fixture is now legal. Changing that fixture to 751
+restored its intended malformed-window check; the same selection passed **28/28**
+in 0.606 s. A focused actual PostgreSQL 17.12/restricted-role selection passed
+**4/4**, no skips, in 3.419 s, with exact container/network absence verified.
+That preliminary migration test used the temporary new revision number 18;
+the combined checked-source run below verifies the final fresh revision 19.
+Failures remain recorded; no product guard was weakened to make a test pass.
+
+The prepared source requires independent review. The 600 short run is consumed,
+and neither this policy approval nor historical 750 passes authorizes or accepts
+a fresh native run. A new exact-head packet is required after review. G2/G3,
+production activation and merge remain closed.

@@ -234,7 +234,7 @@ Session beyond 24 hours; absent original material cannot bypass the cutoff.
 | Signed `/runtime/v1/heartbeats/recover` | Original committed receipt with original acceptance/expiry, serialized `not_accepted`, or explicit superseded/unavailable result. Never creates Session, extends lease, changes fence or invents original success. |
 | Existing signed current Session inspection | Preserve original descriptor; separate current lease/heartbeat sequence/intent-watermark/provenance view. Read/reconcile only; no renewal or automatic replacement. |
 
-Dedicated presence admission is approved: 600 issuances per certificate/global per
+Dedicated presence admission is approved: 750 issuances per certificate/global per
 rolling minute; 1,200 signed attempts per certificate/global; 400 global open
 presence proofs. Exact retries under A1 consume no new-issuance credit/slot;
 new recovery proofs do. The four-open Runtime/certificate bound remains combined.
@@ -246,7 +246,14 @@ guarantee. Restart does not reset durable issuance accounting, consumed-proof/
 closed-intent state, Session fencing or heartbeat sequence. Those authoritative
 checks still deny replay/obsolete authority; resetting a deque never renews a lease.
 Do not relabel a legacy operation to use presence capacity. No Runtime quota,
-budget increase or fairness guarantee follows from this contract.
+additional budget increase or fairness guarantee follows from this contract.
+
+The [Owner's 2026-12-03 amendment](https://github.com/craigholland/lighthouse/issues/75#issuecomment-7391365791)
+replaces 600 with 750 in both issuance scopes. The nominal 100-Runtime/15-second/
+50%-recovery workload remains 600/minute, leaving 150/minute capacity margin.
+No deadline, lease, one-use proof, exact retry or signed-recovery rule changed.
+Migration `20261203_19` preserves charge timestamps and identities; no runtime
+profile switch or automatic native-test/production authority is introduced.
 
 The exact field/fingerprint/status reference below complements the
 [design transaction](agent-registry-pass4-design.md#6-heartbeat-wire-and-serialized-transaction).

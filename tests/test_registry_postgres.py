@@ -756,6 +756,16 @@ class RegistryUpgradeTests(PostgresTestCase):
         # Reopen from another database transaction; the migration did not depend on process memory.
         with self.connection() as db:
             self.assertEqual(db.scalar(query, {"uid": uid}), original)
+            config = Config(str(ROOT / "alembic.ini"))
+            config.attributes["connection"] = db
+            command.downgrade(config, "20261203_17")
+            self.assertEqual(db.scalar(query, {"uid": uid}), original)
+            command.upgrade(config, "head")
+            self.assertEqual(db.scalar(query, {"uid": uid}), original)
+            db.execute(text("UPDATE runtime_presence_admission "
+                            "SET accepted=accepted || array_fill(clock_timestamp(),ARRAY[150]) WHERE uid=:uid"),
+                       {"uid":uid})
+            self.assertEqual(len(db.scalar(query, {"uid":uid})), 750)
         with self.assertRaises(DBAPIError), self.connection() as db:
             db.execute(text("UPDATE runtime_presence_admission SET accepted=accepted || clock_timestamp() "
                             "WHERE uid=:uid"), {"uid": uid})

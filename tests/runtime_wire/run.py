@@ -329,6 +329,7 @@ class Stack:
             source.bind(("127.0.0.1", 0))
             self.port = source.getsockname()[1]
         self.origin = f"https://{HOST}:{self.port}"
+        print("Fixture identity " + json.dumps({"tag": self.tag, "port": self.port}), flush=True)
         for name, internal in ((self.storage, True), (self.proxy, True), (self.edge, False)):
             self.docker("network", "create", *(("--internal",) if internal else ()), name)
             self.resources.callback(self.network_cleanup, name)

@@ -2,7 +2,7 @@
 
 **Version:** 2.5
 
-**Status:** Architecture Approved — phased implementation; Pass 4 gate CLOSED
+**Status:** Architecture Approved — Pass 4 G1 released; G2/G3 CLOSED
 
 **Document Type:** Foundational Architecture Specification
 
@@ -26,6 +26,14 @@ Craig subsequently authorized Pass 1 code and disposable testing through the
 Windows Hello and live operational changes require separate approval.
 
 ## Version history and Pass 4 approval boundary
+
+- **v2.5 Owner capacity amendment, 2026-12-03:** Craig approved
+  [750 presence issuances/minute, globally and per certificate](https://github.com/craigholland/lighthouse/issues/75#issuecomment-7391365791),
+  replacing 600 after the bounded 600 proof failed with cleanup confirmed.
+  The 100-Runtime/15-second/50%-recovery workload, all other limits and trust
+  semantics remain unchanged. Earlier 600 text remains inspectable at
+  [the pre-amendment checkpoint](https://github.com/craigholland/lighthouse/blob/21ca3bde82a16b2c62ad957b07d45c62c495c135/docs/architecture/agent-registry-identity.md).
+  This releases policy implementation, not another native run, G2/G3 or production.
 
 - **v2.3, 2026-12-01:** trusted-local-agent amendment above. Its complete approved
   text is preserved unchanged at [immutable v2.3](https://github.com/craigholland/lighthouse/blob/e5688cd7941134833ac6102fa8d2d4ab15c07ac4/docs/architecture/agent-registry-identity.md),
@@ -1541,12 +1549,12 @@ A Connector heartbeat proves Connector connectivity, not Agent execution-context
 ### Approved presence admission and capacity target
 
 Use fresh single-use challenges under the existing Runtime signature/secret/
-Machine trust/fencing model. Separate presence limits are 600 challenge issuances
+Machine trust/fencing model. Separate presence limits are 750 challenge issuances
 per certificate/global per rolling minute, 1,200 signed attempts per certificate/
 global per minute and 400 global open presence proofs. The four-open-proof bound
 per Runtime/certificate remains combined across classes. Existing Pass 3 controls
 retain 30/120 issuance, 60/240 signed attempts and 256 global proof slots.
-No limit increase, extra store, Redis or rate-limiting service is authorized.
+No further limit increase, extra store, Redis or rate-limiting service is authorized.
 Challenge-issuance accounting is PostgreSQL-durable across backend restarts.
 Signed-attempt admission is a bounded in-memory deque and **resets on restart**,
 as in Pass 3; it is not a durable cross-restart rolling-window guarantee. Restart
@@ -3439,7 +3447,7 @@ Codex must recommend and justify implementation choices without silently treatin
 | Machine identity propagation | Verified certificate-derived identity | Authenticated proxy assertion mechanism |
 | Proxy trust | Authenticated Caddy-to-backend connection | mTLS or equivalent |
 | Migration | Preparation followed by atomic activation | Durable recovery operation implementation |
-| Heartbeat | 15 seconds; approved dedicated 600 issue/1,200 attempts and bounded proof class | Approved A1/B1/C1 issuance/recovery/generation/risk contract; measured capacity still required |
+| Heartbeat | 15 seconds; approved dedicated 750 issue/1,200 attempts and bounded proof class | Approved A1/B1/C1 contract and 2026-12-03 capacity amendment; measured capacity still required |
 | Lease | 60 seconds | Expiration processing and tolerances |
 | Missed heartbeats | Four as diagnostic proposal | Operational alerting behavior |
 | Capability manifests | Versioned and immutable | Formal schema and compatibility policy |

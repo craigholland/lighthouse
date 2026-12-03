@@ -17,6 +17,12 @@ failed and cleanup was confirmed, so the conditional long invocation was not
 started. That short budget is consumed. G2/G3 remain closed; no further native
 run or merge is authorized by this document.
 
+Craig then [approved the 750/minute policy amendment](https://github.com/craigholland/lighthouse/issues/75#issuecomment-7391365791).
+Current source uses 750 globally/per certificate, with new revision `20261203_19`
+from `20261203_17`. This source delta awaits independent review and fresh native
+acceptance; historical 600 failure and 750 trial results retain their original
+scope. No previous source approval or run approval transfers to this delta.
+
 ## Evidence keys
 
 - **PG**: actual isolated PostgreSQL 17.12, restricted runtime role,
@@ -74,7 +80,7 @@ run or merge is authorized by this document.
 | S10 | Wire lost committed response; Timing lost signed acknowledgement; PG original result compares exact receipt; Closure recovery-first child with no original commit. | Superseded accepted receipt and real wire delivery dropped *before* commit are not established by after-commit transport or recovery-first PG evidence. |
 | S11 | Wire reports protected journal/helper restart and non-replay; Timing codec and recovery tests. | Machine sleep/restart and no competing Session afterwards needs a separate disposable-machine packet; do not sleep/restart KEVEN under this task. |
 | S12 | Wire reports Schannel/CNG and separate software-key Linux TLS, route/header/CA checks, unpublished DB/listeners. | Do not substitute for production ingress trust; explicit established-leaf denial belongs to S06. |
-| S13 | See scope and proposed runs below. 750 trials are historical, not 600 acceptance. | Full target 600 healthy matrix and qualifying missing topology cells; no policy change. |
+| S13 | Historical trial passes and failed 600 proof remain recorded below. Owner approved the 750 issuance amendment; source/SQL/contract implementation is prepared. | Current 750 head needs independent review and a fresh exact-head native packet. Neither older 750 trials nor the 600 failure accepts the current healthy matrix. |
 | S14 | Closure `test_presence_attempt_restart_does_not_reset_or_borrow_legacy_budget`; PG `test_presence_issuance_exact_retry_costs_no_charge_at_capacity`, wrong-route 422 and rollback/clock witness; domain 400/four caps. | Intentional C1 sibling expiry with positive legacy control and exact 656 aggregate/no grace needs its own reviewed fixture scenario. A policy counter test is not load. |
 | S15 | PG exact retries at cap/concurrent duplicates and Closure fresh-worker committed-response recovery. Lead closure `test_failed_issuance_transaction_leaves_no_charge_or_descriptor` injects failure after actual SQL proof/charge writes; rollback leaves neither descriptor, proof nor admission rows, then an exact retry commits once. | Failure injection models a pre-commit persistence failure; no claim about loss of a physical network packet. S17 remains a separate ordering. |
 | S16 | Closure recovery-first and finite namespace tests; Lead closure `test_expired_recovery_child_advances_once_after_lost_issuance_reply`: exact committed child descriptor is stable, genuine short proof expires with Session still live, only the next child replaces it, old child detail expires and recovery does not advance heartbeat sequence. R01 dump exclusion. | The fixture withholds a committed return value; actual transport loss during recovery issuance and application public export nonce canary still need their own assertions. |
@@ -190,12 +196,14 @@ proposal does not expand to G2/G3 or grant Hello/UAC.
 
 ## Capacity decision after the approved 600 run
 
-**Lead recommendation, not an approved policy:** adopt a presence issuance
+**Owner-approved policy, 2026-12-03:** Craig approved the Lead recommendation for a presence issuance
 ceiling of **750 per rolling minute, both globally and per certificate**, while
 retaining the 100-Runtime/15-second/50%-recovery acceptance workload. That workload
 is 600 new issuances/minute: 750 provides 150 additional slots, or 25% headroom
 over nominal demand (80% utilization). Existing passing 750 trial history supports
-the candidate; it does not validate today's source or authorize adoption.
+the candidate; it does not validate today's source or release native execution.
+The [Owner approval record](https://github.com/craigholland/lighthouse/issues/75#issuecomment-7391365791)
+supersedes the earlier trial-only decision for current implementation.
 
 The fresh 600 run failed with actual global-window exhaustion despite bounded
 exact-intent retries. There is no demonstrated clock, duplicate-charge or
@@ -204,10 +212,10 @@ is documented separately, with no claim that correcting it resolves this target.
 One failed schedule does not prove 600 mathematically incapable; it does show
 that the current profile has not met acceptance under the approved workload.
 
-| Choice | Concrete consequence |
+| Reviewed choice | Concrete consequence |
 | --- | --- |
-| Approve the 750 candidate | Codex updates the authoritative policy/client/design text and application/SQL/ORM bounds together, with a forward-only migration and focused offline/actual-PG boundary and rollback checks. No runtime 600/750 toggle, history rewrite or production migration. Preserve existing charges and all unrelated limits. |
-| Retain 600 | Keep the current policy and report the full 100-Runtime target unaccepted. Continue bounded offline investigation of scheduling/deadline fairness; a reduced workload or target would need an explicit Owner decision. Do not claim that another backoff tweak or identical run will resolve it. |
+| 750 candidate — APPROVED | Codex updates authoritative policy/client/design text and application/SQL/ORM bounds together, with a new forward revision and focused offline/actual-PG boundary and rollback checks. No runtime 600/750 toggle, history rewrite or production migration. Preserve existing charges and all unrelated limits. |
+| Retain 600 — not selected | Would leave the full 100-Runtime target unaccepted and require bounded fairness investigation or a separate workload decision. Another backoff tweak or identical run was not established as a resolution. |
 
 For the recommended candidate, preserve 1,200 signed attempts, 400 presence proof
 slots, four combined proofs per Runtime/certificate, legacy 30/120 issuance and
@@ -217,7 +225,7 @@ the original denial/replay/clock/rollback tests and adapt only their explicit
 issuance boundary. Add public fixture-tag output and diagnose the conservative
 retry tail without extending any approved timeout or asserting an unproved fix.
 
-After an Owner policy decision, Codex owns the implementation and obtains review
+With the policy decision approved, Codex owns implementation and obtains review
 of the actual delta. Any renewed native proof needs a fresh exact-head packet;
 this failed run does not release one. G2/G3 remain closed and production remains
 unchanged. Craig retains acceptance and merge authority.

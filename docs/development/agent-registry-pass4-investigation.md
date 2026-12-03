@@ -1,5 +1,12 @@
 # Pass 4 repository investigation
 
+**Subsequent Owner amendment, 2026-12-03:** this investigation retains its dated
+600-profile analysis and original release state. G1 was subsequently released,
+Codex took implementation ownership, and Craig approved the
+[750/minute global/per-certificate issuance amendment](https://github.com/craigholland/lighthouse/issues/75#issuecomment-7391365791).
+The current design/client/specification govern that profile. G2/G3 remain closed;
+historical sizing calculations and trial results are not current acceptance.
+
 Date: 2026-12-02. Investigator: Codex, Lead Engineer / Technical Architect.
 Status: **design preparation only; implementation is not authorized**.
 Current decision status: **all nine decisions approved; final design and Dot
@@ -619,7 +626,7 @@ This table records manual documentation review, not executable tests.
 | 4 | B1 observer and actual-context identities distinct; initial Codex null/Unknown, no fabricated witness. |
 | 5 | C1 certificate/installation availability risk explicitly accepted, without shared authorization. |
 | 6 | No Runtime fairness quota, scheduler or authenticated allocation infrastructure. |
-| 7 | Presence 600/1,200/400 and legacy 30/120,60/240,256 unchanged; combined four-open pair cap. |
+| 7 | Presence 750/1,200/400 under the 2026-12-03 amendment; legacy 30/120,60/240,256 unchanged; combined four-open pair cap. |
 | 8 | Original Pass 3 authentication, enrollment, Machine trust, secret/key custody, immutable receipt and recovery preserved. |
 | 9 | Immutable v2.3 reference/digest unchanged. |
 | 10 | Active v2.5 records all approvals; v2.4 also retained immutably. |

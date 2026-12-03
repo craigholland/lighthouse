@@ -1,5 +1,14 @@
 # Pass 4 implementation handoff — gated
 
+**Current Owner amendment, 2026-12-03:** G1 implementation was released and
+Codex now owns Issue #75/PR #77. Craig approved
+[750 presence issuances/minute globally and per certificate](https://github.com/craigholland/lighthouse/issues/75#issuecomment-7391365791),
+superseding the initial 600 profile. All other budgets, workload and trust
+rules remain unchanged. The initial design-release instructions below retain
+their historical baseline; they do not undo the recorded G1 release. G2/G3 and
+any new native run remain separately gated. Keep the existing PR/history and
+separate checkouts; Dot need not resume implementation.
+
 Future Implementation Engineer: **Dot**. Lead/independent implementation reviewer:
 **Codex**. Architecture, implementation release, operational acceptance and merge:
 **Craig**. Target branch: `development`.
@@ -144,7 +153,7 @@ Inconclusive/stale/withdrawn capabilities; no work buttons or routing.
 - Heartbeat stays 15 seconds, lease 60, four misses diagnostic, no Busy ceiling.
   Use the exact request/challenge/receipt tuples and final lock/time sequence in
   design §6. D2 approves separate presence issuance/recovery and
-  signed attempts from legacy admission: 600 issue/1,200 attempts per
+  signed attempts from legacy admission: 750 issue/1,200 attempts per
   certificate and global per rolling minute, 400 presence slots plus reserved 256
   legacy, and four outstanding per Runtime/certificate combined. Preserve legacy
   30/120 issuance and 60/240 attempts, exact route/purpose classification and

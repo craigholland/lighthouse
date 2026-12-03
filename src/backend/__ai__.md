@@ -97,6 +97,12 @@ the same adapter, with test-owned fakes and actual disposable TLS vault tests.
   signature. Reopened/queued observations without elapsed-time provenance are
   stale. Settlement uses the exact server proof interval conservatively for freshness
   without changing the signed bytes, lease or signed recovery rules.
+  The 2026-12-03 Owner amendment sets presence issuance to 750/minute globally
+  and per certificate, with 1,200 attempts/400 presence proofs/four combined per
+  pair and all legacy controls unchanged. Forward revision `20261203_19` from
+  `20261203_17` preserves existing windows; it holds downgrade above 600 rather
+  than truncating charges. Historical discarded trial revision 18 is not reused.
+  No runtime policy switch, native run or production migration follows from this.
 - Owner mode, integration binding, manifest/evidence and recovery remain exact,
   scoped native operations with transactional audit. Current metadata separates
   connection, health, context, operation and mode; it is not authority or proof

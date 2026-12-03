@@ -17,18 +17,18 @@ class PresenceAdmissionTests(unittest.TestCase):
 
     def test_rolling_window_holds_clock_regression_not_just_fixed_minutes(self):
         start = datetime(2026, 12, 2, 22, 59, 59, tzinfo=UTC)
-        original = PresenceIssuanceWindow((start,) * 600)
+        original = PresenceIssuanceWindow((start,) * 750)
         with self.assertRaises(PresenceAdmissionExhaustedError):
             original.charge(start + timedelta(seconds=59, microseconds=999999))
         with self.assertRaises(PresenceAdmissionHeldError):
             original.charge(start - timedelta(microseconds=1))
         with self.assertRaises(PresenceAdmissionHeldError):
-            PresenceIssuanceWindow((start,) * 601)
-        available = PresenceIssuanceWindow((start,) * 599)
-        self.assertEqual(len(available.charge(start).accepted), 600)
+            PresenceIssuanceWindow((start,) * 751)
+        available = PresenceIssuanceWindow((start,) * 749)
+        self.assertEqual(len(available.charge(start).accepted), 750)
         boundary = start + timedelta(seconds=60)
         self.assertEqual(original.charge(boundary).accepted, (boundary,))
-        self.assertEqual(len(original.accepted), 600)
+        self.assertEqual(len(original.accepted), 750)
 
     def test_presence_global_and_pair_limits_do_not_share_global_legacy_capacity(self):
         require_presence_slot(presence_open=399, presence_pair=2, legacy_pair=1)

@@ -1,9 +1,9 @@
 # Pass 4 technical design — Runtime integration, operations and presence
 
 Status: **All nine Owner decisions APPROVED: D1–D5, autonomous Connector,
-A1, B1 and C1. Final design and handoff prepared. Implementation gate CLOSED;
-G1, G2 and G3 await their explicit Craig releases.**
-Baseline: `e5688cd7941134833ac6102fa8d2d4ab15c07ac4`, Alembic `20261202_09`.
+A1, B1 and C1; 2026-12-03 issuance amendment APPROVED. G1 implementation released;
+Codex now owns completion of Issue #75/PR #77. G2/G3 remain CLOSED.**
+Design-preparation baseline: `e5688cd7941134833ac6102fa8d2d4ab15c07ac4`, Alembic `20261202_09`.
 Authority: [Specification v2.5](../architecture/agent-registry-identity.md), Owner
 Pass 4 assignment, [roadmap](agent-registry-roadmap.md) and
 [Pass 3 client contract](agent-registry-runtime-client-contract.md).
@@ -14,13 +14,14 @@ Implementation instructions and gates: [handoff](agent-registry-pass4-handoff.md
 
 Craig's final architecture consolidation explicitly approves **all nine decisions**.
 No D1–D5/A1/B1/C1 policy choice is unresolved. The register is binding, not a menu
-of alternatives. No implementation authorization follows: Craig must review this
-final package and explicitly release Issue #75 at its exact documentation SHA.
+of alternatives. Issue #75 records the original G1 release, subsequent Codex
+ownership transfer and [750/minute Owner amendment](https://github.com/craigholland/lighthouse/issues/75#issuecomment-7391365791).
+Neither publication nor policy implementation releases a new native run or G2/G3.
 
 | ID | Approved decision | Scope and limit |
 | --- | --- | --- |
 | D1 — APPROVED | Neutral core and signer/transport/journal/observation contracts; Windows CNG/Schannel/DPAPI and pinned .NET helper first; separate Owner-operated Codex App Server context. | Linux production Connector is deferred beyond Pass 4 and Lighthouse 1.0; preserve backend Linux/wire tests. No new Windows account/logon, mandatory commercial custody or machine-wide .NET SDK. |
-| D2 — APPROVED | Option A, fresh one-use presence challenges. Separate 600/certificate/global issuance/minute, 1,200/certificate/global signed attempts/minute and 400 presence proof slots; four open proofs per Runtime/certificate combined with legacy. | Legacy 30/120 issuance, 60/240 attempts and 256 global proof slots unchanged. Target 100 concurrent Runtimes including all on one certificate, +50% issue/recovery headroom. Capacity is an acceptance target, not measured performance or a registration cap. |
+| D2 — APPROVED, amended 2026-12-03 | Option A, fresh one-use presence challenges. Separate 750/certificate/global issuance/minute, 1,200/certificate/global signed attempts/minute and 400 presence proof slots; four open proofs per Runtime/certificate combined with legacy. | Legacy limits unchanged. Target 100 Runtimes including all on one certificate, 50% recovery traffic = 600/minute, plus 150/minute margin. Capacity remains an unaccepted target, not measured performance or a registration cap. |
 | D3 — APPROVED | Five independent dimensions: Connection, Connector Health, Agent-Context Availability, OperationalState and Owner-only ParticipationMode. Busy means observed execution; Normal/Draining is administrative intent. | First recorded in v2.4; current v2.5 preserves it with immutable v2.3/v2.4 traceability. No WorkAssignment inference, external Agent control or role-occupancy change. |
 | D4 — APPROVED | Explicit integration/Agent claims; separate producer/verifier/accepting Owner; Owner publishes manifests, accepts results and may withdraw acceptance by append-only record. | Bounded attributed adapter proposals/observations are unpublished facts. No self-acceptance, evidence engine, automatic authority or permissions. |
 | D5 — APPROVED | No universal verification age expiry; four fixed initial profiles use change-driven invalidation. Independent observation freshness capped at 30 seconds, measured age and current lease; history at most 256 changes/Runtime and seven days. | No initial profile expires merely with time. New timed criteria require a failure model, real revalidation and Craig approval. Pass 3's unrelated 24-hour original-operation recovery cutoff stays. |
@@ -574,21 +575,22 @@ registration maximum, measured performance, or a universal product limit.
 
 | Dedicated presence control | Approved initial limit | Basis/consequence |
 | --- | ---: | --- |
-| Issuance/minute, installation and per certificate | 600 each | `4 * 100 * 1.5`: normal 400 plus 200 fresh recovery/additional issue calls. All-one-cert case has equal capacity. |
-| Pre-crypto signed attempts/minute, installation and per certificate | 1,200 each | At most two attempts per allowed issuance on average; rejects/replays count, never renew. Legacy 60/240 untouched. Increased presence-only allowance is approved; load evidence remains required. |
+| Issuance/minute, installation and per certificate | 750 each | `4 * 100 * 1.5 = 600` workload plus 150 margin; 80% nominal utilization. Both scopes use the same Owner-approved ceiling. |
+| Pre-crypto signed attempts/minute, installation and per certificate | 1,200 each | Independent unchanged bound; rejects/replays count, never renew. Legacy 60/240 untouched. No two-attempt entitlement per issuance; load evidence remains required. |
 | Outstanding presence proofs, installation | 400 | Four per 100-Runtime target. Legacy retains its own reserved 256 slots; total possible open proofs is 656. No cross-class global starvation. |
 | Outstanding proofs per Runtime/certificate | Four **combined across classes** | Preserve exact Pass 3 pair bound; normal client needs one mutation proof and possibly one recovery proof. Other proofs may temporarily contend on that same pair. |
 | Proof lifetime | At most 60 seconds, shortened by current lease/certificate | No batch or admission budget extends authority. |
 
 At N = 1/5/10/25/50/100, dedicated issuance headroom is respectively
-596/580/560/500/400/200 per minute, including when all share a certificate.
-At 100, recovery for 50% of pulses fits issuance (600) and attempts (600 <= 1,200).
+746/730/710/650/550/350 per minute before recovery, including when all share a certificate.
+At 100, recovery for 50% of pulses uses 600 of 750 issuance slots and 600 of
+1,200 signed attempts, leaving 150 issuance slots of capacity margin.
 One extra recovery per Runtime/minute uses 500 issuance and 500 valid attempts.
 Recovering **every** pulse would need 800 issuance and is outside this proposal;
 rate limiting may cause legitimate lease expiry and must never extend grace.
-With no extra traffic, theoretical issuance capacity becomes 150 Runtimes, but
-the approved acceptance target remains 100 with headroom. Hundreds beyond that
-need a reviewed larger bounded profile **and real measurements**, or alternative B.
+The approved acceptance target remains 100 with margin. Arithmetic does not
+establish measured capacity beyond that target. Larger targets need a reviewed
+bounded profile **and real measurements**, or alternative B.
 For example, 200 needs at least 800 normal / 1,200 headroom issuance per minute;
 an all-shared certificate must support that same rate. Do not promise this by
 configuration arithmetic alone.
@@ -601,7 +603,7 @@ legacy limits or silently replace live Sessions to accelerate reconnection.
 
 Use `runtime_presence_challenges`, a bounded proof cache tied to exact Session,
 integration, purpose, intent and sequence. Separate `runtime_presence_admission`
-rows (one global, one per registered certificate) hold at most 600 issuance times
+rows (one global, one per registered certificate) hold at most 750 issuance times
 per scope in an exact rolling window under Registry serialization. Retain only
 registered-scope rows, prune expired entries, and persist updates with proof
 issuance so backend restart cannot reset issuance capacity. No row per pulse for
@@ -802,7 +804,7 @@ On a lost signed-submission response, use fresh signed recovery; never replay th
 mutation. Challenge expiry/status alone does not authorize another mutation intent:
 signed closure or definitive Session expiry must resolve the old one first.
 
-Exact retries are not 600-budget issuance events, but still cost HTTP/DB work.
+Exact retries are not 750-budget issuance events, but still cost HTTP/DB work.
 Use bounded client retry/backoff within the original deadline and the designed
 finite presence ingress concurrency/queue and request timeouts; reject overflow,
 do not accumulate waiter state. The current listener readiness gate is **not** a
@@ -825,7 +827,7 @@ that reference instead of choosing another serialization or retry policy.
 
 **Risk/evidence.** A current Machine certificate identifies a Machine admission
 domain, not a separate fair channel for each Runtime. One valid Runtime can request
-and submit fast enough to consume all 600 issue slots or 1,200 attempts/minute.
+and submit fast enough to consume all 750 issue slots or 1,200 attempts/minute.
 Its four-open pair cap bounds concurrency, not rolling rate: consumed proofs free
 slots immediately. Siblings sharing that certificate can then miss renewals and
 expire. A Machine-level caller can also flood invalid/duplicate requests. Replay,

@@ -294,9 +294,9 @@ class RuntimeSessionPostgresTests(PostgresTestCase):
             self.assertEqual(db.scalar(text("SELECT count(*) FROM runtime_presence_challenges")), 1)
             self.assertEqual(db.scalars(text("SELECT cardinality(accepted) FROM runtime_presence_admission")).all(), [1, 1])
             self.assertFalse(db.scalar(text("SELECT jsonb_path_exists(pending_intent, '$.**.nonce') FROM runtime_session_presence")))
-            db.execute(text("UPDATE runtime_presence_admission SET accepted=array_fill(clock_timestamp(), ARRAY[600])"))
+            db.execute(text("UPDATE runtime_presence_admission SET accepted=array_fill(clock_timestamp(), ARRAY[750])"))
         with self.connection() as db:
-            db.execute(text("UPDATE runtime_presence_admission SET accepted=accepted[1:599] "
+            db.execute(text("UPDATE runtime_presence_admission SET accepted=accepted[1:749] "
                             "WHERE machine_certificate_uid IS NULL"))
         self.assertEqual(issue(body), first)
         with TestClient(create_runtime_app(self.test_runtime, self.control, self.origin),
@@ -317,11 +317,23 @@ class RuntimeSessionPostgresTests(PostgresTestCase):
             issue(body | {"purpose": "heartbeat_recovery", "recovery_number": 1, "recovery_uid": str(recovery.recovery_uid)})
         with self.connection() as db:
             self.assertEqual(db.scalars(text("SELECT cardinality(accepted) FROM runtime_presence_admission "
-                                            "ORDER BY machine_certificate_uid NULLS FIRST")).all(), [599, 600])
+                                            "ORDER BY machine_certificate_uid NULLS FIRST")).all(), [749, 750])
             self.assertEqual(db.scalar(text("SELECT count(*) FROM runtime_presence_challenges")), 1)
             self.assertEqual(db.scalar(text("SELECT current_lease_expires_at FROM runtime_session_presence")),
                              session.lease_expires_at)
 
+
+        # A full global window must deny even if the certificate has room.
+        with self.connection() as db:
+            db.execute(text("UPDATE runtime_presence_admission SET accepted=array_fill(clock_timestamp(), "
+                            "ARRAY[CASE WHEN machine_certificate_uid IS NULL THEN 750 ELSE 749 END])"))
+        with self.assertRaises(PresenceAdmissionExhaustedError):
+            issue(body | {"purpose": "heartbeat_recovery", "recovery_number": 1, "recovery_uid": str(recovery.recovery_uid)})
+        with self.connection() as db:
+            self.assertEqual(db.scalars(text("SELECT cardinality(accepted) FROM runtime_presence_admission "
+                                            "ORDER BY machine_certificate_uid NULLS FIRST")).all(), [750, 749])
+            db.execute(text("UPDATE runtime_presence_admission SET accepted=accepted[1:749] "
+                            "WHERE machine_certificate_uid IS NULL"))
 
         # In the isolated test database only: seed a validly shaped certificate
         # window whose newest charge is ahead of the real PostgreSQL clock.
@@ -339,6 +351,44 @@ class RuntimeSessionPostgresTests(PostgresTestCase):
             self.assertEqual(db.scalars(timestamps).all(),before_hold)
             self.assertEqual(db.scalar(text("SELECT count(*) FROM runtime_presence_challenges")),1)
 
+
+    def test_presence_budget_upgrade_preserves_scope_windows_and_holds_lossy_downgrade(self):
+        """Actual DDL preserves both 600-entry scopes, permits 750, and refuses to discard charges."""
+        global_uid, certificate_uid = uuid4(), uuid4()
+        def config(db):
+            value = Config(str(ROOT / "alembic.ini"))
+            value.attributes["connection"] = db
+            return value
+
+        rows = text("SELECT uid,machine_certificate_uid,accepted FROM runtime_presence_admission ORDER BY uid")
+        with self.connection() as db:
+            command.downgrade(config(db), "20261203_17")
+            for uid, certificate in ((global_uid, None), (certificate_uid, self.binding["machine_certificate_uid"])):
+                db.execute(text("INSERT INTO runtime_presence_admission (uid,machine_certificate_uid,accepted) "
+                                "VALUES (:uid,:certificate,array_fill(clock_timestamp(),ARRAY[600]))"),
+                           {"uid":uid, "certificate":certificate})
+            original = db.execute(rows).all()
+            command.upgrade(config(db), "head")
+            self.assertEqual(db.execute(rows).all(), original)
+            db.execute(text("UPDATE runtime_presence_admission "
+                            "SET accepted=accepted || array_fill(clock_timestamp(),ARRAY[150])"))
+            full = db.execute(rows).all()
+            self.assertEqual([len(row.accepted) for row in full], [750, 750])
+            self.assertEqual([row.accepted[:600] for row in full], [row.accepted for row in original])
+        with self.assertRaises(DBAPIError), self.connection() as db:
+            command.downgrade(config(db), "20261203_17")
+        with self.connection() as db:
+            self.assertEqual(db.scalar(text("SELECT version_num FROM alembic_version")), "20261203_19")
+            self.assertEqual(db.execute(rows).all(), full)
+        for uid in (global_uid, certificate_uid):
+            for expression in ("accepted || clock_timestamp()", "ARRAY[NULL::timestamptz]"):
+                with self.subTest(uid=uid, expression=expression), self.assertRaises(DBAPIError) as denied:
+                    with self.connection() as db:
+                        db.execute(text(f"UPDATE runtime_presence_admission SET accepted={expression} WHERE uid=:uid"),
+                                   {"uid":uid})
+                self.assertEqual(denied.exception.orig.sqlstate, "23514")
+        with self.connection() as db:
+            self.assertEqual(db.execute(rows).all(), full)
 
     def _age_fixture_receipt(self, session, operation):
         """Seed a retained historical Session with a separately recent current lease."""
