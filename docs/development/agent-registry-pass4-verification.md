@@ -961,3 +961,25 @@ expiry; withholding a committed recovery return value is not actual packet loss.
 Pruning checks six populated security/history tables, not an empty capability
 history table. Remaining native, load, capability-history and G2 assertions stay
 explicit in the [closure matrix](agent-registry-pass4-g1-closure.md).
+
+**Combined checked source commit:**
+`f8b7d6780648d7dbb39737c164fb4422d7d782bd`, clean before both runs.
+Windows Python 3.15.1/Pydantic 2.14.4 discovery: **448 total, 266 passed,
+182 external/native fixture skips**, 1.994 s. Actual isolated Linux Python
+3.15.1/PostgreSQL 17.12, including restricted-runtime-role checks: **448 total,
+437 passed, 11 external/native fixture skips**, 140.564 s. Both ran
+`python -B -W error::ResourceWarning -m unittest discover -s tests -v` using
+the existing pinned environment; no errors or failures. The Linux fixture used
+the previously recorded image/dependency closure, read-only source mounts,
+internal temporary network, no published DB port and positively confirmed its
+two exact containers and network absent after completion. Windows discovery
+cleared external fixture configuration in its own process before discovery.
+
+Static review parsed 114 changed Python files, checked 161 local Markdown
+targets and eight matrix evidence anchors, matched all 49 unique matrix keys,
+confirmed no misplaced Protocols, passed `git diff --check` and confirmed
+`_archive/` unchanged. Application, migrations, native helpers and capacity
+fixture remain byte-for-byte unchanged from `3ee10a4`. This subsequent
+evidence-only commit does not imply that skipped native/load/provider tests ran.
+No full G1/S13 acceptance, independent approval of Codex's new delta, merge or
+Issue closure is claimed.

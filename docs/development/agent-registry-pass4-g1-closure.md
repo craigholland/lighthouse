@@ -128,11 +128,16 @@ and clean status; no rebase or source edit). KEVEN isolated checkout, Python
 3.15.1, already-configured Ubuntu-22.04 WSL mirrored mode, local
 `lighthouse-dot69-restore-verifier:local`, reviewed dependency overlay and pinned
 Caddy 2.11.9/PostgreSQL 17.12. No new image pull or host/environment setup. Use only
-the existing disposable dependency directory as `$d`. Suggested first release
+the existing disposable dependency directory as `$d`. Following the ownership
+transfer, Codex executes from its own isolated checkout and existing Python
+environment; Dot's checkout is not used or modified. The application, native
+helpers and capacity driver are unchanged by Codex's test/document checkpoint.
+The earlier 600 execution proposal remains unexecuted and still needs Craig's
+explicit release at the published head. Suggested first release
 requests **one** command, with no overlap:
 
 ```powershell
-$py = 'build/dot-pass4-venv/Scripts/python.exe'
+$py = '.venv/Scripts/python.exe'
 $d = Join-Path $env:TEMP 'lh-dot73-16a229fe5cca467387c045f7e56bc5e6/deps'
 & $py -B -W error::ResourceWarning -m tests.runtime_wire.run --distribution Ubuntu-22.04 --python-image lighthouse-dot69-restore-verifier:local --deps $d --capacity 100 --capacity-certificates shared --capacity-starts phased --capacity-reuse-tls --capacity-diagnostic --capacity-seconds 120
 ```
