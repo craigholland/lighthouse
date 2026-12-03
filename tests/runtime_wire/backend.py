@@ -252,6 +252,9 @@ def main():
             import runpy
             if selected == "serve":
                 runtime_startup.create_runtime_app = fault_wrapper(runtime_startup.create_runtime_app)
+            elif os.environ.get("FIXTURE_CAPACITY_DIAGNOSTIC") == "1":
+                from capacity_diagnostics import install
+                install()
             sys.argv[:] = ["lighthouse", "--runtime-pair"]
             runpy.run_module("src.backend.services.api", run_name="__main__")
             return

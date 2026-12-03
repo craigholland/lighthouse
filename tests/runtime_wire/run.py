@@ -80,6 +80,7 @@ class Stack:
         self.native_helper = options.native_helper
         self.journaled_client = options.journaled_client
         self.capacity = options.capacity
+        self.diagnostic_capacity = options.capacity_diagnostic
         self.split_certificates = options.capacity if options.capacity_certificates == "separate" else 0
         self.wsl = ("wsl", "-d", options.distribution, "--")
         self.tag = "lhwire-" + uuid4().hex[:12]
@@ -189,6 +190,14 @@ class Stack:
                              payload=json.dumps(data))
         return json.loads(result.stdout)
 
+    def capacity_diagnostics(self):
+        """Return only bounded structured records emitted by the private test backend."""
+        logs = self.docker("logs",self.backend).stdout.splitlines()
+        for name, limit in (("fixture-capacity-sample ",24),("fixture-capacity-counts ",12)):
+            selected = [line.removeprefix(name) for line in logs if line.startswith(name)]
+            for record in selected[-limit:]:
+                print(name+json.dumps(json.loads(record)),flush=True)
+
     def powershell(self, action):
         """Use only the Windows process and directory selected for this session."""
         return ("pwsh", "-NoProfile", "-File", str(SOURCE / "client.ps1"), action,
@@ -232,6 +241,7 @@ class Stack:
                     *self.mount(self.root + "/edge/admitted/linux.pem", "/trust/linux.pem"),
                     *self.mount(self.root + "/edge/admitted", "/public-fixture-leaves"),
                     *self.env(FIXTURE_SPLIT_CERTIFICATES=str(self.split_certificates)),
+                    *self.env(FIXTURE_CAPACITY_DIAGNOSTIC="1" if self.diagnostic_capacity else "0"),
                     *self.env(LIGHTHOUSE_DATABASE_URL=self.url("lighthouse_runtime"), LIGHTHOUSE_ENVIRONMENT="test",
                               LIGHTHOUSE_API_HOST="0.0.0.0", LIGHTHOUSE_API_PORT="8000",
                               LIGHTHOUSE_API_CERT_FILE="/tls/server.pem", LIGHTHOUSE_API_KEY_FILE="/tls/server.key",
@@ -536,12 +546,16 @@ def main():
     parser.add_argument("--native-helper", action="store_true", help="Check packaged Pass 4 helper in fixture only")
     parser.add_argument("--journaled-client", action="store_true", help="Use the protected Pass 4 Windows client in the fixture")
     parser.add_argument("--capacity",type=int,choices=(1,5,10,25,50,100),help="Warm a disposable all-shared capacity cell")
-    parser.add_argument("--capacity-seconds",type=int,choices=(10,60,900),default=10)
+    parser.add_argument("--capacity-seconds",type=int,choices=(10,60,120,900),default=10)
     parser.add_argument("--capacity-certificates", choices=("shared","separate"), default="shared")
     parser.add_argument("--capacity-starts", choices=("synchronized","phased"), default="synchronized")
     parser.add_argument("--capacity-reuse-tls", action="store_true",
                         help="Reuse one verified TLS connection per synthetic Runtime when available")
+    parser.add_argument("--capacity-diagnostic",action="store_true",
+                        help="Enable bounded sanitized backend traces for the 100/120-second case")
     args = parser.parse_args()
+    if args.capacity_diagnostic and (args.capacity != 100 or args.capacity_seconds != 120):
+        parser.error("Diagnostic tracing requires the 100-Runtime, 120-second fixture")
     if args.capacity and (args.native_helper or args.journaled_client):
         parser.error("Use separate disposable runs for capacity and the native/journal proof")
     if not args.capacity and (args.capacity_certificates != "shared" or args.capacity_starts != "synchronized"
@@ -566,7 +580,7 @@ def main():
             if args.capacity:
                 from tests.runtime_wire.capacity import capacity
                 capacity(stack, targets, args.capacity, args.capacity_seconds, vm_hold, fixture_boot,
-                         phased=args.capacity_starts == "phased", reuse=args.capacity_reuse_tls)
+                         phased=args.capacity_starts == "phased", reuse=args.capacity_reuse_tls, diagnostic=args.capacity_diagnostic)
             else:
                 stack.run_clients(targets)
         print("PASS: named Docker fixtures, TLS files and Windows keys removed", flush=True)
