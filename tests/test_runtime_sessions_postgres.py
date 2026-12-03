@@ -27,7 +27,9 @@ from sqlalchemy.engine import make_url
 from src.backend.domain.errors.persistence import PersistenceError
 from src.backend.domain.errors.registry import RegistryConflictError
 from src.backend.domain.registry_lifecycle import LifecycleAction, RuntimeStatus
-from src.backend.domain.errors.runtime_presence import PresenceAdmissionExhaustedError, RuntimePresenceConflictError
+from src.backend.domain.errors.runtime_presence import (
+    PresenceAdmissionExhaustedError, PresenceAdmissionHeldError, RuntimePresenceConflictError,
+)
 from src.backend.domain.errors.runtime_proof import RuntimeProofError
 from src.backend.domain.errors.runtime_session import RuntimeSessionConflictError
 from src.backend.domain.owner_operator import OperatorBinding, OperatorOperation
@@ -318,6 +320,23 @@ class RuntimeSessionPostgresTests(PostgresTestCase):
             self.assertEqual(db.scalar(text("SELECT count(*) FROM runtime_presence_challenges")), 1)
             self.assertEqual(db.scalar(text("SELECT current_lease_expires_at FROM runtime_session_presence")),
                              session.lease_expires_at)
+
+
+        # In the isolated test database only: seed a validly shaped certificate
+        # window whose newest charge is ahead of the real PostgreSQL clock.
+        # The global scope is charged first; the certificate hold must roll it back.
+        timestamps = text("SELECT accepted FROM runtime_presence_admission "
+                          "ORDER BY machine_certificate_uid NULLS FIRST")
+        with self.connection() as db:
+            db.execute(text("UPDATE runtime_presence_admission "
+                            "SET accepted=ARRAY[clock_timestamp() + interval '30 seconds'] "
+                            "WHERE machine_certificate_uid IS NOT NULL"))
+            before_hold = db.scalars(timestamps).all()
+        with self.assertRaises(PresenceAdmissionHeldError):
+            issue(body | {"purpose": "heartbeat_recovery", "recovery_number": 1, "recovery_uid": str(recovery.recovery_uid)})
+        with self.connection() as db:
+            self.assertEqual(db.scalars(timestamps).all(),before_hold)
+            self.assertEqual(db.scalar(text("SELECT count(*) FROM runtime_presence_challenges")),1)
 
 
     def _age_fixture_receipt(self, session, operation):

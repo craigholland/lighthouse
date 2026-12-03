@@ -797,3 +797,40 @@ drain overrun, cause propagation and unconfirmed cleanup.
   PostgreSQL time deltas under controlled faults without changing any
   admission rule; independently verify listener and firewall with
   bounded teardown checks so one failed probe does not suppress others.
+
+#### Offline guard witness and independent teardown checks
+
+- [Lead's offline review](https://github.com/craigholland/lighthouse/issues/75#issuecomment-7383723538)
+  authorized no new capacity cell. The disposable diagnostic now records
+  the actual failing scope and persisted construction versus the
+  charge call. It uses the same already-read values for bounded count,
+  type/timezone/order flags and signed time delta (clipped at 60 s).
+  It emits only a bounded first/recent witness and re-raises the
+  original hold. No extra SQL for a held or failed transaction and no
+  production admission, security, limit, expiry or retry change.
+- Python 3.15.1: \`python -W error::ResourceWarning -m unittest
+  tests.test_runtime_presence_admission tests.test_runtime_wire_capacity
+  tests.test_runtime_wire_capacity_diagnostics tests.test_runtime_wire_cleanup\`
+  passed 21 tests. The first local invocation found an invalid
+  line-continuation escape in the new cleanup test source; corrected
+  it before the successful run. Controlled cases exercise the actual
+  charge guard with a one-microsecond negative delta, unordered/naive
+  windows and 751 timestamps, no additional query or write, and
+  correlation in the capped recent ring.
+- One actual disposable PostgreSQL regression via \`pg-suite.py\` and
+  \`tests.test_runtime_sessions_postgres.RuntimeSessionPostgresTests.test_presence_issuance_exact_retry_costs_no_charge_at_capacity\`
+  passed (0.887 s). A deliberately future certificate charge produced
+  a hold and rolled back the tentative global charge; both persisted
+  arrays and proof count matched their before-values. Cleanup verified
+  the disposable PostgreSQL container and network were absent.
+- Teardown now records independent Docker, Windows/WSL listener, probe,
+  firewall, key/leaf, hold-process and workspace outcomes within the
+  same budget. Controlled failures prove malformed/failed inventories
+  are not empty inventories, an indeterminate probe cannot hide the
+  firewall comparison, a missing or changed digest is explicit, the
+  exhausted budget marks later checks unconfirmed, and the primary
+  measurement error is retained even if teardown also fails.
+- No in-memory digest from the original corrected run was retained.
+  The original cleanup remains unconfirmed in-bound; later resource
+  absence is unchanged. No cause assigned to either 503. No capacity
+  rerun, 15-minute run, live operations or acceptance.

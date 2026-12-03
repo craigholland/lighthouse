@@ -114,3 +114,21 @@ def bounded_cleanup(action, deadline, *, clock=monotonic):
         raise TimeoutError("Disposable fixture cleanup unconfirmed at deadline") from error
     if error is not None:
         raise RuntimeError("Disposable fixture cleanup unconfirmed") from error
+
+
+def check_cleanup_steps(steps, deadline, report, *, clock=monotonic):
+    """Record independent step results while the shared budget permits."""
+    results = {}
+    for name, check in steps:
+        if clock() >= deadline:
+            result = "unconfirmed_budget"
+        else:
+            try:
+                result = check()
+            except (TimeoutError, OSError):
+                result = "unconfirmed_io"
+            except Exception:
+                result = "unconfirmed_check"
+        results[name] = result
+        report(name,result)
+    return results

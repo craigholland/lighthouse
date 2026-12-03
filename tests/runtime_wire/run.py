@@ -14,7 +14,7 @@ from threading import Thread
 from time import monotonic, sleep
 from uuid import UUID, uuid4
 
-from tests.runtime_wire.bounds import CLEANUP_SECONDS, bounded_cleanup, remaining
+from tests.runtime_wire.bounds import CLEANUP_SECONDS, bounded_cleanup, check_cleanup_steps, remaining
 from tests.runtime_wire.exercise import Client
 
 SOURCE = Path(__file__).resolve().parent
@@ -147,21 +147,69 @@ class Stack:
         """Delete and positively verify only this fixture's named CNG material."""
         subprocess.run(self.powershell("cleanup"),check=True,timeout=self.cleanup_budget(20))
 
-    def verify_teardown(self, before):
-        """Require successful listings, an absent listener, and unchanged firewall."""
-        names = self.docker("ps","-a","--format","{{.Names}}",timeout=self.cleanup_budget(10)).stdout.splitlines()
-        networks = self.docker("network","ls","--format","{{.Name}}",
-                               timeout=self.cleanup_budget(10)).stdout.splitlines()
-        if {self.postgres,self.backend,self.caddy}.intersection(names) or {self.storage,self.proxy,self.edge}.intersection(networks):
-            raise RuntimeError("Exact Docker fixture resources still present")
-        if self.port is not None:
-            with socket.socket() as probe:
-                probe.settimeout(self.cleanup_budget(2))
-                if probe.connect_ex(("127.0.0.1",self.port)) not in (errno.ECONNREFUSED,errno.WSAECONNREFUSED):
-                    raise RuntimeError("Fixture listener absence unconfirmed")
-        if firewall_scope(timeout=self.cleanup_budget(15)) != before:
-            raise RuntimeError("Windows firewall/source scope changed during fixture")
-        print("Windows firewall/source scope unchanged",flush=True)
+    def _absent_docker_names(self, args, names):
+        lines = self.docker(*args, "--format", "{{json .Name}}" if args[0]=="network" else "{{json .Names}}",
+                            timeout=self.cleanup_budget(10)).stdout.splitlines()
+        reported = [json.loads(line) for line in lines]
+        if not all(isinstance(name,str) and name for name in reported):
+            raise ValueError("Invalid fixture inventory")
+        return "present" if names.intersection(reported) else "absent"
+
+    def _windows_listener(self):
+        if self.port is None:
+            return "not_allocated"
+        command = ("$ErrorActionPreference='Stop'; "
+                   f"$ports=@(Get-NetTCPConnection -State Listen | Where-Object LocalPort -eq {self.port} "
+                   "| Select-Object -ExpandProperty LocalPort); "
+                   "@{ports=$ports} | ConvertTo-Json -Compress")
+        raw = subprocess.check_output(("pwsh","-NoProfile","-NonInteractive","-Command",command),
+                                      text=True,timeout=self.cleanup_budget(10))
+        result = json.loads(raw)
+        ports = result["ports"]
+        if not isinstance(ports,list) or not all(type(port) is int and port==self.port for port in ports):
+            raise ValueError("Invalid Windows listener inventory")
+        return "present" if ports else "absent"
+
+    def _wsl_listener(self):
+        if self.port is None:
+            return "not_allocated"
+        output = subprocess.check_output((*self.wsl,"ss","-H","-ltn",f"sport = :{self.port}"),
+                                         text=True,timeout=self.cleanup_budget(10))
+        rows = [line.split() for line in output.splitlines() if line.strip()]
+        if any(len(row)<5 or row[0]!="LISTEN" or not row[3].endswith(f":{self.port}") for row in rows):
+            raise ValueError("Invalid WSL listener inventory")
+        return "present" if rows else "absent"
+
+    def _listener_probe(self):
+        if self.port is None:
+            return "not_allocated"
+        with socket.socket() as probe:
+            probe.settimeout(self.cleanup_budget(2))
+            code = probe.connect_ex(("127.0.0.1",self.port))
+        if code==0:
+            return "present"
+        if code in (errno.ECONNREFUSED,getattr(errno,"WSAECONNREFUSED",errno.ECONNREFUSED)):
+            return "refused"
+        return "indeterminate"
+
+    def _firewall_comparison(self, before):
+        after = firewall_scope(timeout=self.cleanup_budget(15))
+        if before is None:
+            return "missing_baseline"
+        return "matched" if after==before else "changed"
+
+    def teardown_checks(self, before):
+        """Produce independent finite checks, with the probe supplemental to inventories."""
+        return (
+            ("docker_containers",lambda: self._absent_docker_names(
+                ("ps","-a"),{self.postgres,self.backend,self.caddy})),
+            ("docker_networks",lambda: self._absent_docker_names(
+                ("network","ls"),{self.storage,self.proxy,self.edge})),
+            ("windows_listener",self._windows_listener),
+            ("wsl_listener",self._wsl_listener),
+            ("loopback_probe",self._listener_probe),
+            ("firewall",lambda: self._firewall_comparison(before)),
+        )
 
     def docker(self, *args, payload=None, check=True, timeout=40):
         """Use only the provided dispatcher selected for this disposable run."""
@@ -624,13 +672,14 @@ def main():
         print("Windows firewall/source scope unchanged", flush=True)
 
 
-def prepare_stack(stack):
+def prepare_stack(stack, *, register_windows_cleanup=True):
     """Register exact Windows cleanup before the first key is created."""
     mode = subprocess.check_output((*stack.wsl, "wslinfo", "--networking-mode"), text=True, timeout=10).strip()
     if mode != "mirrored":
         raise RuntimeError("KEVEN proof requires existing WSL mirrored networking")
     print("WSL mode:", mode, flush=True)
-    stack.resources.callback(stack.cleanup_windows)
+    if register_windows_cleanup:
+        stack.resources.callback(stack.cleanup_windows)
     stack.initialize()
 
 
@@ -639,43 +688,76 @@ def run_bounded_capacity(args, before):
     from tests.runtime_wire.capacity import capacity
 
     directory = TemporaryDirectory(prefix="lhwire-",delete=False)
+    root = Path(directory.name).resolve(strict=True)
+    if root.parent != Path(directory.name).parent.resolve(strict=True) or not root.name.startswith("lhwire-"):
+        raise RuntimeError("Unexpected disposable workspace location")
     resources = ExitStack()
-    stack = vm_hold = None
+    stack = vm_hold = failure = None
+    windows_attempted = False
     try:
-        stack = Stack(resources, Path(directory.name), args)
+        stack = Stack(resources, root, args)
         vm_hold = stack.hold_fixture_vm(args.capacity_seconds, register=False)
         fixture_boot = stack.check_fixture_vm(vm_hold)
-        prepare_stack(stack)
+        windows_attempted = True
+        prepare_stack(stack,register_windows_cleanup=False)
         targets = stack.start()
         capacity(stack, targets, args.capacity, args.capacity_seconds, vm_hold, fixture_boot,
                  phased=args.capacity_starts == "phased", reuse=args.capacity_reuse_tls,
                  diagnostic=args.capacity_diagnostic)
+    except BaseException as error:
+        failure = error
+        raise
     finally:
         deadline = min(monotonic(), stack.phase_deadline if stack is not None else float("inf")) + CLEANUP_SECONDS
         if stack is not None:
             stack.cleanup_deadline = deadline
             stack.setup_deadline = float("inf")
 
+        def completed(action,*params):
+            action(*params)
+            return "verified"
+
+        def remove_workspace():
+            if not root.exists():
+                return "absent"
+            if root.resolve(strict=True) != root or root.is_symlink():
+                return "unconfirmed_target"
+            directory.cleanup()
+            return "present" if root.exists() else "absent"
+
+        def report(name, result):
+            print("fixture-cleanup " + json.dumps({"check":name,"result":result}),flush=True)
+
+        steps = [("fixture_stop",lambda: completed(resources.close))]
+        if stack is not None:
+            steps.extend(stack.teardown_checks(before))
+            if windows_attempted and stack.port is not None:
+                steps.append(("windows_cng_and_leaves",lambda: completed(stack.cleanup_windows)))
+            else:
+                steps.append(("windows_cng_and_leaves",lambda: "not_allocated"))
+        else:
+            steps.append(("firewall",lambda: "matched" if before is not None and
+                          firewall_scope(timeout=remaining(deadline,15))==before else "unconfirmed_check"))
+        if vm_hold is not None:
+            steps.append(("wsl_fixture_hold",lambda: completed(stack.close_fixture_vm_hold,vm_hold)))
+        steps.append(("tls_workspace",remove_workspace))
+
         def teardown():
-            with ExitStack() as verify:
-                def remove_workspace():
-                    remaining(deadline,CLEANUP_SECONDS)
-                    directory.cleanup()
-                verify.callback(remove_workspace)
-                if stack is not None:
-                    if vm_hold is not None:
-                        verify.callback(stack.close_fixture_vm_hold,vm_hold)
-                    verify.callback(stack.verify_teardown,before)
-                resources.close()
-            if Path(directory.name).exists():
-                raise RuntimeError("Fixture TLS workspace absence unconfirmed")
+            results = check_cleanup_steps(steps,deadline,report)
+            okay = {"verified","absent","matched","not_allocated"}
+            if any(status not in (okay|{"refused","indeterminate"} if name=="loopback_probe" else okay)
+                   for name,status in results.items()):
+                raise RuntimeError("One or more exact teardown checks failed")
 
         try:
             bounded_cleanup(teardown,deadline)
-        except Exception:
+        except Exception as cleanup_error:
             print("Fixture cleanup unconfirmed; do not run another cell",flush=True)
-            raise
-        print("PASS: exact fixture containers, networks, listener, TLS workspace and Windows keys removed",flush=True)
+            if failure is None:
+                raise
+            failure.add_note(f"Independent fixture cleanup remained unconfirmed ({type(cleanup_error).__name__})")
+        else:
+            print("PASS: exact fixture containers, networks, listener, TLS workspace and Windows keys removed",flush=True)
 
 
 if __name__ == "__main__":
