@@ -808,17 +808,17 @@ drain overrun, cause propagation and unconfirmed cleanup.
   It emits only a bounded first/recent witness and re-raises the
   original hold. No extra SQL for a held or failed transaction and no
   production admission, security, limit, expiry or retry change.
-- Python 3.15.1: \`python -W error::ResourceWarning -m unittest
+- Python 3.15.1: `python -W error::ResourceWarning -m unittest
   tests.test_runtime_presence_admission tests.test_runtime_wire_capacity
-  tests.test_runtime_wire_capacity_diagnostics tests.test_runtime_wire_cleanup\`
+  tests.test_runtime_wire_capacity_diagnostics tests.test_runtime_wire_cleanup`
   passed 21 tests. The first local invocation found an invalid
   line-continuation escape in the new cleanup test source; corrected
   it before the successful run. Controlled cases exercise the actual
   charge guard with a one-microsecond negative delta, unordered/naive
   windows and 751 timestamps, no additional query or write, and
   correlation in the capped recent ring.
-- One actual disposable PostgreSQL regression via \`pg-suite.py\` and
-  \`tests.test_runtime_sessions_postgres.RuntimeSessionPostgresTests.test_presence_issuance_exact_retry_costs_no_charge_at_capacity\`
+- One actual disposable PostgreSQL regression via `pg-suite.py` and
+  `tests.test_runtime_sessions_postgres.RuntimeSessionPostgresTests.test_presence_issuance_exact_retry_costs_no_charge_at_capacity`
   passed (0.887 s). A deliberately future certificate charge produced
   a hold and rolled back the tentative global charge; both persisted
   arrays and proof count matched their before-values. Cleanup verified
