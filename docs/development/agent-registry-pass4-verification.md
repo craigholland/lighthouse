@@ -857,3 +857,23 @@ The post-resync setup failure above remains a failed invocation, not a capacity 
 Capacity stack construction now performs no WSL calls. The driver owns the existing bounded hold before one boot-ID readiness command, checks the hold before and after the read, then translates dependencies, fixture workspace, checkout and source. Initial readiness is capped at the lesser of 30 s and the remaining original 120 s setup budget. Path translation and the later boot-ID check retain the 10 s local ceiling and obey the applicable remaining budget. Readiness/translation failures retain the original exception with a stage note, prevent fixture allocation, and still attempt independent hold, firewall and workspace cleanup; unallocated fixture resources are labeled as such. The non-capacity translation path remains intact.
 
 On KEVEN Python 3.15.1, 27 controlled tests passed: `build/dot-pass4-venv/Scripts/python.exe -B -W error::ResourceWarning -m unittest tests.test_runtime_wire_startup tests.test_runtime_wire_cleanup tests.test_runtime_wire_capacity tests.test_runtime_wire_capacity_diagnostics tests.test_runtime_presence_admission`. Fakes covered the 13 s readiness path, both deadline ceilings, hold loss, setup ordering, the non-capacity path, and early failure with cleanup and preserved primary error. No WSL commands or disposable fixture processes were launched by these tests. The workload, admission and security controls, request budgets, drain and cleanup limits remain unchanged. Native short and long runs remain held.
+
+### Corrected 120-second S13 diagnostic: PASS, exact cleanup confirmed
+
+Measured clean `afe7895e6d4c95db847e283c8854e5a8644b1377`, authorized by #75 comment 7386321584. KEVEN, Windows Python 3.15.1, Ubuntu-22.04 WSL in mirrored mode, PostgreSQL 17.12 (170012), pinned Caddy 2.11.9. Command (existing disposable dependency directory as `$d`):
+
+```text
+build/dot-pass4-venv/Scripts/python.exe -B -W error::ResourceWarning -m tests.runtime_wire.run --distribution Ubuntu-22.04 --python-image lighthouse-dot69-restore-verifier:local --deps $d --capacity 100 --capacity-certificates shared --capacity-starts phased --capacity-reuse-tls --capacity-diagnostic --capacity-seconds 120
+```
+
+- Exit 0; complete at 120.069 s: **800 heartbeats / 400 recoveries / 8 legacy inspections**, 100 healthy, zero pending or unfinished lanes. No worker/controller error. 2,300 requests on reused TLS, zero issuance 429s, issuance high-water 601; p99 0.1056 s, max 0.1741 s; eight lock samples, zero sampled waiters; max start lateness 0.0169 s.
+- Exact cleanup passed: paired SIGTERM 0.88 s; containers, networks, Windows/WSL listener on port 57212 and TLS workspace absent; CNG keys/leaves and WSL hold verified; same-run firewall digest matched. Supplemental loopback probe indeterminate, not used as proof of absence.
+- This passes the short gate only. It does not accept S13 or permanently approve 750. Short result and cleanup were posted before starting the one conditional long run (Issue #75 comment 7386472902).
+
+### Corrected 900-second S13 shared-certificate run: PASS, exact cleanup confirmed
+
+Started only after the short run passed and verified its teardown; same exact clean code `afe7895e6d4c95db847e283c8854e5a8644b1377`, host and software versions, with no fixture overlap. Same command as above with `--capacity-seconds 900` replacing `--capacity-seconds 120`. The 750/minute trial profile and all other reviewed criteria were unchanged.
+
+- Exit 0; complete at 900.066 s: **6,000 heartbeats / 3,000 recoveries / 60 legacy inspections**, 100 healthy, zero pending or unfinished lanes. No worker/controller error. 17,900 requests on reused TLS; zero issuance 429s; rolling issuance high-water 600. Heartbeat p99 0.3534 s, max 0.3893 s. 60 lock samples, zero sampled waiters; maximum start lateness 0.0173 s.
+- Exact cleanup passed: paired SIGTERM 0.85 s; fixture containers, networks, Windows/WSL listener on port 54821 and TLS workspace absent; CNG keys/leaves and WSL hold verified; same-run firewall digest matched. Supplemental loopback probe was indeterminate, independent of the successful inventories.
+- Both authorized invocations are consumed. These are passing measurements on the 750 candidate, not permanent profile adoption or full S13/Pass 4 acceptance. Historical failures are unchanged. No further capacity run, production operation, G2/G3 activity, push or merge was performed.
