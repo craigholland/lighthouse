@@ -682,3 +682,32 @@ production behavior was authorized, exercised, or accepted.
   edge fallback from unclassified 503 without printing content. The
   source/edge/storage diagnostic remains open; no product change or
   capacity acceptance is inferred.
+### Owner-approved 750/minute trial candidate
+
+- [Codex's independent 600-profile run](https://github.com/craigholland/lighthouse/issues/75#issuecomment-7382311582)
+  at 8bf61bd first observed the global window full at request 601, with no
+  open proofs and 2.131 seconds to oldest expiry. It stopped at 93.851
+  seconds with 208 issuance denials. That establishes the first sampled
+  bottleneck, not the cause of every later failure or the earlier 503.
+- [Craig's recorded trial approval](https://github.com/craigholland/lighthouse/issues/75#issuecomment-7382585523)
+  permits only the G1 candidate: 750 rolling issuance charges at both
+  global and certificate scopes. Migration 20261203_18 replaces only the
+  storage cardinality constraint and never resets timestamps. All
+  other limits, workload and acceptance criteria remain unchanged.
+- The historic approved design remains at 600. This trial is not a
+  permanent profile decision. The 120-second diagnostic and conditional
+  15-minute acceptance, the unexplained early 503, independent review
+  and G2/G3 acceptance are pending.
+- Windows Python 3.15.1: `python -m unittest tests.test_runtime_presence_admission
+  tests.test_runtime_wire_capacity tests.test_runtime_wire_capacity_diagnostics -v`
+  passed all seven tests. The initial fault-fixture test failed because its
+  synthetic error passed an unsupported constructor argument. The fixture
+  now instantiates the real type and attaches a test-only note to verify
+  that even annotated failures are not echoed.
+- Disposable PostgreSQL: existing `pg-suite.py` with selectors
+  `tests.test_runtime_sessions_postgres.RuntimeSessionPostgresTests.test_presence_issuance_exact_retry_costs_no_charge_at_capacity`
+  and `tests.test_registry_postgres.RegistryUpgradeTests`: three passed.
+  Both fixture container and network were verified absent. Checks include
+  reopening a transaction, preservation across migration, the 750/751 SQL
+  boundary, exact retry, and rollback of the global charge on certificate
+  exhaustion. A full database/process restart trial remains separate.

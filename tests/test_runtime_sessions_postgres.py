@@ -291,7 +291,10 @@ class RuntimeSessionPostgresTests(PostgresTestCase):
             self.assertEqual(db.scalar(text("SELECT count(*) FROM runtime_presence_challenges")), 1)
             self.assertEqual(db.scalars(text("SELECT cardinality(accepted) FROM runtime_presence_admission")).all(), [1, 1])
             self.assertFalse(db.scalar(text("SELECT jsonb_path_exists(pending_intent, '$.**.nonce') FROM runtime_session_presence")))
-            db.execute(text("UPDATE runtime_presence_admission SET accepted=array_fill(clock_timestamp(), ARRAY[600])"))
+            db.execute(text("UPDATE runtime_presence_admission SET accepted=array_fill(clock_timestamp(), ARRAY[750])"))
+        with self.connection() as db:
+            db.execute(text("UPDATE runtime_presence_admission SET accepted=accepted[1:749] "
+                            "WHERE machine_certificate_uid IS NULL"))
         self.assertEqual(issue(body), first)
         with TestClient(create_runtime_app(self.test_runtime, self.control, self.origin),
                         base_url="https://127.0.0.1") as http:
@@ -310,6 +313,8 @@ class RuntimeSessionPostgresTests(PostgresTestCase):
         with self.assertRaises(PresenceAdmissionExhaustedError):
             issue(body | {"purpose": "heartbeat_recovery", "recovery_number": 1, "recovery_uid": str(recovery.recovery_uid)})
         with self.connection() as db:
+            self.assertEqual(db.scalars(text("SELECT cardinality(accepted) FROM runtime_presence_admission "
+                                            "ORDER BY machine_certificate_uid NULLS FIRST")).all(), [749, 750])
             self.assertEqual(db.scalar(text("SELECT count(*) FROM runtime_presence_challenges")), 1)
             self.assertEqual(db.scalar(text("SELECT current_lease_expires_at FROM runtime_session_presence")),
                              session.lease_expires_at)

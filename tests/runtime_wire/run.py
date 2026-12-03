@@ -192,6 +192,13 @@ class Stack:
 
     def capacity_diagnostics(self):
         """Return only bounded structured records emitted by the private test backend."""
+        recent = self.docker(
+            "exec", self.backend, "python", "-c",
+            "from pathlib import Path; p=Path('/state/capacity-failures.json'); "
+            "print(p.read_text() if p.is_file() else '[]')",
+        )
+        for record in json.loads(recent.stdout)[-24:]:
+            print("fixture-capacity-final-sample "+json.dumps(record),flush=True)
         logs = self.docker("logs",self.backend).stdout.splitlines()
         for name, limit in (("fixture-capacity-sample ",24),("fixture-capacity-counts ",12)):
             selected = [line.removeprefix(name) for line in logs if line.startswith(name)]

@@ -344,6 +344,6 @@ def capacity(stack, seeds, count, seconds, vm_hold, fixture_boot, *, phased=Fals
     if error is not None:
         raise error
     assert complete and recoveries==expected_recoveries
-    assert limits["healthy"]==count and limits["pending"]==0 and limits["issuance_high_water"]<=600
+    assert limits["healthy"]==count and limits["pending"]==0 and limits["issuance_high_water"]<=750
     if p99 is None or p99>=5:
         raise AssertionError("Issue-to-commit p99 exceeded design target")
