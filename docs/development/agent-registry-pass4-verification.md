@@ -983,3 +983,89 @@ fixture remain byte-for-byte unchanged from `3ee10a4`. This subsequent
 evidence-only commit does not imply that skipped native/load/provider tests ran.
 No full G1/S13 acceptance, independent approval of Codex's new delta, merge or
 Issue closure is claimed.
+
+### Approved 600/minute short diagnostic: FAIL; conditional long run not started
+
+Craig explicitly approved one short run at clean
+`0dc5b998e2560e6b1a93761447a19c7991e80b85`, then one 900-second run only if
+the short case fully passed with cleanup confirmed. Codex executed the short
+case once on KEVEN on 2026-12-03, 20:06:20.219551–20:08:46.237851 UTC.
+The conditional long case was **not started** because the short case failed.
+No other cell, retry, tuning, resync or host change followed.
+
+The reviewed command and limits were unchanged:
+
+```powershell
+& $py -B -W error::ResourceWarning -m tests.runtime_wire.run --distribution Ubuntu-22.04 --python-image lighthouse-dot69-restore-verifier:local --deps $d --capacity 100 --capacity-certificates shared --capacity-starts phased --capacity-reuse-tls --capacity-diagnostic --capacity-seconds 120
+```
+
+Codex used its existing Python 3.15.1 environment (Pydantic 2.14.4,
+http-message-signatures 3.0.0, http-sf 1.5.0), appending the already reviewed
+Windows dependency overlay after native site packages and dispatching the same
+module/arguments with `runpy`. Nothing was installed. PowerShell 7.6.9;
+PostgreSQL numeric version 170012; existing mirrored WSL. Preflight verified
+the existing Python image `sha256:a8f473fd10e031056c8c543de8089df2dea5605ac0a06e355ef9c294c77ece48`
+and the previously recorded Caddy/PostgreSQL image digests, with no competing
+fixture containers. Caddy published only `127.0.0.1:59943`; backend/DB ports
+were unpublished. No source edit occurred before or during the invocation.
+
+| Measurement | Observed result |
+| --- | --- |
+| Process / measurement | Exit 1; incomplete after 88.598 s; invocation including setup/cleanup 146.018 s. |
+| Accepted completed work | 584 heartbeats, 291 recoveries, 6 legacy inspections; required 800/400/8. |
+| First worker failure | Lane 56, parent issuance, 13 attempts, at 88.2887 s: typed `FixturePresenceLimited`. |
+| State at stop | 100 live leases, 1 pending proof, zero unfinished lanes; not successful completion. |
+| Limit / denials | Issuance high-water 600; 62 typed issuance 429s. |
+| Completed-request latency | p99 0.8255 s; max 2.697 s. These exclude unfinished work and do not override the failed count/deadline criterion. |
+| Sampling | Six lock samples, zero sampled waiters; max start lateness 0.0166 s; 1,719 requests on reused TLS. |
+
+All 48 retained first/recent denial samples identify `global_window` at
+`window_charge`, with both global and certificate windows holding 600 charges.
+The final retained request (940) reports the next global expiry 104.085 ms
+away, 10.774 ms Registry wait and 27.965 ms handler time. The retained samples
+show no clock guard or proof-slot rejection. This establishes actual rolling
+window saturation for this run; it does not establish that every possible 600
+schedule fails or that a specific retry adjustment would have succeeded.
+
+Cleanup completed within the fixture's independent 60-second budget: paired
+backend exit verified; exact containers/networks and both Windows/WSL listeners
+absent; all three temporary CNG keys/leaves absent; WSL hold exited; TLS workspace
+absent; same-run firewall digest matched. The supplemental loopback probe was
+indeterminate and was not used as proof of absence. The runner did not echo its
+full generated resource tag; do not invent one. UTC, source, port and the private
+log digest identify this evidence, while exact internal resource inventories
+provided the cleanup witnesses. Future fixture diagnostics should echo that tag
+before allocation.
+
+Private complete log SHA-256:
+`f82c7c868a5525229e2b60372121f14a47c1876383c2b0ee64afb04d58c90cf6`.
+No private keys, execution secrets, signatures, bodies or real credentials are
+included here. G2/G3 stay closed, PR #77 stays draft, Issue #75 stays open.
+The short invocation is consumed; this record does not authorize another run.
+
+#### Source-level diagnosis and bounded conclusion
+
+`PresenceIssuanceWindow.charge()` enforces a strict rolling 60-second ceiling.
+Issuance resolves exact retained descriptors before allocating, and only a new
+allocation charges global and certificate windows in the same transaction.
+The client retries only the identical unsigned descriptor; failed admission
+does not create a proof or charge, and signed requests are not replayed.
+No duplicate-charge defect was established in this investigation.
+
+The planned 100 × 4 × 1.5 workload already consumes all 600 issuances/minute;
+the recovery allowance is workload, not additional capacity margin. The samples
+show slots expiring but the window repeatedly full at subsequent requests. With
+no reserved admission order, another client can take a newly freed slot before
+an older retry. This is consistent with contention/starvation at the configured
+ceiling, rather than evidence for another clock correction.
+
+There is also a conservative fixture tail: `exact_issuance()` stops when less
+than one fixed backoff interval remains. An offline fake-clock counterexample
+using the actual helper stops at 4.75 s of a 5-second allowance, although a
+hypothetical slot becomes available at 4.8 s. This is not a replay of lane 56;
+the run lacks that lane's complete attempt timeline. Neither using the final
+fraction of its deadline nor changing backoff is established as a resolution of
+the capacity target. No helper or application change was made to obtain a pass.
+
+The Lead's [capacity decision proposal](agent-registry-pass4-g1-closure.md#capacity-decision-after-the-approved-600-run)
+separates measured failure from the next Owner policy decision.

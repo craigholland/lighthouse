@@ -12,9 +12,10 @@ application code. No history rewrite or import replay is needed.
 Craig subsequently transferred implementation and acceptance coordination to
 **Codex**, freeing Dot for other initiatives. Codex is appending focused changes
 to the existing PR from a separate checkout and Lead App identity. G1 remains
-incomplete; the outstanding bounded 600/minute execution proposal still needs
-Craig's explicit release. G2/G3 remain closed. This transfer does not approve
-new native/load operations or merge.
+incomplete. Craig approved the bounded 600/minute sequence; its short invocation
+failed and cleanup was confirmed, so the conditional long invocation was not
+started. That short budget is consumed. G2/G3 remain closed; no further native
+run or merge is authorized by this document.
 
 ## Evidence keys
 
@@ -107,7 +108,13 @@ new native/load operations or merge.
 or actual-host portions of shared rows. G3 production identity/deployment/provisioning,
 real credentials and infrastructure changes are not in this matrix.
 
-## Proposal for Codex review and Craig approval — not runnable authority
+## Reviewed 600 execution packet — short invocation consumed
+
+The packet below was approved and executed once at `0dc5b99`. Its short case
+failed; the conditional long case did not run. See the
+[actual result](agent-registry-pass4-verification.md#approved-600minute-short-diagnostic-fail-conditional-long-run-not-started).
+The preserved packet is historical scope, not authority to repeat a case or
+start the long run after that failure.
 
 **Recommendation:** authorize only a staged measurement at the restored 600 profile
 first, not a blind rerun or open-ended matrix release. Earlier 600 100/shared
@@ -132,8 +139,8 @@ the existing disposable dependency directory as `$d`. Following the ownership
 transfer, Codex executes from its own isolated checkout and existing Python
 environment; Dot's checkout is not used or modified. The application, native
 helpers and capacity driver are unchanged by Codex's test/document checkpoint.
-The earlier 600 execution proposal remains unexecuted and still needs Craig's
-explicit release at the published head. Suggested first release
+The recorded source was clean `0dc5b99`; publication of subsequent evidence is
+not another execution release. The approved first invocation requested
 requests **one** command, with no overlap:
 
 ```powershell
@@ -180,3 +187,37 @@ reviewed runnable fixture packets. Preserve the listed missing assertions; use
 fixture-owned stand-ins, no installed Agent or physical host changes, and report
 exact command/resource list for each before requesting separate approval. This
 proposal does not expand to G2/G3 or grant Hello/UAC.
+
+## Capacity decision after the approved 600 run
+
+**Lead recommendation, not an approved policy:** adopt a presence issuance
+ceiling of **750 per rolling minute, both globally and per certificate**, while
+retaining the 100-Runtime/15-second/50%-recovery acceptance workload. That workload
+is 600 new issuances/minute: 750 provides 150 additional slots, or 25% headroom
+over nominal demand (80% utilization). Existing passing 750 trial history supports
+the candidate; it does not validate today's source or authorize adoption.
+
+The fresh 600 run failed with actual global-window exhaustion despite bounded
+exact-intent retries. There is no demonstrated clock, duplicate-charge or
+proof-slot defect to fix by another equivalent retry. A retry-tail limitation
+is documented separately, with no claim that correcting it resolves this target.
+One failed schedule does not prove 600 mathematically incapable; it does show
+that the current profile has not met acceptance under the approved workload.
+
+| Choice | Concrete consequence |
+| --- | --- |
+| Approve the 750 candidate | Codex updates the authoritative policy/client/design text and application/SQL/ORM bounds together, with a forward-only migration and focused offline/actual-PG boundary and rollback checks. No runtime 600/750 toggle, history rewrite or production migration. Preserve existing charges and all unrelated limits. |
+| Retain 600 | Keep the current policy and report the full 100-Runtime target unaccepted. Continue bounded offline investigation of scheduling/deadline fairness; a reduced workload or target would need an explicit Owner decision. Do not claim that another backoff tweak or identical run will resolve it. |
+
+For the recommended candidate, preserve 1,200 signed attempts, 400 presence proof
+slots, four combined proofs per Runtime/certificate, legacy 30/120 issuance and
+60/240 attempts with 256 reserved proof slots, one-use nonces, exact issuance,
+signed recovery, original deadlines, leases, cadence and required counts. Keep
+the original denial/replay/clock/rollback tests and adapt only their explicit
+issuance boundary. Add public fixture-tag output and diagnose the conservative
+retry tail without extending any approved timeout or asserting an unproved fix.
+
+After an Owner policy decision, Codex owns the implementation and obtains review
+of the actual delta. Any renewed native proof needs a fresh exact-head packet;
+this failed run does not release one. G2/G3 remain closed and production remains
+unchanged. Craig retains acceptance and merge authority.
