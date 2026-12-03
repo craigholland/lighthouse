@@ -652,3 +652,33 @@ production behavior was authorized, exercised, or accepted.
   Real paired SIGTERM finished in 0.92 s. Exact fixture keys, TLS
   files, containers and networks were removed; firewall unchanged.
   No real provider, model, production enrollment or live operations.
+
+
+### Lead-reviewed 120-second diagnostic
+
+- Reviewed Codex's bounded diagnostic plan on Issue #75. At
+  `b2fe9fc0f3c74c5833f0f52f7d50a381b4507fda`, three focused fixture tests
+  confirmed exact unchanged issuance can succeed past the old five-attempt
+  cutoff, still has fixed backoff/deadline/attempt bounds, and can drive
+  an independent next tick while another Runtime waits. Two existing
+  admission tests also passed. No cadence, budget, grace or workload
+  change.
+- Exact fixture arguments:
+  `--capacity 100 --capacity-seconds 120 --capacity-certificates shared
+  --capacity-starts phased --capacity-reuse-tls --capacity-diagnostic`.
+  It stopped at the first unexpected failure, challenge HTTP 503 on
+  Runtime lane 35's first parent attempt at 5.326 seconds. Partial:
+  35 heartbeats, 18 recoveries, one legacy inspection, 71 requests on
+  reused TLS, high-water 53, zero 429s, 100 healthy at snapshot, zero
+  pending, partial p99/max 0.1633 seconds. Those are explicitly not
+  measurements at the target rolling boundary. The response subclass was
+  not captured, so the cause is not established. Failure occurred before
+  the limit or the first 60-second boundary, and there is no basis to
+  ascribe this run's 503 to the earlier 429s.
+- Actual pair SIGTERM 0.87 seconds; fixture TLS/CNG and Docker resources
+  removed, firewall unchanged. No 15-minute retry or matched
+  boundary-crossing control was attempted after this early failure.
+  The fixture now distinguishes the exact known public service codes and
+  edge fallback from unclassified 503 without printing content. The
+  source/edge/storage diagnostic remains open; no product change or
+  capacity acceptance is inferred.

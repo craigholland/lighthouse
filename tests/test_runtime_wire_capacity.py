@@ -3,10 +3,18 @@
 from threading import Event, Thread
 import unittest
 
-from tests.runtime_wire.capacity import FixturePresenceLimited, drive_lane, exact_issuance
+from tests.runtime_wire.capacity import FixturePresenceLimited, drive_lane, exact_issuance, safe_fixture_error
 
 
 class CapacityDriverTests(unittest.TestCase):
+    def test_public_error_diagnostics_never_echo_unrecognized_response_data(self):
+        self.assertEqual(safe_fixture_error(b'{"code":"presence_admission_unavailable"}'),
+                         "presence_admission_unavailable")
+        self.assertEqual(safe_fixture_error(b"Request unavailable."),"edge_generated")
+        for raw in (b'{"code":"fixture_secret"}',b'{"code":["fixture_secret"]}',
+                    b'{"code":"runtime_storage_unconfirmed","body":"fixture_secret"}',b'invalid',b'*'*513):
+            self.assertEqual(safe_fixture_error(raw),"unclassified")
+
     def test_rate_limited_descriptor_can_succeed_after_five_attempts(self):
         now = 0.0
         attempts = []

@@ -35,6 +35,26 @@ class FixturePresenceLimited(Exception):
     """The disposable server returned its exact recoverable issuance denial."""
 
 
+_DIAGNOSTIC_CODES = frozenset({
+    "presence_rate_limited","presence_admission_unavailable","runtime_recovery_required","runtime_storage_unconfirmed",
+    "runtime_proof_rejected","runtime_operation_held","presence_intent_conflict","invalid_runtime_request",
+})
+
+
+def safe_fixture_error(body):
+    """Classify only predefined public error codes, never echo response contents."""
+    if body == b"Request unavailable.":
+        return "edge_generated"
+    if not 0 < len(body) <= 512:
+        return "unclassified"
+    try:
+        result = json.loads(body)
+        code = result.get("code") if isinstance(result,dict) and len(result)==1 else None
+        return code if isinstance(code,str) and code in _DIAGNOSTIC_CODES else "unclassified"
+    except (ValueError,UnicodeDecodeError,RecursionError):
+        return "unclassified"
+
+
 class FixtureLoopback(HTTPSConnection):
     """Dial only the nominated disposable 127.0.0.1 port with verified fixture SNI."""
 
@@ -95,11 +115,11 @@ class SyntheticPulse:
             client.request("POST",path,body=body,headers=headers)
             r = client.getresponse()
             raw = r.read(32769)
-            if path == _ISSUE and r.status == 429 and 0<len(raw)<=512:
-                if json.loads(raw).get("code") == "presence_rate_limited":
-                    raise FixturePresenceLimited()
             if r.status != 200 or not 0<len(raw)<=32768:
-                raise AssertionError(f"Capacity transport {path} returned status {r.status}")
+                code = safe_fixture_error(raw)
+                if path == _ISSUE and r.status == 429 and code == "presence_rate_limited":
+                    raise FixturePresenceLimited()
+                raise AssertionError(f"Capacity transport {path} returned status {r.status} ({code})")
             return json.loads(raw)
         except FixturePresenceLimited:
             raise  # The complete bounded 429 body was read; the channel is still reusable.
