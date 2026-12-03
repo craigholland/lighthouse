@@ -33,7 +33,7 @@ from src.backend.domain.errors.runtime_session import RuntimeSessionConflictErro
 from src.backend.domain.owner_operator import OperatorBinding, OperatorOperation
 from src.backend.domain.owner_security import OperatorCapability, ReadyOwnerControl, SecurityMode
 from src.backend.domain.runtime_trust_inventory import RuntimeTrustInventory, TrustEntry, TrustKind
-from src.backend.domain.runtime_presence import PresenceIntent
+from src.backend.domain.runtime_presence import ParticipationMode, PresenceIntent, RuntimeParticipation
 from src.backend.domain.runtime_operation import RuntimeOperationOutcome, RuntimeProofPurpose
 from src.backend.infrastructure.adapters.runtime_signatures import ALGORITHM, TAG, RuntimeSignatureVerifier, RuntimeWireRequest
 from src.backend.infrastructure.database.sqlalchemy.session import Database
@@ -41,7 +41,8 @@ from src.backend.services.api.runtime_app import create_runtime_app
 from src.backend.services.models.runtime_sessions import SessionChallengeInput, SessionChallengeView, SignedSessionInput, encode_256
 from src.backend.services.runtime_sessions import RuntimeSessions
 from src.backend.services.runtime_presence_issuance import RuntimePresenceIssuance
-from src.backend.services.models.runtime_presence import PresenceIssuanceInput
+from src.backend.services.models.runtime_presence import PresenceIssuanceInput, SignedPresenceHeartbeat, SignedPresenceRecovery
+from src.backend.services.runtime_presence_settlement import RuntimePresenceSettlement
 from src.backend.services.runtime_enrollment import RuntimeEnrollment
 from src.backend.services.runtime_metadata import RuntimeMetadata
 from src.backend.services.models.runtime_enrollment import PrepareTransition
@@ -301,6 +302,114 @@ class RuntimeSessionPostgresTests(PostgresTestCase):
             self.assertEqual(db.scalar(text("SELECT count(*) FROM runtime_presence_challenges")), 1)
             self.assertEqual(db.scalar(text("SELECT current_lease_expires_at FROM runtime_session_presence")),
                              session.lease_expires_at)
+
+
+    def test_signed_presence_renewal_and_recovery_close_without_replay(self):
+        """Actual PG and RFC signatures: one accepted renewal, signed recoveries never renew."""
+        bound = self._select_fixture_integration()
+        op, secret = uuid4(), b"p" * 32
+        session = self.settle(self.sign(self.issue(op, secret, integration_uid=bound), secret)).session
+        base = {
+            **self.binding, "purpose": "heartbeat", "installation_uid": self.installation_uid,
+            "authority_epoch": self.epoch, "audience": self.audience, "integration_uid": bound,
+            "operation_uid": op, "session_uid": session.uid, "session_fence": session.fence,
+            "execution_verifier": encode_256(sha256(secret).digest()), "recovery_number": None, "recovery_uid": None,
+        }
+
+        def body(number, expected):
+            return base | {"intent_number": number, "intent_uid": str(PresenceIntent(session.uid, number).uid),
+                           "expected_sequence": expected, "proposed_sequence": expected+1, "sample_uid": uuid4()}
+
+        def recovery(parent, count):
+            intent = PresenceIntent(session.uid, parent["intent_number"], count)
+            return parent | {"purpose": "heartbeat_recovery", "recovery_number": count, "recovery_uid": str(intent.recovery_uid)}
+
+        def issue(raw):
+            with self.test_runtime.open() as scope:
+                svc = RuntimePresenceIssuance(sessions=scope.runtime_sessions, presence=scope.runtime_presence,
+                    store=scope.runtime_presence_issuance, registry=scope.registry, security=scope.owner_security,
+                    control=self.control, transactions=scope.transactions)
+                return svc.issue(PresenceIssuanceInput.model_validate(raw), self.certificate)
+
+        touched = []
+        class _SyntheticObservationSink:
+            def record(inner, issuance, observation, *, accepted_at, lease_expires_at):
+                touched.append(observation.sample_uid)
+                return RuntimeParticipation(ParticipationMode.DRAINING, 2, None, None)
+
+        def signed(raw, challenge):
+            base_request = raw | {"challenge_uid": challenge.challenge_uid}
+            if raw["purpose"] == "heartbeat":
+                def dim(value):
+                    return {"sample_uid": uuid4(), "sequence": 1, "age_ms": 0, "source": "adapter_observed",
+                            "value": value, "inference": None, "diagnostic_code": None}
+                envelope_uid = base_request.pop("sample_uid")
+                request = SignedPresenceHeartbeat.model_validate(base_request | {"observation": {
+                    "sample_uid": envelope_uid, "sequence": raw["proposed_sequence"], "context_generation_uid": None,
+                    "context_generation_source": "unknown", "observer_generation_uid": uuid4(),
+                    "connector_health": dim("healthy"), "context_availability": dim("available"),
+                    "operational_state": dim("idle"), "adapter_version": "test", "environment_fingerprint": "b"*64,
+                    "manifest_revision_uid": None, "capability_proposals": [], "technical_reports": [],
+                }})
+                path = "/runtime/v1/heartbeats"
+            else:
+                request = SignedPresenceRecovery.model_validate(base_request)
+                path = "/runtime/v1/heartbeats/recover"
+            payload = request.model_dump_json().encode()
+            ms = SimpleNamespace(method="POST", url=self.origin+path, headers={
+                "Content-Type": "application/json", "Lighthouse-Runtime": str(request.runtime_uid),
+                "Lighthouse-Machine-Certificate": self.certificate, "Authorization": "Bearer " + encode_256(secret),
+            })
+            key_id = str(request.authentication_key_uid)
+            signer = HTTPMessageSigner(signature_algorithm=ALGORITHM,
+                key_resolver=MappingKeyResolver(private_keys={key_id:self.private}, public_keys={}))
+            signer.sign(ms, key_id=key_id, body=payload, label="runtime", tag=TAG, nonce=challenge.nonce,
+                created=datetime.fromtimestamp(challenge.issued_at,UTC), expires=datetime.fromtimestamp(challenge.expires_at,UTC),
+                covered_component_ids=("@method","@authority","@target-uri","content-type","content-digest",
+                                       "lighthouse-runtime","lighthouse-machine-certificate","authorization"))
+            wire = RuntimeWireRequest(path.encode(), payload, tuple((k.encode(),v.encode()) for k,v in ms.headers.items()))
+            with self.test_runtime.open() as scope:
+                service = RuntimePresenceSettlement(sessions=scope.runtime_sessions, presence=scope.runtime_presence,
+                    store=scope.runtime_presence_issuance, observations=_SyntheticObservationSink(), registry=scope.registry,
+                    security=scope.owner_security, control=self.control, transactions=scope.transactions)
+                spki = service.public_key(request.issuance(), self.certificate)
+                proof = RuntimeSignatureVerifier(self.origin).verify(wire, key_id=key_id, public_spki=spki,
+                                                                     needs_execution_secret=True)
+                return service.settle(request, proof, verified_spki=spki)
+
+        first = body(1, 0)
+        issued = issue(first)
+        receipt = signed(first, issued)
+        self.assertEqual((receipt.intent_number, receipt.sequence, receipt.participation_version), (1, 1, 2))
+        self.assertGreater(receipt.lease_expires_at, session.lease_expires_at)
+        inspection = self.issue(op, secret, RuntimeProofPurpose.SESSION_INSPECT, session.uid, integration_uid=bound)
+        inspected = self.settle(self.sign(inspection, secret))
+        self.assertEqual(inspected.session, session)
+        self.assertEqual(inspected.current_presence.lease_expires_at, receipt.lease_expires_at)
+        self.assertEqual(inspected.current_presence.heartbeat_sequence, 1)
+        self.assertIsNone(issue(first).nonce)
+        with self.assertRaises(RuntimeProofError):
+            signed(first, issued)
+        recover = recovery(first, 1)
+        result = signed(recover, issue(recover))
+        self.assertEqual(result.outcome.value, "accepted")
+        self.assertEqual(result.receipt, receipt)
+
+        second = body(2, 1)
+        delayed = issue(second)
+        recover = recovery(second, 1)
+        not_accepted = signed(recover, issue(recover))
+        self.assertEqual(not_accepted.outcome.value, "not_accepted")
+        with self.assertRaises(RuntimeProofError):
+            signed(second, delayed)
+        self.assertIsNone(issue(second).nonce)
+        with self.connection() as db:
+            self.assertEqual(db.scalar(text("SELECT count(*) FROM runtime_presence_challenges")), 0)
+            self.assertEqual(db.execute(text(
+                "SELECT closed_intent_number, sequence, current_lease_expires_at FROM runtime_session_presence"
+            )).one(), (2, 1, receipt.lease_expires_at))
+            self.assertEqual(db.scalar(text("SELECT lease_expires_at FROM runtime_sessions")), session.lease_expires_at)
+        self.assertEqual(touched, [first["sample_uid"]])
 
     def test_current_projection_backfill_preserves_original_session(self):
         """A populated Pass 3 upgrade creates no new Session or lease authority."""

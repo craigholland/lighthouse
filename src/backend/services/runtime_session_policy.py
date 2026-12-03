@@ -50,7 +50,7 @@ def plan_session(
             or (slot is None) != (stored.expected_session_lease_expires_at is None)
             or len(stored_verifier) != 32 or not compare_digest(stored_verifier, proof_verifier)):
         raise RuntimeSessionConflictError()
-    live = current is not None and now < current.lease_expires_at
+    live = current is not None and now < current.effective_lease_expires_at
     if mode is SessionMode.CREATE:
         if live or approval_deadline is not None:
             raise RuntimeSessionConflictError()

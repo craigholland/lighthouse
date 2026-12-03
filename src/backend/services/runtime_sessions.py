@@ -24,7 +24,7 @@ from src.backend.services.contracts.registry_repository import RegistryRepositor
 from src.backend.services.contracts.runtime_session_store import RuntimeSessionStore
 from src.backend.services.contracts.transaction import TransactionManager
 from src.backend.services.models.runtime_sessions import (
-    FenceView, RuntimeSessionView, SessionChallengeInput, SessionChallengeView, SessionDecisionView,
+    FenceView, RuntimeSessionCurrentView, RuntimeSessionView, SessionChallengeInput, SessionChallengeView, SessionDecisionView,
     SessionProposalView, SignedSessionInput, decode_256, encode_256,
 )
 from src.backend.services.owner_admission import require_ready_installation
@@ -56,7 +56,7 @@ def _audience(control: ReadyOwnerControl) -> str:
 
 def _current(session: RuntimeSession, authority: ActiveRuntimeAuthority, now: datetime) -> bool:
     """Check exact live lease and public binding without mutating a Session."""
-    return (session.terminated_at is None and now < session.lease_expires_at
+    return (session.terminated_at is None and now < session.effective_lease_expires_at
             and authority.binding == session.binding and authority.fence == session.fence
             and authority.integration_uid == session.integration_uid)
 
@@ -105,7 +105,7 @@ class RuntimeSessions:
                     and (slot is None or slot.uid != request.session_uid or not _current(slot, authority, now))):
                 raise _reject()
             proposal = SessionProposal(
-                slot.uid if slot else None, slot.lease_expires_at if slot else None,
+                slot.uid if slot else None, slot.effective_lease_expires_at if slot else None,
                 authority.fence, uuid4(), RuntimeFence(authority.fence.authority_epoch, authority.fence.counter+1),
             )
             existing = SessionOperation(request.operation_uid, authority.binding, _NEW[request.purpose], verifier,
@@ -118,7 +118,9 @@ class RuntimeSessions:
             raise _reject()
         if request.purpose is RuntimeProofPurpose.OPERATION_RECOVERY and now >= existing.recovery_expires_at:
             return existing
-        if existing.execution_verifier is None or not compare_digest(existing.execution_verifier, verifier):
+        expected_verifier = (slot.current_execution_verifier if slot is not None
+                             and request.purpose is RuntimeProofPurpose.SESSION_INSPECT else existing.execution_verifier)
+        if expected_verifier is None or not compare_digest(expected_verifier, verifier):
             raise _reject()
         if request.purpose in _NEW or request.purpose is RuntimeProofPurpose.SESSION_REPLACE:
             required = _NEW.get(request.purpose, SessionMode.REPLACE)
@@ -157,7 +159,7 @@ class RuntimeSessions:
             op = self._session_operation(data, authority, now, existing, slot)
             expires = min(now+timedelta(seconds=60), authority.certificate_not_after)
             if data.purpose is RuntimeProofPurpose.SESSION_INSPECT:
-                expires = min(expires, slot.lease_expires_at)
+                expires = min(expires, slot.effective_lease_expires_at)
             elif data.purpose is RuntimeProofPurpose.OPERATION_RECOVERY:
                 if now < op.recovery_expires_at:
                     expires = min(expires, op.recovery_expires_at)
@@ -197,17 +199,19 @@ class RuntimeSessions:
             )
 
     def _proof(self, data: SignedSessionInput, proof: VerifiedRuntimeProof, authority: ActiveRuntimeAuthority,
-               op: SessionOperation, challenge: RuntimeChallenge, now: datetime) -> None:
+               op: SessionOperation, challenge: RuntimeChallenge, now: datetime, slot: RuntimeSession | None) -> None:
         """Match cryptographic evidence to the still-live, exact stored challenge."""
         historical = data.purpose is RuntimeProofPurpose.OPERATION_RECOVERY and now >= op.recovery_expires_at
+        expected_verifier = (slot.current_execution_verifier if slot is not None
+                             and data.purpose is RuntimeProofPurpose.SESSION_INSPECT else op.execution_verifier)
         if (data.purpose not in _EVENT or data.purpose is not challenge.purpose
                 or data.operation_uid != challenge.operation_uid or op.binding != authority.binding
                 or op.integration_uid != data.integration_uid or op.integration_uid != authority.integration_uid
                 or challenge.binding != authority.binding or challenge.authority_epoch != data.authority_epoch
                 or proof.runtime_uid != data.runtime_uid or proof.key_id != str(data.authentication_key_uid)
                 or proof.machine_fingerprint != authority.machine_fingerprint or proof.execution_verifier is None
-                or (not historical and (op.execution_verifier is None
-                                        or not compare_digest(proof.execution_verifier, op.execution_verifier)))
+                or (not historical and (expected_verifier is None
+                                        or not compare_digest(proof.execution_verifier, expected_verifier)))
                 or challenge.consumed_at is not None or challenge.invalidated_at is not None
                 or not challenge.issued_at <= now < challenge.expires_at
                 or not authority.certificate_not_before <= now < authority.certificate_not_after
@@ -239,7 +243,7 @@ class RuntimeSessions:
             now = self._store.now()
             if op is None or challenge is None or authority.public_spki != verified_public_spki:
                 raise _reject()
-            self._proof(data, proof, authority, op, challenge, now)
+            self._proof(data, proof, authority, op, challenge, now, slot)
             if not self._store.consume(challenge.uid, now):
                 raise _reject()
             approving_deadline = None
@@ -278,8 +282,15 @@ class RuntimeSessions:
             if (data.session_uid != history.uid or data.session_fence is None
                     or data.session_fence.native_fence() != history.fence):
                 raise _reject()
+            current_slot = slot is not None and slot.uid == history.uid and _current(history, current, now)
+            projection = None
+            if current_slot and data.purpose is RuntimeProofPurpose.SESSION_INSPECT and history.integration_uid is not None:
+                projection = RuntimeSessionCurrentView(
+                    lease_expires_at=history.effective_lease_expires_at, heartbeat_sequence=history.heartbeat_sequence,
+                    closed_intent_number=history.closed_intent_number,
+                )
             return SessionDecisionView(outcome=op.outcome, session=RuntimeSessionView.from_native(history),
-                                       current=slot is not None and slot.uid == history.uid and _current(history,current,now))
+                                       current=current_slot, current_presence=projection)
         if (data.proposal is None or data.proposal.native_proposal() != op.proposal
                 or op.original_challenge_uid is None or op.outcome is not None
                 or data.session_uid is not None or data.session_fence is not None):
@@ -289,7 +300,6 @@ class RuntimeSessions:
         if data.purpose is RuntimeProofPurpose.SESSION_REPLACEMENT_PROPOSAL:
             if (op.mode is not SessionMode.REPLACE or slot is None
                     or slot.uid != op.proposal.expected_session_uid or not _current(slot,current,now)
-                    or slot.lease_expires_at != op.proposal.expected_session_lease_expires_at
                     or current.fence != op.proposal.expected_fence or now >= op.proposal_expires_at
                     or not self._store.verify_replacement(op.uid, now)):
                 raise _reject()

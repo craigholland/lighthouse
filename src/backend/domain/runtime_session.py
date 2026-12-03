@@ -61,3 +61,12 @@ class RuntimeSession:
     lease_expires_at: datetime
     terminated_at: datetime | None = None
     integration_uid: UUID | None = None
+    current_lease_expires_at: datetime | None = None
+    current_execution_verifier: bytes | None = field(default=None, repr=False)
+    heartbeat_sequence: int = 0
+    closed_intent_number: int = 0
+
+    @property
+    def effective_lease_expires_at(self) -> datetime:
+        """Use a verified current projection without replacing the original receipt deadline."""
+        return self.current_lease_expires_at or self.lease_expires_at

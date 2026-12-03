@@ -211,3 +211,31 @@ Fixture PostgreSQL 17.12 container and internal network were verified absent.
 The issuance service and signed models are unmounted. Signed settlement,
 authoritative renewal, recovery closure, wiring, backup/cache exclusion and
 capacity acceptance remain pending. Nothing here releases G2 or G3.
+
+
+## Signed settlement and shared lease checkpoint
+
+- Seven focused RFC 9421 signature and immutable request preparation tests
+  passed with `-W error -m unittest tests.test_runtime_signatures
+  tests.test_runtime_request_preparation`. The exact two additional signed
+  paths are in the signature adapter. They are not mounted in ASGI or Caddy.
+- Eight focused Session policy and protected client tests passed. Current
+  eligibility and inspection use the current projection without rewriting
+  the original Session receipt. Current inspection is separately exposed for
+  bound Sessions; the legacy unbound wire shape is unchanged.
+- Actual PostgreSQL 17.12 and RFC 9421 test exercised one signed heartbeat,
+  original receipt recovery with no renewal, signed nonacceptance of a
+  second intent, denial of the delayed original mutation, and exact
+  ephemeral nonce removal. It checked that signed inspection returned the
+  renewed deadline separately from the immutable original one. The
+  observation/mode sink was synthetic, not actual native or database-backed
+  observation acceptance. Complete focused PG suite (Session, schema
+  equivalence and populated upgrade) passed 27 tests; isolated cleanup
+  verified.
+- Runtime Owner lease metadata now derives its current marker from the
+  same projection and still reads no verifier values. Projection wiring
+  is committed locally; no G2/G3 actions and no remote changes.
+
+The actual observation/history sink, authoritative Owner participation
+state, endpoint and Caddy wiring, client pulse, adapter, UI/restore and
+full acceptance remain pending. There is no real heartbeat listener yet.

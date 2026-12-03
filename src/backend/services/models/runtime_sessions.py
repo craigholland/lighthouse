@@ -201,6 +201,21 @@ class RuntimeSessionView(ProtocolModel):
                    lease_expires_at=source.lease_expires_at, integration_uid=source.integration_uid)
 
 
+class RuntimeSessionCurrentView(ProtocolModel):
+    """Keep the renewable current lease independent of the original Session receipt."""
+
+    lease_expires_at: AwareDatetime
+    heartbeat_sequence: Counter
+    closed_intent_number: Counter
+
+    @model_validator(mode="after")
+    def valid_watermark(self) -> Self:
+        """An accepted heartbeat also closes an intent; closure alone is not a renewal."""
+        if self.closed_intent_number < self.heartbeat_sequence:
+            raise ValueError("Invalid current Session watermark")
+        return self
+
+
 class SessionDecisionView(ProtocolModel):
     """Distinguish immutable historical outcome from current usability."""
 
@@ -208,5 +223,6 @@ class SessionDecisionView(ProtocolModel):
     session: RuntimeSessionView | None = None
     historical: bool = Field(default=False, exclude_if=lambda value: not value)
     current: bool = False
+    current_presence: RuntimeSessionCurrentView | None = Field(default=None, exclude_if=lambda value: value is None)
     proposal_operation_uid: Uid | None = None
     proposal: SessionProposalView | None = None

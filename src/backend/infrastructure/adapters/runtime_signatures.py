@@ -32,8 +32,11 @@ RUNTIME_PATHS = frozenset({
     "/runtime/v1/sessions",
     "/runtime/v1/operations/recover",
     "/runtime/v1/sessions/inspect",
+    "/runtime/v1/heartbeats",
+    "/runtime/v1/heartbeats/recover",
 })
-SESSION_PATHS = frozenset({"/runtime/v1/sessions", "/runtime/v1/sessions/inspect"})
+SESSION_PATHS = frozenset({"/runtime/v1/sessions", "/runtime/v1/sessions/inspect",
+                           "/runtime/v1/heartbeats", "/runtime/v1/heartbeats/recover"})
 SIGNED_PATHS = SESSION_PATHS | {"/runtime/v1/enrollments/complete", "/runtime/v1/operations/recover"}
 PROOF_BODY_LIMIT = 16 * 1024
 TAG = "lighthouse-runtime-v1"

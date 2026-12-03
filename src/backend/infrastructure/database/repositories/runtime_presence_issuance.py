@@ -7,6 +7,7 @@ from sqlalchemy import delete, func, insert, select, update
 from sqlalchemy.orm import Session
 
 from src.backend.domain.errors.persistence import PersistenceError
+from src.backend.domain.runtime_presence import HeartbeatReceipt, ParticipationMode, RuntimeSessionPresence
 from src.backend.domain.runtime_presence_admission import PresenceIssuanceWindow
 from src.backend.domain.runtime_presence_issuance import (
     EphemeralPresenceProof, PresenceIssuanceDetail, PresenceIssuanceSlots, PresenceIssuanceStatus,
@@ -58,6 +59,14 @@ def _native(value: dict | None) -> PresenceIssuanceDetail | None:
         return result
     except (ValueError, TypeError, KeyError, AttributeError):
         raise PersistenceError() from None
+
+
+def _receipt_payload(value: HeartbeatReceipt) -> dict:
+    """Map finite immutable public receipt fields without copying a nonce."""
+    return dict(intent_uid=str(value.intent_uid), intent_number=value.intent_number, sequence=value.sequence,
+                sample_uid=str(value.sample_uid), accepted_at=value.accepted_at.isoformat(),
+                lease_expires_at=value.lease_expires_at.isoformat(), request_fingerprint=value.request_fingerprint,
+                participation_mode=value.participation_mode.value, participation_version=value.participation_version)
 
 
 class SqlRuntimePresenceIssuanceStore:
@@ -148,6 +157,51 @@ class SqlRuntimePresenceIssuanceStore:
             ))
         else:
             self._db.execute(update(Admission).where(Admission.uid == row.uid).values(accepted=list(window.accepted)))
+
+    def close_parent(
+        self, current: RuntimeSessionPresence, intent_number: int, slots: PresenceIssuanceSlots, *,
+        now: datetime, receipt: HeartbeatReceipt | None,
+    ) -> bool:
+        """Apply the exact locked Session CAS and delete only that parent's proof material."""
+        if intent_number != current.closed_intent_number + 1:
+            return False
+        fields = dict(pending_intent=_stored(slots.pending), closed_intent=_stored(slots.closed),
+                      recovery_intent=_stored(slots.recovery), closed_intent_number=intent_number)
+        if receipt is not None:
+            fields |= dict(sequence=receipt.sequence, current_lease_expires_at=receipt.lease_expires_at,
+                           last_accepted_at=receipt.accepted_at, accepted_receipt=_receipt_payload(receipt))
+        statement = update(Presence).where(
+            Presence.uid == current.uid, Presence.session_uid == current.session_uid,
+            Presence.authority_epoch == current.fence.authority_epoch, Presence.fence_counter == current.fence.counter,
+            Presence.integration_uid == current.integration_uid, Presence.sequence == current.sequence,
+            Presence.closed_intent_number == current.closed_intent_number, Presence.current_lease_expires_at > now,
+            (Presence.last_accepted_at.is_(None) | (Presence.last_accepted_at <= now)),
+        ).values(**fields).returning(Presence.uid)
+        with operation(self._db):
+            if self._db.scalar(statement) is None:
+                return False
+            self._db.execute(delete(Proof).where(Proof.presence_uid == current.uid,
+                                                 Proof.intent_number == intent_number))
+        return True
+
+    def accepted(self, presence_uid: UUID) -> HeartbeatReceipt | None:
+        """Read the exact latest receipt, independent of today’s lease/save status."""
+        with operation(self._db):
+            value = self._db.scalar(select(Presence.accepted_receipt).where(Presence.uid == presence_uid))
+        if value is None:
+            return None
+        try:
+            candidate = HeartbeatReceipt(
+                UUID(value["intent_uid"]), value["intent_number"], value["sequence"], UUID(value["sample_uid"]),
+                datetime.fromisoformat(value["accepted_at"]), datetime.fromisoformat(value["lease_expires_at"]),
+                value["request_fingerprint"], ParticipationMode(value["participation_mode"]),
+                value["participation_version"],
+            )
+            if _receipt_payload(candidate) != value:
+                raise ValueError
+            return candidate
+        except (KeyError, TypeError, ValueError, AttributeError):
+            raise PersistenceError() from None
 
     def open_counts(self, runtime_uid: UUID, certificate_uid: UUID, now: datetime) -> tuple[int, int, int]:
         """Count one class globally and both classes for only the real Runtime/cert pair."""

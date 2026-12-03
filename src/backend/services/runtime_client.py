@@ -361,6 +361,18 @@ class RuntimeClientSessions:
         decision = await self._exchange(_INSPECT, proof, attempt, deadline=deadline)
         if not decision.current or self._original(decision, attempt) != original:
             raise RuntimeClientProtocolError("Runtime inspection did not establish current authority")
+        projection = decision.current_presence
+        if self._scope.integration_uid is not None:
+            if (projection is None or projection.lease_expires_at < original.original_lease_expires_at
+                    or projection.heartbeat_sequence < state.heartbeat_sequence
+                    or projection.closed_intent_number < state.last_closed_intent_number):
+                raise RuntimeClientProtocolError("Invalid current Session projection")
+            await self._save(
+                state, deadline=deadline, current_lease_expires_at=projection.lease_expires_at,
+                heartbeat_sequence=projection.heartbeat_sequence, last_closed_intent_number=projection.closed_intent_number,
+            )
+        elif projection is not None:
+            raise RuntimeClientProtocolError("Unexpected current presence projection on a legacy Session")
         return original
 
 

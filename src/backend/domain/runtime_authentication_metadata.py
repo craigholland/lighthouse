@@ -55,6 +55,10 @@ class LeaseEvidence:
     terminated_at: datetime | None
     termination_reason: str | None
     current: bool
+    current_lease_expires_at: datetime | None = None
+    heartbeat_sequence: int = 0
+    closed_intent_number: int = 0
+    integration_uid: UUID | None = None
 
 
 @dataclass(frozen=True, slots=True)

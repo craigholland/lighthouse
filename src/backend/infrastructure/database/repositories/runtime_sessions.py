@@ -6,6 +6,7 @@ from uuid import UUID, uuid4
 from sqlalchemy import and_, exists, func, insert, select, text, update
 from sqlalchemy.orm import Session
 
+from src.backend.domain.errors.persistence import PersistenceError
 from src.backend.domain.runtime_operation import (
     ActiveRuntimeAuthority, RuntimeChallenge, RuntimeOperationOutcome, RuntimeProofPurpose, SessionOperation,
 )
@@ -195,9 +196,15 @@ class SqlRuntimeSessionStore:
             if result is None:
                 return None
             row, verifier, integration_uid = result
-            return RuntimeSession(row.uid, row.operation_uid, _binding(row),
-                                  RuntimeFence(row.authority_epoch, row.fence_counter), verifier,
-                                  row.created_at, row.lease_expires_at, row.terminated_at, integration_uid)
+            fence = RuntimeFence(row.authority_epoch, row.fence_counter)
+            current = self._presence.current(row.uid, lock=lock, include_verifier=True)
+            if (current is None or current.fence != fence or current.runtime_uid != row.runtime_uid
+                    or current.integration_uid != integration_uid):
+                raise PersistenceError()
+            return RuntimeSession(row.uid, row.operation_uid, _binding(row), fence, verifier,
+                                  row.created_at, row.lease_expires_at, row.terminated_at, integration_uid,
+                                  current.current_lease_expires_at, current.execution_verifier,
+                                  current.sequence, current.closed_intent_number)
 
     def active_slot(self, runtime_uid: UUID) -> RuntimeSession | None:
         """Lock exactly the unclosed slot, leaving lease interpretation to fresh policy."""

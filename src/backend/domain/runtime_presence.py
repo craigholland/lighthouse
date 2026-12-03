@@ -113,6 +113,9 @@ class HeartbeatReceipt:
     sample_uid: UUID
     accepted_at: datetime
     lease_expires_at: datetime
+    request_fingerprint: str = ""
+    participation_mode: ParticipationMode = ParticipationMode.NORMAL
+    participation_version: int = 0
 
 
 @dataclass(frozen=True, slots=True)

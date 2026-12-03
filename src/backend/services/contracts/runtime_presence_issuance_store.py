@@ -4,6 +4,7 @@ from datetime import datetime
 from typing import Protocol
 from uuid import UUID
 
+from src.backend.domain.runtime_presence import HeartbeatReceipt, RuntimeSessionPresence
 from src.backend.domain.runtime_presence_issuance import EphemeralPresenceProof, PresenceIssuanceSlots
 
 
@@ -40,6 +41,17 @@ class RuntimePresenceIssuanceStore(Protocol):
 
     def issue_charge(self, certificate_uid: UUID, now: datetime) -> None:
         """Charge both persistent rolling windows; caller rolls back on any failure."""
+        ...
+
+    def close_parent(
+        self, current: RuntimeSessionPresence, intent_number: int, slots: PresenceIssuanceSlots, *,
+        now: datetime, receipt: HeartbeatReceipt | None,
+    ) -> bool:
+        """Atomically advance the closed watermark, optionally apply one accepted lease, and redact proofs."""
+        ...
+
+    def accepted(self, presence_uid: UUID) -> HeartbeatReceipt | None:
+        """Read the latest signed positive receipt without changing any authority."""
         ...
 
     def open_counts(self, runtime_uid: UUID, certificate_uid: UUID, now: datetime) -> tuple[int, int, int]:

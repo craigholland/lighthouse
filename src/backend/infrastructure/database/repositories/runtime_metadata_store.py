@@ -21,6 +21,7 @@ from src.backend.infrastructure.database.models.runtime_authority_records import
     RuntimeAuthenticationKeyRecord as Key, RuntimeAuthenticationOperationRecord as Operation,
     RuntimeCredentialRetirementRecord as Tombstone, RuntimeKeyTransitionRecord as Transition, RuntimeSessionRecord as Lease,
 )
+from src.backend.infrastructure.database.models.runtime_presence_records import RuntimeIntegrationRecord, RuntimeSessionPresenceRecord
 from src.backend.infrastructure.database.repositories._operations import operation
 from src.backend.infrastructure.database.repositories.runtime_enrollment import SqlRuntimeEnrollmentStore
 
@@ -71,14 +72,18 @@ class SqlRuntimeMetadataStore:
     def leases(self, runtime_uid: UUID, epoch: int, now: datetime) -> tuple[LeaseEvidence,...]:
         """Check the exact lease tuple; another valid leaf never substitutes for it."""
         l,r,a,m,j,k,c = Lease,Runtime,Agent,Machine,Association,Key,Certificate
-        current = and_(l.terminated_at.is_(None),l.lease_expires_at>now,l.authority_epoch==epoch,
+        p, i = RuntimeSessionPresenceRecord, RuntimeIntegrationRecord
+        current = and_(l.terminated_at.is_(None),p.current_lease_expires_at>now,l.authority_epoch==epoch,
+            p.integration_uid.is_not_distinct_from(i.uid), p.execution_verifier.is_not(None),
             l.fence_counter==r.fence_counter,r.status=="active",a.status=="active",m.status=="active",
             j.ended_at.is_(None),k.state=="active",c.state=="active",c.not_before<=now,c.not_after>now,
             ~exists().where(Tombstone.kind=="runtime_key",Tombstone.fingerprint==k.fingerprint),
             ~exists().where(Tombstone.kind=="machine_certificate",Tombstone.fingerprint==c.fingerprint))
         query = select(l.uid,l.machine_uid,l.machine_certificate_uid,l.association_uid,l.authentication_key_uid,
-            l.authority_epoch,l.fence_counter,l.created_at,l.lease_expires_at,l.terminated_at,l.termination_reason,current
-            ).select_from(l).join(r,r.uid==l.runtime_uid).join(a,a.uid==r.agent_uid).join(m,m.uid==l.machine_uid
+            l.authority_epoch,l.fence_counter,l.created_at,l.lease_expires_at,l.terminated_at,l.termination_reason,current,
+            p.current_lease_expires_at,p.sequence,p.closed_intent_number,p.integration_uid,
+            ).select_from(l).join(p,p.session_uid==l.uid).outerjoin(i,and_(i.runtime_uid==l.runtime_uid,i.closed_at.is_(None))
+            ).join(r,r.uid==l.runtime_uid).join(a,a.uid==r.agent_uid).join(m,m.uid==l.machine_uid
             ).join(j,j.uid==l.association_uid).join(k,k.uid==l.authentication_key_uid).join(c,c.uid==l.machine_certificate_uid
             ).where(l.runtime_uid==runtime_uid).order_by(l.created_at.desc(),l.uid)
         return tuple(LeaseEvidence(*row) for row in self._rows(query))
