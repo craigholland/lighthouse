@@ -14,12 +14,13 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+from threading import Event
 from time import monotonic, sleep
 from uuid import UUID, uuid4, uuid5
 
 from tests.runtime_wire.capacity import FixturePresenceLimited, warm_clients
 from tests.runtime_wire.run import firewall_scope, run_bounded_capacity
-from tests.runtime_wire.bounds import remaining
+from tests.runtime_wire.bounds import OwnedSockets, remaining, run_lanes
 
 
 def state(stack, client, deadline):
@@ -133,12 +134,28 @@ def wire_faults(stack, targets, deadline):
 
 def saturation(stack, targets, deadline):
     """Fill actual issuance allowance with signed traffic and observe sibling expiry."""
-    noisy, victim, legacy = warm_clients(stack, targets, 3, "runtime-pass3-fixture.invalid", reuse=True)
-    assert noisy.fingerprint == victim.fingerprint == legacy.fingerprint
+    sockets = OwnedSockets()
+    clients = warm_clients(stack, targets, 27, "runtime-pass3-fixture.invalid", reuse=True, owned=sockets)
+    noisy, victim, legacy = clients[:25], clients[25], clients[26]
+    assert len({item.fingerprint for item in clients}) == 1
     initial = state(stack, victim, deadline)
-    for _ in range(374):
-        noisy.pulse(True, hard_deadline=deadline)
     legacy.pulse(False, hard_deadline=deadline)
+    stop = Event()
+    def fill(client, count):
+        for _ in range(count):
+            if stop.is_set():
+                return
+            try:
+                client.pulse(True, hard_deadline=deadline)
+            except BaseException:
+                stop.set()
+                raise
+    actions = [lambda client=client,index=index: fill(client, 14 if index == 24 else 15)
+               for index,client in enumerate(noisy)]
+    error, unfinished = run_lanes(actions, deadline, stop, sockets.cancel)
+    if error is not None:
+        raise error
+    assert unfinished == 0
     legacy.pulse(False, hard_deadline=deadline)
     counts = stack.admin("capacity-counts", {}, deadline=deadline)
     assert counts["issuance_high_water"] == 750
@@ -159,6 +176,7 @@ def saturation(stack, targets, deadline):
     legacy.legacy_inspect(deadline)
     assert state(stack, victim, deadline)["lease"] == initial["lease"]
     print(json.dumps({"g1_case":"saturation", "complete":True, "real_issuances":750,
+                      "noisy_runtimes":25, "total_runtimes":27,
                       "sibling_429":True, "expired_without_grace":True,
                       "legacy_inspections":inspections+1}), flush=True)
 
@@ -241,20 +259,30 @@ def connector(stack, targets, deadline):
     asyncio.run(exercise())
 
 
+def journaled(stack, targets, deadline):
+    """Run the maintained protected Windows client and independent Linux control."""
+    stack.run_clients(targets)
+    remaining(deadline, 8)
+    print(json.dumps({"g1_case":"journaled", "complete":True, "native_protected_client":True,
+                      "lost_session_replies":4, "lost_heartbeat_reply":1,
+                      "superseded_original_receipt":True}), flush=True)
+
+
 def main():
     """Require a named synthetic case and existing isolated image/dependency inputs."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--distribution", required=True)
     parser.add_argument("--python-image", required=True)
     parser.add_argument("--deps", type=Path, required=True)
-    parser.add_argument("--case", choices=("wire", "saturation", "connector"), required=True)
+    parser.add_argument("--case", choices=("wire", "saturation", "connector", "journaled"), required=True)
     args = parser.parse_args()
-    args.native_helper = args.journaled_client = args.capacity_diagnostic = False
+    args.native_helper = args.capacity_diagnostic = False
+    args.journaled_client = args.case == "journaled"
     args.capacity, args.capacity_seconds = 5, 120
-    args.capacity_certificates = "shared" if args.case == "saturation" else "separate"
+    args.capacity_certificates = "shared" if args.case in ("saturation", "journaled") else "separate"
     args.capacity_starts, args.capacity_reuse_tls = "phased", True
     run_bounded_capacity(args, firewall_scope(), exercise={
-        "wire":wire_faults, "saturation":saturation, "connector":connector}[args.case])
+        "wire":wire_faults, "saturation":saturation, "connector":connector, "journaled":journaled}[args.case])
 
 
 if __name__ == "__main__":

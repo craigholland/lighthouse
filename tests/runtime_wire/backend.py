@@ -326,7 +326,7 @@ def main():
     try:
         if selected in ("serve","serve-capacity"):
             import runpy
-            if selected == "serve":
+            if selected == "serve" or os.environ.get("FIXTURE_G1_FAULTS") == "journaled":
                 runtime_startup.create_runtime_app = fault_wrapper(runtime_startup.create_runtime_app)
             elif os.environ.get("FIXTURE_G1_FAULTS") == "1":
                 runtime_startup.create_runtime_app = closure_fault_wrapper(runtime_startup.create_runtime_app)

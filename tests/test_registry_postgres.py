@@ -214,6 +214,26 @@ class RegistryPostgresTests(PostgresTestCase):
             """), dict(op1=first.owner_operation_uid, v1=first.uid, op2=second.owner_operation_uid, v2=second.uid)), 2)
 
 
+    def test_two_runtimes_of_one_agent_keep_distinct_exact_context_bindings(self):
+        """Do not choose a first stored context or permit a duplicate current selection."""
+        agent, first, _, _, _ = self.graph()
+        second, _ = self.mutate(f"/api/agents/{agent['uid']}/runtimes", {"name":"Second context"})
+        selection = {"adapter_id":"codex", "adapter_version":"fixture", "protocol_profile_digest":"a"*64,
+                     "configuration_fingerprint":"b"*64,"environment_uid":str(uuid4()),"context_id":"context-a"}
+        route_a, route_b = (f"/api/runtimes/{runtime['uid']}/integration" for runtime in (first,second))
+        self.new_session()
+        bound_a, _ = self.mutate(route_a, {"expected_integration_uid":None,"selection":selection})
+        self.mutate(route_b, {"expected_integration_uid":None,"selection":selection}, expected=409)
+        bound_b, _ = self.mutate(route_b, {"expected_integration_uid":None,
+                                         "selection":selection | {"context_id":"context-b"}})
+        self.assertEqual(bound_a["agent_uid"], bound_b["agent_uid"])
+        self.assertNotEqual(bound_a["uid"], bound_b["uid"])
+        self.new_session()
+        self.mutate(route_a, {"expected_integration_uid":bound_b["uid"],
+                             "selection":selection | {"context_id":"context-c"}}, expected=409)
+        self.assertEqual(self.inventory(route_a)["uid"],bound_a["uid"])
+        self.assertEqual(self.inventory(route_b)["uid"],bound_b["uid"])
+
     def test_runtime_participation_requires_fresh_exact_owner_cas(self):
         _, runtime, _, _, _ = self.graph()
         uid = UUID(runtime["uid"])

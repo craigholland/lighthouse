@@ -996,6 +996,9 @@ class RuntimeSessionPostgresTests(PostgresTestCase):
             self.assertEqual(scope.runtime_metadata.presence(runtime_uid, 2, now)["connection"], "disconnected")
             self.assertEqual(len(scope.runtime_observations.history(runtime_uid, now, None)["items"]), 1)
             self.assertEqual(len(scope.runtime_integrations.history(runtime_uid, None)["items"]), 1)
+            public = {"presence":scope.runtime_metadata.presence(runtime_uid, 1, now),
+                      "observations":scope.runtime_observations.history(runtime_uid, now, None)}
+            self.assertNotIn(issued.nonce, json.dumps(public, default=str))
             self.assertIsNone(scope.runtime_observations.history(runtime_uid, now, uuid4()))
         self.assertIsNone(issue(first).nonce)
         with self.assertRaises(RuntimeProofError):

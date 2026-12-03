@@ -33,7 +33,8 @@ def firewall_scope(*, timeout=15):
 class Bridge:
     """Bound local fixture RPC with anonymous stdin/stdout, not files or shell strings."""
 
-    def __init__(self, resources, args):
+    def __init__(self, resources, args, *, deadline=lambda: float("inf")):
+        self._deadline = deadline
         self._process = subprocess.Popen(args, text=True, encoding="utf-8", errors="replace",
                                          stdin=subprocess.PIPE, stdout=subprocess.PIPE)
         resources.callback(self.close)
@@ -49,7 +50,7 @@ class Bridge:
             raise RuntimeError("Fixture bridge did not report ready")
 
     def _reply(self):
-        line = self._output.get(timeout=20)
+        line = self._output.get(timeout=remaining(self._deadline(), 20))
         if not line or len(line) > 65536:
             raise RuntimeError("Fixture bridge closed or sent oversized response")
         payload = json.loads(line)
@@ -363,7 +364,8 @@ class Stack:
                     *self.mount(self.root + "/edge/admitted", "/public-fixture-leaves"),
                     *self.env(FIXTURE_SPLIT_CERTIFICATES=str(self.split_certificates)),
                     *self.env(FIXTURE_CAPACITY_DIAGNOSTIC="1" if self.diagnostic_capacity else "0"),
-                    *self.env(FIXTURE_G1_FAULTS="1" if getattr(self, "g1_faults", False) else "0"),
+                    *self.env(FIXTURE_G1_FAULTS=("journaled" if self.journaled_client else "1")
+                              if getattr(self, "g1_faults", False) else "0"),
                     *self.env(LIGHTHOUSE_DATABASE_URL=self.url("lighthouse_runtime"), LIGHTHOUSE_ENVIRONMENT="test",
                               LIGHTHOUSE_API_HOST="0.0.0.0", LIGHTHOUSE_API_PORT="8000",
                               LIGHTHOUSE_API_CERT_FILE="/tls/server.pem", LIGHTHOUSE_API_KEY_FILE="/tls/server.key",
@@ -417,7 +419,7 @@ class Stack:
         """Drive both selected transports using only the public Caddy path."""
         from shutil import copyfile
         copyfile(SOURCE / "Transport.cs", self.workspace / "Transport.cs")
-        windows = Bridge(self.resources, self.powershell("serve"))
+        windows = Bridge(self.resources, self.powershell("serve"), deadline=lambda: self.phase_deadline)
         linux = self.tag + "-client"
         self.resources.callback(self.container_cleanup, linux)
         tools = Bridge(self.resources, (*self.wsl, "docker", "run", "--rm", "-i", "--pull=never", "--name", linux,
@@ -425,7 +427,7 @@ class Stack:
             *self.mount(self.root + "/edge/admitted/linux.pem", "/fixture/edge/admitted/linux.pem"),
             *self.mount(self.root + "/linux-signing.key", "/fixture/linux-signing.key"),
             *self.mount(self.root + "/linux-machine.key", "/fixture/linux-machine.key"),
-            *self.python("/harness/wire_tools.py")))
+            *self.python("/harness/wire_tools.py")), deadline=lambda: self.phase_deadline)
         for platform, transport, spki_file in (
             ("windows", windows, "runtime.spki"), ("linux", tools, "linux.spki"),
         ):
