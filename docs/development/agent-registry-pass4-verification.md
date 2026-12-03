@@ -464,3 +464,25 @@ production behavior was authorized, exercised, or accepted.
   KEVEN offline Cargo and renderer checks passed: 24 Rust tests, production
   frontend build and 176 frontend tests. No Hello, UAC, Agent or live run.
 - Complete S13 load and remaining matrix acceptance are not yet established.
+
+### Real transport capacity driver and initial smoke
+
+- Baseline `499a2fa50904bb629caffc8fe594c60979ad80a2`. The optional fixture
+  command intentionally pre-warms distinct synthetic Sessions without
+  raising or using the legacy enrollment allowance. It sends real TLS and
+  RFC signatures through the actual disposable Caddy/PG pair. It measures
+  committed 60-second renewals, verifies signed recovery of half the
+  originals, overlaps legacy inspection, and verifies live, cache and
+  admission counts. No configured provider or real Agent is involved.
+- Initial WSL path translation timed out before any fixture provisioning;
+  read-only WSL readiness confirmed mirrored mode, and the unchanged smoke
+  then completed. Exact command:
+  `python -W error::ResourceWarning -m tests.runtime_wire.run --distribution Ubuntu-22.04 --python-image lighthouse-dot69-restore-verifier:local --deps <fixture>/deps --capacity 1 --capacity-seconds 10`.
+  PostgreSQL 17.12, Caddy 2.11.9, one shared-certificate Runtime, one signed
+  heartbeat/recovery and one legacy inspection. p99/max 0.234 seconds,
+  one healthy lease, zero pending proofs, issuance high-water two, one
+  observation. Pair SIGTERM 0.89 seconds; fixture Docker resources, TLS
+  files, and all scoped CNG keys removed; firewall scope unchanged.
+- The 100-Runtime all-shared 900-second cell was started separately.
+  Full S13 matrix and acceptance remain pending until measurements and
+  cleanup are recorded. No deployment or G2/G3 execution was attempted.

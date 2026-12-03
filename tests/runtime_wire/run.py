@@ -79,6 +79,7 @@ class Stack:
         self.resources, self.workspace, self.image = resources, workspace, options.python_image
         self.native_helper = options.native_helper
         self.journaled_client = options.journaled_client
+        self.capacity = options.capacity
         self.wsl = ("wsl", "-d", options.distribution, "--")
         self.tag = "lhwire-" + uuid4().hex[:12]
         self.password = self.tag + "-disposable"
@@ -202,7 +203,7 @@ class Stack:
                               LIGHTHOUSE_OWNER_CONTROL_FILE="/state/control.json", LIGHTHOUSE_RUNTIME_ORIGIN=self.origin,
                               LIGHTHOUSE_MACHINE_CA_FILE="/trust/machine-ca.pem",
                               LIGHTHOUSE_PROXY_LEAF_FILE="/tls/allowed-proxy.pem"),
-                    *self.python("/harness/backend.py", "serve"))
+                    *self.python("/harness/backend.py", "serve-capacity" if self.capacity else "serve"))
         self.resources.callback(self.stop_backend)
         self.docker("network", "connect", "--alias", "backend", self.proxy, self.backend)
         defaults = {"certificate": "server.pem", "private_key": "server.key", "client_ca": "ca.pem"}
@@ -499,7 +500,11 @@ def main():
     parser.add_argument("--deps", type=Path, help="Optional directory of pinned Linux fixture-only dependencies")
     parser.add_argument("--native-helper", action="store_true", help="Check packaged Pass 4 helper in fixture only")
     parser.add_argument("--journaled-client", action="store_true", help="Use the protected Pass 4 Windows client in the fixture")
+    parser.add_argument("--capacity",type=int,choices=(1,5,10,25,50,100),help="Warm a disposable all-shared capacity cell")
+    parser.add_argument("--capacity-seconds",type=int,choices=(10,60,900),default=10)
     args = parser.parse_args()
+    if args.capacity and (args.native_helper or args.journaled_client):
+        parser.error("Use separate disposable runs for capacity and the native/journal proof")
     if args.deps is not None and not args.deps.is_dir():
         parser.error("Pinned fixture dependency directory is absent")
     before = firewall_scope()
@@ -514,7 +519,11 @@ def main():
             resources.callback(lambda: subprocess.run(stack.powershell("cleanup"), check=True, timeout=20))
             stack.initialize()
             targets = stack.start()
-            stack.run_clients(targets)
+            if args.capacity:
+                from tests.runtime_wire.capacity import capacity
+                capacity(stack,targets,args.capacity,args.capacity_seconds)
+            else:
+                stack.run_clients(targets)
         print("PASS: named Docker fixtures, TLS files and Windows keys removed", flush=True)
     finally:
         assert firewall_scope() == before, "Windows firewall/source scope changed during fixture"

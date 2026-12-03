@@ -186,6 +186,9 @@ def execute(db, action):
     """Run one guarded test-only Owner action or observe the original durable result."""
     control = ProtectedOwnerControlFile(ROOT / "control.json")
     data = fixture_input()
+    if action in ("capacity-warm","capacity-counts"):
+        from capacity_seed import warm, counts
+        return warm(db,control,data) if action=="capacity-warm" else counts(db)
     if action == "authorize":
         target = EnrollmentTargetInput.model_validate(data)
         with db.open() as scope:
@@ -239,9 +242,10 @@ def main():
     selected, = sys.argv[1:]
     db = database()
     try:
-        if selected == "serve":
+        if selected in ("serve","serve-capacity"):
             import runpy
-            runtime_startup.create_runtime_app = fault_wrapper(runtime_startup.create_runtime_app)
+            if selected == "serve":
+                runtime_startup.create_runtime_app = fault_wrapper(runtime_startup.create_runtime_app)
             sys.argv[:] = ["lighthouse", "--runtime-pair"]
             runpy.run_module("src.backend.services.api", run_name="__main__")
             return
