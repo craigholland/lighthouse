@@ -27,6 +27,7 @@ from src.backend.infrastructure.database.repositories.runtime_integration import
 from src.backend.infrastructure.database.repositories.runtime_presence import SqlRuntimePresenceStore
 from src.backend.infrastructure.database.repositories.runtime_observations import SqlRuntimeObservations
 from src.backend.infrastructure.database.repositories.runtime_participation import SqlRuntimeParticipation
+from src.backend.infrastructure.database.repositories.runtime_capabilities import SqlCapabilityManifests
 from src.backend.infrastructure.database.repositories.runtime_presence_issuance import SqlRuntimePresenceIssuanceStore
 from src.backend.infrastructure.database.repositories.runtime_sessions import SqlRuntimeSessionStore
 from src.backend.infrastructure.database.repositories.runtime_trust_store import SqlRuntimeTrustStore
@@ -58,6 +59,7 @@ class RepositoryScope:
     runtime_presence_issuance: SqlRuntimePresenceIssuanceStore
     runtime_observations: SqlRuntimeObservations
     runtime_participation: SqlRuntimeParticipation
+    runtime_capabilities: SqlCapabilityManifests
 
 
 class Database:
@@ -103,6 +105,7 @@ class Database:
                 OwnerOperatorRepository(session), SqlRegistryRepository(session), SqlRuntimeSessionStore(session, runtime_presence, runtime_integrations),
                 SqlRuntimeEnrollmentStore(session), SqlRuntimeTrustStore(session), SqlRuntimeMetadataStore(session),
                 runtime_integrations, runtime_presence, SqlRuntimePresenceIssuanceStore(session), SqlRuntimeObservations(session), SqlRuntimeParticipation(session),
+                SqlCapabilityManifests(session),
             )
         finally:
             transactions.close()

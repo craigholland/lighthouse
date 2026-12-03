@@ -36,4 +36,6 @@ from src.backend.infrastructure.database.models.runtime_presence_records import 
     RuntimeObservationRecord,
 )
 
+from src.backend.infrastructure.database.models import capability_records
+
 __all__ = ["RuntimePresenceAdmissionRecord", "RuntimePresenceChallengeRecord", "RuntimeIntegrationRecord", "RuntimeSessionPresenceRecord", "RuntimeRecoveryRecord", "RuntimeAuthenticationKeyRecord", "MachineCertificateRecord", "RuntimeKeyTransitionRecord", "EnrollmentAuthorizationRecord", "RuntimeAuthenticationOperationRecord", "RuntimeAuthenticationChallengeRecord", "RuntimeSessionRecord", "RuntimeCredentialRetirementRecord", "AgentRecord", "AssociationRecord", "MachineRecord", "RuntimeRecord", "OwnerOperatorRecord", "OwnerGrantRecord", "OwnerAuthenticatorRecord", "OwnerLoginChallengeRecord", "OwnerSessionRecord", "InstallationSecurityRecord", "OwnerAuditRecord", "OwnerRecord", "AuthorizationBindingRecord", "ProjectRecord", "RepoAccountRecord"]

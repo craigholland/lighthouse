@@ -278,3 +278,29 @@ Pending in G1: complete durable capability/evidence and Owner projections,
 verify the native/UI and restore paths, and complete the uncovered
 acceptance matrix including load. G2 and G3 remain closed; no live or
 production behavior was authorized, exercised, or accepted.
+
+### Durable capability schema and Owner publication checkpoint
+
+- The isolated baseline of this checkpoint is
+  `dc00e8697291d973d352db03044f1abc37e704e3`. Migration `20261203_15`
+  establishes exact Agent/Runtime ownership, immutable revisions, and
+  append-only acceptance/withdrawal storage. The runtime role has no direct
+  write privileges on these tables. Owner-origin publication uses the claimed
+  exact body, rechecks current authority under locks, uses a revision CAS and
+  commits the Owner audit with the revision. This service has not yet been
+  exposed as a native action. Source-prefilled declarations remain closed
+  until their observation provenance is verified by the service.
+- Windows Python 3.15.1: `python -m unittest tests.test_runtime_capability_models tests.test_runtime_capability_policy -v` passed four tests. The original import failed because Pydantic does not combine a strict field constraint with a literal; a strict integer with exact bounds fixed it.
+- The first disposable PostgreSQL 17.12 schema run reported 20 passes and
+  one error: the application metadata placed an existing implicit-schema FK
+  target in the explicit public schema. Correcting only the app metadata's
+  reference spelling restored schema equivalence. The 39-test persistence
+  and Registry run then passed (before adding the publication scenario).
+- Initial publication failed closed because a qualified SQL local variable
+  was interpreted as a table reference. Renaming locals/arguments fixed that
+  error; the rerun passed both the publication/audit test and schema parity.
+  Exact selector suffix for the disposable launcher:
+  `tests.test_registry_postgres.RegistryPostgresTests.test_capability_publication_is_scope_bound_audited_and_compare_and_set tests.test_postgres_persistence.PostgresPersistenceTests.test_native_uuid_and_named_constraints_match_alembic_metadata`.
+  All attempts reported the disposable container and network absent on exit.
+- Acceptance/withdrawal application wiring, Owner/native views, restore,
+  and matrix/load verification remain pending. G2/G3 stayed closed.

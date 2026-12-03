@@ -241,6 +241,58 @@ class RegistryPostgresTests(PostgresTestCase):
             self.assertTrue(db.scalar(text("SELECT EXISTS (SELECT 1 FROM audit_events WHERE operation_uid=:op "
                 "AND kind='runtime_participation_change' AND outcome='succeeded')"), {"op": op}))
 
+    def test_capability_publication_is_scope_bound_audited_and_compare_and_set(self):
+        """Exercise the exact protected publication on disposable PostgreSQL."""
+        from src.backend.domain.errors.runtime_presence import RuntimePresenceConflictError
+        from src.backend.domain.runtime_capability_manifest import ManifestSubject
+        from src.backend.services.models.runtime_capabilities import CapabilityDocumentInput, CapabilityPublicationInput
+        from src.backend.services.runtime_capabilities import CapabilityManifestAdmin
+
+        agent, runtime, _, _, _ = self.graph()
+        uid = UUID(runtime["uid"])
+        route = f"/api/runtimes/{uid}/capability-manifest"
+        document = CapabilityDocumentInput(version=1, claims=[{
+            "name":"heartbeat", "kind":"integration", "description":"Synthetic declaration",
+            "source_kind":"owner", "implementation_source":"fixture.v1", "sample_uid":None,
+        }])
+        candidate = dict(expected_revision_uid=None, expected_high_water=0, document=document.model_dump(mode="json"),
+                         document_digest=document.digest().hex())
+
+        def publish(payload, target=uid):
+            command = CapabilityPublicationInput.model_validate(payload)
+            raw = json.dumps(payload, separators=(",", ":")).encode()
+            with patch("src.backend.services.api.owner_api.is_fenced_write", lambda value: value == route):
+                headers = self.approve(route, raw)
+            operation = OwnerOperation.from_request(UUID(headers["X-Lighthouse-Operation"]), "POST", route, raw)
+            with self.runtime.open() as scope:
+                fence = self.client.app.state.owner_write_api.admit_write(
+                    scope, self.bearer, operation, AuditEventKind.CAPABILITY_MANIFEST_PUBLISH, AuditTarget.CAPABILITY_REVISION,
+                )
+                return CapabilityManifestAdmin(scope.runtime_capabilities, scope.registry, scope.transactions).publish(
+                    ManifestSubject.RUNTIME, target, raw, command, fence,
+                )
+
+        first = publish(candidate)
+        self.assertEqual((first.ordinal, first.document_digest), (1, document.digest()))
+        with self.assertRaises(RuntimePresenceConflictError):
+            publish(candidate)
+        with self.assertRaises(RuntimePresenceConflictError):
+            publish(candidate, UUID(agent["uid"]))
+        second = publish(candidate | {"expected_revision_uid":str(first.revision_uid), "expected_high_water":1})
+        self.assertEqual((second.manifest_uid, second.ordinal), (first.manifest_uid, 2))
+        self.assertNotEqual(first.revision_uid, second.revision_uid)
+        with self.connection() as db:
+            rows = db.execute(text("SELECT target_uid FROM audit_events WHERE kind='capability_manifest_publish' "
+                                   "AND outcome='succeeded'")).scalars()
+            self.assertEqual(set(rows), {first.revision_uid, second.revision_uid})
+            binding = db.execute(text("SELECT agent_uid, runtime_uid, revision_uid FROM capability_manifests WHERE uid=:uid"),
+                                 {"uid":first.manifest_uid}).one()
+            self.assertEqual(tuple(binding),(UUID(agent["uid"]), uid, second.revision_uid))
+        for statement in ("DELETE FROM capability_manifest_revisions", "UPDATE capability_manifests SET high_water=3",
+                          "DELETE FROM capability_verifications"):
+            with self.subTest(statement=statement), self.assertRaises(DBAPIError), self.runtime.engine.begin() as db:
+                db.execute(text(statement))
+
     def test_runtime_owner_native_action_retains_exact_signature_and_one_time_result(self):
         _, runtime, machine, _, association = self.graph()
         control = ProtectedOwnerControlFile(self.control)
@@ -624,5 +676,5 @@ class RegistryUpgradeTests(PostgresTestCase):
             before = signature(db)
             command.upgrade(config, "head")
             self.assertEqual(signature(db), before)
-            self.assertEqual(db.scalar(text("SELECT version_num FROM alembic_version")), "20261203_14")
+            self.assertEqual(db.scalar(text("SELECT version_num FROM alembic_version")), "20261203_15")
             self.assertEqual(db.scalar(text("SELECT count(*) FROM agents")), 0)

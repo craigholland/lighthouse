@@ -1,0 +1,20 @@
+"""Declare only the capability storage operations consumed by the Owner service."""
+
+from typing import Protocol
+from uuid import UUID
+
+from src.backend.domain.runtime_capability_manifest import CapabilityPublication, ManifestSubject
+
+
+class CapabilityManifestStore(Protocol):
+    """Write within the caller's short, serialized Owner transaction.
+
+    No repository opens, commits, retries, or audits independently. A stale
+    head or unusable claimed operation returns None; a database failure raises
+    PersistenceError. Reconcile an uncertain outer commit via the operation ID.
+    """
+
+    def publish(self, subject: ManifestSubject, uid: UUID, operation_uid: UUID, raw: bytes,
+                canonical_document: bytes) -> CapabilityPublication | None:
+        """Commit exactly the claimed body and prior pointer, without granting access."""
+        ...
