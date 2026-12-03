@@ -30,7 +30,8 @@ from src.backend.services.runtime_enrollment import RuntimeEnrollment
 from src.backend.services.runtime_sessions import RuntimeSessions
 from src.backend.services.runtime_integration import RuntimeIntegrations
 from src.backend.services.models.runtime_integration import BindRuntimeIntegration, RuntimeIntegrationView
-from src.backend.services.runtime_participation import ChangeParticipation, RuntimeParticipationAdmin
+from src.backend.services.models.runtime_participation import ChangeParticipation
+from src.backend.services.runtime_participation import RuntimeParticipationAdmin
 
 _NO_CACHE = {"Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}
 _ACTIONS = {

@@ -1,6 +1,6 @@
 """Consume same-scope observation persistence and the authoritative Owner mode snapshot."""
 
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Protocol
 
 from src.backend.domain.runtime_presence import RuntimeParticipation
@@ -12,7 +12,11 @@ class PresenceObservationSink(Protocol):
 
     def record(
         self, issuance: PresenceIssuanceInput, observation: PresenceObservation, *,
-        accepted_at: datetime, lease_expires_at: datetime,
+        accepted_at: datetime, lease_expires_at: datetime, proof_elapsed: timedelta,
     ) -> RuntimeParticipation:
-        """Save only advancing dimensions and return the exact current Owner mode."""
+        """Save advancing dimensions with the server proof age and read exact Owner mode.
+
+        proof_elapsed is the nonnegative, authoritative issue-to-settlement
+        interval for this exact proof, not an input from the Connector.
+        """
         ...

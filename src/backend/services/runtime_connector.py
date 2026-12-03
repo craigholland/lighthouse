@@ -1,30 +1,14 @@
 """Run independent heartbeat and read-only observation schedules with bounded custody."""
 import asyncio
 from dataclasses import dataclass, replace
-from typing import Protocol
 from uuid import UUID, uuid4
 
 from src.backend.domain.errors.runtime_client import RuntimeClientProtocolError, RuntimeJournalHeldError, RuntimeTransportUnconfirmedError
 from src.backend.domain.runtime_presence import ConnectorHealth, ContextAvailability, OperationalState
 from src.backend.domain.runtime_provider_observation import ProviderFacts
+from src.backend.services.contracts.runtime_connector import ConnectorPulsePort
 from src.backend.services.contracts.runtime_provider_observer import RuntimeProviderObserver
 from src.backend.services.models.runtime_presence import PresenceObservation
-
-
-class ConnectorPulsePort(Protocol):
-    """Own a confirmed protected Session; allocate once or resume the exact pending intent."""
-
-    async def next_envelope(self, *, deadline: float) -> int:
-        """Return the authenticated Session-local next heartbeat sequence."""
-        ...
-
-    async def send(self, envelope: PresenceObservation, *, deadline: float) -> None:
-        """Perform one journal step, never silently repeat an uncertain signed write."""
-        ...
-
-    async def close(self, *, deadline: float) -> None:
-        """Stop only the Connector-owned journal and transport."""
-        ...
 
 
 @dataclass(frozen=True, slots=True)
@@ -92,7 +76,7 @@ class AutonomousRuntimeConnector:
             try:
                 async with asyncio.timeout_at(deadline):
                     sequence = await self._pulse.next_envelope(deadline=deadline)
-                    await self._pulse.send(self._envelope(now, sequence), deadline=deadline)
+                    await self._pulse.send(self._envelope(loop.time(), sequence), deadline=deadline)
             except (TimeoutError, RuntimeTransportUnconfirmedError):
                 pass  # The port owns a journal and reconciles before repeating any work.
             except (RuntimeClientProtocolError, RuntimeJournalHeldError):

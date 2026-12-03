@@ -1,14 +1,15 @@
 """Validate the strict typed input to a presence challenge."""
 
+from datetime import timedelta
 from hashlib import sha256
 import json
 from enum import StrEnum
 from typing import Annotated, Literal, Self
 
-from pydantic import Field, model_validator
+from pydantic import AwareDatetime, Field, model_validator
 
 from src.backend.domain.runtime_presence import (
-    ConnectorHealth, ContextAvailability, ObservationSource, OperationalState, PresenceIntent,
+    ConnectorHealth, ContextAvailability, OBSERVATION_FRESHNESS, ObservationSource, OperationalState, PresenceIntent,
 )
 from src.backend.domain.runtime_presence_issuance import PresenceIssuanceStatus
 from src.backend.services.models.runtime_sessions import (
@@ -183,6 +184,20 @@ class PresenceObservation(ProtocolModel):
     capability_proposals: Annotated[tuple[ObservedCapabilityProposal, ...], Field(max_length=8)]
     technical_reports: Annotated[tuple[ObservedTechnicalReport, ...], Field(max_length=8)]
 
+    def with_elapsed_age(self, elapsed_ms: int | None) -> Self:
+        """Increase each existing age without changing the frozen sample or provenance.
+
+        None means the journal does not provide a trustworthy elapsed interval;
+        all dimensions then reach at least the freshness ceiling.
+        """
+        ceiling = OBSERVATION_FRESHNESS // timedelta(milliseconds=1)
+        changes = {}
+        for name in ("connector_health", "context_availability", "operational_state"):
+            dimension = getattr(self, name)
+            age = ceiling if elapsed_ms is None else min(ceiling, dimension.age_ms + elapsed_ms)
+            changes[name] = dimension.model_copy(update={"age_ms": max(dimension.age_ms, age)})
+        return type(self).model_validate(self.model_dump() | changes)
+
     @model_validator(mode="after")
     def bounded_public_observation(self) -> Self:
         """Reject overlarge envelopes, duplicate claim names and reused sample namespaces."""
@@ -223,3 +238,30 @@ class SignedPresenceRecovery(PresenceIssuanceInput):
     def issuance(self) -> PresenceIssuanceInput:
         """Return the exact child issuance input with only the proof reference removed."""
         return PresenceIssuanceInput.model_validate(self.model_dump(exclude={"challenge_uid"}))
+
+
+class HeartbeatClientReceipt(SessionBindingInput):
+    """Validate a full public wire receipt without accepting any proof material."""
+
+    installation_uid: Uid
+    integration_uid: Uid
+    operation_uid: Uid
+    session_uid: Uid
+    session_fence: FenceView
+    intent_uid: Uid | str
+    intent_number: Epoch
+    sequence: Epoch
+    sample_uid: Uid
+    accepted_at: AwareDatetime
+    current_lease_expires_at: AwareDatetime
+    request_fingerprint: PublicDigest
+    participation_mode: str
+    participation_version: Counter
+
+
+class HeartbeatClientRecovery(ProtocolModel):
+    """Represent a signed reconciliation that cannot by itself renew a deadline."""
+
+    outcome: str
+    closed_intent_number: Epoch
+    receipt: HeartbeatClientReceipt | None

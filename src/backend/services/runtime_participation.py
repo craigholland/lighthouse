@@ -1,19 +1,12 @@
 """Carry a claimed fresh Owner participation mutation into its single write transaction."""
 from uuid import UUID
 from src.backend.domain.errors.runtime_presence import RuntimePresenceConflictError
-from src.backend.domain.runtime_presence import ParticipationMode, RuntimeParticipation
+from src.backend.domain.runtime_presence import RuntimeParticipation
 from src.backend.services.contracts.registry_repository import RegistryRepository
 from src.backend.services.contracts.runtime_participation import RuntimeParticipationStore
 from src.backend.services.contracts.transaction import TransactionManager
-from src.backend.services.models.runtime_sessions import Counter, ProtocolModel
+from src.backend.services.models.runtime_participation import ChangeParticipation
 from src.backend.services.owner_write_fence import OwnerWriteFence
-
-
-class ChangeParticipation(ProtocolModel):
-    """Allow only the two Owner modes and an explicit compare-and-set version."""
-
-    expected_version: Counter
-    mode: ParticipationMode
 
 
 class RuntimeParticipationAdmin:

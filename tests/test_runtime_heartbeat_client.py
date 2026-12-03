@@ -3,6 +3,7 @@
 from datetime import UTC, datetime, timedelta
 import json
 import unittest
+from unittest.mock import patch
 from uuid import uuid4
 
 from src.backend.domain.errors.runtime_client import (
@@ -15,6 +16,7 @@ from src.backend.domain.runtime_client_attempt import (
 from src.backend.domain.runtime_session import RuntimeBinding, SessionMode
 from src.backend.infrastructure.database.repositories.runtime_observations import merge_observation
 from src.backend.services.contracts.runtime_client import RuntimeTransportResponse
+from src.backend.services.models.runtime_journal import decode_journal, encode_journal
 from src.backend.services.models.runtime_presence import PresenceIssuanceInput, PresenceObservation
 from src.backend.services.models.runtime_sessions import encode_256
 from src.backend.services.runtime_heartbeat_client import RuntimeHeartbeatClient
@@ -43,6 +45,7 @@ class _Wire:
         self.lose_issue = True
         self.issue_denials = []
         self.write_limited = False
+        self.signed_observation = None
 
     async def send(self, request, *, deadline):
         data = json.loads(request.body)
@@ -58,6 +61,7 @@ class _Wire:
                                    nonce=encode_256(b"n"*32), issued_at=100, expires_at=159)
         elif request.target.endswith("/heartbeats"):
             self.writes += 1
+            self.signed_observation = PresenceObservation.model_validate(data["observation"])
             if self.write_limited:
                 return RuntimeTransportResponse(429, b'{"code":"presence_rate_limited"}')
             original = PresenceIssuanceInput.model_validate(self._issuance(request))
@@ -144,6 +148,94 @@ class RuntimeHeartbeatClientTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(transport.writes, 1)
         self.assertIsNone(recovered.pending_heartbeat)
         self.assertEqual(recovered.original, original)
+
+    async def test_delayed_issuance_retry_keeps_frozen_ids_without_refreshing_old_facts(self):
+        client, transport, _ = self.fixture()
+        transport.lose_issue = False
+        transport.issue_denials = [b'{"code":"presence_rate_limited"}']
+        first = sample(1)
+        with patch("src.backend.services.runtime_heartbeat_client.monotonic", return_value=0):
+            with self.assertRaises(RuntimePresenceRateLimitedError):
+                await client.pulse(first, deadline=5)
+        transport.now += timedelta(seconds=45)
+        with patch("src.backend.services.runtime_heartbeat_client.monotonic", return_value=45):
+            with self.assertRaises(RuntimeTransportUnconfirmedError):
+                await client.pulse(sample(1), deadline=50)
+        self.assertEqual(transport.issuance[0], transport.issuance[1])
+        issued = PresenceIssuanceInput.model_validate_json(transport.issuance[0])
+        self.assertEqual(issued.sample_uid, first.sample_uid)
+        sent = transport.signed_observation
+        self.assertEqual(sent, first.with_elapsed_age(None))
+        self.assertEqual(sent.context_availability.value, first.context_availability.value)
+        projected, _ = merge_observation(None, sent, now=transport.now,
+                                         lease=transport.now+timedelta(seconds=60))
+        self.assertEqual(datetime.fromisoformat(projected["context_availability"]["valid_until"]), transport.now)
+        settled = await client.recover(deadline=50)
+        self.assertEqual(settled.heartbeat_sequence, 1)
+        self.assertEqual(transport.writes, 1)
+        self.assertIsNone(settled.pending_heartbeat)
+
+    async def test_delayed_challenge_ack_and_signed_delivery_bound_independent_ages(self):
+        client, transport, _ = self.fixture()
+        transport.lose_issue = False
+        issued_at = transport.now
+        first = sample(1)
+        first = first.model_copy(update={
+            "context_availability": first.context_availability.model_copy(update={"age_ms": 8000}),
+            "operational_state": first.operational_state.model_copy(update={"age_ms": 25000}),
+        })
+        send = transport.send
+
+        async def delayed(request, *, deadline):
+            if request.target.endswith("/heartbeats"):
+                transport.now = issued_at + timedelta(seconds=12)
+            return await send(request, deadline=deadline)
+
+        with patch.object(transport, "send", side_effect=delayed), patch(
+                "src.backend.services.runtime_heartbeat_client.monotonic", side_effect=[0,7]):
+            with self.assertRaises(RuntimeTransportUnconfirmedError):
+                await client.pulse(first, deadline=20)
+        sent = transport.signed_observation
+        self.assertEqual((sent.connector_health.age_ms, sent.context_availability.age_ms,
+                          sent.operational_state.age_ms), (7000,15000,30000))
+        accepted = transport.now
+        projection, _ = merge_observation(None, sent, now=accepted, lease=accepted+timedelta(seconds=60),
+                                           proof_elapsed=accepted-issued_at)
+        self.assertEqual([datetime.fromisoformat(projection[name]["valid_until"]) - accepted
+                          for name in ("connector_health", "context_availability", "operational_state")],
+                         [timedelta(seconds=11), timedelta(seconds=3), timedelta(0)])
+        # The receipt is reconciled later; it is not another acceptance or age anchor.
+        transport.now += timedelta(seconds=40)
+        recovered = await client.recover(deadline=60)
+        self.assertEqual(recovered.current_lease_expires_at, accepted+timedelta(seconds=60))
+        self.assertEqual(transport.writes, 1)
+
+    async def test_reopened_pending_journal_cannot_refresh_an_observation_or_resend_it(self):
+        client, transport, _ = self.fixture()
+        first = sample(1)
+        with self.assertRaises(RuntimeTransportUnconfirmedError):
+            await client.pulse(first, deadline=5)
+        pending = client._journal.state
+        binding = pending.binding
+
+        def reopen(state):
+            journal = _Journal(decode_journal(encode_journal(state, binding), binding))
+            return RuntimeHeartbeatClient(scope=binding, origin=ORIGIN, machine_fingerprint="d"*64,
+                                          journal=journal, transport=transport, encoder=_Codec())
+
+        reopened = reopen(pending)
+        with self.assertRaises(RuntimeTransportUnconfirmedError):
+            await reopened.pulse(sample(1), deadline=5)
+        self.assertEqual(transport.issuance[0], transport.issuance[1])
+        self.assertEqual(transport.signed_observation, first.with_elapsed_age(None))
+        sent = reopened._journal.state
+        self.assertEqual(sent.pending_heartbeat.observation_body, pending.pending_heartbeat.observation_body)
+        signed_reopened = reopen(sent)
+        with self.assertRaises(RuntimeJournalHeldError):
+            await signed_reopened.pulse(None, deadline=5)
+        recovered = await signed_reopened.recover(deadline=5)
+        self.assertEqual(recovered.heartbeat_sequence, 1)
+        self.assertEqual(transport.writes, 1)
 
     def test_repeated_dimensions_do_not_get_renewed_even_if_connectivity_changes(self):
         now = datetime(2026, 12, 3, tzinfo=UTC)

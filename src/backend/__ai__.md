@@ -9,7 +9,9 @@ PR; follow the [verification contract](../../docs/development/__ai__.md#verifica
 
 `src/backend/`: native domain, application models/contracts/services, API composition,
 PostgreSQL infrastructure, GitHub provider and GitHub-specific OpenBao adapter.
-Legacy persistence and platform credential implementations are retired.
+Legacy persistence and platform credential implementations are retired. Pass 4
+Windows Runtime custody is a separate, scoped Connector adapter, not a GitHub
+credential-store fallback.
 
 ## Purpose
 
@@ -86,6 +88,19 @@ the same adapter, with test-owned fakes and actual disposable TLS vault tests.
   capture holds recovery closed; the original digest is checked before ready.
   New Machine leaves must follow the recorded cutoff and cannot reuse prior
   public key or issuer/serial identities.
+- Pass 4 gives the autonomous Connector its own protected journal, read-only
+  observer and signed presence client. `ConnectorPulsePort` belongs in
+  `services/contracts/runtime_connector.py`; heartbeat response and participation
+  command models belong in `services/models/`. The Connector never launches,
+  operates or stops the Agent host. Exact A1 retries keep the frozen issuance
+  identity and sample facts; only per-dimension age may increase before the first
+  signature. Reopened/queued observations without elapsed-time provenance are
+  stale. Settlement uses the exact server proof interval conservatively for freshness
+  without changing the signed bytes, lease or signed recovery rules.
+- Owner mode, integration binding, manifest/evidence and recovery remain exact,
+  scoped native operations with transactional audit. Current metadata separates
+  connection, health, context, operation and mode; it is not authority or proof
+  that a real Agent is ready. Actual Agent/G2 and production/G3 remain gated.
 - `ProjectService(repository, transactions)`: create with model or full keyword
   fields through one canonical path; get/list; immutable descriptive update; delete.
 - `RepoAccountService(repository, transactions)`: create/get/list owner metadata.

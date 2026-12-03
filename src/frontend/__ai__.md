@@ -101,6 +101,13 @@ permission expansion.
   authenticated Session does not establish availability or work readiness.
   Administrative steps still require the existing typed native confirmation; an
   external fresh TLS rejection is an Owner observation, not an app-run check.
+- Pass 4 Registry panes show Connection, Connector Health, Context Availability,
+  Operation and Owner Participation as separate facts. `api/runtimeStatus.ts`
+  translates bounded backend projections; `RuntimePresencePane` expires cached
+  sample and lease state conservatively and never promotes old evidence to current.
+  `CapabilityForms` uses typed native confirmation for exact manifest/evidence
+  targets. A lost response is reconciled with the scoped public receipt, never
+  by resubmitting. Capabilities and mode do not confer roles or permissions.
 - `Placeholder`: Settings overview only; Add Project is functional.
 
 ## File Index
@@ -127,7 +134,8 @@ permission expansion.
 Live acceptance is separately Owner-assisted and recorded in the PR. Synthetic
 evidence is not live proof. Request bounds/cancellation do not stop admitted server
 work. Recovery/CSRF/attempts are process-local, not durable idempotency or agent
-authentication. Agent Registry, editing/deletion/reassignment, messaging,
+authentication. Registry metadata and finite native Owner controls do not imply
+Agent control, real context acceptance or production activation. Messaging,
 orchestration, tray, installers, sidecars and auto-update remain absent. Native
 evidence is Windows-specific. Start the API separately (native Python or the local Compose backend); ports
 remain 8000/1420. Protected GitHub operations use OpenBao; while sealed they fail safely;

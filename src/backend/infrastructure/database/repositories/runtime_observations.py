@@ -33,8 +33,10 @@ def _semantic(snapshot: dict) -> tuple:
 
 
 def merge_observation(previous: dict | None, observation: PresenceObservation, *,
-                      now: datetime, lease: datetime) -> tuple[dict, bool]:
+                      now: datetime, lease: datetime, proof_elapsed: timedelta = timedelta(0)) -> tuple[dict, bool]:
     """Keep independent sample high-water marks without re-aging repeated samples."""
+    if proof_elapsed < timedelta(0):
+        raise ValueError("Negative presence proof age")
     incoming = observation.model_dump(mode="json")
     if previous is not None and (previous["sample_uid"] == incoming["sample_uid"]
                                  or previous["sequence"] >= incoming["sequence"]):
@@ -53,7 +55,8 @@ def merge_observation(previous: dict | None, observation: PresenceObservation, *
         fresh["accepted_at"] = now.isoformat()
         fresh["observer_generation_uid"] = incoming["observer_generation_uid"]
         fresh["valid_until"] = observation_fresh_until(
-            lease_expires_at=lease, accepted_at=now, reported_age=timedelta(milliseconds=min(fresh["age_ms"], 30_000)),
+            lease_expires_at=lease, accepted_at=now,
+            reported_age=timedelta(milliseconds=min(fresh["age_ms"], 30_000)) + proof_elapsed,
         ).isoformat()
     return incoming, previous is None or _semantic(incoming) != _semantic(previous)
 
@@ -67,7 +70,7 @@ class SqlRuntimeObservations:
 
     def record(
         self, issuance: PresenceIssuanceInput, observation: PresenceObservation, *,
-        accepted_at: datetime, lease_expires_at: datetime,
+        accepted_at: datetime, lease_expires_at: datetime, proof_elapsed: timedelta,
     ) -> RuntimeParticipation:
         """Record advancing dimensions and at most one meaningful history row."""
         row = select(Current.uid, Current.observation_snapshot, RuntimeIntegrationRecord.adapter_version,
@@ -84,7 +87,7 @@ class SqlRuntimeObservations:
                 raise RuntimePresenceConflictError()
             try:
                 snapshot, changed = merge_observation(result.observation_snapshot, observation,
-                                                       now=accepted_at, lease=lease_expires_at)
+                                                       now=accepted_at, lease=lease_expires_at, proof_elapsed=proof_elapsed)
                 mode = RuntimeParticipation(ParticipationMode(result.participation_mode),
                                             result.participation_version, result.participation_owner_operation_uid,
                                             result.participation_changed_at)

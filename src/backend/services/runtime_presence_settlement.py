@@ -106,7 +106,7 @@ class RuntimePresenceSettlement:
             detail = slots.pending if data.purpose == "heartbeat" else slots.recovery
             self._proof_matches(detail, data, current, cached, proof, now)
             if isinstance(request, SignedPresenceHeartbeat):
-                return self._renew(request, data, current, slots, now)
+                return self._renew(request, data, current, slots, now, cached.issued_at)
             return self._recover(data, current, slots, now)
 
     @staticmethod
@@ -128,14 +128,17 @@ class RuntimePresenceSettlement:
 
     def _renew(
         self, request: SignedPresenceHeartbeat, data: PresenceIssuanceInput, current: RuntimeSessionPresence,
-        slots: PresenceIssuanceSlots, now: datetime,
+        slots: PresenceIssuanceSlots, now: datetime, proof_issued_at: datetime,
     ) -> HeartbeatReceipt:
         """Commit one consecutive accepted heartbeat and its observation/mode snapshot."""
         if (data.intent_number != current.closed_intent_number + 1 or data.expected_sequence != current.sequence
                 or request.observation.sequence != data.proposed_sequence or slots.pending is None):
             raise RuntimePresenceConflictError()
         expires = now + SESSION_LEASE
-        participation = self._observations.record(data, request.observation, accepted_at=now, lease_expires_at=expires)
+        participation = self._observations.record(
+            data, request.observation, accepted_at=now, lease_expires_at=expires,
+            proof_elapsed=now - proof_issued_at,
+        )
         receipt = HeartbeatReceipt(
             data.native_intent().uid, data.intent_number, data.proposed_sequence, data.sample_uid, now, expires,
             data.fingerprint(), participation.mode, participation.version,

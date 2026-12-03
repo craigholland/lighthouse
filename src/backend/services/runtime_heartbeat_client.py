@@ -4,8 +4,10 @@ from dataclasses import replace
 from datetime import timedelta
 from hashlib import sha256
 import json
+from math import ceil
+from time import monotonic
 
-from pydantic import AwareDatetime
+from pydantic import ValidationError
 
 from src.backend.domain.errors.runtime_client import (
     RuntimeClientProtocolError, RuntimeJournalHeldError, RuntimePresenceRateLimitedError,
@@ -17,9 +19,10 @@ from src.backend.domain.runtime_presence_issuance import PresenceIssuanceStatus
 from src.backend.services.contracts.runtime_client import MachineTlsTransport, PreparedRuntimeRequest, RuntimeRequestEncoder
 from src.backend.services.contracts.runtime_journal import RuntimeJournal
 from src.backend.services.models.runtime_presence import (
-    PresenceChallengeView, PresenceIssuanceInput, PresenceObservation, PublicDigest, SignedPresenceHeartbeat, SignedPresenceRecovery,
+    HeartbeatClientReceipt, HeartbeatClientRecovery, PresenceChallengeView, PresenceIssuanceInput,
+    PresenceObservation, SignedPresenceHeartbeat, SignedPresenceRecovery,
 )
-from src.backend.services.models.runtime_sessions import Counter, Epoch, FenceView, ProtocolModel, SessionBindingInput, Uid, decode_256, encode_256
+from src.backend.services.models.runtime_sessions import FenceView, decode_256, encode_256
 from src.backend.services.runtime_client import _response, _unique
 
 _CHALLENGE = "/runtime/v1/challenges"
@@ -30,33 +33,6 @@ _BINDING_KEYS = {
     "machine_uid", "machine_certificate_uid", "association_uid", "integration_uid", "operation_uid",
     "session_uid", "session_fence",
 }
-
-
-class _Receipt(SessionBindingInput):
-    """Validate a full public wire receipt without accepting any proof material."""
-
-    installation_uid: Uid
-    integration_uid: Uid
-    operation_uid: Uid
-    session_uid: Uid
-    session_fence: FenceView
-    intent_uid: Uid | str
-    intent_number: Epoch
-    sequence: Epoch
-    sample_uid: Uid
-    accepted_at: AwareDatetime
-    current_lease_expires_at: AwareDatetime
-    request_fingerprint: PublicDigest
-    participation_mode: str
-    participation_version: Counter
-
-
-class _Recovery(ProtocolModel):
-    """Represent a signed reconciliation that cannot by itself renew a deadline."""
-
-    outcome: str
-    closed_intent_number: Epoch
-    receipt: _Receipt | None
 
 
 def _presence_response(wire, model):
@@ -150,8 +126,10 @@ class RuntimeHeartbeatClient:
 
     async def pulse(self, observation: PresenceObservation | None, *, deadline: float) -> RuntimeJournalState:
         """Issue/replay exact unsigned bytes and attempt one signed mutation only."""
+        started = monotonic()
         state = await self._state(deadline)
         attempt = state.pending_heartbeat
+        prepared_here = attempt is None
         if attempt is None:
             if observation is None:
                 raise RuntimeJournalHeldError("Fresh heartbeat observation required")
@@ -168,13 +146,24 @@ class RuntimeHeartbeatClient:
                 attempt, phase=HeartbeatAttemptPhase.RECOVERY_ISSUANCE_UNCERTAIN,
             ))
         observation = PresenceObservation.model_validate_json(attempt.observation_body)
+        elapsed = monotonic() - started
+        # A reopened/already queued envelope has no trustworthy local age anchor.
+        # Keep its sample identity and facts but send no fresh evidence from it.
+        try:
+            aged = observation.with_elapsed_age(ceil(elapsed * 1000) if prepared_here and elapsed >= 0 else None)
+        except ValidationError:
+            # If wider age values exceed the existing envelope limit, reconcile
+            # this exact intent without signing an observation we cannot age.
+            return await self._save(state, deadline, pending_heartbeat=replace(
+                attempt, phase=HeartbeatAttemptPhase.RECOVERY_ISSUANCE_UNCERTAIN,
+            ))
         request = SignedPresenceHeartbeat(**data.model_dump(exclude={"sample_uid"}),
-                                           challenge_uid=proof.challenge_uid, observation=observation)
+                                           challenge_uid=proof.challenge_uid, observation=aged)
         attempt = replace(attempt, phase=HeartbeatAttemptPhase.MUTATION_UNCERTAIN, challenge_uid=proof.challenge_uid,
                           nonce=proof.nonce, signature_issued_at=proof.issued_at, signature_expires_at=proof.expires_at)
         state = await self._save(state, deadline, pending_heartbeat=attempt)
         wire = await self._signed(state, data, proof, request.model_dump_json().encode(), _HEARTBEAT, deadline)
-        return await self._accept(state, data, _presence_response(wire, _Receipt), deadline)
+        return await self._accept(state, data, _presence_response(wire, HeartbeatClientReceipt), deadline)
 
     async def _signed(self, state, data, proof, raw, path, deadline):
         """Prepare and send only the exact original proof and execution secret."""
@@ -222,7 +211,7 @@ class RuntimeHeartbeatClient:
             return await self._save(state, deadline, pending_heartbeat=replace(attempt, intent=next_intent))
         request = SignedPresenceRecovery(**data.model_dump(), challenge_uid=proof.challenge_uid)
         wire = await self._signed(state, data, proof, request.model_dump_json().encode(), _RECOVER, deadline)
-        reply = _presence_response(wire, _Recovery)
+        reply = _presence_response(wire, HeartbeatClientRecovery)
         if reply.closed_intent_number != parent.intent_number:
             raise RuntimeClientProtocolError("Recovery did not close the original pending intent")
         if reply.outcome == "accepted" and reply.receipt is not None:
