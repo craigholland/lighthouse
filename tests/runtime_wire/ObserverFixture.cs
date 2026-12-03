@@ -10,7 +10,7 @@ using System.Threading;
 
 public static class LighthouseObserverFixture
 {
-    public static void Serve(string path, string context, string agent)
+    public static void Serve(string path, string context, string agent, string mode = "approval")
     {
         using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(20));
         using var listener = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
@@ -33,22 +33,48 @@ public static class LighthouseObserverFixture
         using var init = Receive(server, stop.Token);
         Ensure(init.RootElement, "initialize");
         long id = init.RootElement.GetProperty("id").GetInt64();
-        Reply(server, new { id, result = new { userAgent = agent } }, stop.Token);
+        Reply(server, new { id, result = new { userAgent = mode == "wrong-version" ? "unsupported/0" : agent } }, stop.Token);
+        if (mode == "wrong-version") { ExpectClose(server, stop.Token); return; }
         using var initialized = Receive(server, stop.Token);
         Ensure(initialized.RootElement, "initialized");
         using var first = Receive(server, stop.Token);
         ValidateRead(first.RootElement, context);
         id = first.RootElement.GetProperty("id").GetInt64();
+        if (mode == "eof") return;
+        if (mode == "hang") { ExpectClose(server, stop.Token); return; }
+        if (mode == "foreign-notification")
+            Reply(server, new { method="thread/status/changed", @params=new {
+                threadId=Guid.NewGuid().ToString("D"), status=new {type="active",activeFlags=Array.Empty<string>()}
+            } }, stop.Token);
+        if (mode == "malformed") {
+            byte[] malformed = Encoding.UTF8.GetBytes("{\"id\":"+id+",\"id\":"+id+",\"result\":{}}");
+            server.SendAsync(malformed.AsMemory(), WebSocketMessageType.Text, true, stop.Token).AsTask().GetAwaiter().GetResult();
+            ExpectClose(server, stop.Token); return;
+        }
+        if (mode is "wrong-context" or "unknown-state" or "duplicate-flag") {
+            Reply(server, new { id, result = new { thread = new {
+                id = mode == "wrong-context" ? Guid.NewGuid().ToString("D") : context,
+                status = new { type = mode == "unknown-state" ? "unexpected" : "active",
+                    activeFlags = new [] {"waitingOnApproval", "waitingOnApproval"} }
+            } } }, stop.Token);
+            ExpectClose(server, stop.Token); return;
+        }
         Reply(server, new { id, result = new { thread = new {
             id = context, status = new { type = "active", activeFlags = new [] {"waitingOnApproval"} },
             title = "synthetic field never forwarded"
         } } }, stop.Token);
+        if (mode == "foreign-notification") { ExpectClose(server, stop.Token); return; }
         using var second = Receive(server, stop.Token);
         ValidateRead(second.RootElement, context);
         Reply(server, new { id = 991, method = "item/commandExecution/requestApproval", @params = new { summary = "synthetic only" } },
               stop.Token);
+        ExpectClose(server, stop.Token);
+    }
+
+    private static void ExpectClose(WebSocket server, CancellationToken stop)
+    {
         try {
-            using var unexpected = Receive(server, stop.Token);
+            using var unexpected = Receive(server, stop);
             throw new InvalidOperationException("Observer sent an unexpected third frame");
         } catch (WebSocketException) { }
         catch (IOException) { }

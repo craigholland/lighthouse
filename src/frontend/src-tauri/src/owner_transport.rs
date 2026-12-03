@@ -179,19 +179,28 @@ impl OwnerTransport {
 
 /// Permit a single canonical cursor only on four typed paged GET resources.
 fn broker_destination(method: &Method, path: &str) -> Result<Url, TransportError> {
-    let Some((base, query)) = path.split_once('?') else { return destination(path); };
-    if method != Method::GET { return Err(TransportError::InvalidTarget); }
-    let cursor = query.strip_prefix("before=").ok_or(TransportError::InvalidTarget)?;
+    let Some((base, query)) = path.split_once('?') else {
+        return destination(path);
+    };
+    if method != Method::GET {
+        return Err(TransportError::InvalidTarget);
+    }
+    let cursor = query
+        .strip_prefix("before=")
+        .ok_or(TransportError::InvalidTarget)?;
     let segments: Vec<_> = base.split('/').collect();
     let collection_uid = match segments.as_slice() {
-        ["", "api", "runtimes", value, "integration-history" | "observations"] |
-        ["", "api", "capability-manifests", value, "revisions"] |
-        ["", "api", "capability-manifest-revisions", value, "verifications"] => *value,
+        ["", "api", "runtimes", value, "integration-history" | "observations"]
+        | ["", "api", "capability-manifests", value, "revisions"]
+        | ["", "api", "capability-manifest-revisions", value, "verifications"] => *value,
         _ => return Err(TransportError::InvalidTarget),
     };
     for value in [collection_uid, cursor] {
         let parsed = uuid::Uuid::parse_str(value).map_err(|_| TransportError::InvalidTarget)?;
-        if parsed.to_string() != value || parsed.get_version_num() != 4 || parsed.get_variant() != uuid::Variant::RFC4122 {
+        if parsed.to_string() != value
+            || parsed.get_version_num() != 4
+            || parsed.get_variant() != uuid::Variant::RFC4122
+        {
             return Err(TransportError::InvalidTarget);
         }
     }
@@ -242,10 +251,12 @@ mod tests {
     fn only_exact_history_get_accepts_the_canonical_cursor() {
         let id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
         let path = format!("/api/runtimes/{id}/observations?before={id}");
-        assert!(broker_destination(&Method::GET,&path).is_ok());
-        assert!(broker_destination(&Method::POST,&path).is_err());
-        assert!(broker_destination(&Method::GET,&format!("{path}&other={id}")).is_err());
-        assert!(broker_destination(&Method::GET,&path.replace("/observations","/presence")).is_err());
+        assert!(broker_destination(&Method::GET, &path).is_ok());
+        assert!(broker_destination(&Method::POST, &path).is_err());
+        assert!(broker_destination(&Method::GET, &format!("{path}&other={id}")).is_err());
+        assert!(
+            broker_destination(&Method::GET, &path.replace("/observations", "/presence")).is_err()
+        );
     }
 
     #[test]

@@ -573,8 +573,34 @@ class RuntimeSessionPostgresTests(PostgresTestCase):
         fixture = self._prepare_presence()
         first = fixture.body(1, 0)
         fixture.signed(first, fixture.issue(first))
+        # Seed populated, valid durable ledgers independently of the operational
+        # cache. Publication/authentication are exercised through real services
+        # elsewhere; this case isolates pruning's table ownership.
+        manifest, revision, evidence = uuid4(), uuid4(), uuid4()
+        document = json.dumps({"version":1,"claims":[]}, separators=(",", ":"))
+        with self.connection() as db:
+            owner_operation = db.scalar(text("SELECT operation_uid FROM owner_grants LIMIT 1"))
+            values = dict(manifest=manifest, revision=revision, evidence=evidence,
+                          runtime=self.binding["runtime_uid"], owner=self.owner_uid,
+                          operation=owner_operation, document=document,
+                          digest=sha256(document.encode()).digest())
+            db.execute(text("""INSERT INTO capability_manifests
+                (uid,agent_uid,runtime_uid,high_water,confirmed_epoch)
+                SELECT :manifest,agent_uid,uid,0,0 FROM agent_runtimes WHERE uid=:runtime"""), values)
+            db.execute(text("""INSERT INTO capability_manifest_revisions
+                (uid,manifest_uid,ordinal,document,digest,owner_uid,owner_operation_uid,accepting_epoch,recorded_at)
+                VALUES (:revision,:manifest,1,CAST(:document AS jsonb),:digest,:owner,:operation,1,clock_timestamp())"""), values)
+            db.execute(text("UPDATE capability_manifests SET revision_uid=:revision,high_water=1,confirmed_epoch=1 "
+                            "WHERE uid=:manifest"), values)
+            db.execute(text("""INSERT INTO capability_verifications
+                (uid,manifest_uid,revision_uid,capability,claim_kind,profile,criterion_digest,scope_digest,
+                 record_kind,owner_uid,owner_operation_uid,accepting_epoch,recorded_at,outcome,report,tested_at)
+                VALUES (:evidence,:manifest,:revision,'heartbeat','integration','manifest_structure_v1',
+                        :digest,:digest,'accepted_result',:owner,:operation,1,clock_timestamp(),'passed',
+                        '{"fixture":"retained historical result"}'::jsonb,statement_timestamp())"""), values)
         durable_tables = ("audit_events", "runtime_sessions", "runtime_authentication_operations",
-                          "runtime_authentication_keys", "machine_certificates", "runtime_integrations")
+                          "runtime_authentication_keys", "machine_certificates", "runtime_integrations",
+                          "capability_manifests", "capability_manifest_revisions", "capability_verifications")
         with self.connection() as db:
             before = {name:db.execute(text(f"SELECT * FROM {name} ORDER BY uid")).all() for name in durable_tables}
             self.assertTrue(all(before.values()))

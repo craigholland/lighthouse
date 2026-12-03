@@ -57,69 +57,125 @@ pub(super) struct TransitionPlan {
     pub reason: String,
 }
 
-
 #[derive(Clone, Copy, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
-pub(super) enum PublicClaimKind { Integration, Agent }
+pub(super) enum PublicClaimKind {
+    Integration,
+    Agent,
+}
 
 #[derive(Clone, Copy, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
-pub(super) enum PublicClaimSource { Owner, Adapter, Agent }
+pub(super) enum PublicClaimSource {
+    Owner,
+    Adapter,
+    Agent,
+}
 
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct ManifestClaim {
-    name: String, kind: PublicClaimKind, description: String, source_kind: PublicClaimSource,
-    implementation_source: String, sample_uid: Option<String>,
+    name: String,
+    kind: PublicClaimKind,
+    description: String,
+    source_kind: PublicClaimSource,
+    implementation_source: String,
+    sample_uid: Option<String>,
 }
 
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-pub(super) struct ManifestDocument { version: u8, claims: Vec<ManifestClaim> }
+pub(super) struct ManifestDocument {
+    version: u8,
+    claims: Vec<ManifestClaim>,
+}
 
 #[derive(Clone, Copy, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub(super) enum CapabilitySubject { Agent, Runtime }
+pub(super) enum CapabilitySubject {
+    Agent,
+    Runtime,
+}
 
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct IntegrationSelection {
-    adapter_id: String, adapter_version: String, protocol_profile_digest: String, configuration_fingerprint: String,
-    environment_uid: String, context_id: String,
+    adapter_id: String,
+    adapter_version: String,
+    protocol_profile_digest: String,
+    configuration_fingerprint: String,
+    environment_uid: String,
+    context_id: String,
 }
 
 #[derive(Clone, Copy, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
-pub(super) enum ParticipationChoice { Normal, Draining }
+pub(super) enum ParticipationChoice {
+    Normal,
+    Draining,
+}
 
 #[derive(Clone, Copy, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
-pub(super) enum ReportProfile { ManifestStructureV1, AdapterConformanceV1, EnvironmentSnapshotV1 }
+pub(super) enum ReportProfile {
+    ManifestStructureV1,
+    AdapterConformanceV1,
+    EnvironmentSnapshotV1,
+}
 
 #[derive(Clone, Copy, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
-pub(super) enum ReportOutcome { Passed, Failed, Unsupported, Inconclusive }
+pub(super) enum ReportOutcome {
+    Passed,
+    Failed,
+    Unsupported,
+    Inconclusive,
+}
 
 #[derive(Clone, Copy, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
-pub(super) enum DigestSource { Measured, Supplied }
+pub(super) enum DigestSource {
+    Measured,
+    Supplied,
+}
 
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct VerificationReport {
-    capability: String, claim_kind: PublicClaimKind, profile: ReportProfile,
-    criterion: String, criterion_version: String, criterion_digest: String,
-    outcome: ReportOutcome, implementation_source: String, reference: String,
-    evidence_digest: String, digest_source: DigestSource, evidence_run_uid: String,
-    producer: String, verifier: String, tested_at: String, factors: std::collections::BTreeMap<String, Option<String>>,
+    capability: String,
+    claim_kind: PublicClaimKind,
+    profile: ReportProfile,
+    criterion: String,
+    criterion_version: String,
+    criterion_digest: String,
+    outcome: ReportOutcome,
+    implementation_source: String,
+    reference: String,
+    evidence_digest: String,
+    digest_source: DigestSource,
+    evidence_run_uid: String,
+    producer: String,
+    verifier: String,
+    tested_at: String,
+    factors: std::collections::BTreeMap<String, Option<String>>,
 }
 
-fn confirmation(label: &'static str, details: Vec<String>, receipt: &'static str) -> Option<Confirmation> {
-    Some(Confirmation::Pass4Change { label, details, receipt })
+fn confirmation(
+    label: &'static str,
+    details: Vec<String>,
+    receipt: &'static str,
+) -> Option<Confirmation> {
+    Some(Confirmation::Pass4Change {
+        label,
+        details,
+        receipt,
+    })
 }
 
 fn optional_uid(value: &Option<String>) -> Result<(), InvalidAction> {
-    if let Some(value) = value { uid(value)?; }
+    if let Some(value) = value {
+        uid(value)?;
+    }
     Ok(())
 }
 
@@ -128,33 +184,86 @@ fn public_text(value: &str, max: usize) -> bool {
 }
 
 fn json_string<T: Serialize>(value: T) -> Result<String, InvalidAction> {
-    Ok(serde_json::to_value(value).map_err(|_| InvalidAction)?.as_str().ok_or(InvalidAction)?.to_owned())
+    Ok(serde_json::to_value(value)
+        .map_err(|_| InvalidAction)?
+        .as_str()
+        .ok_or(InvalidAction)?
+        .to_owned())
 }
 #[derive(Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 pub(super) enum RuntimeAction {
-    ChangeParticipation { runtime_uid: String, expected_version: String, mode: ParticipationChoice },
-    PublishManifest { subject: CapabilitySubject, subject_uid: String, expected_revision_uid: Option<String>,
-                      expected_high_water: String, document: ManifestDocument },
-    AcceptVerification { revision_uid: String, expected_verification_uid: Option<String>, report: VerificationReport },
-    WithdrawVerification { revision_uid: String, expected_verification_uid: String, reason: String },
+    ChangeParticipation {
+        runtime_uid: String,
+        expected_version: String,
+        mode: ParticipationChoice,
+    },
+    PublishManifest {
+        subject: CapabilitySubject,
+        subject_uid: String,
+        expected_revision_uid: Option<String>,
+        expected_high_water: String,
+        document: ManifestDocument,
+    },
+    AcceptVerification {
+        revision_uid: String,
+        expected_verification_uid: Option<String>,
+        report: VerificationReport,
+    },
+    WithdrawVerification {
+        revision_uid: String,
+        expected_verification_uid: String,
+        reason: String,
+    },
 
     Authentication {
         runtime_uid: String,
     },
-    Presence { runtime_uid: String },
-    Integration { runtime_uid: String },
-    BindIntegration { runtime_uid: String, expected_integration_uid: Option<String>, selection: IntegrationSelection },
-    IntegrationReceipt { operation_uid: String },
-    IntegrationHistory { runtime_uid: String, before: Option<String> },
-    Observations { runtime_uid: String, before: Option<String> },
-    Participation { runtime_uid: String },
-    AgentManifest { agent_uid: String },
-    RuntimeManifest { runtime_uid: String },
-    ManifestRevisions { manifest_uid: String, before: Option<String> },
-    Verifications { revision_uid: String, before: Option<String> },
-    ManifestReceipt { operation_uid: String },
-    VerificationReceipt { operation_uid: String },
+    Presence {
+        runtime_uid: String,
+    },
+    Integration {
+        runtime_uid: String,
+    },
+    BindIntegration {
+        runtime_uid: String,
+        expected_integration_uid: Option<String>,
+        selection: IntegrationSelection,
+    },
+    IntegrationReceipt {
+        operation_uid: String,
+    },
+    IntegrationHistory {
+        runtime_uid: String,
+        before: Option<String>,
+    },
+    Observations {
+        runtime_uid: String,
+        before: Option<String>,
+    },
+    Participation {
+        runtime_uid: String,
+    },
+    AgentManifest {
+        agent_uid: String,
+    },
+    RuntimeManifest {
+        runtime_uid: String,
+    },
+    ManifestRevisions {
+        manifest_uid: String,
+        before: Option<String>,
+    },
+    Verifications {
+        revision_uid: String,
+        before: Option<String>,
+    },
+    ManifestReceipt {
+        operation_uid: String,
+    },
+    VerificationReceipt {
+        operation_uid: String,
+    },
     Certificates {
         machine_uid: String,
     },
@@ -480,7 +589,9 @@ fn fingerprint_bytes(value: &str) -> bool {
 
 fn counter(value: &str) -> Result<u64, InvalidAction> {
     let number = value.parse::<u64>().map_err(|_| InvalidAction)?;
-    if number > i64::MAX as u64 || number.to_string() != value { return Err(InvalidAction); }
+    if number > i64::MAX as u64 || number.to_string() != value {
+        return Err(InvalidAction);
+    }
     Ok(number)
 }
 
@@ -560,27 +671,50 @@ mod tests {
             "action":"publish_manifest", "subject":"agent", "subject_uid":agent,
             "expected_revision_uid":before, "expected_high_water":"9007199254740993",
             "document":{"version":1,"claims":[]},
-        })).unwrap();
+        }))
+        .unwrap();
         let req = command.request().unwrap();
-        assert_eq!(req.path,format!("/api/agents/{agent}/capability-manifest"));
+        assert_eq!(req.path, format!("/api/agents/{agent}/capability-manifest"));
         let encoded: serde_json::Value = serde_json::from_slice(&req.body.unwrap()).unwrap();
-        assert_eq!(encoded["expected_high_water"].as_u64(),Some(9007199254740993));
+        assert_eq!(
+            encoded["expected_high_water"].as_u64(),
+            Some(9007199254740993)
+        );
         let known = "b9f83700c2b9b83fbe7a48601abcfc11010e944904425c5c1789c3ea45be3c38";
-        assert_eq!(encoded["document_digest"],known);
-        assert!(matches!(req.confirmation,Some(Confirmation::Pass4Change{details,receipt:"manifest",..})
-            if details.iter().any(|line| line.contains(known))));
+        assert_eq!(encoded["document_digest"], known);
+        assert!(
+            matches!(req.confirmation,Some(Confirmation::Pass4Change{details,receipt:"manifest",..})
+            if details.iter().any(|line| line.contains(known)))
+        );
     }
 
     #[test]
     fn presence_and_history_are_read_only_and_cursors_cannot_inject_queries() {
         let id = uuid::Uuid::new_v4().to_string();
-        let req = RuntimeAction::Presence { runtime_uid: id.clone() }.request().unwrap();
+        let req = RuntimeAction::Presence {
+            runtime_uid: id.clone(),
+        }
+        .request()
+        .unwrap();
         assert_eq!(req.method, reqwest::Method::GET);
         assert!(req.body.is_none() && req.confirmation.is_none());
         assert_eq!(req.path, format!("/api/runtimes/{id}/presence"));
-        let request = RuntimeAction::Verifications { revision_uid: id.clone(), before: Some(id.clone()) }.request().unwrap();
-        assert_eq!(request.path, format!("/api/capability-manifest-revisions/{id}/verifications?before={id}"));
-        assert!(RuntimeAction::Observations { runtime_uid: id, before: Some("x&test=1".into()) }.request().is_err());
+        let request = RuntimeAction::Verifications {
+            revision_uid: id.clone(),
+            before: Some(id.clone()),
+        }
+        .request()
+        .unwrap();
+        assert_eq!(
+            request.path,
+            format!("/api/capability-manifest-revisions/{id}/verifications?before={id}")
+        );
+        assert!(RuntimeAction::Observations {
+            runtime_uid: id,
+            before: Some("x&test=1".into())
+        }
+        .request()
+        .is_err());
     }
 
     #[test]

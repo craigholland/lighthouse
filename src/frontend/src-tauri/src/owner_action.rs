@@ -71,7 +71,11 @@ pub(super) enum Confirmation {
     RuntimeReplacement {
         uid: String,
     },
-    Pass4Change { label: &'static str, details: Vec<String>, receipt: &'static str },
+    Pass4Change {
+        label: &'static str,
+        details: Vec<String>,
+        receipt: &'static str,
+    },
     RuntimeChange {
         label: &'static str,
         details: Vec<String>,
@@ -203,10 +207,11 @@ impl Request {
             .strip_prefix("/api/machines/")
             .and_then(|v| v.strip_suffix("/certificates"))
             .is_some_and(|id| super::runtime_owner_action::uid(id).is_ok())
-            || ["/api/agents/", "/api/runtimes/"].iter().any(|prefix| path.strip_prefix(prefix)
-                .and_then(|v| v.strip_suffix("/capability-manifest"))
-                .is_some_and(|id| super::runtime_owner_action::uid(id).is_ok()))
-        {
+            || ["/api/agents/", "/api/runtimes/"].iter().any(|prefix| {
+                path.strip_prefix(prefix)
+                    .and_then(|v| v.strip_suffix("/capability-manifest"))
+                    .is_some_and(|id| super::runtime_owner_action::uid(id).is_ok())
+            }) {
             32768
         } else {
             4096

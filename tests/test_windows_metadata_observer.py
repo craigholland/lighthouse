@@ -14,12 +14,51 @@ _FIXTURE = r"""
 $ErrorActionPreference = 'Stop'
 Add-Type -Path $env:LIGHTHOUSE_OBSERVER_FIXTURE
 [LighthouseObserverFixture]::Serve($env:LIGHTHOUSE_OBSERVER_SOCKET, $env:LIGHTHOUSE_OBSERVER_CONTEXT,
-                                   $env:LIGHTHOUSE_OBSERVER_AGENT)
+                                   $env:LIGHTHOUSE_OBSERVER_AGENT,
+                                   $(if($env:LIGHTHOUSE_OBSERVER_MODE){$env:LIGHTHOUSE_OBSERVER_MODE}else{'approval'}))
 """
 
 
 class WindowsMetadataObserverTests(NativeWindowsFixture):
     """Do not invoke Codex: the temporary peer permits only read-only metadata methods."""
+
+    async def test_malformed_foreign_and_unsupported_contexts_never_select_a_fallback(self):
+        """Exercise the actual pinned observer against explicit synthetic wire failures."""
+        from src.backend.domain.errors.runtime_client import RuntimeTransportUnconfirmedError
+
+        for number, mode in enumerate(("wrong-version", "eof", "malformed", "wrong-context",
+                                       "unknown-state", "duplicate-flag", "foreign-notification")):
+            with self.subTest(mode=mode):
+                endpoint = self.root / f"owned-{number}.sock"
+                context = uuid4()  # Every peer independently checks this exact selector.
+                tag = "codex/0.171.0-alpha.13.2 (synthetic)"
+                peer = await asyncio.create_subprocess_exec(
+                    str(self.executable), "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", _FIXTURE,
+                    env=os.environ | {"LIGHTHOUSE_OBSERVER_FIXTURE":str(Path(__file__).parent/"runtime_wire/ObserverFixture.cs"),
+                                      "LIGHTHOUSE_OBSERVER_SOCKET":str(endpoint), "LIGHTHOUSE_OBSERVER_CONTEXT":str(context),
+                                      "LIGHTHOUSE_OBSERVER_AGENT":tag, "LIGHTHOUSE_OBSERVER_MODE":mode},
+                    stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+                    creationflags=subprocess.CREATE_NO_WINDOW,
+                )
+                observer = WindowsCodexMetadataObserver(self.executable, endpoint, context,
+                    schema_digest="6207620bfd8e98a03a36330ed5e416b551086b91202f93a3759a937065bf2ca7",
+                    expected_user_agent=tag)
+                try:
+                    self.assertEqual((await asyncio.wait_for(peer.stdout.readline(), 10)).strip(), b"ready")
+                    if mode == "foreign-notification":
+                        _, facts = await observer.read(deadline=self.deadline(8))
+                        self.assertEqual((facts.availability.value, facts.operation.value), ("available", "awaiting_input"))
+                    else:
+                        with self.assertRaises((RuntimeClientProtocolError, RuntimeTransportUnconfirmedError)):
+                            await observer.read(deadline=self.deadline(8))
+                finally:
+                    await observer.close(deadline=self.deadline(3))
+                    try:
+                        await asyncio.wait_for(peer.wait(), 3)
+                    except TimeoutError:
+                        peer.kill()
+                        await asyncio.wait_for(peer.wait(), 3)
+                self.assertEqual(peer.returncode, 0)
 
     async def test_owned_metadata_socket_never_answers_approval(self):
         endpoint = self.root / "owned.sock"

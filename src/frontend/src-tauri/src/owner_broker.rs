@@ -425,7 +425,9 @@ impl OwnerBroker {
         let response = match transmitted {
             Err(TransportError::Unconfirmed) => {
                 self.check_generation(lease.generation, true)?;
-                if let (Some(Confirmation::Pass4Change{receipt,..}), Some(uid)) = (&request.confirmation, &operation) {
+                if let (Some(Confirmation::Pass4Change { receipt, .. }), Some(uid)) =
+                    (&request.confirmation, &operation)
+                {
                     return Ok(PublicResponse { status:503, retry_after:None,
                         body:json!({"code":"owner_operation_unconfirmed","operation_uid":uid,"receipt_kind":receipt}).to_string() });
                 }
@@ -443,7 +445,9 @@ impl OwnerBroker {
         }
         self.check_generation(lease.generation, true)?;
         if response.status == StatusCode::SERVICE_UNAVAILABLE {
-            if let (Some(Confirmation::Pass4Change{receipt,..}), Some(uid)) = (&request.confirmation, &operation) {
+            if let (Some(Confirmation::Pass4Change { receipt, .. }), Some(uid)) =
+                (&request.confirmation, &operation)
+            {
                 return Ok(PublicResponse { status:503, retry_after:response.retry_after,
                     body:json!({"code":"owner_operation_unconfirmed","operation_uid":uid,"receipt_kind":receipt}).to_string() });
             }

@@ -388,6 +388,79 @@ class RegistryPostgresTests(PostgresTestCase):
             self.assertEqual(db.scalar(text("SELECT count(*) FROM audit_events WHERE outcome='succeeded' "
                                             "AND kind IN ('capability_verification_accept','capability_verification_withdraw')")), 3)
 
+    def test_competing_capability_publications_have_one_winner_and_retain_history(self):
+        """Race two independently approved exact-head writes through the real API."""
+        from src.backend.services.models.runtime_capabilities import CapabilityDocumentInput
+
+        agent, _, _, _, _ = self.graph()
+        route = f"/api/agents/{agent['uid']}/capability-manifest"
+        document = CapabilityDocumentInput(version=1, claims=[])
+        raw = json.dumps(dict(expected_revision_uid=None, expected_high_water=0,
+                             document=document.model_dump(mode="json"),
+                             document_digest=document.digest().hex()), separators=(",", ":")).encode()
+        approvals = [self.approve(route, raw), self.approve(route, raw)]
+        barrier = Barrier(2)
+
+        def publish(headers):
+            barrier.wait(timeout=5)
+            return self.client.post(route, headers=headers, content=raw)
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            replies = list(pool.map(publish, approvals))
+        self.assertEqual(sorted(reply.status_code for reply in replies), [200, 409])
+        winner = next(reply.json() for reply in replies if reply.status_code == 200)
+        current = self.inventory(route)
+        self.assertEqual(current["revision_uid"], winner["revision_uid"])
+        with self.connection() as db:
+            self.assertEqual(db.scalar(text("SELECT count(*) FROM capability_manifests")), 1)
+            self.assertEqual(db.scalar(text("SELECT count(*) FROM capability_manifest_revisions")), 1)
+            self.assertEqual(db.scalar(text("SELECT high_water FROM capability_manifests")), 1)
+            self.assertEqual(db.scalar(text("SELECT count(*) FROM audit_events WHERE "
+                                           "kind='capability_manifest_publish' AND outcome='succeeded'")), 1)
+
+    def test_nonpasses_and_different_criteria_never_restore_an_older_green_result(self):
+        """Use actual append-only evidence heads, not just profile projection fakes."""
+        from src.backend.services.models.runtime_capabilities import CapabilityDocumentInput
+
+        agent, _, _, _, _ = self.graph()
+        route = f"/api/agents/{agent['uid']}/capability-manifest"
+        document = CapabilityDocumentInput(version=1, claims=[{
+            "name":"heartbeat", "kind":"integration", "description":"Synthetic criterion test",
+            "source_kind":"owner", "implementation_source":"fixture.v1", "sample_uid":None,
+        }])
+        published, _ = self.mutate(route, dict(expected_revision_uid=None, expected_high_water=0,
+            document=document.model_dump(mode="json"), document_digest=document.digest().hex()))
+        evidence = f"/api/capability-manifest-revisions/{published['revision_uid']}/verifications"
+        tested = datetime.now(UTC)-timedelta(minutes=1)
+        report = dict(capability="heartbeat", claim_kind="integration", profile="manifest_structure_v1",
+            criterion="criterion_a", criterion_version="v1", criterion_digest="a"*64, outcome="passed",
+            implementation_source="fixture.v1", reference="fixture:criterion-a", evidence_digest="b"*64,
+            digest_source="measured", evidence_run_uid=str(uuid4()), producer="Fixture", verifier="Controller",
+            tested_at=tested.isoformat(), factors={})
+        first, _ = self.mutate(evidence, {"expected_verification_uid":None, "report":report})
+        expected = first["uid"]
+        for index, outcome in enumerate(("failed", "unsupported", "inconclusive"), 1):
+            self.new_session()
+            changed, _ = self.mutate(evidence, {"expected_verification_uid":expected,
+                "report": report | {"outcome":outcome, "evidence_run_uid":str(uuid4()),
+                                    "tested_at":(tested+timedelta(seconds=index)).isoformat()}})
+            expected = changed["uid"]
+            self.assertEqual(self.inventory(evidence)["items"][0]["applicability"], outcome)
+        self.new_session()
+        other, _ = self.mutate(evidence, {"expected_verification_uid":None,
+            "report":report | {"criterion":"criterion_b", "criterion_digest":"c"*64,
+                               "evidence_run_uid":str(uuid4())}})
+        heads = {item["report"]["criterion"]:item for item in self.inventory(evidence)["items"]
+                 if item["applicability"] != "historical"}
+        self.assertEqual((heads["criterion_a"]["uid"], heads["criterion_a"]["applicability"]),
+                         (expected,"inconclusive"))
+        self.assertEqual((heads["criterion_b"]["uid"], heads["criterion_b"]["applicability"]),
+                         (other["uid"],"applicable"))
+        self.new_session()
+        self.mutate(evidence, {"expected_verification_uid":expected, "report":report}, expected=409)
+        with self.connection() as db:
+            self.assertEqual(db.scalar(text("SELECT count(*) FROM capability_verifications")), 5)
+
     def test_runtime_owner_native_action_retains_exact_signature_and_one_time_result(self):
         _, runtime, machine, _, association = self.graph()
         control = ProtectedOwnerControlFile(self.control)
