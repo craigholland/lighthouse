@@ -315,11 +315,56 @@ class RuntimeSessionPostgresTests(PostgresTestCase):
                              session.lease_expires_at)
 
 
+    def _age_fixture_receipt(self, session, operation):
+        """Seed a retained historical Session with a separately recent current lease."""
+        age = timedelta(hours=25)
+        with self.connection() as db:
+            # Privileged setup only, on this test database. All real checks below
+            # run through the normal application connections with guards enabled.
+            db.execute(text("ALTER TABLE runtime_authentication_operations DISABLE TRIGGER runtime_history_once"))
+            db.execute(text("ALTER TABLE runtime_sessions DISABLE TRIGGER runtime_history_once"))
+            db.execute(text("""UPDATE runtime_authentication_operations SET created_at=created_at-:age,
+                proposal_expires_at=proposal_expires_at-:age, recovery_expires_at=recovery_expires_at-:age,
+                resolved_at=resolved_at-:age WHERE uid=:uid"""), {"age":age,"uid":operation})
+            db.execute(text("""UPDATE runtime_sessions SET created_at=created_at-:age,
+                lease_expires_at=lease_expires_at-:age WHERE uid=:uid"""), {"age":age,"uid":session.uid})
+            db.execute(text("""UPDATE runtime_session_presence SET
+                last_accepted_at=clock_timestamp()-interval '15 seconds',
+                current_lease_expires_at=clock_timestamp()+interval '45 seconds'
+                WHERE session_uid=:uid"""), {"uid":session.uid})
+            db.execute(text("ALTER TABLE runtime_sessions ENABLE TRIGGER runtime_history_once"))
+            db.execute(text("ALTER TABLE runtime_authentication_operations ENABLE TRIGGER runtime_history_once"))
+        with self.test_runtime.open() as scope, scope.transactions.transaction():
+            scope.runtime_sessions.redact_expired_verifiers()
+            self.assertIsNone(scope.runtime_sessions.operation(operation, lock=False).execution_verifier)
+        return session.model_copy(update={"created_at":session.created_at-age,
+                                          "lease_expires_at":session.lease_expires_at-age})
+
     def test_signed_presence_renewal_and_recovery_close_without_replay(self):
         """Actual PG and RFC signatures: one accepted renewal, signed recoveries never renew."""
+        self._exercise_presence(historical=False)
+
+    def test_busy_historical_session_renews_after_original_receipt_cutoff(self):
+        """A 25-hour-old receipt is gone while Busy presence still uses the current lease."""
+        self._exercise_presence(historical=True)
+
+    def _exercise_presence(self, *, historical):
+        """Use the same real signing/renewal path in both original and aged tests."""
         bound = self._select_fixture_integration()
         op, secret = uuid4(), b"p" * 32
         session = self.settle(self.sign(self.issue(op, secret, integration_uid=bound), secret)).session
+        if historical:
+            session = self._age_fixture_receipt(session, op)
+            retired = self.issue(op, secret, RuntimeProofPurpose.OPERATION_RECOVERY, integration_uid=bound)
+            self.assertIsNone(retired.result_session_uid)
+            _, wire = self.sign(retired, secret)
+            with TestClient(create_runtime_app(self.test_runtime, self.control, self.origin),
+                            base_url="https://127.0.0.1") as client:
+                fields = {key.decode(): value.decode() for key, value in wire.headers}
+                response = client.post(wire.raw_target.decode(), headers=fields, content=wire.body)
+                self.assertEqual((response.status_code,response.json()),
+                                 (410, {"code":"runtime_result_retention_elapsed"}))
+        operation_state = "busy" if historical else "idle"
         base = {
             **self.binding, "purpose": "heartbeat", "installation_uid": self.installation_uid,
             "authority_epoch": self.epoch, "audience": self.audience, "integration_uid": bound,
@@ -353,7 +398,7 @@ class RuntimeSessionPostgresTests(PostgresTestCase):
                     "sample_uid": envelope_uid, "sequence": raw["proposed_sequence"], "context_generation_uid": None,
                     "context_generation_source": "unknown", "observer_generation_uid": uuid4(),
                     "connector_health": dim("healthy"), "context_availability": dim("available"),
-                    "operational_state": dim("idle"), "adapter_version": "test", "environment_fingerprint": "b"*64,
+                    "operational_state": dim(operation_state), "adapter_version": "test", "environment_fingerprint": "b"*64,
                     "manifest_revision_uid": None,
                     "capability_proposals": [{"name":"heartbeat","kind":"integration","source":"adapter",
                                               "version":"test","digest":"d"*64}],
@@ -399,7 +444,7 @@ class RuntimeSessionPostgresTests(PostgresTestCase):
             runtime_uid = self.binding["runtime_uid"]
             now = scope.owner_sessions.now()
             live = scope.runtime_metadata.presence(runtime_uid, 1, now)
-            self.assertEqual((live["connection"], live["operational_state"]["value"]), ("connected", "idle"))
+            self.assertEqual((live["connection"], live["operational_state"]["value"]), ("connected", operation_state))
             self.assertEqual(live["last_accepted_at"], receipt.accepted_at)
             from src.backend.domain.runtime_capability_manifest import ManifestSubject
             candidates = scope.runtime_capabilities.observed_claims(ManifestSubject.RUNTIME,runtime_uid,first["sample_uid"],1)

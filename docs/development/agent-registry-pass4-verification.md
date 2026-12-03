@@ -531,3 +531,33 @@ production behavior was authorized, exercised, or accepted.
   Session leases, or the nominal 15-second cadence. It counts denials and
   measures from the first issue request, including any retry delay.
   Final S13 acceptance remains pending.
+
+- At `dfbf8780d16c407de06ab79cd49ddc91f76d8d3e`, the same 100-Runtime
+  synchronized shared-certificate case with bounded exact-issuance retry
+  completed eight rounds, then stopped at 127.519 seconds in round nine.
+  The fixture observed 231 typed issuance 429s before a parent challenge
+  response timed out; no complete p99 or 15-minute acceptance result.
+  WSL boot was unchanged, paired SIGTERM took 0.98 seconds, and cleanup
+  removed the three exact CNG keys, TLS leaves, and scoped Docker
+  resources with unchanged firewall scope. The repeated typed denials
+  rule out the earlier WSL interruption as the explanation for this run.
+  Retry adds work in an already busy window; this result alone does not
+  isolate the source of the final timeout. Production limits and the
+  15-second nominal cadence are unchanged. Compare phased arrivals at
+  the same nominal load; do not treat a phased pass as synchronized
+  acceptance.
+
+### Historical Busy Session and original operation cutoff (S03)
+
+- PostgreSQL 17.12 / Python 3.15.1 disposable suite: two tests passed in
+  1.714 seconds; exact selectors in `tests.test_runtime_sessions_postgres`
+  were `RuntimeSessionPostgresTests.test_busy_historical_session_renews_after_original_receipt_cutoff`
+  and `RuntimeSessionPostgresTests.test_signed_presence_renewal_and_recovery_close_without_replay`.
+  The privileged fixture seeded a 25-hour-old original receipt and a
+  separate still-current lease, then restored the immutable-history checks
+  before running through the actual restricted-role HTTP/signature/service
+  path. The original operation recovery returned 410; exact Session
+  inspection and signed Busy heartbeat used the current lease and preserved
+  the old receipt. Signed recovery returned or closed the same intent
+  without renewal. Fixture PostgreSQL container and bridge verified absent.
+  This is historical synthetic evidence, not a 25-hour live or real Agent run.
