@@ -8,7 +8,7 @@ function actionFor(path: string, body?: object): Payload {
   const fields = body as Payload | undefined;
   const registry = registryAction(path, fields);
   if (registry) return { kind: 'registry', request: registry };
-  const runtime = runtimeAction(path, fields);
+  const runtime = pass4Read(path, fields) ?? runtimeAction(path, fields);
   if (runtime) return { kind: 'runtime', request: runtime };
   if (path === '/github/configuration' && !body) return { kind: 'configuration' };
   if (path === '/projects') {
@@ -65,6 +65,31 @@ function registryAction(path: string, body?: Payload): Payload | null {
   if (body && (route === 'suspend' || route === 'reactivate' || route === 'retire')) {
     return { action: 'transition', subject, uid, transition: route };
   }
+  return null;
+}
+
+
+const PUBLIC_ID = '[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}';
+const PASS4_READ = new RegExp('^/([a-z-]+)/(' + PUBLIC_ID + ')(?:/([a-z-]+))?(?:[?]before=(' + PUBLIC_ID + '))?$');
+
+function pass4Read(path: string, body?: Payload): Payload | null {
+  if (body) return null;
+  const match = PASS4_READ.exec(path);
+  if (!match || match[0] !== path) return null;
+  const [, collection, uid, part, before] = match;
+  if (collection === 'runtimes') {
+    if (!before && part === 'presence') return { action: 'presence', runtime_uid: uid };
+    if (!before && part === 'integration') return { action: 'integration', runtime_uid: uid };
+    if (!before && part === 'participation-mode') return { action: 'participation', runtime_uid: uid };
+    if (!before && part === 'capability-manifest') return { action: 'runtime_manifest', runtime_uid: uid };
+    if (part === 'integration-history') return { action: 'integration_history', runtime_uid: uid, before: before ?? null };
+    if (part === 'observations') return { action: 'observations', runtime_uid: uid, before: before ?? null };
+  }
+  if (!before && collection === 'agents' && part === 'capability-manifest') return { action: 'agent_manifest', agent_uid: uid };
+  if (collection === 'capability-manifests' && part === 'revisions') return { action: 'manifest_revisions', manifest_uid: uid, before: before ?? null };
+  if (collection === 'capability-manifest-revisions' && part === 'verifications') return { action: 'verifications', revision_uid: uid, before: before ?? null };
+  if (!before && !part && collection === 'capability-manifest-operations') return { action: 'manifest_receipt', operation_uid: uid };
+  if (!before && !part && collection === 'capability-verification-operations') return { action: 'verification_receipt', operation_uid: uid };
   return null;
 }
 

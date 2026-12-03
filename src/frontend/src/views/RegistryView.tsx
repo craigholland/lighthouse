@@ -3,6 +3,7 @@ import { LocalRequestError } from '../api/localSession';
 import { runtimeTrust } from '../api/runtimeTrust';
 import { MachineTrustPane } from './MachineTrustPane';
 import { RuntimeTrustPane } from './RuntimeTrustPane';
+import { CapabilityReadPanel, RuntimePresencePane } from './RuntimePresencePane';
 import { useRuntimeEvidence } from './runtimeEvidence';
 import { registry, type Association, type Collection, type Identity, type Machine, type Runtime, type Transition } from '../api/registry';
 
@@ -128,6 +129,8 @@ function RuntimeDetail({ runtime, agent, machines, revision, write }: {
           {row.ended_at ? ' to ' + row.ended_at + ' (' + row.close_reason?.replaceAll('_', ' ') + ')' : ' (current)'}</li>)}
       </ul>
     </>}
+    <RuntimePresencePane uid={runtime.uid} revision={revision} />
+    <CapabilityReadPanel subject="runtimes" uid={runtime.uid} revision={revision} />
     <RuntimeTrustPane runtime={runtime} machines={options} records={history.phase === 'ready' ? records : null}
       snapshot={snapshot} activeParent={agent.status === 'active'} revision={revision} write={write} />
   </Record>;
@@ -140,7 +143,9 @@ function AgentDetail({ agent, machines, revision, write }: {
   const [runtimeUid, select] = useState<string | null>(null);
   const runtime = runtimes.phase === 'ready' ? runtimes.value.find(row => row.uid === runtimeUid) : undefined;
   return <div className="space-y-4">
-    <Record entry={agent}><Lifecycle collection="agents" entry={agent} write={write} /></Record>
+    <Record entry={agent}><Lifecycle collection="agents" entry={agent} write={write} />
+      <CapabilityReadPanel key={agent.uid} subject="agents" uid={agent.uid} revision={revision} />
+    </Record>
     <h3 className="font-semibold">Runtimes</h3>
     <Inventory label="Runtimes" rows={runtimes} selected={runtimeUid} select={select} />
     {agent.status === 'active' && <Registration label="Runtime" submit={body => write(signal =>

@@ -63,6 +63,17 @@ pub(super) enum RuntimeAction {
     Authentication {
         runtime_uid: String,
     },
+    Presence { runtime_uid: String },
+    Integration { runtime_uid: String },
+    IntegrationHistory { runtime_uid: String, before: Option<String> },
+    Observations { runtime_uid: String, before: Option<String> },
+    Participation { runtime_uid: String },
+    AgentManifest { agent_uid: String },
+    RuntimeManifest { runtime_uid: String },
+    ManifestRevisions { manifest_uid: String, before: Option<String> },
+    Verifications { revision_uid: String, before: Option<String> },
+    ManifestReceipt { operation_uid: String },
+    VerificationReceipt { operation_uid: String },
     Certificates {
         machine_uid: String,
     },
@@ -117,6 +128,21 @@ impl RuntimeAction {
     pub fn request(self) -> Result<Request, InvalidAction> {
         let path = match self {
             Self::Authentication { runtime_uid } => format!("/api/runtimes/{}/authentication",uid(&runtime_uid)?),
+            Self::Presence { runtime_uid } => format!("/api/runtimes/{}/presence",uid(&runtime_uid)?),
+            Self::Integration { runtime_uid } => format!("/api/runtimes/{}/integration",uid(&runtime_uid)?),
+            Self::IntegrationHistory { runtime_uid, before } =>
+                page(format!("/api/runtimes/{}/integration-history",uid(&runtime_uid)?), before)?,
+            Self::Observations { runtime_uid, before } =>
+                page(format!("/api/runtimes/{}/observations",uid(&runtime_uid)?), before)?,
+            Self::Participation { runtime_uid } => format!("/api/runtimes/{}/participation-mode",uid(&runtime_uid)?),
+            Self::AgentManifest { agent_uid } => format!("/api/agents/{}/capability-manifest",uid(&agent_uid)?),
+            Self::RuntimeManifest { runtime_uid } => format!("/api/runtimes/{}/capability-manifest",uid(&runtime_uid)?),
+            Self::ManifestRevisions { manifest_uid, before } =>
+                page(format!("/api/capability-manifests/{}/revisions",uid(&manifest_uid)?), before)?,
+            Self::Verifications { revision_uid, before } =>
+                page(format!("/api/capability-manifest-revisions/{}/verifications",uid(&revision_uid)?), before)?,
+            Self::ManifestReceipt { operation_uid } => format!("/api/capability-manifest-operations/{}",uid(&operation_uid)?),
+            Self::VerificationReceipt { operation_uid } => format!("/api/capability-verification-operations/{}",uid(&operation_uid)?),
             Self::Certificates { machine_uid } => format!("/api/machines/{}/certificates",uid(&machine_uid)?),
             Self::Certificate { uid: value } => format!("/api/machine-certificates/{}",uid(&value)?),
             Self::Operation { uid: value } => format!("/api/runtime-authentication-operations/{}",uid(&value)?),
@@ -283,6 +309,13 @@ fn fingerprint_bytes(value: &str) -> bool {
             .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
+fn page(path: String, before: Option<String>) -> Result<String, InvalidAction> {
+    match before {
+        None => Ok(path),
+        Some(cursor) => Ok(format!("{path}?before={}", uid(&cursor)?)),
+    }
+}
+
 pub(super) fn uid(value: &str) -> Result<&str, InvalidAction> {
     if uuid(value)?.as_bytes()[14] != b'4'
         || !matches!(value.as_bytes()[19], b'8' | b'9' | b'a' | b'b')
@@ -342,6 +375,18 @@ mod tests {
                                    format!("Submitted leaf SHA-256: {expected}")]
             ));
         }
+    }
+
+    #[test]
+    fn presence_and_history_are_read_only_and_cursors_cannot_inject_queries() {
+        let id = uuid::Uuid::new_v4().to_string();
+        let req = RuntimeAction::Presence { runtime_uid: id.clone() }.request().unwrap();
+        assert_eq!(req.method, reqwest::Method::GET);
+        assert!(req.body.is_none() && req.confirmation.is_none());
+        assert_eq!(req.path, format!("/api/runtimes/{id}/presence"));
+        let request = RuntimeAction::Verifications { revision_uid: id.clone(), before: Some(id.clone()) }.request().unwrap();
+        assert_eq!(request.path, format!("/api/capability-manifest-revisions/{id}/verifications?before={id}"));
+        assert!(RuntimeAction::Observations { runtime_uid: id, before: Some("x&test=1".into()) }.request().is_err());
     }
 
     #[test]

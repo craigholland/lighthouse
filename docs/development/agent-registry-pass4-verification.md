@@ -348,3 +348,23 @@ production behavior was authorized, exercised, or accepted.
   desktop typed confirmation and presentation, protected trust inventory v2
   and high-water reconciliation, plus uncovered G1 acceptance/load. The
   archive canary is not a claim of completed Pass 4 recovery. G2/G3 held.
+
+### Packaged Registry read-only surface
+
+- Baseline `dc63fae3a9fc20d3f656341934788759c12f078a`. Added typed native
+  reads for exact Runtime presence/mode/integration, archived observations,
+  declaration/revision/evidence and public receipt targets. Only four exact
+  native GET routes accept one canonical UUID cursor, never a write, host,
+  redirect, encoded alternate or additional query. Renderer does not use HTTP.
+- Agent and Runtime detail now display separate scoped claims/evidence; Runtime
+  shows the independent connection, context, operation, connector and Owner
+  participation dimensions. The frontend uses a conservative monotonic clock
+  from the original request start to expire each sample and the Server lease.
+  It does not display a cached connected state past that bound without refresh.
+- Offline KEVEN `cargo test --offline --locked` (Cargo 1.93.0), 23 passed.
+  `npm.cmd run build` and `npm.cmd test` (Node 24.13.0, Vite 8.4.0,
+  Vitest 5.1.2), build and 175 tests passed. New fakes check independent expiry
+  and disconnected/draining rendering. No desktop ceremonies were invoked.
+- Typed Owner mutations/uncertain-write reconciliation UI, recovery inventory
+  v2/high-water, source-prefill/current applicability and uncovered acceptance
+  remain pending. G2/G3 remain held.

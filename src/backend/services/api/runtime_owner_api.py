@@ -246,7 +246,7 @@ class RuntimeOwnerHttp:
                         if scope.registry.runtime(uid) is None:
                             raise RegistryNotFoundError()
                         if reader == "presence":
-                            value = scope.runtime_metadata.presence(uid, context.authority_epoch, scope.owner_sessions.now())
+                            value = scope.runtime_metadata.presence(uid, context.authority_epoch, scope.owner_sessions.now()) | {"runtime_uid":uid}
                         elif reader == "observations":
                             value = scope.runtime_observations.history(uid, scope.owner_sessions.now(), cursor)
                         elif reader == "integration_history":
