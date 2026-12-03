@@ -1143,3 +1143,33 @@ same running VM, require existing NTP synchronization and 30 seconds without a
 backward step or more than 25 ms wall/monotonic drift, within 60 seconds total.
 No security predicate or test assertion is relaxed. This is an environment
 prerequisite, not another native capacity invocation or production change.
+
+The first 60-second readiness attempt did not obtain the full stable window;
+it stopped **before allocating a fixture**. The final private ordinary-PG
+launcher allowed up to 120 seconds for existing NTP startup plus the same
+30-second stable window, retaining the same foreground WSL process. It passed
+after **53.984 s**, with two window starts. This changes no application/native
+deadline, security predicate or host setting.
+
+**Final combined checked source:** `d953c59044a8b2ad6fe6b3aa3dd16535be0d9b3f`,
+clean before verification. Python 3.15.1 (Windows Pydantic 2.14.4):
+
+- Windows discovery: **449 total, 266 passed, 183 external/native skips**,
+  1.334 s, with external fixture variables cleared in that test process.
+- Actual isolated Linux/PostgreSQL 17.12 with restricted-runtime-role checks:
+  **449 total, 438 passed, 11 external/native skips**, 141.858 s, no failures
+  or errors. Both recovery cases passed after the read-only clock prerequisite;
+  their earlier failures are retained above. Exact temporary containers/network
+  were positively confirmed absent.
+- Both used `python -B -W error::ResourceWarning -m unittest discover -s tests -v`
+  in the existing approved environments. No dependency install or image rebuild.
+- Static checks parsed 115 changed Python files, checked 163 local Markdown
+  targets/nine closure anchors, matched all 49 matrix IDs, found no misplaced
+  Protocols and confirmed `_archive/` and all prior migrations unchanged.
+  There is one Alembic head, `20261203_19`, directly after 17. Whitespace passed.
+
+The subsequent evidence-only commit leaves this checked implementation unchanged.
+This verifies code/storage behavior in the recorded environment; it does not
+establish permanent clock stability, current native 750 capacity, G2/G3 or merge
+readiness. Independent review of the actual policy delta and a fresh reviewed
+native packet remain required.
