@@ -217,6 +217,11 @@ class RegistryPostgresTests(PostgresTestCase):
     def test_two_runtimes_of_one_agent_keep_distinct_exact_context_bindings(self):
         """Do not choose a first stored context or permit a duplicate current selection."""
         agent, first, _, _, _ = self.graph()
+        key = ec.generate_private_key(ec.SECP256R1())
+        name = _name("synthetic exact-context fixture")
+        ca = _issue(key=key, issuer_key=key, subject=name, issuer=name, now=datetime.now(UTC), root=True)
+        RuntimeOwnerHttp(self.client.app.state.database, ProtectedOwnerControlFile(self.control),
+                         ca.public_bytes(serialization.Encoding.PEM)).configure(self.client.app)
         second, _ = self.mutate(f"/api/agents/{agent['uid']}/runtimes", {"name":"Second context"})
         selection = {"adapter_id":"codex", "adapter_version":"fixture", "protocol_profile_digest":"a"*64,
                      "configuration_fingerprint":"b"*64,"environment_uid":str(uuid4()),"context_id":"context-a"}
