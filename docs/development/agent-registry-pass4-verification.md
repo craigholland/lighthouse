@@ -1109,3 +1109,37 @@ The prepared source requires independent review. The 600 short run is consumed,
 and neither this policy approval nor historical 750 passes authorizes or accepts
 a fresh native run. A new exact-head packet is required after review. G2/G3,
 production activation and merge remain closed.
+
+The first combined run at `76c04017d031932af5f2103496cce58ddca6b36c` discovered
+449 tests: Windows **266 passed / 183 external/native skips**, 2.486 s;
+actual Linux/PG **436 passed / 2 failed / 11 skips**, 141.365 s. Exact disposable
+cleanup passed. One failure was a separate upgrade assertion still expecting
+head 17; it now explicitly expects fresh head 19. The other was an unexpected
+401 during fresh enrollment in the recovery test. That failure was investigated,
+not deleted or reclassified as passing.
+
+Sanitized in-process diagnostics used only disposable PG, synthetic WebAuthn
+and generated keys. A single recovery case passed (3.656 s), but five paired
+recovery/restore cases reproduced an unexpected Owner-write 401 (9 passed,
+1 failed, 27.599 s). Further fail-fast diagnostic selections stopped after four
+cases with another 401 (10.816 s) and a recovery 503 (10.674 s). The original
+failure evidence remains; those different responses are not assumed identical.
+
+A diagnostic with concurrent read-only wall/monotonic sampling then reproduced
+an Owner authorization 401 after five cases (4 passed, 1 failed, 12.155 s): the
+unrevoked Session had matching Owner/epoch but its creation and activity times
+were **1,149.154 ms ahead** of the freshly sampled PG time. The Linux clock
+observer independently measured **one backward step of 1,163.521 ms** and a
+wall/monotonic shift of 1,165.666 ms. Rejecting this future-dated Session is the
+existing intended guard, not a reason to add clock grace. This directly explains
+that reproduced 401; it does not retroactively prove every earlier 401/503 had
+the same origin or attribute a clock fault to the issuance amendment.
+
+Read-only status found Windows Time stopped (`w32tm` 0x80070426), active Linux
+time synchronization and repeated WSL boots in the recent journal. No service,
+clock or host configuration was changed. Final ordinary-PG verification adds a
+bounded read-only readiness check in the private fixture launcher: retain the
+same running VM, require existing NTP synchronization and 30 seconds without a
+backward step or more than 25 ms wall/monotonic drift, within 60 seconds total.
+No security predicate or test assertion is relaxed. This is an environment
+prerequisite, not another native capacity invocation or production change.
