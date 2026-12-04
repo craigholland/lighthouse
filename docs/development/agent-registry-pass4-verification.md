@@ -1173,3 +1173,34 @@ This verifies code/storage behavior in the recorded environment; it does not
 establish permanent clock stability, current native 750 capacity, G2/G3 or merge
 readiness. Independent review of the actual policy delta and a fresh reviewed
 native packet remain required.
+
+
+### Final remaining G1 acceptance — 2026-12-03
+
+Checked implementation/test source: `6d09f5f1be6eb907d2b1779b8addeaf4996f0d36`.
+[Final results](agent-registry-pass4-g1-results.md) record commands, versions,
+per-cell counts/latencies, integrity hashes, corrected fixture failures and limits.
+Actual Linux Python 3.15.1/PostgreSQL 17.12/restricted role/TLS OpenBao 2.7.3:
+**451/456 passed**, five Windows-only skips, **149.389 s**, all nine configured
+real-vault cases executed. Actual Windows native journal/observer: **5 passed**.
+Windows portable: **267/456 passed**, 189 explicit skips; frontend **176**, build,
+Rust **39** and formatting passed. Skips are not passing evidence.
+
+Four fresh assembled cases passed on this source: protected CNG/Schannel/DPAPI
+lost-result recovery, actual 750-issuance sibling starvation/expiry with reserved
+legacy progress, signed lease renewal with blocked native observer and no desktop,
+and pre-/post-commit heartbeat/lost-recovery-issuance/established-TLS revocation.
+All **23 remaining scaling cells passed** with healthy expected populations,
+zero pending/unfinished work/issuance denials, worst p99 **3.9555 s**, same WSL boot
+and exact independent cleanup. Small cells are 10 s smoke; three 100 cells use
+120 s. The fourth 100 topology retains the earlier short/900 s proof at e1d2573;
+no new long run or relabeling of that original source occurred.
+
+Private wrapper/test-setup failures remain historical. The full-suite exit guard
+was corrected and the complete suite and all four native cases repeated after the
+unmounted test route was fixed. No requirement, numerical policy or verification
+strictness was weakened. Source changes beyond tests/docs/rustfmt are only the
+Owner-selected Codex 0.173 observer/build/schema/helper-source pins. Dependencies,
+all migrations, deployment and archive are unchanged. G2 actual Codex/TUI/native
+Owner walkthrough and G3 production stay CLOSED; no model/context, Hello/UAC,
+production provisioning, merge or Issue closure is claimed.
