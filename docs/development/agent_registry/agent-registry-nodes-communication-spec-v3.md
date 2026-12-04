@@ -88,7 +88,7 @@ The existing app remains a single backend process/worker with a loopback UI/API.
 
 The Node serves all participating local Runtimes as one background process. It is authoritative for operational and communication state: RuntimeSession management, heartbeats, Agent host observation, Message acceptance/routing/delivery, receipts, and the communications journal and delivery recovery. Its state is not a secondary copy maintained by the Backend. The main app must not need one Connector process per Runtime.
 
-The Node is independently startable and stoppable. It continues facilitating communication among already authorized Runtimes when the Backend or frontend is unavailable, provided the Node, its required infrastructure, and necessary Runtime integrations remain operational. It reads current persisted administrative authority without requiring the Backend process; administrative changes remain the Backend's responsibility. Redis failure/degradation behavior remains OD-07. The Node must not manufacture receipts or infer permission when it cannot establish current authority.
+The Node is independently startable and stoppable. It facilitates communication among already authorized Runtimes without the Backend or frontend, using current persisted administrative authority; administrative changes remain Backend-owned. Redis outages do not stop validated Message acceptance and PostgreSQL journaling, but delivery waits for Redis to return. PostgreSQL unavailability prevents new acceptance and successful durable acceptance receipts. The Node must not infer permission when current authority cannot be established; lost transient Sessions require fresh authentication.
 
 The Node does not own an Agent's reasoning loop, approvals, context management, or model execution. It must use a supported integration to feed incoming communication into the intended Runtime. It does not gain authority to launch arbitrary Agent actions merely because it is a background process.
 
@@ -104,7 +104,7 @@ Small, cohesive platform-specific adapters may translate the common, provider-in
 | --- | --- | --- |
 | Administrative state | Backend | Owns registration, Owner authority, Projects/roles, assignments, permissions, and administrative lifecycle writes. Node may read these records to establish current participation and permissions. |
 | RuntimeSession and heartbeats | Node | Owns one current authenticated Session per Runtime and enforces current persisted administrative authority under resolved OD-04. Exact lifetimes and heartbeat intervals remain OD-10. |
-| Messages, receipts, and communications journal | Node | Owns acceptance, routing, delivery, receipt history, and delivery recovery. Delivery details remain OD-07 to OD-09. |
+| Messages, receipts, and communications journal | Node | Owns acceptance, routing, delivery, receipt history, and recovery. Custody/queue architecture is resolved in OD-07; receipt evidence and detailed delivery policies remain OD-08/OD-09. |
 | Agent host observation | Node | Owns supported observations with source and freshness. Signals and thresholds remain OD-10. |
 | Agent execution | Agent host | Retains its normal execution and approval behavior. Host-specific inbound boundary remains OD-01 and OD-08. |
 
@@ -116,12 +116,15 @@ OD-02 resolves these architectural boundaries. Exact API contracts, schemas, tra
 
 ### 4.1 Minimum message flow
 
-1. The Owner submits to a ProjectRole, or an authorized ProjectRole submits to the Owner or a ProjectRole, in one Project. A sending Runtime acts through its assigned role using its authenticated RuntimeSession; the desktop operator is presumed Owner under OD-03.
-2. The Node checks current role permissions and participation eligibility, then durably journals the accepted Message and pending delivery responsibility. An unoccupied recipient ProjectRole is a valid destination.
-3. The sender receives a **Node accepted** receipt for that Message.
-4. For a role recipient, the Node internally resolves the current RoleAssignment and checks delivery permissions and eligibility before using the occupant's supported input interface. For an Owner recipient, it uses the supported Owner input boundary.
-5. Confirmed recipient input acceptance produces the **DELIVERED** milestone. For a role recipient, this is the Runtime-received evidence, without exposing the occupant's identity in ordinary Runtime-facing communication.
-6. A reply is a new Message linked by `reply_to_uid`. The UI exposes history and delivery information; actual Runtime and assignment attribution remain internal and available for Owner inspection.
+1. The Owner submits to a ProjectRole, or an authorized ProjectRole submits to the Owner or a ProjectRole, in one Project. The Node validates the Message and current sender authority, including the sending Runtime's authenticated Session and role permissions; the desktop operator is presumed Owner under OD-03.
+2. The Node durably persists the immutable Message, mutable Envelope, and pending delivery responsibility in PostgreSQL. An unoccupied recipient ProjectRole is a valid destination.
+3. After successful commit, the Node issues the **NODE_ACCEPTED** receipt.
+4. Eligible pending Message UIDs are queued in Redis Streams, without copying complete persistent Message/Envelope records. Unoccupied roles remain pending in PostgreSQL until delivery becomes possible.
+5. The Node retrieves the authoritative Message from PostgreSQL, resolves the current recipient RoleAssignment internally, and checks delivery permissions and participation eligibility. Before external Runtime submission, it persists sufficient delivery-attempt information to distinguish unattempted delivery from interrupted or uncertain delivery.
+6. It attempts delivery through the receiving Runtime's supported integration, or the supported Owner input boundary for a ProjectRole-to-Owner Message.
+7. Confirmed recipient acceptance updates the Envelope in PostgreSQL and establishes the **DELIVERED** receipt. Redis consumer acknowledgements are internal queue operations, not recipient-delivery evidence.
+
+A reply is a new Message linked by `reply_to_uid`. The UI exposes history and delivery information; actual Runtime and assignment attribution remain internal and available for Owner inspection.
 
 The milestones are Node acceptance and recipient acceptance. ProjectRole-to-Owner messages must reach the Owner's durable conversation view; delivery does not imply the human has read them. Exact supported input boundaries, evidence, and any Owner-seen indication remain OD-08.
 
@@ -154,7 +157,7 @@ The Node is one independent Python 3.15+ application process hosting FastAPI end
 
 MCP is the preferred Agent-facing integration mechanism. Native interfaces and small platform-specific adapters may be used where necessary for actual bidirectional communication. Lighthouse RuntimeSessions remain independent of MCP connection or protocol session lifecycles. Tool availability or a protocol notification is not evidence that an idle Agent will handle a Message; actual inbound integration and receipt evidence remain OD-01 and OD-08.
 
-Redis is approved for asynchronous message queuing/delivery, real-time notifications, and appropriate transient operational state. PostgreSQL remains the authoritative persistent datastore for accepted Messages, delivery receipts, and communications history, including the journal. Redis state must not become a competing source of persistent authority; Redis acceptance alone does not establish the durable Node-accepted receipt. Specific Redis usage, queue semantics, durability boundaries, and recovery behavior remain OD-07.
+Redis Streams provide asynchronous delivery queues; Redis Pub/Sub provides real-time notifications; expiring keys may hold temporary RuntimeSession and heartbeat state where appropriate. PostgreSQL remains authoritative for Messages, Envelopes, receipts, history, and pending delivery responsibilities. Redis is neither their sole custodian nor a competing source of persistent authority. Resolved OD-07 defines acceptance and recovery; Redis configuration and Stream organization remain bounded implementation design.
 
 Use established libraries and their native functionality. Do not implement a custom MCP protocol or add a generic transport framework, plugin framework, Redis cluster, or additional worker framework. Verify library compatibility with Python 3.15+ during implementation preparation, and keep deployment/configuration appropriate to the single-Machine MVP. Those checks and implementation have not begun in this draft.
 
@@ -206,7 +209,7 @@ The Owner explicitly registers each Runtime with a persistent, unique Lighthouse
 
 When establishing a RuntimeSession, the Runtime proves possession of its private key to the Node. The Node verifies that proof using the registered public key and confirms current permission to participate. Subsequent Messages and heartbeats use the authenticated Session, without a new asymmetric challenge for each operation.
 
-The Node maintains one current authenticated Session per Runtime. Reconnecting preserves Runtime identity. Sessions expire after a defined period of Runtime inactivity or lost Runtime connectivity; exact lifetimes and heartbeat intervals remain OD-10. Expired or revoked Sessions require fresh authentication before communication can resume. Suspension, retirement, or credential revocation invalidates current Session authority.
+The Node maintains one current authenticated Session per Runtime. Reconnecting preserves Runtime identity. Sessions expire after a defined period of Runtime inactivity or lost Runtime connectivity; exact lifetimes and heartbeat intervals remain OD-10. Expired, revoked, or lost transient Sessions require fresh authentication before communication can resume. Suspension, retirement, or credential revocation invalidates current Session authority.
 
 An independent heartbeat path must remain responsive when Agent observation is slow or unavailable. A hung observer must not block other Runtimes' connections or turn the Node into an unbounded collection of waits.
 
@@ -225,24 +228,28 @@ Exact heartbeat intervals and inactivity/lost-connectivity Session lifetimes, bu
 
 ### 5.3 Local journal and recovery
 
-The Node maintains a logical journal sufficient to recover accepted Messages, pending delivery, receipt evidence, and uncertain outcomes after an ordinary process restart. The journal and successful acceptance receipt must have a specified durable relationship. If durability is unavailable, the Node must not issue a successful acceptance receipt.
+PostgreSQL is authoritative for immutable Messages, mutable Envelope state, communications history, receipts, pending delivery responsibilities, and persistent administrative/identity records. The Node's logical journal uses that existing persistence, not a separate file database or Backend-maintained copy. Successful PostgreSQL commit precedes `NODE_ACCEPTED`; Redis queue state cannot establish durable custody.
 
-“Local journal” describes Node-owned communication records persisted in the existing PostgreSQL database, not a separate file database or a Backend-maintained copy. Exact journal representation, retention, capacity, and access details remain under OD-07 and OD-13.
+If Redis is unavailable, the Node continues validating and accepting Messages into PostgreSQL; delivery resumes when Redis returns. If PostgreSQL is unavailable, new Messages cannot be accepted and successful durable acceptance receipts cannot be issued. Sender authority remains required during degraded operation; lost transient RuntimeSessions require fresh authentication.
 
-Recovery must reconcile uncertain delivery with the receiving integration rather than treating a restart as permission to repeat Agent work. There must be one delivery history for a Message, not unrelated app, Node, and adapter records that disagree without a reconciliation rule.
+After Node restart or Redis state loss, recover eligible pending responsibilities from existing Message/Envelope records. Duplicate Redis entries must not cause duplicate delivery. Persist sufficient delivery-attempt information before external Runtime submission so interrupted/uncertain handoffs can be distinguished from unattempted delivery. Uncertain outcomes remain `HELD` for reconciliation, rather than being blindly repeated.
+
+Orphan Messages stay durably journaled in PostgreSQL. Do not continuously circulate undeliverable Messages through Redis; queue eligible pending UIDs when a recipient role becomes occupied and delivery becomes possible.
+
+Do not require coordinated Redis/PostgreSQL backups, distributed transactions, or a separate persistent outbox subsystem. Favor existing Message/Envelope persistence for pending-delivery recovery without requiring additional domain entities. Redis configuration, Stream organization, database mappings, and recovery scheduling remain bounded implementation design. Detailed retry/cancellation/ordering/uncertainty policies remain OD-09; retention/restoration remains OD-13.
 
 ### 5.4 Expected failure behavior
 
 | Event | Required outcome for the MVP | Detail still to decide |
 | --- | --- | --- |
 | UI closes | Node continues operating; reopening the UI retrieves retained history and honest state. | Startup and shutdown ownership: OD-12. |
-| Backend becomes unavailable | Node continues communication among already authorized Runtimes while Node, required infrastructure, and necessary integrations remain operational, respecting current persisted authority. Administrative changes remain Backend-owned. | Architectural behavior resolved in OD-02; Redis failure/degradation behavior remains OD-07. |
+| Backend becomes unavailable | Node operates independently under OD-02, respecting current persisted authority. Redis-degraded acceptance follows resolved OD-07; administrative changes remain Backend-owned. | Integration input evidence: OD-08; detailed delivery policies: OD-09. |
 | Runtime is busy or offline | Accepted delivery remains pending, or reaches an explicit bounded terminal outcome visible to the sender. | Busy semantics, expiry, retries, and cancellation: OD-09. |
-| Node restarts | Previously accepted Messages and receipt outcomes can be recovered without assuming Agent work should run again. | Reconciliation and deduplication boundary: OD-07 to OD-09. |
+| Node restarts | Recover eligible pending responsibilities from PostgreSQL; hold uncertain handoffs for reconciliation. Lost transient Sessions require fresh authentication. | Recovery scheduling is implementation design; detailed reconciliation remains OD-09. |
 | Receipt is lost | Sender can reconcile using Message identity; timeout alone does not decide acceptance. | Query/retry protocol: OD-08 and OD-09. |
 | Participation is revoked | Current Session authority is invalidated; new participation is denied and stale queued or in-flight operations cannot bypass current policy. | Session invalidation is resolved in OD-04; already accepted input and host cancellation limits remain OD-09. |
-| Journal is full or unavailable | New acceptance fails visibly and finitely; no successful durability claim is fabricated. | Bounds and recovery procedure: OD-07 and OD-13. |
-| Redis is unavailable or loses state | Preserve PostgreSQL's authoritative Message, receipt, and journal records; do not claim delivery based on transient queue/notification state. | Acceptance/degraded operation and delivery recovery: OD-07. |
+| PostgreSQL is unavailable or the journal is full | New acceptance fails visibly and finitely; no successful durable acceptance receipt is issued. | Retention/capacity policy: OD-13; interrupted-delivery policies: OD-09. |
+| Redis is unavailable or loses state | Continue validated acceptance/journaling in PostgreSQL; resume delivery and recover eligible pending work when Redis returns. Do not infer delivery from queue acknowledgements. | Redis configuration and recovery scheduling are bounded implementation design. |
 
 ## 6. Identity, authority, roles, and safeguards
 
@@ -315,14 +322,15 @@ The MVP finish line is a usable local collaboration workflow among 3–4 indepen
 | --- | --- |
 | Identity and enrollment | Owner registers/enrolls the selected Runtimes, each has a distinct identity, and reconnect preserves the intended working-context binding. Unauthorized or suspended participation is rejected. |
 | Runtime authentication and Sessions | Demonstrate private-key possession at Session establishment, one current Session per Runtime, Session reuse for Messages/heartbeats, and expiry/revocation/key replacement requiring fresh authentication. Private keys never enter conversation context, prompts, logs, or Git. |
-| Node interfaces and infrastructure | Verify Python 3.15+ library compatibility during implementation preparation. Demonstrate FastAPI and official-SDK MCP interfaces in one Node process using shared services and consistent authentication/authorization/message behavior. Verify PostgreSQL authority and the Redis failure/recovery behavior selected under OD-07. |
+| Node interfaces and infrastructure | Verify Python 3.15+ library compatibility during implementation preparation. Demonstrate FastAPI and official-SDK MCP interfaces in one Node process using shared services and consistent authentication/authorization/message behavior, Redis Streams delivery, and Pub/Sub notifications. |
 | Roles | Owner assigns ProjectRoles, permissions are enforced, history remains visible, and stale assignment context cannot authorize a new consequential operation. Verify the cardinality/lifecycle chosen under OD-11. |
 | Bidirectional collaboration | Demonstrate Owner-to-ProjectRole, ProjectRole-to-Owner, and ProjectRole-to-ProjectRole messages and linked replies in actual Agent contexts. Runtime-facing views expose roles; the Owner can inspect internal Runtime/assignment attribution. Direct Runtime addressing is unsupported. |
 | Role reassignment and history | Accept/journal an unoccupied role's Messages. Pending Messages follow a new occupant when reassigned before a delivery attempt; delivered Messages retain attribution without automatic redelivery, and uncertain outcomes are held for reconciliation. |
 | Receipts | Distinguish durable Node acceptance from recipient input acceptance using Message UID and the approved statuses. Demonstrate pending, busy/offline, failure, and uncertain outcomes without implying work completion or human reading. |
 | Node independence | Close/reopen the desktop UI; restart the Node and selected Runtimes to verify recovery and retained history. Stop the Backend while Node, required infrastructure, and integrations remain operational: already authorized Runtimes continue communicating under current persisted administrative authority. |
 | Honest observation | Distinguish a running Node, a valid RuntimeSession, a stale/unavailable Agent host observation, and actual work progress. A slow observer does not block independent heartbeat handling. |
-| Durability and recovery | Exercise accepted Message recovery, duplicate/retry reconciliation, and journal/storage failure. Verify an Owner-operated historical restore invalidates RuntimeSessions and requires explicit re-establishment of authorized participation before communication resumes, plus finite waits and retention/capacity bounds. |
+| Delivery custody and recovery | Verify PostgreSQL commit before `NODE_ACCEPTED`, Message-UID queue references, Redis-outage acceptance, PostgreSQL-outage rejection, and restart/Redis-loss recovery. Duplicate queue entries do not cause duplicate delivery; pre-submission attempt facts distinguish uncertain handoffs, which remain `HELD`. Lost transient Sessions require fresh authentication. |
+| Historical restoration | Verify an Owner-operated historical restore invalidates RuntimeSessions and requires explicit re-establishment of authorized participation before communication resumes. Verify retention/capacity bounds without requiring coordinated Redis/PostgreSQL backups. |
 | Existing boundaries | Preserve current Project/provider/credential behavior, local security, transaction ownership, and loopback deployment. No real protected credentials are inspected by automated tests. |
 
 Use focused automated checks for domain, transaction, delivery, security, and failure behavior, plus actual selected-host integration and Owner UI observations. Synthetic adapters establish only their stated test scope. An API accepting a Message does not prove a real Runtime consumed it or replied.
@@ -334,6 +342,8 @@ Record the exact checked commit, commands, tool versions, environments, skips, r
 ### 9.1 Lighthouse 2.0: multiple home-network Nodes
 
 Each participating Machine runs the same Node software and serves its own local Runtimes. Central Node is an Owner-designated role of that software on the Machine running the app. Central maintains the Node directory and Runtime-to-Node mapping; local Runtimes register through their local Node, and Runtime communication routes through Central. Non-Central Nodes communicate through Central and do not communicate directly with one another.
+
+Each future Node should accept durable custody of outgoing Messages independently of Central availability. Its acceptance receipt establishes custody by that accepting Node; non-Central Nodes must eventually retain pending Messages locally during Central outages. The immutable Message and UID remain unchanged across Node boundaries. Local custody does not permit bypassing Central or direct communication between non-Central Nodes. Local persistence technology, forwarding/custody transfer, additional receipts, and distributed reconciliation remain OD-14; none is implemented in the MVP.
 
 Node admission, Node identity and credentials, remote Session policy, directory freshness, inter-Node delivery receipts, Central unavailability, and Owner-directed Central replacement require a later design. Automatic election, high availability, and seamless Central migration have not been selected. See Open Decision OD-14.
 
@@ -393,7 +403,7 @@ Recovery is a simple, documented Owner-operated procedure: historical restoratio
 
 **Resolved (Owner):** Python 3.15+, FastAPI, the official Python MCP SDK, Redis, and the existing PostgreSQL persistence infrastructure are selected. One independent Node Python process hosts both interfaces over the same application services, including business logic, authentication, authorization, and message processing. MCP is preferred; necessary native interfaces and small platform adapters remain permitted. RuntimeSessions are independent of MCP connection/protocol session lifecycles.
 
-Redis supports asynchronous queuing/delivery, real-time notifications, and appropriate transient operational state. PostgreSQL remains authoritative for accepted Messages, receipts, and communications history. OD-07 retains specific Redis usage, queue semantics, durability boundaries, and recovery. Use established libraries/native functionality, no custom MCP protocol, generic transport/plugin framework, Redis cluster, or additional worker framework. Verify Python 3.15+ compatibility during implementation preparation; keep deployment/configuration local and proportionate. Exact interface contracts and transport details remain bounded technical design.
+Redis supports asynchronous queuing/delivery, real-time notifications, and appropriate transient operational state. PostgreSQL remains authoritative for accepted Messages, receipts, and communications history. Resolved OD-07 selects Streams, Pub/Sub, suitable expiring keys, commit-first acceptance, and PostgreSQL-based recovery; configuration remains bounded design. Use established libraries/native functionality, no custom MCP protocol, generic transport/plugin framework, Redis cluster, or additional worker framework. Verify Python 3.15+ compatibility during implementation preparation; keep deployment/configuration local and proportionate. Exact interface contracts and transport details remain bounded technical design.
 
 ### OD-06 — Resolved: Message envelope and addressing [MVP architecture]
 
@@ -401,9 +411,13 @@ Redis supports asynchronous queuing/delivery, real-time notifications, and appro
 
 Section 4.5 defines immutable Message and mutable Envelope dataclasses, their exact attributes, timezone-aware UTC timestamps, Message UID as the sole communication identity, and the initial MessageStatus vocabulary. `SENT` is initially sender-side; `NODE_ACCEPTED` is the first authoritative journal state. Payloads are single-sender/single-recipient, one-Project text/Markdown with optional reply correlation. Persistence mappings, participant reference representation, and content limits remain bounded design; detailed delivery transitions/retries/cancellation remain OD-09. No generic messaging framework, separate delivery subsystem, or additional domain entities are implied.
 
-### OD-07 — Open Decision: Redis delivery and recovery details [MVP]
+### OD-07 — Resolved: delivery queue and journal persistence [MVP architecture]
 
-Within OD-02's Node ownership and OD-05's Redis/PostgreSQL boundary, define Redis usage, queue/delivery semantics, notifications, and appropriate transient state. Specify the durable Node-accepted boundary, PostgreSQL journal representation, retention/capacity, and behavior when Redis is unavailable or loses state, including delivery recovery without competing persistent authority. Do not reopen technology selection or introduce an additional worker framework.
+**Resolved (Owner):** PostgreSQL retains Messages, mutable Envelopes, history/receipts, pending responsibilities, and persistent administrative/identity records. Redis Streams carry Message UIDs for delivery, Pub/Sub carries real-time notifications, and expiring keys may hold temporary Session/heartbeat state. Redis is replaceable infrastructure, not sole custody or persistent authority. Sections 4.1 and 5.3 define commit-before-acceptance, authoritative retrieval, pre-submission attempt information, and confirmed-recipient delivery; Redis consumer acknowledgements are internal only.
+
+Redis outages permit continued validated PostgreSQL acceptance/journaling; PostgreSQL outages prevent new acceptance. Recover eligible pending work from existing Message/Envelope records after restart or Redis loss, prevent duplicate queue entries causing duplicate delivery, hold uncertain outcomes for reconciliation, and reauthenticate lost transient Sessions. Orphans wait in PostgreSQL until delivery becomes possible, without continual Redis cycling. No coordinated Redis/PostgreSQL backups, distributed transactions, or separate persistent outbox subsystem are required.
+
+Retry, cancellation, ordering, and uncertain-delivery policies remain OD-09; retention/restoration remains OD-13. Redis configuration, Stream organization, persistence mappings, and recovery scheduling remain bounded implementation design. Future independently accepting Node custody is recorded under OD-14, without distributed MVP machinery.
 
 ### OD-08 — Open Decision: recipient receipt evidence and sender notification [MVP]
 
@@ -411,7 +425,7 @@ For each role-delivery integration, where exactly is the Message accepted into i
 
 ### OD-09 — Open Decision: delivery failure and concurrency policy [MVP]
 
-Within OD-06's status vocabulary and role-addressing rules, choose detailed transitions, finite waits, retry/backoff, duplicate detection/retention, ordering, busy/offline behavior, expiry, and backpressure. Define eligibility/reassignment races and reconciliation after uncertain input acceptance. `CANCELLED` requires established non-delivery before confirmed recipient acceptance; uncertain outcomes are held rather than forwarded automatically. Do not promise exactly-once work.
+Within OD-06's status/role rules and OD-07's journal, attempt-recording, and duplicate-delivery constraints, choose detailed transitions, finite waits, retry/backoff, duplicate detection/retention, ordering, busy/offline behavior, expiry, and backpressure. Define eligibility/reassignment races and reconciliation after uncertain input acceptance. `CANCELLED` requires established non-delivery before confirmed recipient acceptance; uncertain outcomes are held rather than forwarded automatically. Do not promise exactly-once work.
 
 ### OD-10 — Open Decision: presence, observation, and participation [MVP]
 
@@ -427,13 +441,13 @@ Within OD-05's single Python process and selected FastAPI/MCP/Redis stack, choos
 
 ### OD-13 — Open Decision: retention, audit, and restore procedure [MVP]
 
-Within OD-03's simple Owner-operated recovery model, define detailed retention and restoration procedures, access controls, capacity bounds, and recovery evidence. Historical restoration must invalidate RuntimeSessions and require explicitly re-established authorized participation before communication resumes. Specify what is retained, what can be purged, and how required attribution survives; do not add independent Owner credentials or elaborate recovery infrastructure.
+Within OD-03's simple Owner-operated recovery model, define detailed retention and restoration procedures, access controls, capacity bounds, and recovery evidence. Historical restoration must invalidate RuntimeSessions and require explicitly re-established authorized participation before communication resumes. Specify what is retained, what can be purged, and how required attribution survives; Redis is replaceable and coordinated Redis/PostgreSQL backups are not required. Do not add independent Owner credentials or elaborate recovery infrastructure.
 
 ### OD-14 — Multi-Node admission and Central operation [Post-MVP; topology resolved]
 
-**Resolved direction (Owner):** Central is an Owner-designated role of the same Node software. Non-Central Nodes communicate through Central and never directly with one another. MVP remains one Machine and one Node, without distributed functionality.
+**Resolved direction (Owner):** Central is an Owner-designated role of the same Node software. Non-Central Nodes communicate through Central and never directly with one another. Each future Node should accept durable outgoing custody independently of Central availability and locally retain pending Messages during Central outages. Acceptance establishes custody by the accepting Node, preserving the original immutable Message and UID across boundaries. MVP remains one Machine and one Node, without distributed persistence or delivery machinery.
 
-**Open Decision — post-MVP details:** Central designation/replacement procedures, remote Node admission, discovery, inter-Node transport, distributed routing/receipts, Central unavailability, LAN/cloud trust, Machine migration, and measured capacity remain future work.
+**Open Decision — post-MVP details:** Local persistence technology, forwarding and custody transfer, additional receipt semantics, distributed reconciliation, Central designation/replacement and outage recovery, remote Node admission/discovery, inter-Node transport/routing, LAN/cloud trust, Machine migration, and measured capacity remain future work.
 
 ### OD-15 — Open Decision: Project scope beyond repositories [MVP boundary; post-MVP extension]
 
@@ -470,7 +484,7 @@ The unchanged [2.5 document](agent-registry-identity-spec.md) remains the detail
 | 15. Domain Architecture and Craig Architecture Placement | Retain | Sections 2 and 7 preserve native domain types, application contracts, explicit injection, and cohesive placement; Node placement is OD-12. |
 | 16. Application Service Responsibilities | Retain cohesion; simplify inventory | Sections 3 and 7 assign behavior before packages/services, without requiring one service per noun. OD-02 establishes Backend administrative and Node operational ownership. |
 | 17. Role-Scoped Authorization and Concurrency | Retain | Sections 4.3, 6.2, and 7 require current assignment checks, atomic constraints, and denial of stale authority. OD-09/OD-11 define races and cardinality. |
-| 18. PostgreSQL Persistence Architecture | Retain persistent authority; extend infrastructure | Sections 3.4 and 7 preserve PostgreSQL 17, UUIDs, Alembic, repositories, and transaction rules. OD-05 explicitly permits Redis messaging/transient state; OD-07 defines its use without competing persistent authority. |
+| 18. PostgreSQL Persistence Architecture | Retain persistent authority; extend infrastructure | Sections 3.4 and 7 preserve PostgreSQL 17, UUIDs, Alembic, repositories, and transactions. Resolved OD-07 uses commit-first PostgreSQL custody and existing-record recovery with replaceable Redis Streams/Pub/Sub infrastructure. |
 | 19. Backup Restoration and Authority Reconciliation | Retain; consolidate | Consolidated with section 14's principles in section 6.5; restored records alone cannot restore participation. |
 | 20. Interaction with the Future Communication Core | Reconsider scope | Section 4 brings role-addressed messaging, Message/Envelope values, status vocabulary, and receipts into MVP. Runtime attribution stays internal; structured WorkAssignments and scheduling remain post-MVP. |
 | 21. Bounded Autonomy and Operational Guardrails | Retain authority limits; defer advanced coordination | Sections 3.3 and 6 prevent messages/capabilities granting authority. Section 9 defers autonomous orchestration and Agent launching. |
