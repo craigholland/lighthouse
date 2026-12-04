@@ -115,7 +115,7 @@ OD-02 resolves these architectural boundaries. Exact API contracts, schemas, tra
 
 ### 4.1 Minimum message flow
 
-1. An authenticated, permitted sender submits a Message for a particular recipient in a Project context. The sender may be the Owner or a Runtime.
+1. A permitted sender submits a Message for a particular recipient in a Project context. Runtime senders must authenticate; the human operating the local desktop is presumed to be the Owner under OD-03.
 2. The Node validates the request against current persisted participation and permissions, then durably records the accepted Message and its pending delivery responsibility.
 3. The sender receives a **Node accepted** receipt for that Message.
 4. The Node attempts delivery through the intended Runtime's supported input interface, respecting its availability and normal approval behavior.
@@ -139,7 +139,7 @@ An acknowledgement timeout is an uncertain outcome, not proof that acceptance fa
 
 ### 4.3 Addressing and attribution
 
-The message contract must preserve the authenticated sender, intended recipient, Project context where applicable, creation and acceptance information, and reply/correlation identity. A display name or current IP address is insufficient for routing or attribution.
+The message contract must preserve sender identity, intended recipient, Project context where applicable, creation and acceptance information, and reply/correlation identity. Runtime attribution requires Runtime authentication; Owner attribution follows the trusted local desktop assumption in OD-03. A display name or current IP address is insufficient for Runtime routing or attribution.
 
 Whether senders address a specific Runtime, a ProjectRole, or both is Open Decision OD-06. For role addressing, the design must specify when an occupant is resolved and what happens if that assignment changes before delivery. A queued Message cannot silently acquire a different authorized recipient because the role was reassigned.
 
@@ -200,13 +200,13 @@ Recovery must reconcile uncertain delivery with the receiving integration rather
 
 ### 6.1 Proportionate local trust
 
-The MVP assumes one Owner with trusted Agent hosts on one Machine. It preserves the ordinary workflow in which Codex and Dot may operate under the same Windows account. Hostile same-account process containment and mandatory account/session separation are not MVP requirements.
+The MVP is a trusted, single-user, local deployment: the human operating the Lighthouse desktop is presumed to be the Owner, and registered Agents are assumed to act in good faith. Hostile users, malicious local processes, and compromised Machines are outside the MVP threat model. The ordinary workflow, including Codex and Dot sharing a Windows account, is preserved.
 
-Nevertheless, localhost, an OS username, a Machine certificate, and possession of a UUID are not themselves proof of Owner authority or permission to impersonate another Runtime. Owner-controlled registration, enrollment, assignment, suspension, retirement, and recovery require an explicit authority boundary.
+No separate Owner authentication subsystem is required: no Owner login/password, Windows Hello or WebAuthn, independent Owner Sessions, operation-specific authentication challenges, or separate administrative recovery credentials. Administrative functionality remains logically separate from Runtime-facing functionality; registration or Runtime authentication does not grant Owner authority.
 
-Existing Host/Origin, session-CSRF, bounded JSON, finite-attempt, no-store, and protected credential controls remain in force. They do not mean an Agent Registry Owner-authentication system has already been implemented. Its proportionate bootstrap, normal use, and lost-access recovery are Open Decision OD-03.
+Existing Host/Origin, session-CSRF, bounded JSON, finite-attempt, no-store, and credential protections remain in force without expansion into a new Owner authentication subsystem. Independent Owner authentication and stronger administrative security may be reconsidered post-MVP when deployment expands beyond this trusted local model.
 
-Runtime proof, credential storage, key rotation, client-to-Runtime binding, and Session revocation are Open Decision OD-04. A future Machine mTLS channel is transport evidence, not Agent authentication. The existing health-only Caddy surface is not an Agent messaging endpoint and is not expanded by this document.
+Runtime authentication remains required. Runtime proof, credential storage, key rotation, client-to-Runtime binding, and Session revocation remain Open Decision OD-04. A future Machine mTLS channel is transport evidence, not Agent authentication. The existing health-only Caddy surface is not an Agent messaging endpoint and is not expanded by this document.
 
 ### 6.2 Role occupancy and lifecycle
 
@@ -217,7 +217,7 @@ The 2.5 rules below are **carried-forward proposals, Open Decision OD-11**, rath
 - At most one open ProjectRole assignment per Runtime across the installation.
 - At most one open Runtime occupant per ProjectRole.
 - Suspension disables participation and invalidates active authority while preserving role occupancy; explicit closure or reassignment releases the slot.
-- Reactivation requires an Owner action and current authentication; it does not revive a revoked Session.
+- Reactivation requires an Owner action and current Runtime authentication; it does not revive a revoked Session.
 - Retirement closes relevant participation explicitly while retaining historical attribution.
 
 The MVP needs a clear minimum lifecycle and permission model. The full Agent/Runtime/Machine administration matrix and richer operational modes can be deferred when their omission is explicit and does not weaken that minimum. In particular, no UI state may conflate an occupied role with a Runtime currently permitted to exercise it.
@@ -240,9 +240,9 @@ Private keys, bearer tokens, passwords, enrollment secrets, and credential-beari
 
 An ordinary restart recovers current accepted communication using the approved journal and Session policy. Restoring an older database or protected-store snapshot is a different event: **historical data must not silently restore previously revoked authority**.
 
-Restored Sessions and credential references are not proof of current authorization. Recovery must deny participation until current authority can be established through an explicit Owner-controlled process. Restored role history may preserve occupancy without authorizing its occupant. An old Owner authenticator cannot automatically become authoritative because its record was restored.
+Use a simple, documented, Owner-operated recovery procedure. After restoration of historical application data, invalidate existing RuntimeSessions and explicitly re-establish authorized Runtime participation before resuming communication. Restored credential references and role history cannot alone resume participation; role history may preserve occupancy without authorizing its occupant.
 
-The MVP needs a concrete, reviewable restore and lost-access procedure, including how recovery avoids trusting the restored historical authorization state itself. That is Open Decision OD-03 and OD-13. Automated distributed recovery and Machine migration are post-MVP; a safe local manual procedure may be sufficient if explicitly selected and verified.
+Do not introduce protected authority epochs, automated trust reconciliation, dedicated recovery services, or other elaborate recovery infrastructure. This recovery direction is resolved in OD-03; detailed retention and restoration procedures remain under OD-13.
 
 ## 7. Application architecture and persistence
 
@@ -271,7 +271,7 @@ The MVP finish line is a usable local collaboration workflow among 3–4 indepen
 | Receipts | For Runtime-directed delivery, distinguish durable Node acceptance from actual Runtime input acceptance. Demonstrate pending, busy/offline, failure, and uncertain-ack outcomes without presenting them as Agent completion. |
 | Node independence | Close/reopen the desktop UI; restart the Node and selected Runtimes to verify recovery and retained history. Stop the Backend while Node, PostgreSQL, and integrations remain operational: already authorized Runtimes continue communicating under current persisted administrative authority. |
 | Honest observation | Distinguish a running Node, a valid RuntimeSession, a stale/unavailable Agent host observation, and actual work progress. A slow observer does not block independent heartbeat handling. |
-| Durability and recovery | Exercise accepted Message recovery, duplicate/retry reconciliation, journal/storage failure, and an older-state restore without reviving revoked participation. Verify finite waits and selected retention/capacity bounds. |
+| Durability and recovery | Exercise accepted Message recovery, duplicate/retry reconciliation, and journal/storage failure. Verify an Owner-operated historical restore invalidates RuntimeSessions and requires explicit re-establishment of authorized participation before communication resumes, plus finite waits and retention/capacity bounds. |
 | Existing boundaries | Preserve current Project/provider/credential behavior, local security, transaction ownership, and loopback deployment. No real protected credentials are inspected by automated tests. |
 
 Use focused automated checks for domain, transaction, delivery, security, and failure behavior, plus actual selected-host integration and Owner UI observations. Synthetic adapters establish only their stated test scope. An API accepting a Message does not prove a real Runtime consumed it or replied.
@@ -324,13 +324,17 @@ Develop and validate integrations incrementally, beginning with Codex. Maintain 
 
 **Resolved (Owner):** The Backend owns administrative state; the Node owns operational and communication state, as specified in section 3.4. Both directly access the existing PostgreSQL database with independent Sessions and transaction scopes and clearly separated write responsibilities. The Node may read administrative records and continues communication among already authorized Runtimes without the Backend or frontend while its database and integration dependencies remain operational. No additional datastore, duplicated authoritative state, or synchronization framework is introduced. Exact APIs, schemas, transaction implementations, and transports remain subsequent design work rather than unresolved architectural ownership.
 
-### OD-03 — Open Decision: Owner authority and local recovery [MVP]
+### OD-03 — Resolved: Owner authority and local recovery [MVP]
 
-How does this trusted single-user installation bootstrap and prove Owner authority for enrollment, role/lifecycle changes, and recovery while preserving the ordinary same-account workflow? Define normal authorization, finite attempts, lost access, and older-state restoration. Existing loopback/CSRF controls cannot be treated as a complete new Owner-authentication design.
+**Resolved (Owner):** The local desktop operator is presumed to be the Owner; registered Agents act in good faith, and hostile users/processes or compromised Machines are outside the MVP threat model. No separate Owner authentication or administrative recovery credentials are required. Preserve existing application security and credential protections and keep administrative functionality logically separate from Runtime-facing functionality, as specified in section 6.1.
+
+Recovery is a simple, documented Owner-operated procedure: historical restoration invalidates RuntimeSessions, and authorized Runtime participation must be explicitly re-established before communication resumes. No protected authority epochs, automated trust reconciliation, or dedicated recovery services are required. Detailed retention/restoration remains OD-13; required Runtime authentication remains OD-04. Independent Owner authentication and stronger administrative security may be reconsidered beyond the trusted local MVP.
 
 ### OD-04 — Open Decision: Runtime enrollment, authentication, and Sessions [MVP]
 
 What minimal proof binds a client to the Owner-approved Runtime and intended working context? Choose credential protection, enrollment, expiry/replacement, revocation, replay handling, reconnect, and uncertain-outcome behavior. Distinguish Runtime identity from credentials and transport sessions. Reuse necessary 2.5 security outcomes without assuming its entire cryptographic/proof protocol is required.
+
+**Owner preference — not a selected mechanism:** Lighthouse generates a unique asymmetric key pair for each Runtime, retains its public key, and securely provisions the private key to the Runtime integration. Specific authentication, key protection, and provisioning mechanisms remain open for discussion under this decision.
 
 ### OD-05 — Open Decision: MCP and Runtime-facing transport [MVP]
 
@@ -366,7 +370,7 @@ Choose the process entry point, cohesive source placement, supported platform, s
 
 ### OD-13 — Open Decision: retention, audit, and restore procedure [MVP]
 
-Choose the minimum message/journal/audit retention, access controls, capacity bounds, and recovery evidence. Define a local backup/restore and lost-authority procedure that prevents restored credentials or Sessions from silently becoming current. Specify what is retained, what can be purged, and how required attribution survives. Advanced automated distributed reconciliation can remain post-MVP.
+Within OD-03's simple Owner-operated recovery model, define detailed retention and restoration procedures, access controls, capacity bounds, and recovery evidence. Historical restoration must invalidate RuntimeSessions and require explicitly re-established authorized participation before communication resumes. Specify what is retained, what can be purged, and how required attribution survives; do not add independent Owner credentials or elaborate recovery infrastructure.
 
 ### OD-14 — Multi-Node admission and Central operation [Post-MVP; topology resolved]
 
@@ -393,10 +397,10 @@ The unchanged [2.5 document](agent-registry-identity-spec.md) remains the detail
 | 2.5 section | Disposition | 3.0 treatment |
 | --- | --- | --- |
 | 1. Executive Summary | Retain; simplify | Section 1 makes actual local collaboration the purpose, with one Machine/Node and 3–4 Runtimes. |
-| 2. Application Ownership and Authority | Retain; simplify | Sections 6.1 and 6.5 preserve explicit Owner authority and recovery; local mechanism is OD-03. |
+| 2. Application Ownership and Authority | Retain authority separation; simplify trust | Section 6.1 and resolved OD-03 presume the local desktop operator is Owner, without independent Owner authentication. Stronger administrative security is post-MVP. |
 | 3. Identity Architecture | Retain; reconsider topology | Sections 2–3 keep separate Agent/Runtime/Session/Machine identities and an autonomous background component, now one Node for the local MVP. |
 | 4. Identity and Authority Relationships | Retain; extend vocabulary | Sections 2–3 distinguish Node from Machine and policy from transport, without prescribing a table for every noun. |
-| 5. Owner-Controlled Registration and Enrollment | Retain; simplify | Sections 5.1 and 6.1 preserve Owner approval and identity binding; enrollment/authentication details are OD-03 and OD-04. |
+| 5. Owner-Controlled Registration and Enrollment | Retain; simplify | Sections 5.1 and 6.1 preserve Owner approval under OD-03's local trust assumption. Runtime identity binding and enrollment/authentication mechanisms remain OD-04. |
 | 6. Runtime Cryptographic Identity | Retain outcomes; reconsider mechanism | Sections 5.1 and 6.1 preserve credential/identity separation, revocation, and replay safeguards; exact proof protocol is OD-04. |
 | 7. Machine Trust and Certificate Architecture | Defer remote lifecycle; retain boundaries | Sections 6.1 and 9 keep Machine transport trust distinct from Agent authority. Existing Caddy limits remain; remote Node/Machine trust is OD-14. |
 | 8. Runtime Migration and Key Rotation | Defer migration; retain credential lifecycle | Local revocation/rotation requirements belong to OD-04. Cross-Machine identity migration belongs to section 9 and OD-14. |
@@ -405,7 +409,7 @@ The unchanged [2.5 document](agent-registry-identity-spec.md) remains the detail
 | 11. ProjectRole Assignment Architecture | Retain history; reconsider constraints | Sections 2 and 6.2 distinguish RoleAssignment from WorkAssignment. Old occupancy/cardinality and suspension proposals are explicit in OD-11. |
 | 12. Agent, Runtime and Machine Lifecycle | Retain outcomes; stage breadth | Section 6.2 and OD-11 define the minimum lifecycle without treating observation as authority; full Machine administration is deferred. |
 | 13. Application-Level Audit Architecture | Retain; simplify | Section 6.4 preserves attribution, successful-state/audit atomicity, bounded failure records, and secret exclusion. Exact retention/schema are OD-13. |
-| 14. Backup Restoration and Authorization Recovery | Retain; simplify | Section 6.5 forbids revived historical authority and requires explicit local recovery under OD-03/OD-13. Distributed automation is deferred. |
+| 14. Backup Restoration and Authorization Recovery | Retain outcome; simplify mechanism | Section 6.5 and resolved OD-03 require Owner-operated restoration, invalidated RuntimeSessions, and explicitly re-established participation. OD-13 supplies procedure/retention details without elaborate recovery infrastructure. |
 | 15. Domain Architecture and Craig Architecture Placement | Retain | Sections 2 and 7 preserve native domain types, application contracts, explicit injection, and cohesive placement; Node placement is OD-12. |
 | 16. Application Service Responsibilities | Retain cohesion; simplify inventory | Sections 3 and 7 assign behavior before packages/services, without requiring one service per noun. OD-02 establishes Backend administrative and Node operational ownership. |
 | 17. Role-Scoped Authorization and Concurrency | Retain | Sections 4.3, 6.2, and 7 require current assignment checks, atomic constraints, and denial of stale authority. OD-09/OD-11 define races and cardinality. |
