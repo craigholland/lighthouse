@@ -103,9 +103,9 @@ Small, cohesive platform-specific adapters may translate the common, provider-in
 | Concern | Authoritative owner | Boundary |
 | --- | --- | --- |
 | Administrative state | Backend | Owns registration, Owner authority, Projects/roles, assignments, permissions, and administrative lifecycle writes. Node may read these records to establish current participation and permissions. |
-| RuntimeSession and heartbeats | Node | Owns one current authenticated Session per Runtime and enforces current persisted administrative authority under resolved OD-04. Exact lifetimes and heartbeat intervals remain OD-10. |
+| RuntimeSession and heartbeats | Node | Owns one current authenticated Session per Runtime and enforces current persisted authority. OD-10 sets 15-second heartbeats and expiry after 60 seconds without a valid heartbeat. |
 | Messages, receipts, and communications journal | Node | Owns acceptance, routing, delivery/consumption status, receipt history, and recovery. Custody, receipts, ordering, retries, and cancellation are resolved in OD-07 through OD-09; exact technical parameters remain bounded design. |
-| Agent host observation | Node | Owns supported observations with source and freshness. Signals and thresholds remain OD-10. |
+| Agent host observation | Node | Accepts good-faith Runtime reports and supported automatic observations with timestamps/source. Resolved OD-10 keeps operational state independent of connection and administrative participation. |
 | Agent execution | Agent host | Retains its normal execution and approval behavior. Integration mechanisms remain OD-01; delivery/consumption evidence follows resolved OD-08. |
 
 Both Backend and Node directly access the existing PostgreSQL database using the established persistence architecture. Each process maintains its own database Sessions and transaction scopes, and each component writes only the state it owns. PostgreSQL retains persistent application authority; OD-05 additionally approves Redis for messaging and transient operational responsibilities. Do not duplicate authoritative persistent state or introduce a state synchronization framework. Preserve Craig Architecture conventions and Alembic-managed schema evolution.
@@ -120,7 +120,7 @@ OD-02 resolves these architectural boundaries. Exact API contracts, schemas, tra
 2. The Node durably persists the immutable Message, mutable Envelope, and pending delivery responsibility in PostgreSQL. An unoccupied recipient ProjectRole is a valid destination.
 3. After successful commit, the Node issues the **NODE_ACCEPTED** receipt.
 4. Eligible pending Message UIDs are queued in Redis Streams, without copying complete persistent Message/Envelope records. Unoccupied roles remain pending in PostgreSQL until delivery becomes possible.
-5. The Node retrieves the authoritative Message from PostgreSQL, resolves the current recipient RoleAssignment internally, and checks delivery permissions and participation eligibility. Before external Runtime submission, it persists sufficient delivery-attempt information to distinguish unattempted delivery from interrupted or uncertain delivery.
+5. The Node retrieves the authoritative Message from PostgreSQL, resolves the current recipient RoleAssignment internally, and checks permissions, participation, and connection eligibility. Do not initiate delivery to a `DISCONNECTING` Runtime. Before external submission, persist attempt information to distinguish unattempted from interrupted/uncertain delivery.
 6. It attempts delivery through the receiving Runtime's supported integration, or the supported Owner input boundary for a ProjectRole-to-Owner Message.
 7. Confirmed recipient acceptance updates the Envelope in PostgreSQL and establishes the **DELIVERED** receipt. Redis consumer acknowledgements are internal queue operations, not recipient-delivery evidence.
 
@@ -232,22 +232,41 @@ The Owner explicitly registers each Runtime with a persistent, unique Lighthouse
 
 When establishing a RuntimeSession, the Runtime proves possession of its private key to the Node. The Node verifies that proof using the registered public key and confirms current permission to participate. Subsequent Messages and heartbeats use the authenticated Session, without a new asymmetric challenge for each operation.
 
-The Node maintains one current authenticated Session per Runtime. Reconnecting preserves Runtime identity. Sessions expire after a defined period of Runtime inactivity or lost Runtime connectivity; exact lifetimes and heartbeat intervals remain OD-10. Expired, revoked, or lost transient Sessions require fresh authentication before communication can resume. Suspension, retirement, or credential revocation invalidates current Session authority.
+The Node maintains one current authenticated Session per Runtime. Reconnecting preserves Runtime identity. The Runtime integration sends a valid heartbeat every **15 seconds**, programmatically and independently of Agent reasoning/execution. The Session expires after **60 seconds without a valid heartbeat**; other Message traffic does not substitute for a heartbeat. Expired, revoked, or lost transient Sessions require fresh authentication. Suspension, retirement, or credential revocation invalidates current Session authority. Use Redis expiration where practical, without per-heartbeat asymmetric challenges or separate heartbeat infrastructure.
 
-An independent heartbeat path must remain responsive when Agent observation is slow or unavailable. A hung observer must not block other Runtimes' connections or turn the Node into an unbounded collection of waits.
+An independent heartbeat path remains responsive when observation is slow or unavailable. Observation failures must not block heartbeat processing or otherwise functional messaging.
 
-### 5.2 Presence and observation
+### 5.2 Connection, operational state, and participation
 
-Keep these meanings distinct in stored state and the UI:
+Keep these three dimensions conceptually independent in domain values and the UI. **ConnectionState** is a native domain enum:
 
-- **Node connectivity:** the Node process can communicate with the app or another selected dependency.
-- **RuntimeSession status:** a particular Runtime has current authenticated participation.
-- **Agent host observation:** supported evidence about the intended working context, with source, timestamp, and confidence or limitation.
-- **Work progress:** evidence that useful work occurred, usually a reply or explicit result; a heartbeat is insufficient.
+| State | Meaning |
+| --- | --- |
+| `CONNECTED` | A current authenticated Session with timely heartbeats. |
+| `DISCONNECTING` | The participant explicitly communicated its intention to disconnect. |
+| `DISCONNECTED` | No current valid Session. |
 
-The UI must permit Unknown, stale, unavailable, and disconnected outcomes. A live Node does not prove a responsive Agent. Reusing a cached observation must not make its source timestamp appear fresh. Observation does not change Owner instructions, role occupancy, or permissions.
+A voluntary intentional-shutdown notification enters `DISCONNECTING`: the Node stops initiating new Message deliveries to that Runtime, while outstanding deliveries may finish gracefully. If shutdown is interrupted, normal Session expiration still applies. Do not introduce elaborate shutdown negotiation or acknowledgement protocols. This connection vocabulary can also describe future non-Central Node connections to Central, without implementing multi-Node functionality now.
 
-Exact heartbeat intervals and inactivity/lost-connectivity Session lifetimes, busy/idle signals, and any MVP participation modes remain Open Decision OD-10. Session ownership and authentication are resolved in OD-04; old numeric timing and load budgets are not assumed to fit this topology.
+**OperationalState** is an independent native domain enum:
+
+| State | Meaning |
+| --- | --- |
+| `IDLE` | Not executing work and available for new work. |
+| `BUSY` | Currently executing work; no maximum BUSY duration. |
+| `AWAITING_INPUT` | Outstanding work is blocked pending input, clarification, or approval. |
+| `UNKNOWN` | Current operational state cannot reliably be established. |
+
+Operational state determines neither Session validity nor administrative authority nor whether an integration can accept inbox Messages. Support Agent-/Runtime-reported and Node-observed information; prefer supported automatic host observation where practical and accept good-faith Runtime reports. Retain observation timestamps and basic source attribution. Do not present stale observations as current or refresh their source timestamps merely because heartbeats continue; use `UNKNOWN` when reliable information is unavailable. A live Node or heartbeat does not establish useful work or work completion.
+
+**Administrative participation** has two states, represented within the Runtime's administrative lifecycle if appropriate:
+
+| State | Meaning |
+| --- | --- |
+| `ENABLED` | The Runtime is permitted to participate. |
+| `SUSPENDED` | The Owner temporarily prohibited participation; current Session authority is invalidated. |
+
+Reactivation requires explicit Owner action and fresh Runtime authentication. Participation is independent of connectivity and operational state; reports/heartbeats do not change administrative intent. Do not add `DRAINING` or a separate participation management subsystem. Retirement and RoleAssignment occupancy remain OD-11. Host-specific observation/freshness mechanics remain bounded design; no identical platform capabilities, independent verification of every report, or elaborate 2.5 presence/capability evidence machinery is required.
 
 ### 5.3 Local journal and recovery
 
@@ -268,6 +287,8 @@ Do not require coordinated Redis/PostgreSQL backups, distributed transactions, o
 | UI closes | Node continues operating; reopening the UI retrieves retained history and honest state. | Startup and shutdown ownership: OD-12. |
 | Backend becomes unavailable | Node operates independently under OD-02, respecting current persisted authority. Redis-degraded acceptance follows resolved OD-07; administrative changes remain Backend-owned. | Platform-specific evidence mechanisms remain integration implementation. |
 | Runtime is busy or offline | Normal operation: retain pending Messages without automatic expiry. A busy Runtime may accept inbox delivery before consumption. Other roles keep progressing. | Exact timeouts/backoff and integration mechanisms remain bounded design. |
+| Runtime announces shutdown | Enter `DISCONNECTING` and stop new deliveries to it; outstanding deliveries may finish. Interrupted shutdown still follows 60-second heartbeat expiry. | Voluntary notification; no elaborate shutdown negotiation/acknowledgement protocol. |
+| Observation fails or becomes stale | Report `UNKNOWN` when current operational state cannot be established; keep timestamps/source honest. Heartbeats and otherwise functional messaging continue. | Supported host interfaces and freshness mechanics remain bounded design. |
 | Node restarts | Recover eligible pending responsibilities; preserve integration duplicate detection. Uncertain handoffs use the same-Runtime idempotency rule or stay `HELD`. Lost transient Sessions require fresh authentication. | Recovery scheduling and integration mechanisms remain bounded design. |
 | Receipt response/notification is missed | Query PostgreSQL-backed status/history by Message UID; timeout alone does not decide acceptance or consumption. Identical Message resubmission returns existing status. | Hybrid querying and safe retry policies are resolved in OD-08/OD-09. |
 | Participation is revoked | Invalidate current Session authority and deny new unauthorized attempts. Recheck RoleAssignment/eligibility before attempting delivery; already delivered input cannot be recalled. | Uncertain/in-flight delivery stays associated with the attempted Runtime until resolved. |
@@ -290,15 +311,16 @@ Runtime authentication remains required and follows resolved OD-04: per-Runtime 
 
 The Owner assigns roles explicitly. Capability matching, automatic role selection, and load balancing are not MVP behavior. RoleAssignment history remains attributable, and a stale assignment must not authorize new consequential operations after reassignment.
 
-The 2.5 rules below are **carried-forward proposals, Open Decision OD-11**, rather than silently confirmed constraints:
+Administrative participation is resolved in OD-10: suspension prohibits participation and invalidates current Session authority; reactivation requires explicit Owner action and fresh Runtime authentication. These rules do not settle permanent retirement or RoleAssignment occupancy.
+
+The remaining 2.5 rules below are **carried-forward proposals, Open Decision OD-11**, rather than silently confirmed constraints:
 
 - At most one open ProjectRole assignment per Runtime across the installation.
 - At most one open Runtime occupant per ProjectRole.
-- Suspension disables participation and invalidates active authority while preserving role occupancy; explicit closure or reassignment releases the slot.
-- Reactivation requires an Owner action and current Runtime authentication; it does not revive a revoked Session.
+- Suspension preserves role occupancy; explicit closure or reassignment releases the slot.
 - Retirement closes relevant participation explicitly while retaining historical attribution.
 
-The MVP needs a clear minimum lifecycle and permission model. The full Agent/Runtime/Machine administration matrix and richer operational modes can be deferred when their omission is explicit and does not weaken that minimum. In particular, no UI state may conflate an occupied role with a Runtime currently permitted to exercise it.
+Permanent retirement, occupancy rules, and role permissions remain OD-11; the broader Machine administration matrix is deferred. No UI state may conflate an occupied role with a Runtime currently permitted to exercise it.
 
 ### 6.3 Capabilities and evidence
 
@@ -346,13 +368,15 @@ The MVP finish line is a usable local collaboration workflow among 3–4 indepen
 | Identity and enrollment | Owner registers/enrolls the selected Runtimes, each has a distinct identity, and reconnect preserves the intended working-context binding. Unauthorized or suspended participation is rejected. |
 | Runtime authentication and Sessions | Demonstrate private-key possession at Session establishment, one current Session per Runtime, Session reuse for Messages/heartbeats, and expiry/revocation/key replacement requiring fresh authentication. Private keys never enter conversation context, prompts, logs, or Git. |
 | Node interfaces and infrastructure | Verify Python 3.15+ library compatibility during implementation preparation. Demonstrate FastAPI and official-SDK MCP interfaces in one Node process using shared services and consistent authentication/authorization/message behavior, Redis Streams delivery, and Pub/Sub notifications. |
-| Roles | Owner assigns ProjectRoles, permissions are enforced, history remains visible, and stale assignment context cannot authorize a new consequential operation. Verify the cardinality/lifecycle chosen under OD-11. |
+| Roles | Owner assigns ProjectRoles, permissions are enforced, history remains visible, and stale assignment context cannot authorize a new consequential operation. Verify occupancy/cardinality and permanent retirement chosen under OD-11. |
 | Bidirectional collaboration | Demonstrate Owner-to-ProjectRole, ProjectRole-to-Owner, and ProjectRole-to-ProjectRole messages and linked replies in actual Agent contexts. Runtime-facing views expose roles; the Owner can inspect internal Runtime/assignment attribution. Direct Runtime addressing is unsupported. |
 | Role reassignment and history | Journal unoccupied-role Messages. Eligible undelivered Messages and definitively unsuccessful attempts follow the current occupant. Uncertain/in-flight handoffs stay with the attempted Runtime until resolved; `DELIVERED`/`READ` history is retained without automatic redelivery. Recheck current assignment/eligibility. |
 | Receipt evidence | Distinguish durable Node acceptance, integration acceptance, and active consumption. Verify Owner history availability versus actual viewing. Reliable Agent consumption evidence yields `READ`; without it retain `DELIVERED`. Queue/transport success or elapsed time alone cannot establish reading or completion. |
 | Sender notifications | Return durable acceptance, push subsequent status changes, and support sent-Message status queries. Recover missed Pub/Sub notifications from PostgreSQL status/history and update the UI in real time where available. Routine receipts trigger neither Agent reasoning turns nor acknowledgement loops, and expose no other Runtime identities. |
 | Node independence | Close/reopen the desktop UI; restart the Node and selected Runtimes to verify recovery and retained history. Stop the Backend while Node, required infrastructure, and integrations remain operational: already authorized Runtimes continue communicating under current persisted administrative authority. |
-| Honest observation | Distinguish a running Node, a valid RuntimeSession, a stale/unavailable Agent host observation, and actual work progress. A slow observer does not block independent heartbeat handling. |
+| Connection and shutdown | Verify programmatic 15-second heartbeats, expiry after 60 seconds without a valid heartbeat, and fresh authentication after expiration. `DISCONNECTING` stops new deliveries while outstanding deliveries may finish; interrupted shutdown still expires normally, without elaborate negotiation. |
+| Honest observation | Display independent connection/operational/participation states with timestamps/source. Support good-faith reports and available host observation; stale/unavailable state yields `UNKNOWN`. BUSY has no maximum duration and does not invalidate Sessions or determine inbox acceptance. Observation failure cannot block heartbeats or otherwise functional messaging. |
+| Participation | Suspension invalidates current Session authority. Reactivation requires explicit Owner action and fresh Runtime authentication; reports/heartbeats cannot enable participation. Retirement and occupancy remain OD-11. |
 | Delivery custody and recovery | Verify commit before `NODE_ACCEPTED`, UID queue references, Redis-outage acceptance, PostgreSQL-outage rejection, and restart recovery. Repeated submissions/queue entries must not cause duplicate consumption; detection survives reconnects/restarts. Reject changed Messages under an existing UID. Verify same-Runtime idempotent retry versus `HELD` fallback. Lost transient Sessions require fresh authentication. |
 | Ordering and cancellation | Verify per-role acceptance-order FIFO, concurrency across roles, and `HELD` bypass without blocking other roles. Pending Messages do not auto-expire; finite attempts/backoff do not shorten their lifespan. Only established non-delivery permits Owner cancellation; delivered input cannot be recalled. |
 | Historical restoration | Verify an Owner-operated historical restore invalidates RuntimeSessions and requires explicit re-establishment of authorized participation before communication resumes. Verify retention/capacity bounds without requiring coordinated Redis/PostgreSQL backups. |
@@ -418,7 +442,7 @@ Recovery is a simple, documented Owner-operated procedure: historical restoratio
 
 ### OD-04 — Resolved: Runtime enrollment, authentication, and Sessions [MVP architecture]
 
-**Resolved (Owner):** Owner registration, unique Lighthouse-generated asymmetric key pairs, public-key retention, secure private-key provisioning to the intended integration, and Node-verified possession establish the Runtime authentication architecture in section 5.1. Runtime identity persists across reconnects and credential changes. The Node owns one current authenticated Session per Runtime; Messages and heartbeats reuse it rather than requiring individual asymmetric challenges. Inactivity/lost-connectivity expiry and suspension, retirement, or credential revocation invalidate authority; expired or revoked Sessions require fresh authentication. Exact lifetimes and heartbeat intervals remain OD-10.
+**Resolved (Owner):** Owner registration, unique Lighthouse-generated asymmetric key pairs, public-key retention, secure private-key provisioning to the intended integration, and Node-verified possession establish the Runtime authentication architecture in section 5.1. Runtime identity persists across reconnects and credential changes. The Node owns one current authenticated Session per Runtime; Messages and heartbeats reuse it rather than requiring individual asymmetric challenges. Suspension, retirement, or credential revocation invalidates authority; expired/revoked Sessions require fresh authentication. OD-10 sets programmatic 15-second heartbeats and expiration after 60 seconds without a valid heartbeat.
 
 **Credential replacement:** The Owner may revoke or replace a Runtime key pair through Lighthouse. Invalidate the previous credential and Session, securely provision a new key pair, and require fresh authentication. Do not implement overlapping credential generations, seamless key migration, Runtime certificate authorities, protected authority epochs, or elaborate automated recovery protocols for the MVP.
 
@@ -458,13 +482,17 @@ Uncertain delivery may retry against the same eligible Runtime only with reliabl
 
 No automatic Message expiry: pending may remain indefinite. Owner cancellation requires established non-delivery; delivered input cannot be recalled, and `HELD` remains visible until reconciled or explicitly resolved. Finite attempt timeouts/backoff do not bound Message lifespan or guarantee exactly-once Agent execution. Exact timeouts, backoff, and integration duplicate-detection mechanisms remain bounded design; historical retention/purging remains OD-13. No priority queues, dead-letter infrastructure, configurable retry frameworks, distributed locks, or separate delivery entities.
 
-### OD-10 — Open Decision: presence, observation, and participation [MVP]
+### OD-10 — Resolved: presence, observation, and participation [MVP architecture]
 
-Set exact heartbeat intervals and inactivity/lost-connectivity Session lifetimes within OD-04's resolved architecture. Select supported signals, source/freshness representation, and the minimum Owner-controlled participation modes. Decide what the UI can honestly claim for each host. Heartbeats cannot change administrative intent, renew revoked authority, or establish work progress; an observer timeout cannot stall the Node's independent heartbeat path.
+**Resolved (Owner):** Section 5.2 defines independent ConnectionState (`CONNECTED`, `DISCONNECTING`, `DISCONNECTED`), OperationalState (`IDLE`, `BUSY`, `AWAITING_INPUT`, `UNKNOWN`), and administrative participation (`ENABLED`, `SUSPENDED`). Voluntary shutdown enters `DISCONNECTING`, stops new Message deliveries, and permits outstanding deliveries to finish; interrupted shutdown follows normal expiration without negotiation. The connection vocabulary supports later Node-to-Central links, without distributed MVP behavior.
+
+Runtime integrations send programmatic heartbeats every 15 seconds independently of Agent reasoning/execution; Sessions expire after 60 seconds without a valid heartbeat, with fresh authentication required thereafter. Use Redis expiration where practical; no per-heartbeat asymmetric challenge or separate heartbeat infrastructure. BUSY has no maximum duration. Operational state determines neither Session validity, authority, nor inbox acceptance.
+
+Prefer supported automatic observation and accept good-faith reports, retaining timestamps/source; stale or unreliable operational information becomes `UNKNOWN`. Observation failure cannot block heartbeats or functional messaging. Do not require platform parity or verification of every report, or revive elaborate 2.5 presence/capability machinery. Suspension invalidates Session authority; explicit Owner reactivation requires fresh authentication. Participation may reside in the Runtime lifecycle; no `DRAINING` or separate subsystem. Retirement/occupancy remains OD-11; specific observation/freshness mechanics remain bounded design.
 
 ### OD-11 — Open Decision: role cardinality, permissions, and lifecycle [MVP]
 
-Confirm or revise the carried-forward one-open-role-per-Runtime and one-occupant-per-ProjectRole proposals, including suspension reserving occupancy. Define the minimum Owner actions, reactivation/retirement transitions, role-scoped permissions, and concurrent enforcement. Explicitly distinguish occupancy, eligibility, and a future unit of work; do not lose history when an assignment closes.
+Confirm or revise the carried-forward one-open-role-per-Runtime and one-occupant-per-ProjectRole proposals, including suspension reserving occupancy. Define permanent retirement, occupancy transitions, role-scoped permissions, and concurrent enforcement; suspension/reactivation authority is already resolved in OD-10. Distinguish occupancy, eligibility, and a future unit of work; retain history when an assignment closes.
 
 ### OD-12 — Open Decision: Node packaging and lifecycle [MVP]
 
@@ -507,9 +535,9 @@ The unchanged [2.5 document](agent-registry-identity-spec.md) remains the detail
 | 7. Machine Trust and Certificate Architecture | Defer remote lifecycle; retain boundaries | Sections 6.1 and 9 keep Machine transport trust distinct from Agent authority. Existing Caddy limits remain; remote Node/Machine trust is OD-14. |
 | 8. Runtime Migration and Key Rotation | Defer migration; simplify replacement | Resolved OD-04 uses explicit revocation/replacement, invalidates old credentials/Sessions, and requires fresh authentication. Cross-Machine identity migration belongs to section 9 and OD-14. |
 | 9. Capability Architecture | Retain distinctions; defer richer system | Section 6.3 keeps capability/evidence/permission distinctions and actual integration evidence. Versioned manifests and acceptance machinery are later work. |
-| 10. Runtime Presence and Session Management | Retain; simplify | Section 5 keeps autonomous heartbeat/observation/journal responsibilities and honest freshness. OD-04 resolves one current Session per Runtime; OD-10 retains timing/observation choices. |
+| 10. Runtime Presence and Session Management | Retain; simplify | Section 5 and resolved OD-10 define 15/60-second heartbeat timing, independent connection/operational/participation states, simple shutdown, and honest observation. No elaborate 2.5 presence verification is inherited. |
 | 11. ProjectRole Assignment Architecture | Retain history; reconsider constraints | Sections 2 and 6.2 distinguish RoleAssignment from WorkAssignment. Old occupancy/cardinality and suspension proposals are explicit in OD-11. |
-| 12. Agent, Runtime and Machine Lifecycle | Retain outcomes; stage breadth | Section 6.2 and OD-11 define the minimum lifecycle without treating observation as authority; full Machine administration is deferred. |
+| 12. Agent, Runtime and Machine Lifecycle | Retain outcomes; stage breadth | Resolved OD-10 defines suspension/reactivation independently of observation. Section 6.2 and OD-11 retain retirement/occupancy questions; full Machine administration is deferred. |
 | 13. Application-Level Audit Architecture | Retain; simplify | Section 6.4 preserves attribution, successful-state/audit atomicity, bounded failure records, and secret exclusion. Exact retention/schema are OD-13. |
 | 14. Backup Restoration and Authorization Recovery | Retain outcome; simplify mechanism | Section 6.5 and resolved OD-03 require Owner-operated restoration, invalidated RuntimeSessions, and explicitly re-established participation. OD-13 supplies procedure/retention details without elaborate recovery infrastructure. |
 | 15. Domain Architecture and Craig Architecture Placement | Retain | Sections 2 and 7 preserve native domain types, application contracts, explicit injection, and cohesive placement; Node placement is OD-12. |
