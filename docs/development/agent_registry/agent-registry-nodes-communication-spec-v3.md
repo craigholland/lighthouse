@@ -102,7 +102,7 @@ Small, cohesive platform-specific adapters may translate the common, provider-in
 | Concern | Authoritative owner | Boundary |
 | --- | --- | --- |
 | Administrative state | Backend | Owns registration, Owner authority, Projects/roles, assignments, permissions, and administrative lifecycle writes. Node may read these records to establish current participation and permissions. |
-| RuntimeSession and heartbeats | Node | Owns operational state and writes; enforces current persisted administrative authority. Authentication and Session mechanisms remain OD-04. |
+| RuntimeSession and heartbeats | Node | Owns one current authenticated Session per Runtime and enforces current persisted administrative authority under resolved OD-04. Exact lifetimes and heartbeat intervals remain OD-10. |
 | Messages, receipts, and communications journal | Node | Owns acceptance, routing, delivery, receipt history, and delivery recovery. Delivery details remain OD-07 to OD-09. |
 | Agent host observation | Node | Owns supported observations with source and freshness. Signals and thresholds remain OD-10. |
 | Agent execution | Agent host | Retains its normal execution and approval behavior. Host-specific inbound boundary remains OD-01 and OD-08. |
@@ -115,7 +115,7 @@ OD-02 resolves these architectural boundaries. Exact API contracts, schemas, tra
 
 ### 4.1 Minimum message flow
 
-1. A permitted sender submits a Message for a particular recipient in a Project context. Runtime senders must authenticate; the human operating the local desktop is presumed to be the Owner under OD-03.
+1. A permitted sender submits a Message for a particular recipient in a Project context. Runtime senders use their authenticated RuntimeSession; the human operating the local desktop is presumed to be the Owner under OD-03.
 2. The Node validates the request against current persisted participation and permissions, then durably records the accepted Message and its pending delivery responsibility.
 3. The sender receives a **Node accepted** receipt for that Message.
 4. The Node attempts delivery through the intended Runtime's supported input interface, respecting its availability and normal approval behavior.
@@ -139,7 +139,7 @@ An acknowledgement timeout is an uncertain outcome, not proof that acceptance fa
 
 ### 4.3 Addressing and attribution
 
-The message contract must preserve sender identity, intended recipient, Project context where applicable, creation and acceptance information, and reply/correlation identity. Runtime attribution requires Runtime authentication; Owner attribution follows the trusted local desktop assumption in OD-03. A display name or current IP address is insufficient for Runtime routing or attribution.
+The message contract must preserve sender identity, intended recipient, Project context where applicable, creation and acceptance information, and reply/correlation identity. Runtime attribution uses the current authenticated RuntimeSession; Owner attribution follows the trusted local desktop assumption in OD-03. A display name or current IP address is insufficient for Runtime routing or attribution.
 
 Whether senders address a specific Runtime, a ProjectRole, or both is Open Decision OD-06. For role addressing, the design must specify when an occupant is resolved and what happens if that assignment changes before delivery. A queued Message cannot silently acquire a different authorized recipient because the role was reassigned.
 
@@ -157,9 +157,11 @@ MCP is a candidate interface for Runtime-accessible tools or inbox operations. I
 
 ### 5.1 RuntimeSession lifecycle
 
-Registration establishes persistent identity; enrollment establishes a permitted binding to that identity; authentication establishes a temporary RuntimeSession. They are distinct steps even if the MVP presents a concise Owner workflow.
+The Owner explicitly registers each Runtime with a persistent, unique Lighthouse identity. Lighthouse generates a unique asymmetric public/private key pair, retains the public key, and securely provisions the private key to the intended Runtime integration. Credentials remain distinct from persistent Runtime identity.
 
-Reconnecting must not create duplicate Runtime identities or revive an expired, suspended, retired, or revoked Session. The design must specify replacement of a previous Session, finite expiry, revocation, replay handling, and recovery after uncertain outcomes. The mechanism and authority checks are Open Decision OD-04; this draft does not adopt the 2.5 challenge/fencing/watermark machinery automatically.
+When establishing a RuntimeSession, the Runtime proves possession of its private key to the Node. The Node verifies that proof using the registered public key and confirms current permission to participate. Subsequent Messages and heartbeats use the authenticated Session, without a new asymmetric challenge for each operation.
+
+The Node maintains one current authenticated Session per Runtime. Reconnecting preserves Runtime identity. Sessions expire after a defined period of Runtime inactivity or lost Runtime connectivity; exact lifetimes and heartbeat intervals remain OD-10. Expired or revoked Sessions require fresh authentication before communication can resume. Suspension, retirement, or credential revocation invalidates current Session authority.
 
 An independent heartbeat path must remain responsive when Agent observation is slow or unavailable. A hung observer must not block other Runtimes' connections or turn the Node into an unbounded collection of waits.
 
@@ -174,7 +176,7 @@ Keep these meanings distinct in stored state and the UI:
 
 The UI must permit Unknown, stale, unavailable, and disconnected outcomes. A live Node does not prove a responsive Agent. Reusing a cached observation must not make its source timestamp appear fresh. Observation does not change Owner instructions, role occupancy, or permissions.
 
-Heartbeat cadence, Session expiry, busy/idle signals, and any MVP participation modes are Open Decision OD-10. The old numeric timing and load budgets are not assumed to fit the new topology.
+Exact heartbeat intervals and inactivity/lost-connectivity Session lifetimes, busy/idle signals, and any MVP participation modes remain Open Decision OD-10. Session ownership and authentication are resolved in OD-04; old numeric timing and load budgets are not assumed to fit this topology.
 
 ### 5.3 Local journal and recovery
 
@@ -193,7 +195,7 @@ Recovery must reconcile uncertain delivery with the receiving integration rather
 | Runtime is busy or offline | Accepted delivery remains pending, or reaches an explicit bounded terminal outcome visible to the sender. | Busy semantics, expiry, retries, and cancellation: OD-09. |
 | Node restarts | Previously accepted Messages and receipt outcomes can be recovered without assuming Agent work should run again. | Reconciliation and deduplication boundary: OD-07 to OD-09. |
 | Receipt is lost | Sender can reconcile using Message identity; timeout alone does not decide acceptance. | Query/retry protocol: OD-08 and OD-09. |
-| Participation is revoked | New participation is denied and stale queued or in-flight operations cannot bypass current policy. | Treatment of already accepted input and host cancellation limits: OD-04 and OD-09. |
+| Participation is revoked | Current Session authority is invalidated; new participation is denied and stale queued or in-flight operations cannot bypass current policy. | Session invalidation is resolved in OD-04; already accepted input and host cancellation limits remain OD-09. |
 | Journal is full or unavailable | New acceptance fails visibly and finitely; no successful durability claim is fabricated. | Bounds and recovery procedure: OD-07 and OD-13. |
 
 ## 6. Identity, authority, roles, and safeguards
@@ -206,7 +208,7 @@ No separate Owner authentication subsystem is required: no Owner login/password,
 
 Existing Host/Origin, session-CSRF, bounded JSON, finite-attempt, no-store, and credential protections remain in force without expansion into a new Owner authentication subsystem. Independent Owner authentication and stronger administrative security may be reconsidered post-MVP when deployment expands beyond this trusted local model.
 
-Runtime authentication remains required. Runtime proof, credential storage, key rotation, client-to-Runtime binding, and Session revocation remain Open Decision OD-04. A future Machine mTLS channel is transport evidence, not Agent authentication. The existing health-only Caddy surface is not an Agent messaging endpoint and is not expanded by this document.
+Runtime authentication remains required and follows resolved OD-04: per-Runtime asymmetric keys establish a temporary authenticated Session, which carries subsequent communication. Library, algorithm, provisioning, key-protection, and Session-representation details remain bounded technical design. A future Machine mTLS channel is transport evidence, not Agent authentication. The existing health-only Caddy surface is not an Agent messaging endpoint and is not expanded by this document.
 
 ### 6.2 Role occupancy and lifecycle
 
@@ -234,7 +236,7 @@ Retain attributable history for enrollment, role and lifecycle changes, successf
 
 Successful state changes and their required audit records must commit atomically within their owning store. Failed-attempt audit uses a separate short bounded scope when needed; a rollback must not fabricate success. Cross-process or protected-store uncertainty must be explicit and recoverable, rather than described as a nonexistent distributed transaction.
 
-Private keys, bearer tokens, passwords, enrollment secrets, and credential-bearing URLs stay outside Git, logs, examples, fixtures, and message/audit payloads. Preserve the existing CredentialStore Protocol and OpenBao protection for GitHub credentials, including manual Shamir unseal and least-privilege AppRole/TLS. Any new Node or Runtime secret requirements need a specific approved design; plaintext or platform-store fallback is not implied. Tests must not inspect real protected credentials.
+Private keys, bearer tokens, passwords, enrollment secrets, and credential-bearing URLs stay outside conversation context, prompts, Git, logs, examples, fixtures, and message/audit payloads. Preserve the existing CredentialStore Protocol and OpenBao protection for GitHub credentials, including manual Shamir unseal and least-privilege AppRole/TLS. Node/Runtime key protection and secure provisioning remain bounded technical design under OD-04; plaintext or platform-store fallback is not implied. Tests must not inspect real protected credentials.
 
 ### 6.5 Ordinary restart versus historical restoration
 
@@ -266,6 +268,7 @@ The MVP finish line is a usable local collaboration workflow among 3–4 indepen
 | Acceptance area | Required evidence |
 | --- | --- |
 | Identity and enrollment | Owner registers/enrolls the selected Runtimes, each has a distinct identity, and reconnect preserves the intended working-context binding. Unauthorized or suspended participation is rejected. |
+| Runtime authentication and Sessions | Demonstrate private-key possession at Session establishment, one current Session per Runtime, Session reuse for Messages/heartbeats, and expiry/revocation/key replacement requiring fresh authentication. Private keys never enter conversation context, prompts, logs, or Git. |
 | Roles | Owner assigns ProjectRoles, permissions are enforced, history remains visible, and stale assignment context cannot authorize a new consequential operation. Verify the cardinality/lifecycle chosen under OD-11. |
 | Bidirectional collaboration | Owner sends to a Runtime; a Runtime sends to another Runtime; a Runtime communicates back to the Owner; a linked reply is attributable to the intended Runtime in the actual UI and Agent host context. |
 | Receipts | For Runtime-directed delivery, distinguish durable Node acceptance from actual Runtime input acceptance. Demonstrate pending, busy/offline, failure, and uncertain-ack outcomes without presenting them as Agent completion. |
@@ -330,11 +333,13 @@ Develop and validate integrations incrementally, beginning with Codex. Maintain 
 
 Recovery is a simple, documented Owner-operated procedure: historical restoration invalidates RuntimeSessions, and authorized Runtime participation must be explicitly re-established before communication resumes. No protected authority epochs, automated trust reconciliation, or dedicated recovery services are required. Detailed retention/restoration remains OD-13; required Runtime authentication remains OD-04. Independent Owner authentication and stronger administrative security may be reconsidered beyond the trusted local MVP.
 
-### OD-04 — Open Decision: Runtime enrollment, authentication, and Sessions [MVP]
+### OD-04 — Resolved: Runtime enrollment, authentication, and Sessions [MVP architecture]
 
-What minimal proof binds a client to the Owner-approved Runtime and intended working context? Choose credential protection, enrollment, expiry/replacement, revocation, replay handling, reconnect, and uncertain-outcome behavior. Distinguish Runtime identity from credentials and transport sessions. Reuse necessary 2.5 security outcomes without assuming its entire cryptographic/proof protocol is required.
+**Resolved (Owner):** Owner registration, unique Lighthouse-generated asymmetric key pairs, public-key retention, secure private-key provisioning to the intended integration, and Node-verified possession establish the Runtime authentication architecture in section 5.1. Runtime identity persists across reconnects and credential changes. The Node owns one current authenticated Session per Runtime; Messages and heartbeats reuse it rather than requiring individual asymmetric challenges. Inactivity/lost-connectivity expiry and suspension, retirement, or credential revocation invalidate authority; expired or revoked Sessions require fresh authentication. Exact lifetimes and heartbeat intervals remain OD-10.
 
-**Owner preference — not a selected mechanism:** Lighthouse generates a unique asymmetric key pair for each Runtime, retains its public key, and securely provisions the private key to the Runtime integration. Specific authentication, key protection, and provisioning mechanisms remain open for discussion under this decision.
+**Credential replacement:** The Owner may revoke or replace a Runtime key pair through Lighthouse. Invalidate the previous credential and Session, securely provision a new key pair, and require fresh authentication. Do not implement overlapping credential generations, seamless key migration, Runtime certificate authorities, protected authority epochs, or elaborate automated recovery protocols for the MVP.
+
+**Technical design boundary:** Use an established cryptographic library; no custom cryptography. Prefer existing authentication and credential-protection mechanisms practical for OD-03's trusted local model. Library selection, key algorithms, provisioning/key-protection details, and Session representation remain bounded technical design. Private keys must never enter conversation context, prompts, logs, or source control. Do not carry forward 2.5's elaborate authentication, challenge issuance, proof inventory, fencing, or recovery machinery.
 
 ### OD-05 — Open Decision: MCP and Runtime-facing transport [MVP]
 
@@ -358,7 +363,7 @@ Choose finite waits, retry/backoff, duplicate detection/retention, ordering scop
 
 ### OD-10 — Open Decision: presence, observation, and participation [MVP]
 
-Select supported signals, source/freshness representation, heartbeat/expiry thresholds, and the minimum Owner-controlled participation modes. Decide what the UI can honestly claim for each host. Heartbeats cannot change administrative intent, renew revoked authority, or establish work progress; an observer timeout cannot stall the Node's independent heartbeat path.
+Set exact heartbeat intervals and inactivity/lost-connectivity Session lifetimes within OD-04's resolved architecture. Select supported signals, source/freshness representation, and the minimum Owner-controlled participation modes. Decide what the UI can honestly claim for each host. Heartbeats cannot change administrative intent, renew revoked authority, or establish work progress; an observer timeout cannot stall the Node's independent heartbeat path.
 
 ### OD-11 — Open Decision: role cardinality, permissions, and lifecycle [MVP]
 
@@ -400,12 +405,12 @@ The unchanged [2.5 document](agent-registry-identity-spec.md) remains the detail
 | 2. Application Ownership and Authority | Retain authority separation; simplify trust | Section 6.1 and resolved OD-03 presume the local desktop operator is Owner, without independent Owner authentication. Stronger administrative security is post-MVP. |
 | 3. Identity Architecture | Retain; reconsider topology | Sections 2–3 keep separate Agent/Runtime/Session/Machine identities and an autonomous background component, now one Node for the local MVP. |
 | 4. Identity and Authority Relationships | Retain; extend vocabulary | Sections 2–3 distinguish Node from Machine and policy from transport, without prescribing a table for every noun. |
-| 5. Owner-Controlled Registration and Enrollment | Retain; simplify | Sections 5.1 and 6.1 preserve Owner approval under OD-03's local trust assumption. Runtime identity binding and enrollment/authentication mechanisms remain OD-04. |
-| 6. Runtime Cryptographic Identity | Retain outcomes; reconsider mechanism | Sections 5.1 and 6.1 preserve credential/identity separation, revocation, and replay safeguards; exact proof protocol is OD-04. |
+| 5. Owner-Controlled Registration and Enrollment | Retain; simplify | Section 5.1 and resolved OD-04 require explicit Owner registration, per-Runtime keys, and secure provisioning under OD-03's local trust assumption. Provisioning details remain technical design. |
+| 6. Runtime Cryptographic Identity | Retain outcomes; simplify mechanism | Sections 5.1 and 6.1 separate identity/credentials and use key-possession authentication followed by Session reuse. Resolved OD-04 excludes the elaborate 2.5 proof machinery and custom cryptography. |
 | 7. Machine Trust and Certificate Architecture | Defer remote lifecycle; retain boundaries | Sections 6.1 and 9 keep Machine transport trust distinct from Agent authority. Existing Caddy limits remain; remote Node/Machine trust is OD-14. |
-| 8. Runtime Migration and Key Rotation | Defer migration; retain credential lifecycle | Local revocation/rotation requirements belong to OD-04. Cross-Machine identity migration belongs to section 9 and OD-14. |
+| 8. Runtime Migration and Key Rotation | Defer migration; simplify replacement | Resolved OD-04 uses explicit revocation/replacement, invalidates old credentials/Sessions, and requires fresh authentication. Cross-Machine identity migration belongs to section 9 and OD-14. |
 | 9. Capability Architecture | Retain distinctions; defer richer system | Section 6.3 keeps capability/evidence/permission distinctions and actual integration evidence. Versioned manifests and acceptance machinery are later work. |
-| 10. Runtime Presence and Session Management | Retain; simplify | Section 5 keeps autonomous heartbeat/observation/journal responsibilities, honest freshness, and Session recovery. OD-04/OD-10 reopen mechanism and budgets. |
+| 10. Runtime Presence and Session Management | Retain; simplify | Section 5 keeps autonomous heartbeat/observation/journal responsibilities and honest freshness. OD-04 resolves one current Session per Runtime; OD-10 retains timing/observation choices. |
 | 11. ProjectRole Assignment Architecture | Retain history; reconsider constraints | Sections 2 and 6.2 distinguish RoleAssignment from WorkAssignment. Old occupancy/cardinality and suspension proposals are explicit in OD-11. |
 | 12. Agent, Runtime and Machine Lifecycle | Retain outcomes; stage breadth | Section 6.2 and OD-11 define the minimum lifecycle without treating observation as authority; full Machine administration is deferred. |
 | 13. Application-Level Audit Architecture | Retain; simplify | Section 6.4 preserves attribution, successful-state/audit atomicity, bounded failure records, and secret exclusion. Exact retention/schema are OD-13. |
