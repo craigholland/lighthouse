@@ -51,19 +51,20 @@ These nouns name distinct responsibilities and identities. They do not each requ
 | --- | --- |
 | Owner | The single human who controls participation, ProjectRoles, and consequential administrative changes. Owner authority is separate from Agent, Runtime, and Machine identity. |
 | Project | The shared objective and context for collaboration. Existing Lighthouse Projects have a permanent repository/Repo Account association; this draft preserves that contract. General nonrepository Projects are an Open Decision, OD-15. |
-| ProjectRole | A Project-scoped definition of responsibilities and permitted actions, independent of its occupant. |
+| ProjectRole | A configurable Project-scoped domain entity defining role identity, responsibilities, and Permissions, independent of its occupant; not a specialized Python subclass for a named role. |
 | Agent | A logical participant, such as Codex or Dot, independent of a provider account, model, Machine, or particular working context. |
 | AgentRuntime, or Runtime | One independently participating Agent working context with its own persistent identity. A reconnect does not itself create another Runtime. |
 | Machine | The host on which software runs. It remains distinct from the Node installed there, even when their MVP relationship is one-to-one. |
 | Node | The independently operated Lighthouse communications component serving local Runtimes. A future Central Node is a designated role of this same software, not a different Agent or a per-Runtime connector. |
 | RuntimeSession | Temporary authenticated participation for a Runtime. It is distinct from persistent Runtime identity, an Agent host conversation, an MCP session, and a SQLAlchemy Session. |
-| RoleAssignment | The historical relationship between a Runtime and a ProjectRole. It establishes role occupancy and permitted participation; it is not a unit of work. |
+| RoleAssignment | The Runtime-to-ProjectRole relationship, with assignment/release timestamps and preserved history. It establishes occupancy, not a separate Permission grant or unit of work. |
+| Permission | A discrete supported Lighthouse operation from a predefined code catalog. ProjectRoles select Permissions; they do not belong to Agents, Runtimes, or RoleAssignments. |
 | Message | An immutable Project communication with Owner or ProjectRole sender/recipient references, text content, a stable UID, and optional reply correlation. |
 | Envelope | Mutable delivery state around one fixed Message. The Message UID identifies the communication throughout delivery; the Envelope has no independent UUID. |
 | DeliveryReceipt | A lightweight value reporting a communication milestone, correlated by Message UID and reflected in Envelope attributes. No separate persistent Receipt entity is introduced. |
 | WorkAssignment | A future structured unit of work. The MVP can discuss work in messages without implementing a task scheduler or execution engine. |
 
-An Agent can have multiple Runtime identities. A Runtime is associated with its current Machine and local Node; those associations do not define its permanent identity. Migration between Machines is post-MVP. A RuntimeSession belongs to one Runtime and conveys limited, revocable authority. A RoleAssignment connects a Runtime to a ProjectRole within a Project.
+An Agent may have multiple independently operating Runtimes. A Runtime occupies at most one ProjectRole across the installation at a time; a role has at most one Runtime occupant and may be unoccupied. Machine/Node associations do not define permanent Runtime identity; Machine migration is post-MVP. A RuntimeSession belongs to one Runtime and conveys limited, revocable authority, evaluated against current RoleAssignment and ProjectRole Permissions for Project operations.
 
 Persistent entity identities follow the existing application-generated immutable `uid: UUID` convention, using UUIDv4 and `<entity>_uid` foreign keys. Names, IP addresses, process IDs, model names, provider IDs, and credentials are not substitutes for those identities. Resolved OD-06 defines Message and Envelope in section 4.5; the Envelope is not an independently identified entity. Participant reference representation and persistence mappings remain bounded design.
 
@@ -102,7 +103,7 @@ Small, cohesive platform-specific adapters may translate the common, provider-in
 
 | Concern | Authoritative owner | Boundary |
 | --- | --- | --- |
-| Administrative state | Backend | Owns registration, Owner authority, Projects/roles, assignments, permissions, and administrative lifecycle writes. Node may read these records to establish current participation and permissions. |
+| Administrative state | Backend | Owns registration, Owner authority, Projects/roles, assignments, role-Permission selections, and lifecycle writes. Lighthouse defines supported Permissions in code; Node reads current administrative state to enforce applicable communication authority. |
 | RuntimeSession and heartbeats | Node | Owns one current authenticated Session per Runtime and enforces current persisted authority. OD-10 sets 15-second heartbeats and expiry after 60 seconds without a valid heartbeat. |
 | Messages, receipts, and communications journal | Node | Owns acceptance, routing, delivery/consumption status, receipt history, and recovery. Custody, receipts, ordering, retries, and cancellation are resolved in OD-07 through OD-09; exact technical parameters remain bounded design. |
 | Agent host observation | Node | Accepts good-faith Runtime reports and supported automatic observations with timestamps/source. Resolved OD-10 keeps operational state independent of connection and administrative participation. |
@@ -266,7 +267,7 @@ Operational state determines neither Session validity nor administrative authori
 | `ENABLED` | The Runtime is permitted to participate. |
 | `SUSPENDED` | The Owner temporarily prohibited participation; current Session authority is invalidated. |
 
-Reactivation requires explicit Owner action and fresh Runtime authentication. Participation is independent of connectivity and operational state; reports/heartbeats do not change administrative intent. Do not add `DRAINING` or a separate participation management subsystem. Retirement and RoleAssignment occupancy remain OD-11. Host-specific observation/freshness mechanics remain bounded design; no identical platform capabilities, independent verification of every report, or elaborate 2.5 presence/capability evidence machinery is required.
+Reactivation requires explicit Owner action and fresh Runtime authentication. Participation is independent of connectivity and operational state; reports/heartbeats do not change administrative intent. Do not add `DRAINING` or a separate participation management subsystem. Resolved OD-11 preserves occupancy during suspension/disconnection and closes the assignment on explicit release/replacement or permanent Runtime retirement. Host-specific observation/freshness mechanics remain bounded design; no identical platform capabilities, independent verification of every report, or elaborate 2.5 presence/capability evidence machinery is required.
 
 ### 5.3 Local journal and recovery
 
@@ -307,20 +308,39 @@ Existing Host/Origin, session-CSRF, bounded JSON, finite-attempt, no-store, and 
 
 Runtime authentication remains required and follows resolved OD-04: per-Runtime asymmetric keys establish a temporary authenticated Session, which carries subsequent communication. Library, algorithm, provisioning, key-protection, and Session-representation details remain bounded technical design. A future Machine mTLS channel is transport evidence, not Agent authentication. The existing health-only Caddy surface is not an Agent messaging endpoint and is not expanded by this document.
 
-### 6.2 Role occupancy and lifecycle
+### 6.2 Role cardinality, Permissions, and lifecycle
 
-The Owner assigns roles explicitly. Capability matching, automatic role selection, and load balancing are not MVP behavior. RoleAssignment history remains attributable, and a stale assignment must not authorize new consequential operations after reassignment.
+**Cardinality and history:** An Agent may have multiple independently operating Runtimes. A Runtime may occupy at most one ProjectRole across the entire installation at any time; a ProjectRole may have at most one Runtime occupant and may be unoccupied. Enforce these constraints with ordinary application logic, PostgreSQL integrity constraints, and transactions. The Owner assigns roles explicitly; capability matching, automatic role selection, and load balancing are not MVP behavior.
 
-Administrative participation is resolved in OD-10: suspension prohibits participation and invalidates current Session authority; reactivation requires explicit Owner action and fresh Runtime authentication. These rules do not settle permanent retirement or RoleAssignment occupancy.
+ProjectRole and RoleAssignment remain distinct. A configurable ProjectRole defines identity, responsibilities, and Permissions within a Project. RoleAssignment records the Runtime relationship and assignment/release timestamps. Close assignments without overwriting their historical Runtime-to-Role relationships. Do not create specialized Python subclasses for individual roles.
 
-The remaining 2.5 rules below are **carried-forward proposals, Open Decision OD-11**, rather than silently confirmed constraints:
+**Permission definitions:** Permissions identify discrete supported operations using `MAJOR_NOUN.MINOR_NOUN.VERB`:
 
-- At most one open ProjectRole assignment per Runtime across the installation.
-- At most one open Runtime occupant per ProjectRole.
-- Suspension preserves role occupancy; explicit closure or reassignment releases the slot.
-- Retirement closes relevant participation explicitly while retaining historical attribution.
+| Part | Meaning |
+| --- | --- |
+| `MAJOR_NOUN` | Broader domain or resource context. |
+| `MINOR_NOUN` | Specific resource or functional area. |
+| `VERB` | Permitted operation. |
 
-Permanent retirement, occupancy rules, and role permissions remain OD-11; the broader Machine administration matrix is deferred. No UI state may conflate an occupied role with a Runtime currently permitted to exercise it.
+Examples are `PROJECT.DETAILS.READ`, `PROJECT.ROLE.READ`, `PROJECT.MESSAGE.SEND`, `PROJECT.MESSAGE.RECEIVE`, and `PROJECT.MESSAGE.REPLY`. These illustrate naming, not the complete MVP catalog. Lighthouse defines the supported catalog in code and expands it as actual functionality is introduced. During role creation/editing, the Owner selects its Permissions.
+
+Permissions belong to ProjectRoles, not Agents, Runtimes, or RoleAssignments; replacing an occupant does not change them. The conceptual ProjectRole-to-Permission relationship is many-to-many, without prescribing its persistence representation.
+
+**Permission evaluation:** Keep the Permission definition separate from evaluating a Runtime's contextual authority. For an applicable Project/resource operation, evaluate:
+
+1. The Runtime is authenticated and permitted to participate.
+2. It has a current RoleAssignment.
+3. The operation applies to the Project associated with that ProjectRole.
+4. The ProjectRole possesses the required Permission.
+5. The specific resource is within that operation's permitted context.
+
+The Node enforces applicable communication Permissions using current administrative state. Permission names do not grant authority outside their Project/resource context; unassigned Runtimes have no Project communication authority. A stale assignment cannot authorize a new consequential operation.
+
+Use straightforward contextual checks that can become more granular as functionality requires. Do not introduce a generic policy engine, permission inheritance, wildcard Permissions, per-Runtime overrides, global checker registries, or elaborate contextual authorization frameworks. The precise catalog, persistence mappings, and service interfaces remain bounded implementation design, described in Lighthouse terminology.
+
+**Lifecycle and occupancy:** Disconnection, intentional shutdown, Session expiration, operational state changes, and administrative suspension do not release RoleAssignment occupancy. Suspension prohibits participation and invalidates Session authority; explicit Owner reactivation requires fresh Runtime authentication. Explicit unassignment, reassignment, or permanent Runtime retirement closes the applicable assignment while preserving history. Retirement invalidates Session authority as established in OD-04. Occupancy never implies current eligibility; broader Machine administration remains deferred.
+
+**Atomic role replacement:** The Owner may replace a role's occupant through one administrative operation that closes the previous assignment and creates its replacement atomically. If the proposed replacement Runtime already occupies another ProjectRole, reject the operation without changing the existing assignments. Do not implicitly release unrelated assignments or initiate reassignment cascades. Keep the role's Permissions unchanged and preserve OD-06/OD-09 pending-message behavior and historical delivery attribution.
 
 ### 6.3 Capabilities and evidence
 
@@ -368,7 +388,9 @@ The MVP finish line is a usable local collaboration workflow among 3–4 indepen
 | Identity and enrollment | Owner registers/enrolls the selected Runtimes, each has a distinct identity, and reconnect preserves the intended working-context binding. Unauthorized or suspended participation is rejected. |
 | Runtime authentication and Sessions | Demonstrate private-key possession at Session establishment, one current Session per Runtime, Session reuse for Messages/heartbeats, and expiry/revocation/key replacement requiring fresh authentication. Private keys never enter conversation context, prompts, logs, or Git. |
 | Node interfaces and infrastructure | Verify Python 3.15+ library compatibility during implementation preparation. Demonstrate FastAPI and official-SDK MCP interfaces in one Node process using shared services and consistent authentication/authorization/message behavior, Redis Streams delivery, and Pub/Sub notifications. |
-| Roles | Owner assigns ProjectRoles, permissions are enforced, history remains visible, and stale assignment context cannot authorize a new consequential operation. Verify occupancy/cardinality and permanent retirement chosen under OD-11. |
+| Role cardinality and lifecycle | Verify multiple Runtimes per Agent, installation-wide one-role-per-Runtime and one-occupant-per-role constraints, and unoccupied roles. Disconnection, expiry, operational changes, and suspension preserve occupancy; explicit release/replacement/retirement closes assignments with timestamps/history retained. |
+| Permissions | Owner selects from the supported code catalog during role creation/editing. Verify authentication, participation, current assignment, Project, required Permission, and resource scope. Unassigned Runtimes cannot perform Project communication; occupant replacement preserves role Permissions. |
+| Atomic role replacement | Close the previous assignment and create its replacement atomically. A replacement Runtime occupying another role causes rejection without assignment changes or cascades. Preserve Message/receipt history and pending-role routing. |
 | Bidirectional collaboration | Demonstrate Owner-to-ProjectRole, ProjectRole-to-Owner, and ProjectRole-to-ProjectRole messages and linked replies in actual Agent contexts. Runtime-facing views expose roles; the Owner can inspect internal Runtime/assignment attribution. Direct Runtime addressing is unsupported. |
 | Role reassignment and history | Journal unoccupied-role Messages. Eligible undelivered Messages and definitively unsuccessful attempts follow the current occupant. Uncertain/in-flight handoffs stay with the attempted Runtime until resolved; `DELIVERED`/`READ` history is retained without automatic redelivery. Recheck current assignment/eligibility. |
 | Receipt evidence | Distinguish durable Node acceptance, integration acceptance, and active consumption. Verify Owner history availability versus actual viewing. Reliable Agent consumption evidence yields `READ`; without it retain `DELIVERED`. Queue/transport success or elapsed time alone cannot establish reading or completion. |
@@ -376,7 +398,7 @@ The MVP finish line is a usable local collaboration workflow among 3–4 indepen
 | Node independence | Close/reopen the desktop UI; restart the Node and selected Runtimes to verify recovery and retained history. Stop the Backend while Node, required infrastructure, and integrations remain operational: already authorized Runtimes continue communicating under current persisted administrative authority. |
 | Connection and shutdown | Verify programmatic 15-second heartbeats, expiry after 60 seconds without a valid heartbeat, and fresh authentication after expiration. `DISCONNECTING` stops new deliveries while outstanding deliveries may finish; interrupted shutdown still expires normally, without elaborate negotiation. |
 | Honest observation | Display independent connection/operational/participation states with timestamps/source. Support good-faith reports and available host observation; stale/unavailable state yields `UNKNOWN`. BUSY has no maximum duration and does not invalidate Sessions or determine inbox acceptance. Observation failure cannot block heartbeats or otherwise functional messaging. |
-| Participation | Suspension invalidates current Session authority. Reactivation requires explicit Owner action and fresh Runtime authentication; reports/heartbeats cannot enable participation. Retirement and occupancy remain OD-11. |
+| Participation | Suspension invalidates current Session authority while preserving occupancy. Explicit Owner reactivation requires fresh Runtime authentication; reports/heartbeats cannot enable participation. Permanent retirement closes the applicable assignment without losing history. |
 | Delivery custody and recovery | Verify commit before `NODE_ACCEPTED`, UID queue references, Redis-outage acceptance, PostgreSQL-outage rejection, and restart recovery. Repeated submissions/queue entries must not cause duplicate consumption; detection survives reconnects/restarts. Reject changed Messages under an existing UID. Verify same-Runtime idempotent retry versus `HELD` fallback. Lost transient Sessions require fresh authentication. |
 | Ordering and cancellation | Verify per-role acceptance-order FIFO, concurrency across roles, and `HELD` bypass without blocking other roles. Pending Messages do not auto-expire; finite attempts/backoff do not shorten their lifespan. Only established non-delivery permits Owner cancellation; delivered input cannot be recalled. |
 | Historical restoration | Verify an Owner-operated historical restore invalidates RuntimeSessions and requires explicit re-establishment of authorized participation before communication resumes. Verify retention/capacity bounds without requiring coordinated Redis/PostgreSQL backups. |
@@ -488,11 +510,15 @@ No automatic Message expiry: pending may remain indefinite. Owner cancellation r
 
 Runtime integrations send programmatic heartbeats every 15 seconds independently of Agent reasoning/execution; Sessions expire after 60 seconds without a valid heartbeat, with fresh authentication required thereafter. Use Redis expiration where practical; no per-heartbeat asymmetric challenge or separate heartbeat infrastructure. BUSY has no maximum duration. Operational state determines neither Session validity, authority, nor inbox acceptance.
 
-Prefer supported automatic observation and accept good-faith reports, retaining timestamps/source; stale or unreliable operational information becomes `UNKNOWN`. Observation failure cannot block heartbeats or functional messaging. Do not require platform parity or verification of every report, or revive elaborate 2.5 presence/capability machinery. Suspension invalidates Session authority; explicit Owner reactivation requires fresh authentication. Participation may reside in the Runtime lifecycle; no `DRAINING` or separate subsystem. Retirement/occupancy remains OD-11; specific observation/freshness mechanics remain bounded design.
+Prefer supported automatic observation and accept good-faith reports, retaining timestamps/source; stale or unreliable operational information becomes `UNKNOWN`. Observation failure cannot block heartbeats or functional messaging. Do not require platform parity or verification of every report, or revive elaborate 2.5 presence/capability machinery. Suspension invalidates Session authority; explicit Owner reactivation requires fresh authentication. Participation may reside in the Runtime lifecycle; no `DRAINING` or separate subsystem. Resolved OD-11 defines retirement/occupancy; specific observation/freshness mechanics remain bounded design.
 
-### OD-11 — Open Decision: role cardinality, permissions, and lifecycle [MVP]
+### OD-11 — Resolved: role cardinality, Permissions, and lifecycle [MVP architecture]
 
-Confirm or revise the carried-forward one-open-role-per-Runtime and one-occupant-per-ProjectRole proposals, including suspension reserving occupancy. Define permanent retirement, occupancy transitions, role-scoped permissions, and concurrent enforcement; suspension/reactivation authority is already resolved in OD-10. Distinguish occupancy, eligibility, and a future unit of work; retain history when an assignment closes.
+**Resolved (Owner):** Section 6.2 establishes multiple Runtimes per Agent, at most one ProjectRole per Runtime installation-wide, at most one Runtime per ProjectRole, and unoccupied roles. ProjectRole is configurable identity/responsibilities/Permissions; RoleAssignment is the timestamped Runtime relationship whose closed history is preserved. Use ordinary application logic and PostgreSQL constraints/transactions, not role-specific subclasses.
+
+Permissions are predefined supported operations named `MAJOR_NOUN.MINOR_NOUN.VERB`, selected by the Owner during role creation/editing and belonging only to the role. Maintain conceptual many-to-many association without selecting storage. Separate definition from evaluation of authentication/participation, current assignment, Project, required Permission, and specific resource context. Node communication checks use current administrative state; unassigned Runtimes have no Project communication authority. No policy engine, inheritance, wildcards, per-Runtime overrides, global checker registry, or elaborate authorization framework.
+
+Disconnection, shutdown, Session expiry, operational changes, and suspension preserve occupancy. Suspension invalidates Session authority; Owner reactivation requires fresh authentication. Explicit release/reassignment/permanent Runtime retirement closes the assignment without losing history. Atomic replacement closes old/creates new together; reject a replacement already occupying another role without implicit unassignment or cascades. Preserve role Permissions, pending Message rules, and delivery attribution. Exact catalog, persistence mappings, and service interfaces remain bounded design; keep architectural descriptions in Lighthouse terminology without external application implementation analogies.
 
 ### OD-12 — Open Decision: Node packaging and lifecycle [MVP]
 
@@ -536,13 +562,13 @@ The unchanged [2.5 document](agent-registry-identity-spec.md) remains the detail
 | 8. Runtime Migration and Key Rotation | Defer migration; simplify replacement | Resolved OD-04 uses explicit revocation/replacement, invalidates old credentials/Sessions, and requires fresh authentication. Cross-Machine identity migration belongs to section 9 and OD-14. |
 | 9. Capability Architecture | Retain distinctions; defer richer system | Section 6.3 keeps capability/evidence/permission distinctions and actual integration evidence. Versioned manifests and acceptance machinery are later work. |
 | 10. Runtime Presence and Session Management | Retain; simplify | Section 5 and resolved OD-10 define 15/60-second heartbeat timing, independent connection/operational/participation states, simple shutdown, and honest observation. No elaborate 2.5 presence verification is inherited. |
-| 11. ProjectRole Assignment Architecture | Retain history; reconsider constraints | Sections 2 and 6.2 distinguish RoleAssignment from WorkAssignment. Old occupancy/cardinality and suspension proposals are explicit in OD-11. |
-| 12. Agent, Runtime and Machine Lifecycle | Retain outcomes; stage breadth | Resolved OD-10 defines suspension/reactivation independently of observation. Section 6.2 and OD-11 retain retirement/occupancy questions; full Machine administration is deferred. |
+| 11. ProjectRole Assignment Architecture | Retain; resolve constraints | Sections 2 and 6.2 keep assignment history distinct from work. Resolved OD-11 fixes global cardinality, configurable role Permissions, occupancy preservation, and atomic replacement without cascades. |
+| 12. Agent, Runtime and Machine Lifecycle | Retain outcomes; stage breadth | Resolved OD-10 defines suspension/reactivation independently of observation; OD-11 defines occupancy and permanent Runtime retirement. Full Machine administration remains deferred. |
 | 13. Application-Level Audit Architecture | Retain; simplify | Section 6.4 preserves attribution, successful-state/audit atomicity, bounded failure records, and secret exclusion. Exact retention/schema are OD-13. |
 | 14. Backup Restoration and Authorization Recovery | Retain outcome; simplify mechanism | Section 6.5 and resolved OD-03 require Owner-operated restoration, invalidated RuntimeSessions, and explicitly re-established participation. OD-13 supplies procedure/retention details without elaborate recovery infrastructure. |
 | 15. Domain Architecture and Craig Architecture Placement | Retain | Sections 2 and 7 preserve native domain types, application contracts, explicit injection, and cohesive placement; Node placement is OD-12. |
 | 16. Application Service Responsibilities | Retain cohesion; simplify inventory | Sections 3 and 7 assign behavior before packages/services, without requiring one service per noun. OD-02 establishes Backend administrative and Node operational ownership. |
-| 17. Role-Scoped Authorization and Concurrency | Retain; simplify delivery | Sections 4.3/4.6, 6.2, and 7 require current assignment checks and deny stale authority. Resolved OD-09 defines per-role FIFO, independent role progress, and idempotent retries; cardinality remains OD-11. |
+| 17. Role-Scoped Authorization and Concurrency | Retain; simplify enforcement | Sections 4.3/4.6, 6.2, and 7 require current assignment, Project/Permission/resource checks, and ordinary transactional constraints. OD-09 defines delivery concurrency; OD-11 resolves cardinality and atomic replacement. |
 | 18. PostgreSQL Persistence Architecture | Retain persistent authority; extend infrastructure | Sections 3.4 and 7 preserve PostgreSQL 17, UUIDs, Alembic, repositories, and transactions. Resolved OD-07 uses commit-first PostgreSQL custody and existing-record recovery with replaceable Redis Streams/Pub/Sub infrastructure. |
 | 19. Backup Restoration and Authority Reconciliation | Retain; consolidate | Consolidated with section 14's principles in section 6.5; restored records alone cannot restore participation. |
 | 20. Interaction with the Future Communication Core | Reconsider scope | Section 4 brings role-addressed messaging, Message/Envelope values, three receipt milestones, and hybrid status notification/querying into MVP. Runtime attribution stays internal; structured WorkAssignments and scheduling remain post-MVP. |
