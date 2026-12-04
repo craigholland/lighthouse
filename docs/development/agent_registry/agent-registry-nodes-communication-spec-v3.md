@@ -95,7 +95,7 @@ The Node does not own an Agent's reasoning loop, approvals, context management, 
 
 An Agent host is the application or environment operating a Runtime. The initial integrations must demonstrate both outgoing communication and an actual incoming path to the correct Agent working context. A model loaded into LM Studio or another inference server does not by itself establish such a participant.
 
-An adapter can translate the approved Node interface to a host's supported API, tool, inbox, hook, or other supported mechanism. Its packaging may vary by host; it does not turn the Node into a process-per-Runtime topology. Initial host selection and compatibility evidence are Open Decision OD-01.
+Small, cohesive platform-specific adapters may translate the common, provider-independent Node interface to a host's supported integration mechanism where necessary. They do not turn the Node into a process-per-Runtime topology. OD-01 records the selected platforms; technical feasibility and mechanism selection remain pending.
 
 ### 3.4 State ownership
 
@@ -259,7 +259,7 @@ The independently operated Node requires an intentional process entry point and 
 
 ## 8. Bounded MVP acceptance
 
-The MVP finish line is one usable local collaboration workflow with 3–4 actual supported Runtimes. It does not require the future 100-Runtime architecture or every 2.5 administrative mechanism.
+The MVP finish line is a usable local collaboration workflow among 3–4 independently operating Runtimes, covering the required platforms in OD-01. It does not require the future 100-Runtime architecture or every 2.5 administrative mechanism.
 
 | Acceptance area | Required evidence |
 | --- | --- |
@@ -296,13 +296,27 @@ Use identities independent of Machine addresses and process lifetimes, explicit 
 
 These boundaries support later expansion without requiring a distributed registry, remote trust system, routing service, broker cluster, or generic plugin framework in the MVP. Full Machine certificate lifecycle, cross-Machine Runtime migration, rich capability manifests, structured WorkAssignments, scheduling, automatic role allocation, model invocation, Agent launching, and advanced autonomy guardrails remain future work.
 
-## 10. Open Decisions
+## 10. Decision register
 
-Every entry below is explicitly **Open Decision**. Candidate approaches are review inputs, not decisions. Before the specification is called implementation-ready, each MVP entry needs an incorporated resolution or an explicit approved narrowing of scope. A question may be delegated with a bounded owner and acceptance condition while the draft develops; its result must still be incorporated before readiness. Post-MVP entries need a clear boundary now; they do not require a distributed implementation decision to finish the MVP specification.
+Entries below distinguish resolved architectural direction from remaining **Open Decision** items. Candidate approaches are review inputs, not decisions. Before the specification is called implementation-ready, each open MVP item needs an incorporated resolution or an explicit approved narrowing of scope. A question may be delegated with a bounded owner and acceptance condition while the draft develops; its result must still be incorporated before readiness. Post-MVP entries need a clear boundary now; they do not require a distributed implementation decision to finish the MVP specification.
 
-### OD-01 — Open Decision: initial Runtime integrations [MVP]
+### OD-01 — Initial Runtime integrations [MVP; partially resolved]
 
-Which 3–4 Agent hosts and working contexts form the first supported set? Identify each supported outgoing interface, incoming input path, approval/busy behavior, identity binding, and observation limitations. Readiness requires evidence that an actual Message reaches the intended working context and can produce an attributable reply, rather than only a successful adapter call.
+**Resolved — platform selection and architectural direction (Owner):**
+
+| Platform | MVP requirement |
+| --- | --- |
+| OpenAI Codex | Required; initial reference integration. |
+| OpenAI Dot | Required. |
+| Anthropic Claude Code | Required. |
+| LM Studio | Desirable if integration avoids disproportionate complexity. |
+| General Claude Desktop chat | Post-MVP consideration. |
+
+Develop and validate integrations incrementally, beginning with Codex. Maintain a common, provider-independent Lighthouse Node communication interface, with small, cohesive platform-specific adapters only where necessary. Prefer existing, officially supported integration mechanisms. Avoid GUI automation, simulated keyboard input, terminal scraping, and other fragile workarounds.
+
+**Integration acceptance:** Each supported platform must demonstrate outbound communication to Lighthouse, inbound communication reaching the intended Agent working context, attributable replies, reliable Runtime identification, and honest reporting of supported operational observations and limitations. Identical observation capabilities are not required across platforms. LM Studio integration must establish an independently participating Agent Runtime, distinct from a model merely exposed through an inference API.
+
+**Open Decision — technical feasibility and mechanism selection:** Platform selection does not establish verified integration support. Each platform's supported interfaces, approval/busy behavior, identity binding, observation limits, and actual input/receipt boundaries remain to be validated. Claude Code's Channels mechanism and Agent SDK are candidates for later investigation; neither is selected. This direction does not select dependencies or begin implementation.
 
 ### OD-02 — Open Decision: app–Node contract and state ownership [MVP]
 
