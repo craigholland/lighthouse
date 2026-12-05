@@ -302,6 +302,8 @@ Reactivation requires explicit Owner action and fresh Runtime authentication. Pa
 
 PostgreSQL is authoritative for immutable Messages, mutable Envelope state, communications history, receipts, pending delivery responsibilities, and persistent administrative/identity records. The Node's logical journal uses that existing persistence, not a separate file database or Backend-maintained copy. Successful PostgreSQL commit precedes `NODE_ACCEPTED`; Redis queue state cannot establish durable custody.
 
+Before external submission, the PostgreSQL communications journal must persist delivery-attempt metadata sufficient to establish the original Message UID, the Runtime involved, the relevant RoleAssignment, and enough attempt-correlation information to validate a subsequent acknowledgement. Retain historical attribution after RoleAssignments close, supporting authenticated historical delivery/consumption evidence under section 4.6 without restoring ProjectRole authority. Keep the Message/Envelope architecture intact; do not introduce a separate delivery-attempt domain entity or subsystem. No specific schema or persistence representation is prescribed; exact mappings remain bounded implementation design.
+
 Redis manages transient RuntimeSessions; PostgreSQL-backed durable acceptance does not replace Runtime authentication. While Redis is unavailable and PostgreSQL remains available:
 
 - Owner-originated Messages may still be accepted and durably journaled through the trusted local application path.
@@ -429,7 +431,8 @@ Retain indefinitely for the MVP:
 
 - Messages and Envelopes, including delivery/read timestamps and retained communication/receipt information.
 - Historical RoleAssignments.
-- Historical Agent and Runtime records, including retained retired records; this does not introduce Agent-level lifecycle operations.
+- Historical Agent records.
+- Historical Runtime records, including retired Runtime records.
 - Administrative audit records.
 
 Operational information stays transient: RuntimeSessions are managed through Redis; heartbeats retain current connectivity rather than history; observations retain the latest available observation with its timestamp/source; diagnostic logs use ordinary log rotation. Do not introduce configurable retention policies, automatic Message expiration, archival services, database partitioning, or automated purging for the MVP.
@@ -623,6 +626,6 @@ The unchanged [2.5 document](agent-registry-identity-spec.md) remains the detail
 | 23. Explicit Scope Boundaries | Reconsider staging; resolve Project scope | Sections 1, 7, and 9 preserve Release 0.2.0's repository-backed MVP Projects and separate future topology, general-purpose Projects, and optional integrations under resolved OD-14/OD-15. |
 | 24. Testing and Acceptance Requirements | Retain evidence discipline; replace scope | Section 8 requires actual selected-host communication and ordinary failure/recovery evidence. Historical results and large-load gates are not new proof. |
 | 25. Implementation Planning Requirements | Retain readiness discipline; simplify | Section 11 requires bounded choices and acceptance criteria before implementation planning. This draft is not an implementation handoff. |
-| 26. Deferred Technical Parameters | Distinguish decisions from deferred design | Section 10 records resolved architecture, pending OD-01 integration feasibility/mechanisms, bounded technical design, and post-MVP implementation. Old values remain historical proposals rather than silent defaults. |
+| 26. Deferred Technical Parameters | Distinguish decisions from deferred design | Sections 1–9 contain authoritative architecture; Section 10 indexes Open Decisions and references those locations. OD-01 remains partially resolved; bounded technical design and post-MVP implementation remain deferred. |
 | 27. Final Architectural Model | Reconsider topology; retain separation | Sections 2–3 define one local Node inherently fulfilling Central responsibilities; section 9/resolved OD-14 extend the same software to Owner-designated Central and other Nodes later, without peer-to-peer bypass. |
 | 28. Final Architectural Statement | Retain principles; expand immediate purpose | Identity, trust, authority, and recovery support the concrete MVP purpose: attributable bidirectional collaboration among a small role-assigned team. |
