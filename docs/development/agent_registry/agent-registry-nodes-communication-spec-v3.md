@@ -37,8 +37,8 @@ Basic bidirectional messaging is therefore **MVP scope**. Specification 2.5 defe
 
 | Product stage | Intended topology | Deferred work |
 | --- | --- | --- |
-| MVP | One Machine, one Node, 3–4 Runtimes | Establish the actual local collaboration workflow. No distributed Node directory is needed. |
-| Lighthouse 2.0 | Multiple home-network Machines, each running the same Node software | Owner designates a Central Node on the Machine running the app; admit Nodes, maintain their directory, and route all Runtime communications through Central. |
+| MVP | One Machine, one Node, 3–4 Runtimes | The single Node inherently fulfills Central responsibilities; no explicit designation mechanism or distributed Node directory is needed. |
+| Lighthouse 2.0 | Multiple home-network Machines, each running the same Node software | Owner designates an existing Node as Central; admit Nodes, maintain their directory, and route Runtime communications through Central. All distributed implementation is post-MVP. |
 | Lighthouse 3.0 | Extend that topology to Owner-provisioned cloud VMs and other network boundaries, including VPN-connected Machines | Remote trust, reachability, secure administration, disconnection handling, and operating costs. |
 
 Approximately 100 concurrent Runtimes is a possible later capacity target. It is neither an MVP acceptance requirement nor a verified capacity or registration limit.
@@ -50,12 +50,12 @@ These nouns name distinct responsibilities and identities. They do not each requ
 | Term | Meaning |
 | --- | --- |
 | Owner | The single human who controls participation, ProjectRoles, and consequential administrative changes. Owner authority is separate from Agent, Runtime, and Machine identity. |
-| Project | The shared objective and context for collaboration. Existing Lighthouse Projects have a permanent repository/Repo Account association; this draft preserves that contract. General nonrepository Projects are an Open Decision, OD-15. |
+| Project | The shared objective and context for collaboration. MVP preserves Release 0.2.0's permanent GitHub repository/Repo Account association. Resolved OD-15 defers general-purpose nonrepository Projects to a future product requirement. |
 | ProjectRole | A configurable Project-scoped domain entity defining role identity, responsibilities, and Permissions, independent of its occupant; not a specialized Python subclass for a named role. |
 | Agent | A logical participant, such as Codex or Dot, independent of a provider account, model, Machine, or particular working context. |
 | AgentRuntime, or Runtime | One independently participating Agent working context with its own persistent identity. A reconnect does not itself create another Runtime. |
 | Machine | The host on which software runs. It remains distinct from the Node installed there, even when their MVP relationship is one-to-one. |
-| Node | The independently operated Lighthouse communications component serving local Runtimes. A future Central Node is a designated role of this same software, not a different Agent or a per-Runtime connector. |
+| Node | The independently operated Lighthouse communications component serving locally associated Runtimes. Central is an Owner-designated role of an existing Node running the same software; the single MVP Node inherently fulfills Central responsibilities. |
 | RuntimeSession | Temporary authenticated participation managed through Redis. It is distinct from persistent Runtime identity, an Agent host conversation, an MCP session, and a SQLAlchemy Session. |
 | RoleAssignment | The Runtime-to-ProjectRole relationship, with assignment/release timestamps and preserved history. It establishes occupancy, not a separate Permission grant or unit of work. |
 | Permission | A discrete supported Lighthouse operation from a predefined code catalog. ProjectRoles select Permissions; they do not belong to Agents, Runtimes, or RoleAssignments. |
@@ -87,7 +87,7 @@ The existing app remains a single backend process/worker with a loopback UI/API.
 
 ### 3.2 Lighthouse Node
 
-The Node serves all participating local Runtimes as one background process. It is authoritative for operational and communication state: RuntimeSession management, heartbeats, Agent host observation, Message acceptance/routing/delivery, receipts, and the communications journal and delivery recovery. Its state is not a secondary copy maintained by the Backend. The main app must not need one Connector process per Runtime.
+The Node serves all participating local Runtimes as one background process. It is authoritative for operational and communication state: RuntimeSession management, heartbeats, Agent host observation, Message acceptance/routing/delivery, receipts, and the communications journal and delivery recovery. Its state is not a secondary copy maintained by the Backend. The main app must not need one Connector process per Runtime. This single MVP Node inherently fulfills Central responsibilities without an explicit designation mechanism or distributed functionality.
 
 The Node is independently startable and stoppable. It facilitates communication among already authorized Runtimes without the Backend or frontend, using current persisted administrative authority; administrative changes remain Backend-owned. Redis outages do not stop validated Message acceptance and PostgreSQL journaling, but delivery waits for Redis to return. PostgreSQL unavailability prevents new acceptance and successful durable acceptance receipts. The Node must not infer permission when current authority cannot be established; lost transient Sessions require fresh authentication.
 
@@ -405,7 +405,7 @@ The [Craig Architecture standards](../../architecture/standards/README.md), [Lig
 - Services own short explicit transaction scopes; infrastructure owns Session, commit/rollback, and cleanup. Shared repositories do not commit independently. Preserve nested rollback-only behavior and uncertain-commit recovery.
 - End database reads before external/network/protected-store I/O; revalidate current authority in a fresh final scope. Do not hold a transaction while waiting for an Agent to receive or answer a Message. Do not add a generic UoW, global/current-session lookup, or cross-thread SQLAlchemy Session sharing.
 - Concurrency constraints must protect the selected role cardinality, enrollment binding, current Session, and Message acceptance rules. A request identifier is not by itself durable idempotency or proof of current authorization.
-- Existing Projects retain permanent repository and Repo Account association, external numeric IDs, and ordinary name/description-only updates. General nonrepository collaboration is Open Decision OD-15.
+- Preserve the Release 0.2.0 Project contract: permanent GitHub repository and Repo Account association, existing identity/external numeric IDs, and ordinary name/description-only updates. Keep Agent Registry and communication concepts independent of GitHub-specific implementation details. Resolved OD-15 places nonrepository Projects and additional integrations outside MVP, without new Project types/subclasses, speculative provider/repository frameworks, or generalized content abstractions.
 
 ### 7.1 Native Node packaging and lifecycle
 
@@ -442,7 +442,7 @@ The MVP finish line is a usable local collaboration workflow among 3–4 indepen
 | Ordering and cancellation | Verify per-role acceptance-order FIFO, concurrency across roles, and `HELD` bypass without blocking other roles. Pending Messages do not auto-expire; finite attempts/backoff do not shorten their lifespan. Only established non-delivery permits Owner cancellation; delivered input cannot be recalled. |
 | Retention and audit | Retain the required persistent records indefinitely while Session/heartbeat/observation state stays transient and logs rotate. Verify minimal attributable audits for consequential actions, atomicity where applicable, record references without duplication, and credential exclusion. No routine-event permanent audit, configurable retention, or automated purging is required. |
 | Historical restoration | Exercise the Owner-operated procedure: stop Backend/Node, restore through the existing foundation, clear Lighthouse Redis state, invalidate restored credentials/Sessions, review administrative state, and provision fresh authorized Runtime keys. Hold restored pending Messages for Owner review before delivery; no automatic out-of-band restore detection or coordinated Redis backup is required. |
-| Existing boundaries | Preserve current Project/provider/credential behavior, local security, transaction ownership, and loopback deployment. No real protected credentials are inspected by automated tests. |
+| Existing boundaries | Preserve Release 0.2.0 Project identity and permanent GitHub repository/Repo Account association, current provider/credential behavior, local security, transaction ownership, and loopback deployment. The single Node requires no explicit Central designation or distributed functionality. No real protected credentials are inspected by automated tests. |
 
 Use focused automated checks for domain, transaction, delivery, security, and failure behavior, plus actual selected-host integration and Owner UI observations. Synthetic adapters establish only their stated test scope. An API accepting a Message does not prove a real Runtime consumed it or replied.
 
@@ -452,11 +452,13 @@ Record the exact checked commit, commands, tool versions, environments, skips, r
 
 ### 9.1 Lighthouse 2.0: multiple home-network Nodes
 
-Each participating Machine runs the same Node software and serves its own local Runtimes. Central Node is an Owner-designated role of that software on the Machine running the app. Central maintains the Node directory and Runtime-to-Node mapping; local Runtimes register through their local Node, and Runtime communication routes through Central. Non-Central Nodes communicate through Central and do not communicate directly with one another.
+The future multi-Node architecture uses a centralized hub-and-spoke topology. All Nodes run the same underlying software; Central is an Owner-designated role of an existing Node, not a separate application. Each Node manages its locally associated Runtimes, RuntimeSessions, heartbeats, observations, and communications journal. Central maintains the future Node directory and Runtime-to-Node associations.
 
-Each future Node should accept durable custody of outgoing Messages independently of Central availability. Its acceptance receipt establishes custody by that accepting Node; non-Central Nodes must eventually retain pending Messages locally during Central outages. The immutable Message and UID remain unchanged across Node boundaries. Local custody does not permit bypassing Central or direct communication between non-Central Nodes. Local persistence technology, forwarding/custody transfer, additional receipts, and distributed reconciliation remain OD-14; none is implemented in the MVP.
+Non-Central Nodes communicate exclusively through Central and must never communicate directly with one another. All inter-Node Runtime communication passes through Central, including between Runtimes associated with different non-Central Nodes. Runtime-facing communication remains exclusively ProjectRole-based, independent of the location or identity of a role's occupant.
 
-Node admission, Node identity and credentials, remote Session policy, directory freshness, inter-Node delivery receipts, Central unavailability, and Owner-directed Central replacement require a later design. Automatic election, high availability, and seamless Central migration have not been selected. See Open Decision OD-14.
+Each Node independently accepts and durably journals outgoing Messages; its acceptance receipt establishes custody by that Node. During Central outages, non-Central Nodes retain pending outgoing Messages locally until Central becomes available, then forward them through Central using the original immutable Messages and UIDs. Central unavailability never permits direct communication between non-Central Nodes.
+
+All distributed implementation is post-MVP: remote registration/admission; inter-Node authentication/credentials; Central designation/replacement mechanisms; discovery/directory synchronization; inter-Node transport/routing protocols; distributed receipts/custody transfer; Central failure recovery/high availability; cross-Machine Runtime migration; and cloud provisioning/remote administration. Local persistence technology and distributed reconciliation also remain later design. Resolved OD-14 establishes these boundaries; it adds no distributed MVP functionality or dependencies.
 
 ### 9.2 Lighthouse 3.0: cloud and other network boundaries
 
@@ -469,6 +471,14 @@ Cloud provisioning, public exposure, multi-tenancy, cross-Owner federation, bill
 Use identities independent of Machine addresses and process lifetimes, explicit Runtime-to-Node association, clear app–Node and Node–Runtime contracts, serializable Message/receipt representations, and transport-independent domain policy. Keep Machine and Node conceptually distinct while implementing only their needed local behavior.
 
 These boundaries support later expansion without requiring a distributed registry, remote trust system, routing service, broker cluster, or generic plugin framework in the MVP. Full Machine certificate lifecycle, cross-Machine Runtime migration, rich capability manifests, structured WorkAssignments, scheduling, automatic role allocation, model invocation, Agent launching, and advanced autonomy guardrails remain future work.
+
+### 9.4 Future Project scope and integrations
+
+Resolved OD-15 preserves the existing Release 0.2.0 Project contract for MVP: permanent GitHub repository and Repo Account association, with existing identity and association behavior unchanged. Agent Registry and communication concepts remain independent of GitHub-specific implementation details.
+
+General-purpose nonrepository Projects are a legitimate future extension for collaborative research, creative work, business planning, and general multi-Agent problem solving. Revisit them only when an actual product requirement warrants it; no additional Project types/subclasses or speculative provider/repository association frameworks are required now.
+
+Potential future integrations include GitLab and Bitbucket for source control/development, and Google Drive and Confluence for knowledge/content. They may supplement a Project's repository with documentation, specifications, research, and other information sources. These are possibilities, not MVP requirements or implementation commitments; do not introduce speculative integration frameworks or generalized content abstractions.
 
 ## 10. Decision register
 
@@ -574,15 +584,19 @@ Ordinary restart recovers PostgreSQL pending work, reconstructs queues as needed
 
 No protected authority epochs, additional Lighthouse recovery credentials, distributed reconciliation, coordinated Redis backups, automated credential migration, or dedicated recovery services. Exact audit mappings and recovery commands remain bounded implementation design; no implementation or new design documents are authorized.
 
-### OD-14 — Multi-Node admission and Central operation [Post-MVP; topology resolved]
+### OD-14 — Resolved: multi-Node admission and Central operation [Post-MVP architecture]
 
-**Resolved direction (Owner):** Central is an Owner-designated role of the same Node software. Non-Central Nodes communicate through Central and never directly with one another. Each future Node should accept durable outgoing custody independently of Central availability and locally retain pending Messages during Central outages. Acceptance establishes custody by the accepting Node, preserving the original immutable Message and UID across boundaries. MVP remains one Machine and one Node, without distributed persistence or delivery machinery.
+**Resolved (Owner):** Section 9.1 defines a future hub-and-spoke topology using the same Node software. Each Node manages its local Runtimes, Sessions, heartbeats, observations, and journal; Owner-designated Central maintains Node/Runtime associations. Non-Central Nodes communicate exclusively through Central, never directly with one another. Inter-Node Runtime communication always passes through Central; Runtime-facing addressing remains exclusively ProjectRole-based regardless of occupant location or identity.
 
-**Open Decision — post-MVP details:** Local persistence technology, forwarding and custody transfer, additional receipt semantics, distributed reconciliation, Central designation/replacement and outage recovery, remote Node admission/discovery, inter-Node transport/routing, LAN/cloud trust, Machine migration, and measured capacity remain future work.
+Each Node independently accepts durable outgoing custody. Non-Central Nodes retain pending Messages during Central outages and forward them through Central upon reconnection, preserving the original immutable Message and UID. No outage permits peer-to-peer Node communication. All remote admission/authentication, designation/replacement, discovery/directory synchronization, transport/routing, distributed receipts/custody transfer/reconciliation, local persistence selection, Central recovery/high availability, Runtime migration, and cloud provisioning/remote administration remain post-MVP implementation.
 
-### OD-15 — Open Decision: Project scope beyond repositories [MVP boundary; post-MVP extension]
+MVP remains one Machine and one Node, inherently fulfilling Central responsibilities without an explicit designation mechanism. Preserve compatibility with future topology without distributed functionality or additional MVP dependencies.
 
-Is a nonrepository Project necessary for the first collaboration workflow? Default to the current permanent repository-backed Project contract for the draft's MVP. If broader scope is needed immediately, obtain an explicit revised requirement and design its identity/association separately; do not loosen existing Project updates or repurpose provider identities implicitly. Otherwise record general nonrepository collaboration as a future extension.
+### OD-15 — Resolved: Project scope beyond repositories [MVP boundary; post-MVP extension]
+
+**Resolved (Owner):** MVP preserves Release 0.2.0's Project identity and permanent GitHub repository/Repo Account association without weakening existing behavior. Agent Registry and communication architecture remain conceptually independent of GitHub-specific implementation details. General-purpose nonrepository Projects are a legitimate future extension, outside MVP and revisited only for an actual product requirement; no additional types/subclasses or speculative provider/repository association framework is required now.
+
+Section 9.4 records GitLab, Bitbucket, Google Drive, and Confluence as potential future integrations that may supplement repository context. They are neither MVP requirements nor implementation commitments and do not justify speculative integration frameworks or generalized content abstractions.
 
 ## 11. Review and readiness
 
@@ -620,9 +634,9 @@ The unchanged [2.5 document](agent-registry-identity-spec.md) remains the detail
 | 20. Interaction with the Future Communication Core | Reconsider scope | Section 4 brings role-addressed messaging, Message/Envelope values, three receipt milestones, and hybrid status notification/querying into MVP. Runtime attribution stays internal; structured WorkAssignments and scheduling remain post-MVP. |
 | 21. Bounded Autonomy and Operational Guardrails | Retain authority limits; defer advanced coordination | Sections 3.3 and 6 prevent messages/capabilities granting authority. Section 9 defers autonomous orchestration and Agent launching. |
 | 22. Operational and Frontend Requirements | Retain; simplify | Sections 1, 4, 5, and 8 require local conversations, roles, honest state, real-time status where available, and Owner viewing evidence for `READ`. Distributed inventory/control is future work. |
-| 23. Explicit Scope Boundaries | Reconsider staging | Sections 1 and 9 establish local MVP, home-network product 2.0, and cloud product 3.0 with explicit exclusions. |
+| 23. Explicit Scope Boundaries | Reconsider staging; resolve Project scope | Sections 1, 7, and 9 preserve Release 0.2.0's repository-backed MVP Projects and separate future topology, general-purpose Projects, and optional integrations under resolved OD-14/OD-15. |
 | 24. Testing and Acceptance Requirements | Retain evidence discipline; replace scope | Section 8 requires actual selected-host communication and ordinary failure/recovery evidence. Historical results and large-load gates are not new proof. |
 | 25. Implementation Planning Requirements | Retain readiness discipline; simplify | Section 11 requires bounded choices and acceptance criteria before implementation planning. This draft is not an implementation handoff. |
-| 26. Deferred Technical Parameters | Reopen where topology changes | Section 10 records resolved direction and labels remaining technology, timing, and protocol choices Open Decision. Old values remain historical proposals rather than silent defaults. |
-| 27. Final Architectural Model | Reconsider topology; retain separation | Sections 2–3 define one local Node; section 9 extends the same software to Owner-designated Central and other Nodes later. |
+| 26. Deferred Technical Parameters | Distinguish decisions from deferred design | Section 10 records resolved architecture, pending OD-01 integration feasibility/mechanisms, bounded technical design, and post-MVP implementation. Old values remain historical proposals rather than silent defaults. |
+| 27. Final Architectural Model | Reconsider topology; retain separation | Sections 2–3 define one local Node inherently fulfilling Central responsibilities; section 9/resolved OD-14 extend the same software to Owner-designated Central and other Nodes later, without peer-to-peer bypass. |
 | 28. Final Architectural Statement | Retain principles; expand immediate purpose | Identity, trust, authority, and recovery support the concrete MVP purpose: attributable bidirectional collaboration among a small role-assigned team. |
