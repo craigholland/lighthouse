@@ -16,6 +16,8 @@ Specification **3.0** is this document's version. **Lighthouse 2.0** and **Light
 
 Statements under MVP describe the intended outcome for review, not existing functionality. Items explicitly marked **Open Decision** remain unresolved. A candidate, example, or carried-forward proposal is not a selected implementation. Publishing or merging this draft does not authorize implementation, dependency installation, schema changes, Agent execution, or deployment changes.
 
+Sections 1–9 contain the authoritative architectural specification. Section 10 is a concise decision index; section 12 preserves the historical mapping from 2.5.
+
 ## 1. Purpose and scope
 
 Lighthouse enables one human Owner to bring independently operated Agent Runtimes together around a shared Project objective. Runtimes participate through assigned ProjectRoles, exchanging messages between roles and the distinct Owner participant in an understandable conversation through the Lighthouse UI.
@@ -24,7 +26,7 @@ The MVP is **one Owner, one Machine, one Lighthouse Node, and 3–4 Agent Runtim
 
 ### 1.1 MVP outcomes
 
-- The Owner can identify participating Agents and Runtimes, establish their permitted participation, and assign ProjectRoles explicitly.
+- The Owner can identify logical Agents, register their Runtimes, authorize Runtime participation, and assign ProjectRoles explicitly.
 - The Owner and ProjectRoles can send, receive, and reply to attributable messages through the Node. Runtimes participate through their assigned roles toward the same Project objective.
 - The UI shows conversation history, delivery receipts, role assignments, and honest connectivity and observation information.
 - The Node owns RuntimeSession management, heartbeats, Agent host observation, and the communications journal and delivery recovery.
@@ -52,7 +54,7 @@ These nouns name distinct responsibilities and identities. They do not each requ
 | Owner | The single human who controls participation, ProjectRoles, and consequential administrative changes. Owner authority is separate from Agent, Runtime, and Machine identity. |
 | Project | The shared objective and context for collaboration. MVP preserves Release 0.2.0's permanent GitHub repository/Repo Account association. Resolved OD-15 defers general-purpose nonrepository Projects to a future product requirement. |
 | ProjectRole | A configurable Project-scoped domain entity defining role identity, responsibilities, and Permissions, independent of its occupant; not a specialized Python subclass for a named role. |
-| Agent | A logical participant, such as Codex or Dot, independent of a provider account, model, Machine, or particular working context. |
+| Agent | A logical identity grouping one or more AgentRuntimes, such as Codex or Dot, independent of a provider account, model, Machine, or particular working context. Operational participation and lifecycle belong to its Runtimes. |
 | AgentRuntime, or Runtime | One independently participating Agent working context with its own persistent identity. A reconnect does not itself create another Runtime. |
 | Machine | The host on which software runs. It remains distinct from the Node installed there, even when their MVP relationship is one-to-one. |
 | Node | The independently operated Lighthouse communications component serving locally associated Runtimes. Central is an Owner-designated role of an existing Node running the same software; the single MVP Node inherently fulfills Central responsibilities. |
@@ -81,7 +83,7 @@ Neither a capability claim nor a message from another Runtime grants new permiss
 
 ### 3.1 Main Lighthouse app
 
-The Backend owns administrative state: Owner administration and authority, Agent and Runtime registration, Projects and ProjectRoles, RoleAssignments and permissions, and administrative lifecycle changes. The frontend provides the Owner's workspace: participating Runtimes and roles, conversations, receipts, connectivity, and explicit administrative actions.
+The Backend owns administrative state: Owner administration and authority, Agent and Runtime registration, Projects and ProjectRoles, RoleAssignments and permissions, and Runtime lifecycle changes. The frontend provides the Owner's workspace: participating Runtimes and roles, conversations, receipts, connectivity, and explicit administrative actions.
 
 The existing app remains a single backend process/worker with a loopback UI/API. Adding the separate Node is an intended MVP architecture change that needs its own approved implementation. It does not authorize extra backend workers, remote UI access, or new host listeners now.
 
@@ -89,7 +91,7 @@ The existing app remains a single backend process/worker with a loopback UI/API.
 
 The Node serves all participating local Runtimes as one background process. It is authoritative for operational and communication state: RuntimeSession management, heartbeats, Agent host observation, Message acceptance/routing/delivery, receipts, and the communications journal and delivery recovery. Its state is not a secondary copy maintained by the Backend. The main app must not need one Connector process per Runtime. This single MVP Node inherently fulfills Central responsibilities without an explicit designation mechanism or distributed functionality.
 
-The Node is independently startable and stoppable. It facilitates communication among already authorized Runtimes without the Backend or frontend, using current persisted administrative authority; administrative changes remain Backend-owned. Redis outages do not stop validated Message acceptance and PostgreSQL journaling, but delivery waits for Redis to return. PostgreSQL unavailability prevents new acceptance and successful durable acceptance receipts. The Node must not infer permission when current authority cannot be established; lost transient Sessions require fresh authentication.
+The Node is independently startable and stoppable. It facilitates communication among already authorized Runtimes without the Backend or frontend, using current persisted administrative authority; administrative changes remain Backend-owned. Redis-degraded acceptance requires established sender authority as specified in section 5.3; delivery waits for Redis to return. PostgreSQL unavailability prevents new acceptance and successful durable acceptance receipts. The Node must not infer permission when current authority cannot be established; lost transient Sessions require fresh authentication.
 
 The Node does not own an Agent's reasoning loop, approvals, context management, or model execution. It must use a supported integration to feed incoming communication into the intended Runtime. It does not gain authority to launch arbitrary Agent actions merely because it is a background process.
 
@@ -97,7 +99,26 @@ The Node does not own an Agent's reasoning loop, approvals, context management, 
 
 An Agent host is the application or environment operating a Runtime. The initial integrations must demonstrate both outgoing communication and an actual incoming path to the correct Agent working context. A model loaded into LM Studio or another inference server does not by itself establish such a participant.
 
-Small, cohesive platform-specific adapters may translate the common, provider-independent Node interface to a host's supported integration mechanism where necessary. They do not turn the Node into a process-per-Runtime topology. OD-01 records the selected platforms; technical feasibility and mechanism selection remain pending.
+Develop and validate integrations incrementally, beginning with Codex. Maintain a common, provider-independent Node interface, with small, cohesive platform-specific adapters only where necessary; they do not create a process-per-Runtime topology. Prefer existing, officially supported mechanisms. Avoid GUI automation, simulated keyboard input, terminal scraping, and other fragile workarounds.
+
+| Platform | MVP requirement |
+| --- | --- |
+| OpenAI Codex | Required; initial reference integration. |
+| OpenAI Dot | Required. |
+| Anthropic Claude Code | Required. |
+| LM Studio | Desirable if integration avoids disproportionate complexity. |
+| General Claude Desktop chat | Post-MVP consideration. |
+
+Each supported platform must demonstrate outbound communication to Lighthouse, inbound communication reaching the intended Agent working context, attributable replies, reliable Runtime identification, and honest operational observations/limitations. Identical observation capabilities are not required. LM Studio must establish an independently participating Runtime, distinct from an inference API alone.
+
+**Open Decision — OD-01 technical feasibility and mechanism selection:** Platform requirements do not establish verified integration support. Supported interfaces, approval/busy behavior, identity binding, observation limits, and actual input/receipt boundaries remain to be validated. Claude Code's Channels mechanism and Agent SDK are candidates; neither is selected.
+
+**Dot integration candidates identified by the Owner, not selected or verified:**
+
+- **Option A — MCP webhook events:** the PyPI package `mcp-webhook-events` is a candidate event-driven MCP mechanism that might notify Dot of new Lighthouse events so Dot can retrieve the associated Message.
+- **Option B — Slack Bot Bridge:** a dedicated private Slack workspace/channel, a bridge using the official Slack Python SDK, and potential Socket Mode communication, with Dot participating through its supported Slack integration.
+
+Both Dot alternatives remain future integration experiments under OD-01, not architectural commitments or established feasibility. Do not create/configure a Slack workspace or application, install packages, build a proof of concept, or introduce Slack as a Lighthouse core dependency. Neither candidate authorizes implementation or changes the required platforms.
 
 ### 3.4 State ownership
 
@@ -143,7 +164,9 @@ All MVP Project communication passes through the single Node using role-based ad
 
 Milestones use Envelope attributes and lightweight receipt values identified by Message UID, without a separate persistent Receipt entity. Redis acknowledgements, successful transport requests, and adapter invocation alone establish neither delivery nor consumption. Prefer supported Agent host events; where appropriate, the receiving Runtime may explicitly acknowledge Message consumption through MCP or a native interface. Evidence mechanisms may differ by platform. If consumption cannot be reliably established, retain `DELIVERED`; never infer `READ` solely from elapsed time.
 
-Use hybrid push-and-pull notifications: return `NODE_ACCEPTED` after confirmed durable submission, then asynchronously notify the sender of `DELIVERED`, `READ`, `HELD`, `FAILED`, and `CANCELLED` changes. Runtimes can query the current status of their sent Messages through MCP or the native Node interface. Reflect changes in the UI in real time where available. Commit status and receipt history to PostgreSQL before publishing transient Redis Pub/Sub notifications. PostgreSQL is authoritative for status and receipt history, so missed notifications never lose receipt information.
+Use hybrid push-and-pull notifications: return `NODE_ACCEPTED` after confirmed durable submission, then asynchronously notify the sender of `DELIVERED`, `READ`, `HELD`, `FAILED`, and `CANCELLED` changes. Sender identity is the Owner or originating ProjectRole, not the submitting Runtime. For role-originated Messages, subsequent notifications belong to that role and may reach its current eligible connected occupant after reassignment; never route them to a former Runtime merely because it submitted the Message. If the role is unoccupied or has no eligible connected Runtime, retain PostgreSQL status/receipt information for later retrieval. Eligible current occupants can query their role's sent-Message status through MCP or the native Node interface under current authority. The Owner retains complete status and historical attribution access.
+
+Reflect changes in the UI in real time where available. Commit status and receipt history to PostgreSQL before publishing transient Redis Pub/Sub notifications. PostgreSQL is authoritative, so missed notifications never lose receipt information.
 
 Routine receipt notifications must not automatically initiate Agent reasoning turns or require acknowledgements of acknowledgements. Preserve ProjectRole-only communication; receipt values and queries must not expose other Runtime identities or internal assignment attribution. Do not introduce a separate receipt subsystem, notification framework, or additional persistent entities. Retry, cancellation, and uncertain delivery follow resolved OD-09.
 
@@ -153,11 +176,11 @@ An acknowledgement timeout is an uncertain outcome, not proof that acceptance fa
 
 All Project messaging uses only these participant paths: **Owner → ProjectRole**, **ProjectRole → Owner**, and **ProjectRole → ProjectRole**. A Runtime knows its own identity, its assigned ProjectRole, and other participating ProjectRoles. Ordinary Runtime-facing communication does not expose which Agents, Runtimes, Machines, providers, or models occupy those roles. Runtime administration and diagnostics remain separate from messaging.
 
-The Node resolves recipient RoleAssignments internally and retains actual Runtime identities and assignment attribution for history and Owner inspection. It enforces current role permissions and participation eligibility at acceptance and delivery. Owner attribution follows OD-03's local desktop assumption; sending Runtime attribution is established through its authenticated Session and authorized role.
+The Node resolves recipient RoleAssignments internally and retains actual Runtime identities and assignment attribution for history and Owner inspection. It enforces current role permissions and participation eligibility at Message acceptance and delivery. The immutable sender reference remains the Owner or originating ProjectRole; actual submitting Runtime attribution is historical information, not the notification address. Owner attribution follows OD-03's local desktop assumption; submitting Runtime attribution is established through its authenticated Session and authorized role.
 
 Messages may target unoccupied roles: the Node accepts and journals these orphan Messages, retaining them pending delivery. Eligible pending Messages that are undelivered or whose previous attempts definitively failed follow the role's current occupant, without changing the Message or UID. An unsuccessful attempt with established non-delivery is distinct from permanent terminal `FAILED`. Uncertain or in-flight delivery stays associated with the attempted Runtime until resolved and is not automatically redirected to a replacement. `DELIVERED` and `READ` Messages retain attribution and are not automatically redelivered. The Node verifies current RoleAssignment and participation eligibility before each attempt; section 4.6 defines safe retries.
 
-Messages convey requests and information; they do not grant authority. Role-scoped consequential operations require current authorization when the operation occurs. Historical attribution must survive later renames, suspension, reassignment, and retirement.
+Messages convey requests and information; they do not grant authority. Role-scoped consequential operations require current authorization when the operation occurs. Historical attribution must survive later renames, Runtime suspension, reassignment, and Runtime retirement.
 
 ### 4.4 Runtime-facing interfaces and messaging infrastructure
 
@@ -221,6 +244,8 @@ Use at-least-once delivery with idempotent consumption. Retries preserve the com
 
 Uncertain delivery may be retried against the same Runtime only with reliably idempotent acceptance and current assignment/participation eligibility. Otherwise retain `HELD` pending reconciliation or Owner intervention. Never automatically redirect an uncertain handoff to a replacement Runtime. Use finite attempt timeouts and reasonable bounded retry backoff; exact values and integration-specific duplicate detection remain bounded implementation design. Do not guarantee exactly-once Agent execution.
 
+**Late acknowledgements after reassignment:** A former occupant may report historical delivery or consumption evidence only when the Runtime is authenticated under existing Session rules and the acknowledgement reliably correlates to a previously recorded attempt involving that Runtime and Message UID. It may update that Message's existing delivery history while preserving original Runtime attribution; it does not restore RoleAssignment, Project Permissions, or authority to initiate new Project communication. If authentication cannot be established or the credential/Session has been revoked, do not accept the acknowledgement as authoritative; an uncertain outcome remains `HELD` for Owner review. This narrow historical-evidence path requires no new authentication protocol, historical authority framework, or reconciliation subsystem.
+
 Messages do not automatically expire in the MVP: pending Messages may remain undelivered indefinitely. The Owner may explicitly cancel a pending Message only when non-delivery is established. Delivered Messages cannot be recalled. `HELD` Messages remain visible until reconciled or explicitly resolved. Finite operation timeouts/retry delays do not impose a finite Message lifespan; resolved OD-13 retains persistent history indefinitely, without MVP purging infrastructure.
 
 Leverage Redis and existing PostgreSQL Message/Envelope persistence. Do not introduce priority queues, dead-letter infrastructure, configurable retry frameworks, distributed locking systems, or separate delivery entities for the MVP.
@@ -231,9 +256,13 @@ Leverage Redis and existing PostgreSQL Message/Envelope persistence. Do not intr
 
 The Owner explicitly registers each Runtime with a persistent, unique Lighthouse identity. Lighthouse generates a unique asymmetric public/private key pair, retains the public key, and securely provisions the private key to the intended Runtime integration. Credentials remain distinct from persistent Runtime identity.
 
+Use an established cryptographic library, not custom cryptography, and prefer existing authentication/credential-protection mechanisms proportionate to local trust. Library selection, algorithms, provisioning/key protection, and Redis Session representation remain bounded technical design; protected credentials follow section 6.4.
+
 When establishing a RuntimeSession, the Runtime proves possession of its private key to the Node. The Node verifies that proof using the registered public key and confirms current permission to participate. Subsequent Messages and heartbeats use the authenticated Session, without a new asymmetric challenge for each operation.
 
 The Node manages one current authenticated Session per Runtime through Redis. Reconnecting preserves Runtime identity. The Runtime integration sends a valid heartbeat every **15 seconds**, programmatically and independently of Agent reasoning/execution. The Session expires after **60 seconds without a valid heartbeat**; other Message traffic does not substitute for a heartbeat. Expired, revoked, or lost transient Sessions require fresh authentication. Suspension, retirement, or credential revocation invalidates current Session authority. Use Redis expiration where practical, without per-heartbeat asymmetric challenges or separate heartbeat infrastructure.
+
+The Owner may revoke or replace a Runtime key pair: invalidate the previous credential and Session, securely provision a new key pair, and require fresh authentication while preserving Runtime identity. Do not introduce overlapping credential generations, seamless key migration, Runtime certificate authorities, protected authority epochs, or elaborate automated recovery. Do not carry forward 2.5's challenge issuance, proof inventory, or fencing machinery.
 
 An independent heartbeat path remains responsive when observation is slow or unavailable. Observation failures must not block heartbeat processing or otherwise functional messaging.
 
@@ -273,7 +302,15 @@ Reactivation requires explicit Owner action and fresh Runtime authentication. Pa
 
 PostgreSQL is authoritative for immutable Messages, mutable Envelope state, communications history, receipts, pending delivery responsibilities, and persistent administrative/identity records. The Node's logical journal uses that existing persistence, not a separate file database or Backend-maintained copy. Successful PostgreSQL commit precedes `NODE_ACCEPTED`; Redis queue state cannot establish durable custody.
 
-If Redis is unavailable, the Node continues validating and accepting Messages into PostgreSQL; delivery resumes when Redis returns. If PostgreSQL is unavailable, new Messages cannot be accepted and successful durable acceptance receipts cannot be issued. Sender authority remains required during degraded operation; lost transient RuntimeSessions require fresh authentication.
+Before external submission, the PostgreSQL communications journal must persist delivery-attempt metadata sufficient to establish the original Message UID, the Runtime involved, the relevant RoleAssignment, and enough attempt-correlation information to validate a subsequent acknowledgement. Retain historical attribution after RoleAssignments close, supporting authenticated historical delivery/consumption evidence under section 4.6 without restoring ProjectRole authority. Keep the Message/Envelope architecture intact; do not introduce a separate delivery-attempt domain entity or subsystem. No specific schema or persistence representation is prescribed; exact mappings remain bounded implementation design.
+
+Redis manages transient RuntimeSessions; PostgreSQL-backed durable acceptance does not replace Runtime authentication. While Redis is unavailable and PostgreSQL remains available:
+
+- Owner-originated Messages may still be accepted and durably journaled through the trusted local application path.
+- Runtime-originated Messages may be accepted only when the Node can establish the Runtime's current authenticated Session and authority. Otherwise temporarily reject or defer submission; never assume authorization.
+- Delivery waits for Redis to return. Do not add an in-memory Session fallback, secondary Session store, redundant authentication mechanism, or additional infrastructure.
+
+If PostgreSQL is unavailable, new Messages cannot be accepted and successful durable acceptance receipts cannot be issued. Lost transient RuntimeSessions require fresh authentication.
 
 After an ordinary application/Node restart or Redis state loss, the Node recovers eligible pending responsibilities from PostgreSQL Message/Envelope records and reconstructs Redis queues where necessary. Lost RuntimeSessions require fresh authentication. Transport submissions may repeat under OD-09's idempotent-consumption rules; persist attempt information before external submission and retain unsafe uncertain outcomes as `HELD`. Historical restoration is different: restored pending Messages require Owner review before delivery, even when ordinary automatic recovery/retry would otherwise apply.
 
@@ -296,7 +333,7 @@ Do not require coordinated Redis/PostgreSQL backups, distributed transactions, o
 | Receipt response/notification is missed | Query PostgreSQL-backed status/history by Message UID; timeout alone does not decide acceptance or consumption. Identical Message resubmission returns existing status. | Hybrid querying and safe retry policies are resolved in OD-08/OD-09. |
 | Participation is revoked | Invalidate current Session authority and deny new unauthorized attempts. Recheck RoleAssignment/eligibility before attempting delivery; already delivered input cannot be recalled. | Uncertain/in-flight delivery stays associated with the attempted Runtime until resolved. |
 | PostgreSQL is unavailable or the journal is full | New acceptance fails visibly and finitely; no successful durable acceptance receipt is issued. Existing persistent records are not automatically purged to make room. | Operational capacity and exact recovery mechanics remain bounded design. |
-| Redis is unavailable or loses state | Continue validated acceptance/journaling in PostgreSQL; resume delivery and recover eligible pending work when Redis returns. Do not infer delivery from queue acknowledgements. | Redis configuration and recovery scheduling are bounded implementation design. |
+| Redis is unavailable or loses state | Owner submissions may use the trusted local path; Runtime submissions require established current Session/authority or are rejected/deferred. No Session fallback. Recover eligible pending work and resume delivery when Redis returns; queue acknowledgements are not delivery evidence. | Section 5.3 defines degraded acceptance; Redis configuration/recovery scheduling remain bounded design. |
 
 ## 6. Identity, authority, roles, and safeguards
 
@@ -313,6 +350,8 @@ Runtime authentication remains required and follows resolved OD-04: per-Runtime 
 ### 6.2 Role cardinality, Permissions, and lifecycle
 
 **Cardinality and history:** An Agent may have multiple independently operating Runtimes. A Runtime may occupy at most one ProjectRole across the entire installation at any time; a ProjectRole may have at most one Runtime occupant and may be unoccupied. Enforce these constraints with ordinary application logic, PostgreSQL integrity constraints, and transactions. The Owner assigns roles explicitly; capability matching, automatic role selection, and load balancing are not MVP behavior.
+
+**Agent identity versus Runtime lifecycle:** Agent is a lightweight logical grouping. Operational participation, authentication, suspension, reactivation, and retirement are Runtime-level concerns. MVP introduces no independent Agent-level suspension/retirement, cascading transitions across its Runtimes, or Agent lifecycle framework. An Agent with no currently participating Runtimes simply has no active Runtime participation; retain historical Agent/Runtime records under section 6.6.
 
 ProjectRole and RoleAssignment remain distinct. A configurable ProjectRole defines identity, responsibilities, and Permissions within a Project. RoleAssignment records the Runtime relationship and assignment/release timestamps. Close assignments without overwriting their historical Runtime-to-Role relationships. Do not create specialized Python subclasses for individual roles.
 
@@ -338,6 +377,8 @@ Permissions belong to ProjectRoles, not Agents, Runtimes, or RoleAssignments; re
 
 The Node enforces applicable communication Permissions using current administrative state. Permission names do not grant authority outside their Project/resource context; unassigned Runtimes have no Project communication authority. A stale assignment cannot authorize a new consequential operation.
 
+Authenticated historical acknowledgements under section 4.6 are narrowly scoped evidence about recorded attempts, not new Project communication or restored ProjectRole authority.
+
 Use straightforward contextual checks that can become more granular as functionality requires. Do not introduce a generic policy engine, permission inheritance, wildcard Permissions, per-Runtime overrides, global checker registries, or elaborate contextual authorization frameworks. The precise catalog, persistence mappings, and service interfaces remain bounded implementation design, described in Lighthouse terminology.
 
 **Lifecycle and occupancy:** Disconnection, intentional shutdown, Session expiration, operational state changes, and administrative suspension do not release RoleAssignment occupancy. Suspension prohibits participation and invalidates Session authority; explicit Owner reactivation requires fresh Runtime authentication. Explicit unassignment, reassignment, or permanent Runtime retirement closes the applicable assignment while preserving history. Retirement invalidates Session authority as established in OD-04. Occupancy never implies current eligibility; broader Machine administration remains deferred.
@@ -354,7 +395,8 @@ The larger immutable/versioned manifest system, capability profiles, acceptance 
 
 Maintain a simple, attributable audit trail for consequential administrative actions:
 
-- Agent/Runtime registration, suspension, reactivation, and retirement.
+- Agent registration.
+- Runtime registration, suspension, reactivation, and retirement.
 - Runtime credential generation, replacement, and revocation.
 - Role assignment, release, and reassignment.
 - ProjectRole Permission changes and Owner-initiated Message cancellation.
@@ -381,7 +423,7 @@ Historical restoration follows a documented Owner-operated procedure using the e
 
 Previously revoked credentials must not become valid merely because an older snapshot was restored. Do not automatically redeliver restored pending Messages whose subsequent delivery history may have been lost; keep them `HELD` until Owner review/resolution. This manual procedure is the trusted local MVP recovery boundary; automatic detection of unauthorized or out-of-band database restoration is not required.
 
-Do not introduce protected authority epochs, additional Lighthouse recovery credentials, distributed reconciliation, coordinated Redis backups, automated credential migration, or dedicated recovery services. Existing OpenBao operator controls remain unchanged. Exact recovery command mechanics remain bounded implementation design; this specification does not perform a restoration.
+Do not introduce protected authority epochs, additional Lighthouse recovery credentials, automated trust reconciliation, distributed reconciliation, coordinated Redis backups, automated credential migration, or dedicated recovery services. Existing OpenBao operator controls remain unchanged. Exact recovery command mechanics remain bounded implementation design; this specification does not perform a restoration.
 
 ### 6.6 Retention and transient operational information
 
@@ -389,7 +431,8 @@ Retain indefinitely for the MVP:
 
 - Messages and Envelopes, including delivery/read timestamps and retained communication/receipt information.
 - Historical RoleAssignments.
-- Retired Agent and Runtime records.
+- Historical Agent records.
+- Historical Runtime records, including retired Runtime records.
 - Administrative audit records.
 
 Operational information stays transient: RuntimeSessions are managed through Redis; heartbeats retain current connectivity rather than history; observations retain the latest available observation with its timestamp/source; diagnostic logs use ordinary log rotation. Do not introduce configurable retention policies, automatic Message expiration, archival services, database partitioning, or automated purging for the MVP.
@@ -426,19 +469,19 @@ The MVP finish line is a usable local collaboration workflow among 3–4 indepen
 | Identity and enrollment | Owner registers/enrolls the selected Runtimes, each has a distinct identity, and reconnect preserves the intended working-context binding. Unauthorized or suspended participation is rejected. |
 | Runtime authentication and Sessions | Demonstrate private-key possession at Session establishment, one current Session per Runtime, Session reuse for Messages/heartbeats, and expiry/revocation/key replacement requiring fresh authentication. Private keys never enter conversation context, prompts, logs, or Git. |
 | Node interfaces and infrastructure | Verify Python 3.15+ library compatibility during implementation preparation. Demonstrate FastAPI and official-SDK MCP interfaces in one Node process using shared services and consistent authentication/authorization/message behavior, Redis Streams delivery, and Pub/Sub notifications. |
-| Role cardinality and lifecycle | Verify multiple Runtimes per Agent, installation-wide one-role-per-Runtime and one-occupant-per-role constraints, and unoccupied roles. Disconnection, expiry, operational changes, and suspension preserve occupancy; explicit release/replacement/retirement closes assignments with timestamps/history retained. |
+| Role cardinality and lifecycle | Verify multiple Runtimes per Agent, installation-wide one-role-per-Runtime and one-occupant-per-role constraints, and unoccupied roles. Participation/authentication/lifecycle are Runtime-level, without Agent-level suspension/retirement or cascades. Disconnection, expiry, operational changes, and suspension preserve occupancy; explicit release/replacement/Runtime retirement closes assignments with timestamps/history retained. |
 | Permissions | Owner selects from the supported code catalog during role creation/editing. Verify authentication, participation, current assignment, Project, required Permission, and resource scope. Unassigned Runtimes cannot perform Project communication; occupant replacement preserves role Permissions. |
 | Atomic role replacement | Close the previous assignment and create its replacement atomically. A replacement Runtime occupying another role causes rejection without assignment changes or cascades. Preserve Message/receipt history and pending-role routing. |
 | Bidirectional collaboration | Demonstrate Owner-to-ProjectRole, ProjectRole-to-Owner, and ProjectRole-to-ProjectRole messages and linked replies in actual Agent contexts. Runtime-facing views expose roles; the Owner can inspect internal Runtime/assignment attribution. Direct Runtime addressing is unsupported. |
-| Role reassignment and history | Journal unoccupied-role Messages. Eligible undelivered Messages and definitively unsuccessful attempts follow the current occupant. Uncertain/in-flight handoffs stay with the attempted Runtime until resolved; `DELIVERED`/`READ` history is retained without automatic redelivery. Recheck current assignment/eligibility. |
+| Role reassignment and history | Journal unoccupied-role Messages. Eligible undelivered Messages and definitively unsuccessful attempts follow the current occupant. Uncertain/in-flight handoffs stay with the attempted Runtime until resolved; `DELIVERED`/`READ` history is retained without automatic redelivery. Recheck current assignment/eligibility before delivery. Verify narrowly authenticated, attempt-correlated late acknowledgements under section 4.6 without restoring former ProjectRole authority. |
 | Receipt evidence | Distinguish durable Node acceptance, integration acceptance, and active consumption. Verify Owner history availability versus actual viewing. Reliable Agent consumption evidence yields `READ`; without it retain `DELIVERED`. Queue/transport success or elapsed time alone cannot establish reading or completion. |
-| Sender notifications | Return durable acceptance, push subsequent status changes, and support sent-Message status queries. Recover missed Pub/Sub notifications from PostgreSQL status/history and update the UI in real time where available. Routine receipts trigger neither Agent reasoning turns nor acknowledgement loops, and expose no other Runtime identities. |
+| Sender notifications | Return durable acceptance; subsequent status notifications/queries belong to the originating ProjectRole, following its current eligible occupant rather than its former submitter. Preserve PostgreSQL status/history when no eligible connected occupant exists, Owner historical access, and real-time UI updates where available. Routine receipts trigger neither Agent reasoning turns nor acknowledgement loops, and expose no other Runtime identities. |
 | Node packaging and independence | Start/stop the native Windows Node independently through CLI and Lighthouse Settings. Verify its single FastAPI/MCP process, basic health/logging, and continued operation when the frontend or Backend closes, subject to dependency availability. Share applicable layers while keeping process composition/Sessions/transactions separate. |
 | Node shutdown and restart | Outstanding deliveries finish within reasonable bounds or retain recoverable state. Restart recovers pending responsibilities from PostgreSQL and reauthenticates Runtimes where necessary. Verify the MVP does not depend on Windows Services, boot/sign-in startup, supervision/restart frameworks, containerized Node deployment, distributed management, or separate diagnostics infrastructure. |
 | Connection and shutdown | Verify programmatic 15-second heartbeats, expiry after 60 seconds without a valid heartbeat, and fresh authentication after expiration. `DISCONNECTING` stops new deliveries while outstanding deliveries may finish; interrupted shutdown still expires normally, without elaborate negotiation. |
 | Honest observation | Display independent connection/operational/participation states with timestamps/source. Support good-faith reports and available host observation; stale/unavailable state yields `UNKNOWN`. BUSY has no maximum duration and does not invalidate Sessions or determine inbox acceptance. Observation failure cannot block heartbeats or otherwise functional messaging. |
 | Participation | Suspension invalidates current Session authority while preserving occupancy. Explicit Owner reactivation requires fresh Runtime authentication; reports/heartbeats cannot enable participation. Permanent retirement closes the applicable assignment without losing history. |
-| Delivery custody and recovery | Verify commit before `NODE_ACCEPTED`, UID queue references, Redis-outage acceptance, PostgreSQL-outage rejection, and restart recovery. Repeated submissions/queue entries must not cause duplicate consumption; detection survives reconnects/restarts. Reject changed Messages under an existing UID. Verify same-Runtime idempotent retry versus `HELD` fallback. Lost transient Sessions require fresh authentication. |
+| Delivery custody and recovery | Verify commit before `NODE_ACCEPTED`, UID queue references, Redis-outage Owner acceptance versus Runtime Session/authority checks under section 5.3, PostgreSQL-outage rejection, and restart recovery. Repeated submissions/queue entries must not cause duplicate consumption; detection survives reconnects/restarts. Reject changed Messages under an existing UID. Verify same-Runtime idempotent retry versus `HELD` fallback. Lost transient Sessions require fresh authentication. |
 | Ordering and cancellation | Verify per-role acceptance-order FIFO, concurrency across roles, and `HELD` bypass without blocking other roles. Pending Messages do not auto-expire; finite attempts/backoff do not shorten their lifespan. Only established non-delivery permits Owner cancellation; delivered input cannot be recalled. |
 | Retention and audit | Retain the required persistent records indefinitely while Session/heartbeat/observation state stays transient and logs rotate. Verify minimal attributable audits for consequential actions, atomicity where applicable, record references without duplication, and credential exclusion. No routine-event permanent audit, configurable retention, or automated purging is required. |
 | Historical restoration | Exercise the Owner-operated procedure: stop Backend/Node, restore through the existing foundation, clear Lighthouse Redis state, invalidate restored credentials/Sessions, review administrative state, and provision fresh authorized Runtime keys. Hold restored pending Messages for Owner review before delivery; no automatic out-of-band restore detection or coordinated Redis backup is required. |
@@ -480,129 +523,75 @@ General-purpose nonrepository Projects are a legitimate future extension for col
 
 Potential future integrations include GitLab and Bitbucket for source control/development, and Google Drive and Confluence for knowledge/content. They may supplement a Project's repository with documentation, specifications, research, and other information sources. These are possibilities, not MVP requirements or implementation commitments; do not introduce speculative integration frameworks or generalized content abstractions.
 
-## 10. Decision register
+## 10. Decision index
 
-Entries below distinguish resolved architectural direction from remaining **Open Decision** items. Candidate approaches are review inputs, not decisions. Before the specification is called implementation-ready, each open MVP item needs an incorporated resolution or an explicit approved narrowing of scope. A question may be delegated with a bounded owner and acceptance condition while the draft develops; its result must still be incorporated before readiness. Post-MVP entries need a clear boundary now; they do not require a distributed implementation decision to finish the MVP specification.
+Sections 1–9 contain the approved architectural details; this index records status and their locations only. OD-01 remains partially resolved; OD-02 through OD-15 are resolved at the architectural level. Bounded implementation details and post-MVP work remain deferred as specified in those sections.
 
 ### OD-01 — Initial Runtime integrations [MVP; partially resolved]
 
-**Resolved — platform selection and architectural direction (Owner):**
-
-| Platform | MVP requirement |
-| --- | --- |
-| OpenAI Codex | Required; initial reference integration. |
-| OpenAI Dot | Required. |
-| Anthropic Claude Code | Required. |
-| LM Studio | Desirable if integration avoids disproportionate complexity. |
-| General Claude Desktop chat | Post-MVP consideration. |
-
-Develop and validate integrations incrementally, beginning with Codex. Maintain a common, provider-independent Lighthouse Node communication interface, with small, cohesive platform-specific adapters only where necessary. Prefer existing, officially supported integration mechanisms. Avoid GUI automation, simulated keyboard input, terminal scraping, and other fragile workarounds.
-
-**Integration acceptance:** Each supported platform must demonstrate outbound communication to Lighthouse, inbound communication reaching the intended Agent working context, attributable replies, reliable Runtime identification, and honest reporting of supported operational observations and limitations. Identical observation capabilities are not required across platforms. LM Studio integration must establish an independently participating Agent Runtime, distinct from a model merely exposed through an inference API.
-
-**Open Decision — technical feasibility and mechanism selection:** Platform selection does not establish verified integration support. Each platform's supported interfaces, approval/busy behavior, identity binding, observation limits, and actual input/receipt boundaries remain to be validated. Claude Code's Channels mechanism and Agent SDK are candidates for later investigation; neither is selected. This direction does not select dependencies or begin implementation.
+**Partially resolved:** Platform selection and architectural direction are established; technical feasibility and mechanism selection remain **Open Decision**. See [3.3 Agent host integration](#33-agent-host-integration), including the unselected Dot alternatives.
 
 ### OD-02 — Resolved: app–Node contract and state ownership [MVP architecture]
 
-**Resolved (Owner):** The Backend owns administrative state; the Node owns operational and communication state, as specified in section 3.4. Both directly access the existing PostgreSQL database with independent Sessions and transaction scopes and clearly separated write responsibilities. The Node may read administrative records and continues communication among already authorized Runtimes without the Backend or frontend while required infrastructure and integrations remain operational. OD-05 adds Redis for messaging/transient state; PostgreSQL retains persistent authority without duplicate authoritative state or a synchronization framework. Exact APIs, schemas, transaction implementations, and transports remain subsequent design work rather than unresolved architectural ownership.
+See [3.2 Lighthouse Node](#32-lighthouse-node), [3.4 State ownership](#34-state-ownership), and [7 Application architecture and persistence](#7-application-architecture-and-persistence).
 
 ### OD-03 — Resolved: Owner authority and local recovery [MVP]
 
-**Resolved (Owner):** The local desktop operator is presumed to be the Owner; registered Agents act in good faith, and hostile users/processes or compromised Machines are outside the MVP threat model. No separate Owner authentication or administrative recovery credentials are required. Preserve existing application security and credential protections and keep administrative functionality logically separate from Runtime-facing functionality, as specified in section 6.1.
-
-Recovery follows resolved OD-13's manual Owner-operated procedure: historical restoration invalidates restored Runtime credentials/Sessions, requires fresh authorized key pairs, and holds restored pending Messages for review before delivery. No protected authority epochs, automated trust reconciliation, or dedicated recovery services are required. Runtime authentication remains OD-04; independent Owner authentication and stronger administrative security may be reconsidered beyond the trusted local MVP.
+See [6.1 Proportionate local trust](#61-proportionate-local-trust) and [6.5 Ordinary restart versus historical restoration](#65-ordinary-restart-versus-historical-restoration).
 
 ### OD-04 — Resolved: Runtime enrollment, authentication, and Sessions [MVP architecture]
 
-**Resolved (Owner):** Owner registration, unique Lighthouse-generated asymmetric key pairs, public-key retention, secure private-key provisioning to the intended integration, and Node-verified possession establish the Runtime authentication architecture in section 5.1. Runtime identity persists across reconnects and credential changes. The Node owns one current authenticated Session per Runtime; Messages and heartbeats reuse it rather than requiring individual asymmetric challenges. Suspension, retirement, or credential revocation invalidates authority; expired/revoked Sessions require fresh authentication. OD-10 sets programmatic 15-second heartbeats and expiration after 60 seconds without a valid heartbeat.
-
-**Credential replacement:** The Owner may revoke or replace a Runtime key pair through Lighthouse. Invalidate the previous credential and Session, securely provision a new key pair, and require fresh authentication. Do not implement overlapping credential generations, seamless key migration, Runtime certificate authorities, protected authority epochs, or elaborate automated recovery protocols for the MVP.
-
-**Technical design boundary:** Use an established cryptographic library; no custom cryptography. Prefer existing authentication and credential-protection mechanisms practical for OD-03's trusted local model. Library selection, key algorithms, provisioning/key-protection details, and Redis Session representation remain bounded technical design; OD-13 selects Redis-managed transient Sessions. Private keys must never enter conversation context, prompts, logs, or source control. Do not carry forward 2.5's elaborate authentication, challenge issuance, proof inventory, fencing, or recovery machinery.
+See [5.1 RuntimeSession lifecycle](#51-runtimesession-lifecycle) and [6.4 Administrative audit and protected information](#64-administrative-audit-and-protected-information).
 
 ### OD-05 — Resolved: MCP and Runtime-facing transport [MVP architecture]
 
-**Resolved (Owner):** Python 3.15+, FastAPI, the official Python MCP SDK, Redis, and the existing PostgreSQL persistence infrastructure are selected. One independent Node Python process hosts both interfaces over the same application services, including business logic, authentication, authorization, and message processing. MCP is preferred; necessary native interfaces and small platform adapters remain permitted. RuntimeSessions are independent of MCP connection/protocol session lifecycles.
-
-Redis supports asynchronous queuing/delivery, real-time notifications, and appropriate transient operational state. PostgreSQL remains authoritative for accepted Messages, receipts, and communications history. Resolved OD-07 selects Streams, Pub/Sub, suitable expiring keys, commit-first acceptance, and PostgreSQL-based recovery; configuration remains bounded design. Use established libraries/native functionality, no custom MCP protocol, generic transport/plugin framework, Redis cluster, or additional worker framework. Verify Python 3.15+ compatibility during implementation preparation; keep deployment/configuration local and proportionate. Exact interface contracts and transport details remain bounded technical design.
+See [4.4 Runtime-facing interfaces and messaging infrastructure](#44-runtime-facing-interfaces-and-messaging-infrastructure), [5.3 Local journal and recovery](#53-local-journal-and-recovery), and [7.1 Native Node packaging and lifecycle](#71-native-node-packaging-and-lifecycle).
 
 ### OD-06 — Resolved: Message envelope and addressing [MVP architecture]
 
-**Resolved (Owner):** Project communication is exclusively Owner-to-ProjectRole, ProjectRole-to-Owner, or ProjectRole-to-ProjectRole. The Node resolves occupants internally and retains Runtime/assignment attribution for Owner inspection, without exposing it in ordinary Runtime-facing communication. Sections 4.3 and 4.6 define unoccupied-role acceptance, pending-message reassignment, retained delivered history, and uncertain outcomes under resolved OD-09. Current role permissions and participation eligibility apply at acceptance and delivery.
-
-Section 4.5 defines immutable Message and mutable Envelope dataclasses, their exact attributes, timezone-aware UTC timestamps, and Message UID as the sole communication identity. OD-08 amends the Envelope with `read_datetime` and MessageStatus with `READ`; the immutable Message is unchanged. `SENT` is initially sender-side; `NODE_ACCEPTED` is the first authoritative journal state. Payloads are single-sender/single-recipient, one-Project text/Markdown with optional reply correlation. Persistence mappings, participant reference representation, and content limits remain bounded design; delivery policies are resolved in OD-09. No generic messaging framework, separate delivery subsystem, or additional domain entities are implied.
+See [4.3 Addressing and attribution](#43-addressing-and-attribution) and [4.5 Message and Envelope domain models](#45-message-and-envelope-domain-models).
 
 ### OD-07 — Resolved: delivery queue and journal persistence [MVP architecture]
 
-**Resolved (Owner):** PostgreSQL retains Messages, mutable Envelopes, history/receipts, pending responsibilities, and persistent administrative/identity records. Redis Streams carry Message UIDs for delivery, Pub/Sub carries real-time notifications, and expiring keys may hold temporary Session/heartbeat state. Redis is replaceable infrastructure, not sole custody or persistent authority. Sections 4.1 and 5.3 define commit-before-acceptance, authoritative retrieval, pre-submission attempt information, and confirmed-recipient delivery; Redis consumer acknowledgements are internal only.
-
-Redis outages permit continued validated PostgreSQL acceptance/journaling; PostgreSQL outages prevent new acceptance. Recover eligible pending work from existing Message/Envelope records and reauthenticate lost transient Sessions. Resolved OD-09 uses at-least-once delivery with idempotent consumption: uncertain handoffs may retry only against the same eligible Runtime with reliable idempotent acceptance; otherwise remain `HELD`. Orphans wait in PostgreSQL without continual Redis cycling. No coordinated Redis/PostgreSQL backups, distributed transactions, or separate persistent outbox subsystem are required.
-
-Delivery policies are resolved in OD-09; OD-13 sets indefinite persistent retention and manual historical restoration, including fresh keys and held pending Messages. Redis configuration, Stream organization, persistence mappings, and ordinary recovery scheduling remain bounded implementation design. Future independently accepting Node custody is recorded under OD-14, without distributed MVP machinery.
+See [4.1 Minimum message flow](#41-minimum-message-flow) and [5.3 Local journal and recovery](#53-local-journal-and-recovery).
 
 ### OD-08 — Resolved: Runtime receipt evidence and sender notification [MVP architecture]
 
-**Resolved (Owner):** Section 4.2 defines `NODE_ACCEPTED`, `DELIVERED`, and `READ`, supported host-event or explicit consumption-acknowledgement evidence, and Owner history/viewing semantics. Envelope gains `read_datetime: datetime | None = None` and MessageStatus gains `READ`; Message remains immutable and unchanged. Unreliable consumption evidence leaves status `DELIVERED`; elapsed time, transport success, Redis acknowledgement, or adapter invocation alone cannot establish consumption.
-
-Return confirmed durable acceptance; asynchronously notify subsequent `DELIVERED`, `READ`, `HELD`, `FAILED`, and `CANCELLED` changes. Runtimes query their sent Messages through MCP/native Node interfaces; UI changes appear in real time where available. Redis Pub/Sub is transient; PostgreSQL status/receipt history survives missed notifications. Routine receipts must not initiate Agent reasoning turns or acknowledgement loops, nor expose other Runtime identities. Use Envelope attributes and lightweight values, not a separate persistent Receipt entity, receipt subsystem, or notification framework. Platform-specific mechanisms remain integration implementation; delivery policies follow resolved OD-09.
+See [4.2 Receipt milestones, evidence, and notifications](#42-receipt-milestones-evidence-and-notifications) and [4.5 Message and Envelope domain models](#45-message-and-envelope-domain-models).
 
 ### OD-09 — Resolved: delivery failure and concurrency policy [MVP architecture]
 
-**Resolved (Owner):** Section 4.6 defines normal offline/busy behavior, terminal permanent failures, acceptance-order FIFO per recipient role, concurrency across roles, and `HELD` bypass. At-least-once delivery preserves the immutable Message and UID. Identical submissions return existing status; changed Messages under an existing UID are rejected. Receiving integrations deterministically suppress duplicate consumption and acknowledge prior acceptance across reconnects and ordinary restarts, without relying on AI memory.
-
-Uncertain delivery may retry against the same eligible Runtime only with reliable idempotent acceptance; otherwise remain `HELD` for reconciliation/Owner intervention. In-flight/uncertain handoffs are not redirected to replacement Runtimes; eligible undelivered Messages or definitively unsuccessful attempts follow the current role occupant. `DELIVERED`/`READ` history is retained without automatic redelivery. Verify current assignment/eligibility before attempts.
-
-No automatic Message expiry: pending may remain indefinite. Owner cancellation requires established non-delivery; delivered input cannot be recalled, and `HELD` remains visible until reconciled or explicitly resolved. Finite attempt timeouts/backoff do not bound Message lifespan or guarantee exactly-once Agent execution. Exact parameters and integration duplicate detection remain bounded design; OD-13 retains history indefinitely and requires Owner review of restored pending Messages before historical-recovery delivery. No priority queues, dead-letter infrastructure, configurable retry frameworks, distributed locks, or separate delivery entities.
+See [4.3 Addressing and attribution](#43-addressing-and-attribution) and [4.6 Delivery ordering, retries, and cancellation](#46-delivery-ordering-retries-and-cancellation).
 
 ### OD-10 — Resolved: presence, observation, and participation [MVP architecture]
 
-**Resolved (Owner):** Section 5.2 defines independent ConnectionState (`CONNECTED`, `DISCONNECTING`, `DISCONNECTED`), OperationalState (`IDLE`, `BUSY`, `AWAITING_INPUT`, `UNKNOWN`), and administrative participation (`ENABLED`, `SUSPENDED`). Voluntary shutdown enters `DISCONNECTING`, stops new Message deliveries, and permits outstanding deliveries to finish; interrupted shutdown follows normal expiration without negotiation. The connection vocabulary supports later Node-to-Central links, without distributed MVP behavior.
-
-Runtime integrations send programmatic heartbeats every 15 seconds independently of Agent reasoning/execution; Sessions expire after 60 seconds without a valid heartbeat, with fresh authentication required thereafter. Use Redis expiration where practical; no per-heartbeat asymmetric challenge or separate heartbeat infrastructure. BUSY has no maximum duration. Operational state determines neither Session validity, authority, nor inbox acceptance.
-
-Prefer supported automatic observation and accept good-faith reports, retaining timestamps/source; stale or unreliable operational information becomes `UNKNOWN`. Observation failure cannot block heartbeats or functional messaging. Do not require platform parity or verification of every report, or revive elaborate 2.5 presence/capability machinery. Suspension invalidates Session authority; explicit Owner reactivation requires fresh authentication. Participation may reside in the Runtime lifecycle; no `DRAINING` or separate subsystem. Resolved OD-11 defines retirement/occupancy; specific observation/freshness mechanics remain bounded design.
+See [5.1 RuntimeSession lifecycle](#51-runtimesession-lifecycle) and [5.2 Connection, operational state, and participation](#52-connection-operational-state-and-participation).
 
 ### OD-11 — Resolved: role cardinality, Permissions, and lifecycle [MVP architecture]
 
-**Resolved (Owner):** Section 6.2 establishes multiple Runtimes per Agent, at most one ProjectRole per Runtime installation-wide, at most one Runtime per ProjectRole, and unoccupied roles. ProjectRole is configurable identity/responsibilities/Permissions; RoleAssignment is the timestamped Runtime relationship whose closed history is preserved. Use ordinary application logic and PostgreSQL constraints/transactions, not role-specific subclasses.
-
-Permissions are predefined supported operations named `MAJOR_NOUN.MINOR_NOUN.VERB`, selected by the Owner during role creation/editing and belonging only to the role. Maintain conceptual many-to-many association without selecting storage. Separate definition from evaluation of authentication/participation, current assignment, Project, required Permission, and specific resource context. Node communication checks use current administrative state; unassigned Runtimes have no Project communication authority. No policy engine, inheritance, wildcards, per-Runtime overrides, global checker registry, or elaborate authorization framework.
-
-Disconnection, shutdown, Session expiry, operational changes, and suspension preserve occupancy. Suspension invalidates Session authority; Owner reactivation requires fresh authentication. Explicit release/reassignment/permanent Runtime retirement closes the assignment without losing history. Atomic replacement closes old/creates new together; reject a replacement already occupying another role without implicit unassignment or cascades. Preserve role Permissions, pending Message rules, and delivery attribution. Exact catalog, persistence mappings, and service interfaces remain bounded design; keep architectural descriptions in Lighthouse terminology without external application implementation analogies.
+See [2 Domain vocabulary and relationships](#2-domain-vocabulary-and-relationships) and [6.2 Role cardinality, Permissions, and lifecycle](#62-role-cardinality-permissions-and-lifecycle).
 
 ### OD-12 — Resolved: Node packaging and lifecycle [MVP architecture]
 
-**Resolved (Owner):** Section 7.1 defines native Python 3.15+ execution under the Owner's ordinary Windows account, with FastAPI and the official Python MCP SDK in one Node process. PostgreSQL/Redis/OpenBao/Caddy remain containerized infrastructure; no additional LAN exposure. The entry point is `src/backend/services/lighthouse_node/__main__.py`, named to avoid Node.js ambiguity. Share applicable models, Permissions, contracts, and infrastructure with Backend, without duplicating layers; retain separate process composition, Sessions, and transaction scopes.
-
-Provide independent CLI start/stop, Lighthouse Settings Start/Stop controls, and basic health/logging. Node survives frontend/Backend closure subject to dependencies. Intentional shutdown finishes outstanding deliveries within bounds or preserves recoverable state; restart recovers PostgreSQL pending work and reauthenticates Runtimes where necessary. No Windows Service, boot/sign-in autostart, supervision/restart framework, containerized Node, distributed management, or separate diagnostics infrastructure. Exact launchers, local endpoints, and process-management mechanics remain bounded design; no implementation or dependency installation is authorized here.
+See [3.2 Lighthouse Node](#32-lighthouse-node) and [7.1 Native Node packaging and lifecycle](#71-native-node-packaging-and-lifecycle).
 
 ### OD-13 — Resolved: retention, audit, and restore procedure [MVP architecture]
 
-**Resolved (Owner):** Sections 6.4–6.6 retain Messages/Envelopes and delivery/read information, historical RoleAssignments, retired Agent/Runtime records, and consequential administrative audits indefinitely. Sessions are transient and Redis-managed; heartbeats keep current connectivity, observations keep latest state, and logs rotate normally. No configurable retention, Message expiration, archival service, partitioning, or automated purging. Audit action/actor/resource/UTC time/descriptive information without protected credentials or duplicated retained records; successful administrative changes and required audits commit atomically where applicable. Routine operational/API events need no permanent Lighthouse administrative audit.
-
-Ordinary restart recovers PostgreSQL pending work, reconstructs queues as needed, and reauthenticates lost Sessions under normal idempotency policies. Historical restore uses the eight-step Owner procedure and existing PostgreSQL/OpenBao foundation: stop writers, restore, clear Lighthouse Redis state, invalidate all restored Runtime credentials/Sessions, review administrative state, issue fresh explicitly authorized key pairs, and hold restored pending Messages for Owner review before delivery. Older snapshots cannot silently revive revoked credentials. Restored pending Messages must not be automatically redelivered; automatic detection of unauthorized/out-of-band restoration is not required.
-
-No protected authority epochs, additional Lighthouse recovery credentials, distributed reconciliation, coordinated Redis backups, automated credential migration, or dedicated recovery services. Exact audit mappings and recovery commands remain bounded implementation design; no implementation or new design documents are authorized.
+See [6.4 Administrative audit and protected information](#64-administrative-audit-and-protected-information), [6.5 Ordinary restart versus historical restoration](#65-ordinary-restart-versus-historical-restoration), and [6.6 Retention and transient operational information](#66-retention-and-transient-operational-information).
 
 ### OD-14 — Resolved: multi-Node admission and Central operation [Post-MVP architecture]
 
-**Resolved (Owner):** Section 9.1 defines a future hub-and-spoke topology using the same Node software. Each Node manages its local Runtimes, Sessions, heartbeats, observations, and journal; Owner-designated Central maintains Node/Runtime associations. Non-Central Nodes communicate exclusively through Central, never directly with one another. Inter-Node Runtime communication always passes through Central; Runtime-facing addressing remains exclusively ProjectRole-based regardless of occupant location or identity.
-
-Each Node independently accepts durable outgoing custody. Non-Central Nodes retain pending Messages during Central outages and forward them through Central upon reconnection, preserving the original immutable Message and UID. No outage permits peer-to-peer Node communication. All remote admission/authentication, designation/replacement, discovery/directory synchronization, transport/routing, distributed receipts/custody transfer/reconciliation, local persistence selection, Central recovery/high availability, Runtime migration, and cloud provisioning/remote administration remain post-MVP implementation.
-
-MVP remains one Machine and one Node, inherently fulfilling Central responsibilities without an explicit designation mechanism. Preserve compatibility with future topology without distributed functionality or additional MVP dependencies.
+See [1.2 Post-MVP direction](#12-post-mvp-direction) and [9.1 Lighthouse 2.0: multiple home-network Nodes](#91-lighthouse-20-multiple-home-network-nodes).
 
 ### OD-15 — Resolved: Project scope beyond repositories [MVP boundary; post-MVP extension]
 
-**Resolved (Owner):** MVP preserves Release 0.2.0's Project identity and permanent GitHub repository/Repo Account association without weakening existing behavior. Agent Registry and communication architecture remain conceptually independent of GitHub-specific implementation details. General-purpose nonrepository Projects are a legitimate future extension, outside MVP and revisited only for an actual product requirement; no additional types/subclasses or speculative provider/repository association framework is required now.
-
-Section 9.4 records GitLab, Bitbucket, Google Drive, and Confluence as potential future integrations that may supplement repository context. They are neither MVP requirements nor implementation commitments and do not justify speculative integration frameworks or generalized content abstractions.
+See [7 Application architecture and persistence](#7-application-architecture-and-persistence) and [9.4 Future Project scope and integrations](#94-future-project-scope-and-integrations).
 
 ## 11. Review and readiness
 
 External review should first test whether the local end-to-end workflow is useful and understandable, whether the app/Node/Runtime boundaries are coherent, and whether each proposed safeguard addresses an actual MVP failure. Then review the receipt boundaries, real Agent host integrations, state ownership, and the cost of future expansion.
 
-Before implementation planning, resolve or explicitly narrow/delegate the MVP Open Decisions and publish the resulting choices with acceptance evidence requirements. A delegated question remains visibly pending until its result is incorporated; delegation alone does not establish an implementation contract. Record post-MVP exclusions so they cannot reappear as silent MVP prerequisites.
+Before implementation planning, resolve or explicitly narrow/delegate the MVP Open Decisions and publish the resulting choices with acceptance evidence requirements. Delegated questions need a bounded owner and acceptance condition and remain visibly pending until their results are incorporated; delegation alone does not establish an implementation contract. Incorporate resolutions or approved scope narrowing before declaring the specification implementation-ready. Record post-MVP exclusions so they cannot reappear as silent MVP prerequisites; they need clear boundaries, not distributed implementation decisions to finish the MVP specification.
 
 The approved specification should support a small reviewable implementation plan tied to [section 8](#8-bounded-mvp-acceptance), rather than a service inventory or a copied historical checklist. Craig retains architectural acceptance and merge authority. This Draft 1 and its review PR solicit feedback; they do not claim architecture readiness or operational acceptance.
 
@@ -637,6 +626,6 @@ The unchanged [2.5 document](agent-registry-identity-spec.md) remains the detail
 | 23. Explicit Scope Boundaries | Reconsider staging; resolve Project scope | Sections 1, 7, and 9 preserve Release 0.2.0's repository-backed MVP Projects and separate future topology, general-purpose Projects, and optional integrations under resolved OD-14/OD-15. |
 | 24. Testing and Acceptance Requirements | Retain evidence discipline; replace scope | Section 8 requires actual selected-host communication and ordinary failure/recovery evidence. Historical results and large-load gates are not new proof. |
 | 25. Implementation Planning Requirements | Retain readiness discipline; simplify | Section 11 requires bounded choices and acceptance criteria before implementation planning. This draft is not an implementation handoff. |
-| 26. Deferred Technical Parameters | Distinguish decisions from deferred design | Section 10 records resolved architecture, pending OD-01 integration feasibility/mechanisms, bounded technical design, and post-MVP implementation. Old values remain historical proposals rather than silent defaults. |
+| 26. Deferred Technical Parameters | Distinguish decisions from deferred design | Sections 1–9 contain authoritative architecture; Section 10 indexes Open Decisions and references those locations. OD-01 remains partially resolved; bounded technical design and post-MVP implementation remain deferred. |
 | 27. Final Architectural Model | Reconsider topology; retain separation | Sections 2–3 define one local Node inherently fulfilling Central responsibilities; section 9/resolved OD-14 extend the same software to Owner-designated Central and other Nodes later, without peer-to-peer bypass. |
 | 28. Final Architectural Statement | Retain principles; expand immediate purpose | Identity, trust, authority, and recovery support the concrete MVP purpose: attributable bidirectional collaboration among a small role-assigned team. |
