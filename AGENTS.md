@@ -51,7 +51,7 @@ limits in the [verification contract](docs/development/__ai__.md#verification-co
   Native Tauri remains loopback, without client certificates. Machine mTLS is
   not Agent authentication. The permanent vault and native GitHub workflow have
   passed restart verification; Craig retains final operational acceptance.
-  Agents, messaging and automatic orchestration remain unimplemented.
+  Agent authentication, messaging and automatic orchestration remain unimplemented.
   Stop at the authorized milestone.
 
 - Agent Registry 3.0's approved target adds an independent containerized Node and

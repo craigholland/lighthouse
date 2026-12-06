@@ -92,11 +92,11 @@ services:
     image: ${LIGHTHOUSE_POSTGRES_IMAGE:?Set a versioned built PostgreSQL 17 image}
     restart: unless-stopped
     environment:
-      POSTGRES_USER: postgres
+      POSTGRES_USER: lighthouse_admin
       POSTGRES_DB: lighthousedb
       POSTGRES_PASSWORD_FILE: /run/secrets/admin_password
       POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256
-    secrets: [admin_password, migrate_password, runtime_password]
+    secrets: [admin_password, migrate_password, backend_password, node_password]
     volumes:
       - pgdata:/var/lib/postgresql/data
     networks: [database]
@@ -131,8 +131,8 @@ services:
         condition: service_completed_successfully
     environment:
       <<: *database-target
-      LIGHTHOUSE_DATABASE_USER: lighthouse_runtime
-      LIGHTHOUSE_DATABASE_PASSWORD_FILE: /run/secrets/runtime_password
+      LIGHTHOUSE_DATABASE_USER: lighthouse_backend
+      LIGHTHOUSE_DATABASE_PASSWORD_FILE: /run/secrets/backend_password
       LIGHTHOUSE_API_HOST: 0.0.0.0
       LIGHTHOUSE_API_PORT: "8000"
       LIGHTHOUSE_GITHUB_APP_CLIENT_ID: ${LIGHTHOUSE_GITHUB_APP_CLIENT_ID:-}
@@ -141,7 +141,7 @@ services:
       LIGHTHOUSE_OPENBAO_CA_FILE: /run/secrets/bao_ca
       LIGHTHOUSE_OPENBAO_ROLE_ID_FILE: /run/secrets/bao_role_id
       LIGHTHOUSE_OPENBAO_SECRET_ID_FILE: /run/secrets/bao_secret_id
-    secrets: [runtime_password, bao_ca, bao_role_id, bao_secret_id]
+    secrets: [backend_password, bao_ca, bao_role_id, bao_secret_id]
     networks: [database, secrets, outbound, proxy]
     dns_opt: ["timeout:1", "attempts:2"]
     ports:
@@ -179,8 +179,10 @@ secrets:
     file: ${LIGHTHOUSE_DB_ADMIN_PASSWORD_FILE:?Set a private admin secret file}
   migrate_password:
     file: ${LIGHTHOUSE_DB_MIGRATE_PASSWORD_FILE:?Set a private migration secret file}
-  runtime_password:
-    file: ${LIGHTHOUSE_DB_RUNTIME_PASSWORD_FILE:?Set a private runtime secret file}
+  backend_password:
+    file: ${LIGHTHOUSE_DB_BACKEND_PASSWORD_FILE:?Set a private Backend secret file}
+  node_password:
+    file: ${LIGHTHOUSE_DB_NODE_PASSWORD_FILE:?Set a private Node secret file}
   bao_ca:
     file: ${LIGHTHOUSE_OPENBAO_CA_FILE:?Set the private deployment CA certificate path}
   bao_certificate:

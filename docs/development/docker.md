@@ -51,7 +51,8 @@ mkdir -p "$lighthouse_private/secrets"
 chmod 700 "$lighthouse_private" "$lighthouse_private/secrets"
 openssl rand -base64 36 > "$lighthouse_private/secrets/admin_password"
 openssl rand -base64 36 > "$lighthouse_private/secrets/migrate_password"
-openssl rand -base64 36 > "$lighthouse_private/secrets/runtime_password"
+openssl rand -base64 36 > "$lighthouse_private/secrets/backend_password"
+openssl rand -base64 36 > "$lighthouse_private/secrets/node_password"
 sudo chown 999:10001 "$lighthouse_private/secrets/"*_password
 sudo chmod 440 "$lighthouse_private/secrets/"*_password
 cp .env.example "$lighthouse_private/compose.env"
@@ -124,10 +125,10 @@ read-only root filesystems, bounded tmpfs, dropped capabilities and no-new-privi
 ## Startup and permissions
 
 On a fresh volume the PostgreSQL entrypoint creates lighthousedb, then its packaged
-hook transactionally creates nonsuperuser lighthouse_migrate/lighthouse_runtime.
+hook creates nonsuperuser lighthouse_migrate, lighthouse_backend and lighthouse_node. The bootstrap login is lighthouse_admin.
 Only database roles/privileges are bootstrapped; no application table/schema DDL.
 PUBLIC database privileges and schema privileges are revoked. Migration gets
-CONNECT plus public USAGE/CREATE; runtime CONNECT/USAGE. Passwords are read server-side
+CONNECT plus public USAGE/CREATE; Backend and Node get CONNECT/USAGE. Passwords are read server-side
 from mounted files, with client output discarded and statement/error-context logging
 suppressed. No password literal is embedded in tracked SQL or process arguments.
 
@@ -137,13 +138,18 @@ server from releasing migration early. Checks run every 5s, timeout 3s, 12 retri
 reset a retained volume. Inspect private configuration and obtain direction for recovery.
 
 Migration waits for healthy db and executes `python -m alembic upgrade head` once.
-Alembic alone creates/evolves tables. Revision `20261130_02` grants runtime CRUD on
-the three application tables and SELECT only on alembic_version. Runtime cannot
+Alembic alone creates/evolves tables. Current revision **20261206_01** removes the
+legacy runtime grant and grants Backend metadata CRUD on
+the existing tables, split registry privileges and SELECT only on alembic_version. Application roles cannot
 create schema objects, truncate tables, alter revision bookkeeping, administer roles
 or read server files. Migration owns application tables and is not a superuser.
 
 The deployment roles must exist **before** applying the grants revision. Native/test
-clusters without the optional runtime role retain operator-managed permissions.
+clusters must prepare these roles separately. Before applying the new revision to
+a retained deployment, Craig must back up, provision the distinct Admin, Backend,
+Node and migrate access, and update private Compose configuration. Do not repurpose
+postgres or rename legacy roles automatically. The init hook only handles fresh volumes.
+No retained deployment under this pilot was changed.
 Adding a role after a revision was stamped does not replay grants. Replacing secret
 files does not rotate existing PostgreSQL passwords. Both need a deliberate reviewed
 operator action; initialization hooks run only on an empty volume.

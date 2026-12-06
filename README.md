@@ -4,7 +4,7 @@ Lighthouse is an in-development workspace for one human owner's independent AI
 development agents. Its native desktop UI provides a Workspace accordion,
 Projects, Project details and GitHub Repo Account registration. Add Project
 discovers authorized repositories and registers a selected repository. Agents
-remains a placeholder; messaging and automatic handoffs are future work.
+can enroll through the separately configured native pilot; messaging and automatic handoffs are future work.
 
 The current stack is React/TypeScript, Tailwind CSS 4, Vite, Tauri 2, FastAPI,
 Python **3.15+** and **PostgreSQL 17**. SQLAlchemy 2.x and Psycopg 3 implement
@@ -12,16 +12,17 @@ persistence; Alembic alone owns schema evolution. Domain values remain native
 dataclasses. Metadata GETs remain read-only; protected local POSTs own explicit
 GitHub/account/Project workflows. Tokens stay outside the database and frontend.
 
-## Agent Registry contract increment
+## Agent Registry enrollment pilot
 
 [MVP-01A / #96](https://github.com/craigholland/lighthouse/issues/96) establishes
 native Machine/Node/Runtime identities and initial wire/build contracts. MVP-02A
 adds registry/audit orchestration and native-only credential download contracts.
-MVP-03A adds current-authority authentication/Session and readiness contracts.
-The Node entry point remains an explicit error-only stub until its adapters are
-composed in MVP-03B. These concepts
-are not wired into the running application and do not enroll or authenticate
-Runtimes. Project now defaults to ACTIVE in the domain; MVP-02B supplies its
+MVP-02B adds persistent registration and a protected native key save. See the
+[native enrollment pilot](docs/development/agent_registry/mvp-02b-native-enrollment.md).
+MVP-03A adds current-authority authentication, Session and readiness contracts.
+The Node entry point remains an explicit error-only stub until MVP-03B composes
+its adapters; saving a key does not authenticate a Runtime. Project defaults to
+ACTIVE in the domain; MVP-02B supplies its
 database backfill and MVP-06 its lifecycle operations. HTTP wire fields are unchanged.
 
 The [updated specification](docs/development/agent_registry/agent-registry-nodes-communication-spec-v3.md)

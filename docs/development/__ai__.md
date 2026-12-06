@@ -213,3 +213,7 @@ frontend tests. See [Caddy operations](caddy.md#verification-boundaries) for set
 manual reload/revocation, log-canary and actual remote/restart acceptance boundaries.
 Container/loopback success cannot substitute for a second independently networked
 machine, host firewall enforcement, actual native GUI or host/WSL restart proof.
+
+MVP-02B's opt-in [native enrollment pilot](agent_registry/mvp-02b-native-enrollment.md)
+records generation, disposable PostgreSQL/TLS and Windows file protection checks.
+It does not establish Node possession, backend deployment or live Runtime readiness.

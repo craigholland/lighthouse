@@ -16,7 +16,7 @@ paths and current implementation below are project-specific.
 | Persistent identities | Independent immutable `uid: UUID`, application `uuid4()`, PostgreSQL native UUID; `<entity>_uid` FKs. External provider IDs remain signed-64-bit native integers/BIGINT. |
 | Runtime persistence | PostgreSQL 17, database `lighthousedb`, schema `public`, SQLAlchemy 2.x hybrid ORM/Core and Psycopg 3 only. No database selection or SQLite fallback. |
 | Schema ownership | Version-controlled Alembic revisions, explicitly invoked. Application import/startup/construction/access never creates schema. |
-| ORM records | `infrastructure/database/models/`; ProjectRecord, RepoAccountRecord, AuthorizationBindingRecord only. No ORM output across the infrastructure boundary. |
+| ORM records | `infrastructure/database/models/`; Project, Repo Account/binding and MVP-02B registry/public credential/audit mappings. No ORM output across the infrastructure boundary. |
 | Concrete repositories | `infrastructure/database/repositories/`, sharing an explicitly injected Session. SQL/constraint translation/domain mapping, no independent commits. |
 | Engine/lifecycle | `infrastructure/database/sqlalchemy/`, lazy engine, finite pool/connect/query/lock waits, health checks, request-worker Session and shutdown disposal. |
 | Transactions | Application `TransactionManager.transaction(read_only=False)` Protocol. Services own boundaries; infrastructure owns mechanics. Nested scopes join; caught inner failures make the outer scope rollback-only. |
@@ -32,16 +32,16 @@ for the consumed-symbol inventory and [contract checks](../development/__ai__.md
 Native registry identities and initial read contracts were introduced in MVP-01A.
 MVP-02A adds Project.state with an ACTIVE default and registry/credential
 orchestration through consumed ports and the existing TransactionManager.
-Dot's MVP-02B supplies actual persistence, key generation and native adapters.
+MVP-02B implements persistence, key generation and opt-in native enrollment.
 MVP-03A replaces the Node status preview with injected readiness/recovery logic
-and Runtime participation contracts. The entry point is explicitly unwired
-until Dot supplies the actual infrastructure/listeners in MVP-03B.
+and Runtime participation contracts. The Node entry point is explicitly unwired
+until MVP-03B supplies the actual infrastructure and listeners.
 No preview is an HTTP/gRPC server, persistent authority or actual integration.
 
-MVP-02B/03 supply adapters and real Node composition; MVP-06 completes
-Project lifecycle. Backend/Node/Admin/migration PostgreSQL logins remain separate
-requirements, not provisioned accounts in this PR. No schema or runtime lock
-changes are implied. Development-only generator locks are separate from runtime.
+MVP-03 supplies Node composition and proof queries; MVP-06 completes
+Project lifecycle. Backend/Node/Admin/migration PostgreSQL logins are separate
+schema/grant responsibilities. The native pilot does not provision live logins. Runtime lock
+and development-only generator dependencies remain separately pinned.
 
 ## Current persistence implementation
 

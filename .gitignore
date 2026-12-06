@@ -54,3 +54,6 @@ src/frontend/src-tauri/gen/
 src/frontend/src-tauri/icons/*
 !src/frontend/src-tauri/icons/icon.ico
 !src/frontend/src-tauri/icons/icon.png
+
+# Generated Python native gRPC bindings (from proto/)
+/lighthouse/

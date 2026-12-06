@@ -1,0 +1,266 @@
+"""Expose only the approved Owner registry and credential contracts over TLS."""
+
+from collections.abc import Callable, Iterator, Mapping
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
+from datetime import datetime
+from pathlib import Path
+from secrets import compare_digest
+from uuid import UUID
+
+import grpc
+from google.protobuf.timestamp_pb2 import Timestamp
+from lighthouse.backend.registry.v1 import registry_pb2 as registry
+from lighthouse.backend.registry.v1 import registry_pb2_grpc as registry_rpc
+from lighthouse.backend.runtime_credentials.v1 import runtime_credentials_pb2 as credentials
+from lighthouse.backend.runtime_credentials.v1 import runtime_credentials_pb2_grpc as credential_rpc
+from pydantic import ValidationError
+
+from src.backend.domain.administration import OwnerAuthority
+from src.backend.domain.errors.persistence import PersistenceError
+from src.backend.domain.errors.registry import (
+    CredentialDownloadUnavailableError, RegistryConflictError, RegistryNotFoundError,
+    RuntimeKeyGenerationError,
+)
+from src.backend.infrastructure.adapters.runtime_keys import Ed25519RuntimeKeyGenerator
+from src.backend.infrastructure.database.sqlalchemy.session import Database, RepositoryScope
+from src.backend.services.models.registry import AgentRegistration, LocalInstallationCreate, RegistryView, RuntimeRegistration
+from src.backend.services.models.runtime_credentials import CredentialRedemption, CredentialSummary
+from src.backend.services.registry_service import RegistryService
+from src.backend.services.runtime_credential_service import RuntimeCredentialDownloads, RuntimeCredentialService
+
+
+class _NativeServices:
+    """Authorize the native client before opening a worker-owned session."""
+
+    def __init__(self, database: Database, bearer: bytes) -> None:
+        """Hold process-owned download state independently of all Sessions."""
+        self.database = database
+        self.bearer = bearer
+        self.downloads = RuntimeCredentialDownloads()
+        self.keys = Ed25519RuntimeKeyGenerator()
+
+    def call(self, context: grpc.ServicerContext, operation: Callable):
+        """Run an authenticated RPC and map failures without diagnostic secrets."""
+        supplied = [value for name, value in context.invocation_metadata() if name == "authorization"]
+        if (len(supplied) != 1 or not isinstance(supplied[0], str)
+                or not compare_digest(supplied[0].encode(), self.bearer)):
+            context.abort(grpc.StatusCode.UNAUTHENTICATED, "Native client authentication is required")
+        try:
+            with self.database.open() as scope:
+                return operation(scope, OwnerAuthority())
+        except (ValidationError, ValueError):
+            context.abort(grpc.StatusCode.INVALID_ARGUMENT, "Invalid enrollment input")
+        except RegistryNotFoundError:
+            context.abort(grpc.StatusCode.NOT_FOUND, "Registry identity not found")
+        except (RegistryConflictError, CredentialDownloadUnavailableError):
+            context.abort(grpc.StatusCode.FAILED_PRECONDITION, "Refresh registry state before deciding whether to replace")
+        except PersistenceError as error:
+            if error.outcome_unknown:
+                context.set_trailing_metadata((("lighthouse-outcome-unknown", "true"),))
+            context.abort(grpc.StatusCode.UNAVAILABLE, "Registry write or read could not be confirmed")
+        except RuntimeKeyGenerationError:
+            context.abort(grpc.StatusCode.UNAVAILABLE, "Runtime key generation is unavailable")
+        except Exception:
+            context.abort(grpc.StatusCode.INTERNAL, "Native enrollment operation failed")
+
+    def registry(self, scope: RepositoryScope) -> RegistryService:
+        """Compose registry behavior from this synchronous call's capabilities."""
+        return RegistryService(scope.registry, scope.transactions, scope.audit)
+
+    def credentials(self, scope: RepositoryScope) -> RuntimeCredentialService:
+        """Share private downloads across RPCs but never share worker Sessions."""
+        return RuntimeCredentialService(scope.registry, scope.transactions, scope.audit, self.keys, self.downloads)
+
+
+class _RegistryRPC(registry_rpc.RegistryServiceServicer):
+    """Translate public native registry requests to existing service inputs."""
+
+    def __init__(self, services: _NativeServices) -> None:
+        """Retain the authenticated boundary."""
+        self.services = services
+
+    def InitializeLocalInstallation(self, request, context):
+        """Initialize durable local identities from an explicit Owner action."""
+        return self.services.call(context, lambda scope, owner: registry.InitializeLocalInstallationResponse(
+            snapshot=_snapshot(self.services.registry(scope).initialize_local_installation(
+                LocalInstallationCreate(machine_name=request.machine_name), owner=owner,
+            )),
+        ))
+
+    def RegisterAgent(self, request, context):
+        """Register one logical Agent."""
+        return self.services.call(context, lambda scope, owner: registry.RegisterAgentResponse(
+            snapshot=_snapshot(self.services.registry(scope).register_agent(
+                AgentRegistration(name=request.name, description=request.description), owner=owner,
+            )),
+        ))
+
+    def RegisterRuntime(self, request, context):
+        """Register one Runtime under its retained Agent."""
+        return self.services.call(context, lambda scope, owner: registry.RegisterRuntimeResponse(
+            snapshot=_snapshot(self.services.registry(scope).register_runtime(
+                RuntimeRegistration(agent_uid=_uid(request.agent_uid), name=request.name,
+                                    integration_key=request.integration_key), owner=owner,
+            )),
+        ))
+
+    def GetRegistry(self, request, context):
+        """Return the registry without creating installation state."""
+        return self.services.call(context, lambda scope, owner: registry.GetRegistryResponse(
+            snapshot=_snapshot(self.services.registry(scope).snapshot()),
+        ))
+
+
+class _CredentialRPC(credential_rpc.RuntimeCredentialServiceServicer):
+    """Keep secret-bearing operations restricted to the authenticated native client."""
+
+    def __init__(self, services: _NativeServices) -> None:
+        """Retain the shared process state and scope factory."""
+        self.services = services
+
+    def GetSummary(self, request, context):
+        """Return public facts without inferring possession."""
+        return self.services.call(context, lambda scope, owner: credentials.GetSummaryResponse(
+            summary=_summary(self.services.credentials(scope).summary(_uid(request.runtime_uid))),
+        ))
+
+    def IssueCredential(self, request, context):
+        """Issue public authority and return one native-only redemption handle."""
+        def issue(scope, owner):
+            """Map the issued summary and one-use handle into the native response."""
+            result = self.services.credentials(scope).issue(_uid(request.runtime_uid), owner=owner)
+            return credentials.IssueCredentialResponse(summary=_summary(result.summary),
+                download_handle=result.download_handle.get_secret_value(),
+                expires_datetime=_timestamp(result.expires_datetime))
+
+        return self.services.call(context, issue)
+
+    def RedeemCredential(self, request, context):
+        """Consume one redemption and transfer its PEM to native Rust only."""
+        def redeem(scope, owner):
+            """Translate a bound redemption and return the PEM only to the native caller."""
+            result = self.services.credentials(scope).redeem(CredentialRedemption(
+                runtime_uid=_uid(request.runtime_uid), credential_uid=_uid(request.credential_uid),
+                download_handle=request.download_handle,
+            ), owner=owner)
+            return credentials.RedeemCredentialResponse(runtime_uid=str(result.runtime_uid),
+                credential_uid=str(result.credential_uid), filename=result.filename,
+                private_key_pem=result.private_key_pem.get_secret_value())
+
+        return self.services.call(context, redeem)
+
+    def ConfirmCredentialSaved(self, request, context):
+        """Record a save without converting it into Node evidence."""
+        return self.services.call(context, lambda scope, owner: credentials.ConfirmCredentialSavedResponse(
+            summary=_summary(self.services.credentials(scope).confirm_saved(
+                _uid(request.runtime_uid), _uid(request.credential_uid), owner=owner,
+            )),
+        ))
+
+    def RevokeCredential(self, request, context):
+        """Revoke current public authority without recovering any private key."""
+        return self.services.call(context, lambda scope, owner: credentials.RevokeCredentialResponse(
+            summary=_summary(self.services.credentials(scope).revoke(_uid(request.runtime_uid), owner=owner)),
+        ))
+
+
+def _uid(value: str) -> UUID:
+    """Reject noncanonical wire identities."""
+    uid = UUID(value)
+    if str(uid) != value:
+        raise ValueError("Noncanonical UUID")
+    return uid
+
+
+def _timestamp(value: datetime) -> Timestamp:
+    """Serialize one present, timezone-aware application timestamp."""
+    result = Timestamp()
+    result.FromDatetime(value)
+    return result
+
+
+def _summary(value: CredentialSummary) -> credentials.CredentialSummary:
+    """Translate safe public facts, preserving genuine absence."""
+    message = credentials.CredentialSummary(
+        runtime_uid=str(value.runtime_uid),
+        possession=credentials.PossessionState.Value(f"POSSESSION_STATE_{value.possession.value}"),
+    )
+    if value.credential_uid is not None:
+        message.credential_uid = str(value.credential_uid)
+    for name in ("created_datetime", "saved_datetime"):
+        if (instant := getattr(value, name)) is not None:
+            getattr(message, name).CopyFrom(_timestamp(instant))
+    return message
+
+
+def _snapshot(value: RegistryView) -> registry.RegistrySnapshot:
+    """Translate administrative identifiers and labels without evidence claims."""
+    result = registry.RegistrySnapshot()
+    if (installation := value.installation) is not None:
+        result.installation.machine.uid = str(installation.machine.uid)
+        result.installation.machine.name = installation.machine.name
+        result.installation.node.uid = str(installation.node.uid)
+        result.installation.node.machine_uid = str(installation.node.machine_uid)
+    for agent in value.agents:
+        result.agents.add(uid=str(agent.uid), name=agent.name, description=agent.description)
+    for runtime in value.runtimes:
+        row = result.runtimes.add(uid=str(runtime.uid), agent_uid=str(runtime.agent_uid),
+            node_uid=str(runtime.node_uid), name=runtime.name, integration_key=runtime.integration_key,
+            lifecycle=registry.RuntimeLifecycle.Value(f"RUNTIME_LIFECYCLE_{runtime.lifecycle.value}"))
+        if runtime.credential_ref is not None:
+            row.credential_ref = str(runtime.credential_ref)
+    return result
+
+
+@contextmanager
+def enrollment_server(
+    database: Database, address: str, *, certificate: bytes, private_key: bytes, token: bytes,
+) -> Iterator[int]:
+    """Start and stop only the TLS enrollment listener, with no background client.
+
+    One worker ensures database/one-use buffer changes retain call order, without
+    sharing a Session. No credential values are logged; no retries are configured.
+    """
+    if not 32 <= len(token) <= 256 or any(not 33 <= value <= 126 for value in token):
+        raise ValueError("Invalid native client credential")
+    services = _NativeServices(database, b"Bearer " + token)
+    with ThreadPoolExecutor(max_workers=1) as workers:
+        server = grpc.server(workers, maximum_concurrent_rpcs=4, options=(
+            ("grpc.max_receive_message_length", 16_384), ("grpc.enable_retries", 0),
+        ))
+        registry_rpc.add_RegistryServiceServicer_to_server(_RegistryRPC(services), server)
+        credential_rpc.add_RuntimeCredentialServiceServicer_to_server(_CredentialRPC(services), server)
+        port = server.add_secure_port(address, grpc.ssl_server_credentials(((private_key, certificate),)))
+        server.start()
+        try:
+            yield port
+        finally:
+            server.stop(0).wait()
+
+
+def serve_from_config(database: Database, environment: Mapping[str, str]):
+    """Load operator-supplied protected files only when explicitly enabled."""
+    names = ("TLS_CERT_FILE", "TLS_KEY_FILE", "TOKEN_FILE")
+    paths = [environment.get("LIGHTHOUSE_ENROLLMENT_" + name, "") for name in names]
+    if not all(paths):
+        raise ValueError("Incomplete native enrollment configuration")
+    certificate, key, token = (_config_file(path, limit) for path, limit in
+                               zip(paths, (65_536, 65_536, 258), strict=True))
+    port = int(environment.get("LIGHTHOUSE_ENROLLMENT_PORT", "8001"))
+    if not 1 <= port <= 65535:
+        raise ValueError("Invalid native enrollment port")
+    return enrollment_server(database, f"127.0.0.1:{port}", certificate=certificate,
+                             private_key=key, token=token.rstrip(b"\r\n"))
+
+
+def _config_file(path: str, limit: int) -> bytes:
+    """Read bounded native configuration without surfacing private paths."""
+    try:
+        with Path(path).open("rb") as stream:
+            data = stream.read(limit + 1)
+    except OSError:
+        raise ValueError("Native enrollment configuration file is unavailable") from None
+    if not 0 < len(data) <= limit:
+        raise ValueError("Invalid native enrollment configuration file size")
+    return data
