@@ -39,7 +39,7 @@ from tests.test_registry_enrollment_pg import _certificate
 ROOT = Path(__file__).resolve().parents[1]
 _POSTGRES = "postgres:17.12-bookworm@sha256:1eff563f6c868b9b433566e9f3cf6e5c79fbd3b95bf70ec7277d376cdbfc50d7"
 _REDIS = "redis:8.2.12-alpine@sha256:5e9ef054b1f251c142f0a53df4e3dba564aa7add60039bade65cf7e53cb8faa0"
-_PORTS = (50051, 50052, 8001)
+_PORTS = (50051, 50052)
 
 
 def _environment():
@@ -49,12 +49,19 @@ def _environment():
 
 
 def _require_ports():
-    """Refuse to use a pre-existing listener; do not stop another process."""
+    """Check fixed ports and select an unused loopback HTTP port for this fixture."""
     with ExitStack() as held:
         for port in _PORTS:
             probe = held.enter_context(socket.socket())
             probe.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
             probe.bind(("127.0.0.1", port))
+        http = held.enter_context(socket.socket())
+        http.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        http.bind(("127.0.0.1", 0))
+        http_port = http.getsockname()[1]
+        if http_port == 8001:
+            raise RuntimeError("Disposable HTTP port must not be the ordinary Node port")
+        return http_port
 
 
 def _wait(check, limit: float, label: str):
@@ -80,16 +87,27 @@ def _container(wsl, name, port, image, args, env, *, image_args=()):
         return result.stdout.strip()
 
     run("run", "--pull=never", "-d", "--rm", "--name", name, "--publish", f"127.0.0.1::{port}", *args, image, *image_args)
+    operation_failed = False
     try:
         bind = run("port", name, f"{port}/tcp")
         if not bind.startswith("127.0.0.1:"):
             raise RuntimeError("Disposable publication is not loopback-only")
         yield int(bind.rpartition(":")[2])
+    except BaseException:
+        operation_failed = True
+        raise
     finally:
-        run("stop", "-t", "3", name)
-        if run("ps", "-aq", "--filter", "name=^/" + name + "$"):
-            raise RuntimeError("Disposable container removal could not be confirmed")
-        print(f"Removed disposable container {name}", flush=True)
+        try:
+            run("stop", "-t", "3", name)
+            if run("ps", "-aq", "--filter", "name=^/" + name + "$"):
+                raise RuntimeError("Disposable container removal could not be confirmed")
+        except (RuntimeError, OSError, subprocess.SubprocessError) as cleanup:
+            if not operation_failed:
+                raise
+            reason = str(cleanup) if isinstance(cleanup, RuntimeError) else type(cleanup).__name__
+            print(f"Docker cleanup failed for {name}: {reason}", file=sys.stderr, flush=True)
+        else:
+            print(f"Removed disposable container {name}", flush=True)
 
 
 def _provision(port, admin):
@@ -211,7 +229,7 @@ def _history(client, project, metadata):
     return _rpc(client.GetConversation, comm.GetConversationRequest(project_uid=project, limit=50), metadata).entries
 
 
-def _phase(args, root, pg_port, redis_port, redis_password, pg_password):
+def _phase(args, root, pg_port, redis_port, redis_password, pg_password, *, http_port):
     """Compose real local services and ask one dedicated Codex context for a harmless reply."""
     urls, project = _provision(pg_port, pg_password)
     workspace = root / "read-only-demo"
@@ -235,6 +253,7 @@ def _phase(args, root, pg_port, redis_port, redis_password, pg_password):
         "LIGHTHOUSE_NODE_TLS_CERT_FILE": str(ca), "LIGHTHOUSE_NODE_TLS_KEY_FILE": str(key_path),
         "LIGHTHOUSE_NODE_SERVICE_TOKEN_FILE": str(node_file), "LIGHTHOUSE_NODE_REDIS_PASSWORD_FILE": str(redis_file),
         "LIGHTHOUSE_NODE_REDIS_HOST": "127.0.0.1", "LIGHTHOUSE_NODE_REDIS_PORT": str(redis_port),
+        "LIGHTHOUSE_NODE_HTTP_PORT": str(http_port),
     }
     backend_env = env | {"LIGHTHOUSE_ENROLLMENT_PORT": "50051", "LIGHTHOUSE_ENROLLMENT_CA_FILE": str(ca),
                          "LIGHTHOUSE_ENROLLMENT_TOKEN_FILE": str(owner_file)}
@@ -263,7 +282,7 @@ def _phase(args, root, pg_port, redis_port, redis_password, pg_password):
                 if node.poll() is not None:
                     raise RuntimeError("Independent Node stopped before readiness")
                 try:
-                    with urlopen("https://localhost:8001/health/ready",
+                    with urlopen(f"https://localhost:{http_port}/health/ready",
                                  context=ssl.create_default_context(cafile=str(ca)), timeout=2) as result:
                         return result.status == 200
                 except OSError:
@@ -315,7 +334,8 @@ def main():
     args = parser.parse_args()
     if sys.platform != "win32" or args.artifacts.exists():
         parser.error("KEVEN Windows and a fresh named evidence directory are required")
-    _require_ports()
+    http_port = _require_ports()
+    print(f"Disposable Node HTTP loopback: {http_port}", flush=True)
     args.artifacts.mkdir()
     suffix = uuid4().hex[:12]
     postgres = secrets.token_hex(32)
@@ -335,7 +355,7 @@ def main():
                             ["--env", "POSTGRES_PASSWORD"], env) as pg:
                 with _container(args.wsl, "lighthouse-dot-m04b-redis-" + suffix, 6379, _REDIS,
                                 args_redis, _environment(), image_args=("redis-server", "/usr/local/etc/redis/redis.conf")) as redis:
-                    _phase(args, folder, pg, redis, redis_secret, postgres)
+                    _phase(args, folder, pg, redis, redis_secret, postgres, http_port=http_port)
     except (OSError, RuntimeError, grpc.RpcError, subprocess.SubprocessError, psycopg.Error) as error:
         reason = str(error) if isinstance(error, RuntimeError) else type(error).__name__
         args.artifacts.joinpath("result.txt").write_text(reason + "\n", encoding="utf-8")
