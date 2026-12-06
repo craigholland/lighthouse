@@ -364,15 +364,15 @@ The first proposed increment is intentionally small:
 | Source | Purpose / next consumer |
 | --- | --- |
 | domain/registry.py | Stable Machine/Node/Runtime definitions for MVP-02A/B. Agent remains unchanged. |
-| domain/project.py: ProjectState | Vocabulary only; state field/backfill/soft-delete integrate in MVP-02/06. Existing Project persistence is unchanged here. |
-| services/registry_service.py and contracts/registry_repository.py | Read-only snapshot through injected native repository/TransactionManager; explicit mutation API concepts for MVP-02. |
+| domain/project.py: ProjectState | Initially vocabulary; MVP-02A adds ACTIVE-defaulted Project.state, MVP-02B backfills storage, MVP-06 adds lifecycle. |
+| services/registry_service.py and contracts/registry_repository.py | Initial snapshot and mutation concepts, extended to atomic registration/audit in MVP-02A. |
 | services/models/registry.py | Validated registration inputs and snapshot output for RegistryService. |
 | services/lighthouse_node/availability_service.py and models/node_status.py | Temporary unready status Service/model for MVP-03/08; not a live health probe. |
 | proto/lighthouse/backend/registry/v1 | Owner registration/snapshot wire boundary. |
 | proto/lighthouse/node/administration/v1 | Internal Backend status consumer. |
 | proto/lighthouse/common/v1/node.proto | Actual shared Node identity representation. |
 
-The Owner explicitly permits documented temporary stubs/faked values for this concept-establishment phase. Registry mutations raise NotImplementedError; a future adapter must translate that to UNIMPLEMENTED, never success. The Node preview returns false readiness with an explicit explanation. No prototype is mounted in the current application; it neither persists registration nor authenticates/enrolls a Runtime.
+The Owner explicitly permits documented temporary stubs/faked values for this concept-establishment phase. MVP-01A introduced registration stubs; MVP-02A replaces those with application orchestration through injected ports. The Node preview still returns false readiness with an explanation. No prototype is mounted in the current application; without MVP-02B's concrete adapters these source contracts do not persist registration or enroll a Runtime.
 
 MVP-02A finalizes public mutation, key/download lifecycle, authority/audit and write Protocols; MVP-02B supplies adapters. MVP-03 establishes the actual Node process/checks. Do not build unused contracts for all later Services. Eight working Service responsibilities remain Registry, RuntimeCredential, ProjectParticipation, RuntimeParticipation, Messaging, Delivery, Conversation and NodeAvailability.
 
@@ -413,6 +413,30 @@ working-context delivery, attributable reply or DELIVERED/READ from a schema
 build or initialize response. No additional transport or real-turn trial was
 run in MVP-01B.
 
+### 7.4 MVP-02A enrollment handoff
+
+`RegistryService(repository, transactions, audit)` owns `snapshot()`, `initialize_local_installation(request, owner=...)`, `register_agent(request, owner=...)` and `register_runtime(request, owner=...)`. Machine/Node creation is atomic and single-installation; UUIDs are application-generated. Registration and audit share one transaction. Agent remains a logical grouping; a new Runtime is ENABLED with no credential or proven participation.
+
+`RuntimeCredentialService(repository, transactions, audit, keys, downloads, proof=..., clock=...)` owns:
+
+| Operation | Contract |
+| --- | --- |
+| `issue(runtime_uid, owner=...)` | Generate outside SQL; lock/revalidate Runtime; revoke prior credential and atomically save new public authority/audit. Return native-only CredentialIssue. |
+| `redeem(CredentialRedemption, owner=...)` | Consume once, check current Runtime/credential, return CredentialDownload to Rust only. |
+| `confirm_saved(runtime_uid, credential_uid, owner=...)` | Idempotently record native save; never establish possession. |
+| `revoke(runtime_uid, owner=...)` | Revoke current credential and clear its Runtime reference atomically; no Node availability dependency. |
+| `summary(runtime_uid)` | Query Node evidence outside SQL, then revalidate the credential reference. Missing evidence is UNKNOWN/AWAITING_PROOF, never inferred PROVEN. |
+
+Use Ed25519 public SubjectPublicKeyInfo DER and private PKCS8 PEM through the established [cryptography interfaces](https://cryptography.io/en/latest/hazmat/primitives/asymmetric/ed25519/). Composition shares one RuntimeCredentialDownloads execution buffer across worker-local Services: 16 pending slots, five-minute expiry and one-use redemption, with no database Session. Restart, unknown commit, expired/full buffer or interrupted save requires inspection/explicit replacement; never silently repeat issuance or recover a key. Runtime UID remains unchanged.
+
+RegistryService/RuntimeCredentialService consume RegistryRepository and AdministrativeAuditRepository; RuntimeCredentialService also consumes RuntimeKeyGenerator and optional RuntimeProofReader. MVP-02B implements PostgreSQL/cryptography; MVP-03 supplies Backend-to-Node proof queries. Backend owns public credential authority; Node owns proof. Every Runtime operation checks current PostgreSQL credentials/eligibility, so revocation works despite stale Redis entries.
+
+Native gRPC authentication uses an installation-scoped bearer credential over verified TLS, held in protected Rust/Backend configuration. Backend/Node use a distinct service credential. These are infrastructure credentials, not Owner Sessions or Runtime keys. Authority comes from verified metadata, never a request Boolean. Keep existing HTTP protections and Caddy's health-only limit; no real deployment credentials in tests.
+
+`backend.runtime_credentials.v1` exposes the five operations to Rust. The native command contract is `enroll_runtime_credential(runtime_uid: String) -> Result<CredentialSaveResult, String>` (async), currently an explicit error-only stub. Dot implements Issue → Redeem → restrictive save → ConfirmSaved. Handles/private bytes never cross React IPC. Its result is the whitelist in `src-tauri/src/credential_enrollment.rs`: Runtime UID, credential UID, basename and `saved_awaiting_authentication`. No automatic installation or temporary key files; a cancelled/uncertain save requires explicit replacement.
+
+RegistryNotFoundError maps to NOT_FOUND; RegistryConflictError/download unavailability to FAILED_PRECONDITION; key/dependency failures to sanitized UNAVAILABLE. Preserve uncertain commits as `lighthouse-outcome-unknown: true` trailing metadata and disable automatic mutating-RPC retries. Concrete adapters, IPC serialization, effective grants and filesystem protection remain MVP-02B work. The [PostgreSQL handoff](../postgresql.md#mvp-02b-registry-persistence-handoff) defines schema/grant responsibilities. Project.state and ACTIVE backfill leave existing HTTP fields stable; soft-delete operations remain MVP-06.
+
 ## 8. Bounded MVP acceptance
 
 Use the four named contexts in section 1. Register/manual-provision/authenticate each and assign distinct roles. Owner sends to Lead; Lead communicates with both Implementers and Architect; each returns an attributable reply; Lead reports to Owner. All four remain independently operating/authenticated during the demonstration.
@@ -421,7 +445,7 @@ Verify role-only addressing/current authority, retained history and honest suppo
 
 Use small relevant checks and real functional evidence. Fakes, schema generation and container health cannot establish actual working-context delivery. No 100-Runtime load campaign, adversarial threat program, exhaustive type validation, cancellation or production-polish requirement.
 
-Craig accepts the assembled result. Required unresolved capabilities remain visibly unresolved rather than marked passed. A Lead issue is complete only after its required contracts/checks are approved and merged into development; its Dot sibling remains blocked until then and genuine upstream prerequisites are met.
+Craig accepts the assembled result. Required unresolved capabilities remain visibly unresolved rather than marked passed. A Lead issue completes after required contracts/checks are approved and merged into the authorized base (the scoped integration branch for MVP-01–03); its Dot sibling then consumes those exact contracts subject to genuine upstream prerequisites.
 
 
 ## 9. Post-MVP expansion and deliberate exclusions

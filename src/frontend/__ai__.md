@@ -28,6 +28,12 @@ Tauri will not manage Docker, call Node/Redis/MCP directly or authenticate as a
 Runtime. Preserve current behavior/security during staged migration. No new
 frontend capability or runtime dependency is installed by the contract preview.
 
+MVP-02A's `src-tauri/src/credential_enrollment.rs` defines the native result
+whitelist: Runtime UID, credential UID, basename and saved-awaiting-authentication
+outcome. The isolated smoke compiles it; MVP-02B implements the actual IPC command,
+serde mapping, authenticated gRPC and restrictive file save. Handles/private bytes
+never enter React. A failed/uncertain save requires explicit revoke-and-replace.
+
 ## Architectural Rules
 
 - Use React local state/hooks; no global state framework or router. Render plain

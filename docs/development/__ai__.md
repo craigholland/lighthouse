@@ -103,11 +103,22 @@ Keep Buf formatting as a separate read-only check: run
 `diff` executable on PATH (a PowerShell alias is insufficient). Do not
 treat generation or lint as a passed format check when that executable is missing.
 
+MVP-02A adds standard Protobuf Timestamp imports and compiles the native safe-save
+result whitelist in the same isolated Rust smoke. Its synthetic credential checks
+cover one-use/expired downloads, replacement/revocation, uncertain commits and
+save-versus-proof sequencing; no real keys, filesystem ACLs or database grants are
+claimed. Those adapters/demonstrations belong to MVP-02B. On Windows, Buf formatting
+may need the existing Git usr/bin directory on the process PATH for diff.exe;
+do not install another toolchain merely to supply it.
+
 This synthetic, deliberately unready status does not prove live gRPC/MCP,
 durability, Docker, credential provisioning, Tauri or Agent communication.
 The checker does not start Backend/Node, migrate a database, access protected
 credentials or invoke an Agent/model. For domain tests, use the separate
 development environment and test commands under the verification contract below.
+Run the focused enrollment check with `.\.venv\Scripts\python.exe -m unittest
+tests.test_registry_contracts tests.test_runtime_credentials tests.test_domain
+tests.test_project_service tests.test_repo_account_service -v` from the root.
 
 The existing verification contract still governs changes to application and
 infrastructure surfaces. Missing disposable infrastructure is not a passed

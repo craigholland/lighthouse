@@ -44,16 +44,19 @@ authorization freshness and safe uncertain-outcome recovery.
   are never accessed by automated tests. Public App config and protected AppRole/TLS
   files are externally configured, separately from DSN/password.
 
-## MVP-01A source contracts
+## MVP-01/02 source contracts
 
 - domain/registry.py defines stable native Machine, Node and AgentRuntime values;
   Agent remains the existing logical grouping. domain/node_status.py owns desired
   availability; models/node_status.py separates it from observed readiness.
-  ProjectState is vocabulary only until
-  the approved state field/backfill/lifecycle increments land together.
-- RegistryService.snapshot consumes RegistryRepository's native reads and the
-  existing TransactionManager. Mutation signatures are documented temporary
-  stubs raising NotImplementedError, not successful fake persistence.
+  Project.state defaults to ACTIVE; MVP-02B supplies its migration/reconstitution
+  and MVP-06 its lifecycle operations. Existing HTTP output fields stay stable.
+- RegistryService uses RegistryRepository, AdministrativeAuditRepository and the
+  existing TransactionManager for atomic administrative registration.
+- RuntimeCredentialService uses those same worker-local ports, RuntimeKeyGenerator
+  and optional RuntimeProofReader. Composition injects one process-local
+  RuntimeCredentialDownloads buffer into worker-local Services; never share a
+  database Session. Secret-bearing Service models go only to native Rust.
 - services/lighthouse_node/availability_service.py returns a clearly labelled
   unready preview; it is not mounted, probes nothing and persists nothing.
   The real Node process, Sessions and infrastructure belong to MVP-03/08.
@@ -63,6 +66,9 @@ authorization freshness and safe uncertain-outcome recovery.
 - Keep administrative writes Backend-owned and communication/operational writes
   Node-owned. PostgreSQL remains persistent authority; approved Redis is transient.
   No transaction may span Redis/host/provider I/O.
+
+See specification 7.4 and the [PostgreSQL handoff](../../docs/development/postgresql.md#mvp-02b-registry-persistence-handoff)
+for signatures, schema constraints, four-login grants and the source/adaptor split.
 
 ## Allowed Dependencies
 
