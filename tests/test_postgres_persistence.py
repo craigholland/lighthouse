@@ -90,6 +90,7 @@ class PostgresPersistenceTests(PostgresTestCase):
             self.assertEqual(set(inspector.get_table_names(schema="public")), {
                 "alembic_version", "repo_accounts", "repo_account_authorizations", "projects",
                 "machines", "nodes", "agents", "agent_runtimes", "runtime_credentials", "administrative_audits",
+                "project_roles", "role_assignments", "messages",
             })
             for table in ("repo_accounts","repo_account_authorizations","projects"):
                 self.assertEqual(inspector.get_pk_constraint(table, schema="public")["constrained_columns"], ["uid"])
