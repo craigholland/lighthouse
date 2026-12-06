@@ -7,6 +7,7 @@ from uuid import UUID
 
 from redis import Redis
 
+from src.backend.domain.errors.messaging import DeliveryUnavailableError
 from src.backend.domain.errors.persistence import PersistenceError
 from src.backend.domain.errors.registry import NodeUnavailableError
 from src.backend.infrastructure.adapters.redis_message_hints import RedisMessageHints
@@ -86,7 +87,7 @@ class NodeWorkers:
             dependencies = (scope.communications, scope.participation, scope.node, scope.transactions, self._runtime(scope))
             return operation(CommunicationsServices(
                 MessagingService(*dependencies, self.queue),
-                DeliveryService(*dependencies),
+                DeliveryService(*dependencies, queue=self.queue),
                 ConversationService(*dependencies),
             ))
 
@@ -106,6 +107,10 @@ class NodeWorkers:
         if not (status.postgres_ready and status.redis_ready and status.node is not None
                 and status.node.uid == self.node_uid and not self.process.reconciliation_required):
             raise NodeUnavailableError("Node startup reconciliation could not be confirmed")
+        try:
+            self.communications_call(lambda graph: graph.delivery.recover())
+        except DeliveryUnavailableError:
+            pass  # PostgreSQL polling remains authoritative if hints cannot be rebuilt.
 
     def set_interfaces_ready(self, ready: bool) -> None:
         """Set interface readiness only under the process flag guard."""

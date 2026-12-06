@@ -56,6 +56,18 @@ class Journal:
         entry = self.entries[attempt.message_uid]
         self.entries[attempt.message_uid] = replace(entry, attempts=entry.attempts+(attempt,))
 
+    def pending(self, role_uid, limit=100, *, after=None):
+        assert self.storage.depth
+        key = lambda entry: (entry.envelope.accepted_datetime, entry.envelope.message.uid)
+        rows = (entry for entry in self.entries.values() if entry.envelope.status is MessageStatus.PENDING
+                and entry.envelope.message.recipient.project_role_uid == role_uid
+                and (after is None or key(entry) > after))
+        return tuple(sorted(rows, key=key)[:limit])
+
+    def save_delivery(self, entry):
+        assert self.storage.depth
+        self.entries[entry.envelope.message.uid] = entry
+
     def save_envelope(self, envelope):
         assert self.storage.depth
         self.entries[envelope.message.uid] = replace(self.entries[envelope.message.uid], envelope=envelope)

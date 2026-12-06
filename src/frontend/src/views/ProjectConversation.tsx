@@ -2,7 +2,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import {
   assignProjectRole, createProjectRole, getProjectConversation, getProjectParticipation,
-  markProjectMessageRead, prepareProjectMessage, submitProjectMessage,
+  markProjectMessageRead, prepareProjectMessage, requestProjectMessageRetry, submitProjectMessage,
   type CommunicationFailure, type Message, type OwnerJournalEntry, type Participant, type ParticipationView,
 } from '../api/communications';
 
@@ -142,6 +142,22 @@ export function ProjectConversation({ projectUid }: { projectUid: string }) {
           {attempts.map(attempt => <p className="break-all" key={attempt.correlation_uid}>
             Attempt {attempt.correlation_uid} · Runtime {attempt.runtime_uid} · Assignment {attempt.role_assignment_uid}
           </p>)}
+          {envelope.status === 'PENDING' && attempts.length > 0 && (() => {
+            const last = attempts[attempts.length - 1];
+            const outcome = last.outcome === 'PERMANENT_FAILURE' ? 'Permanent handoff failure'
+              : last.outcome === 'NOT_ACCEPTED' ? 'Recipient did not accept' : 'Recipient acceptance unconfirmed';
+            return <>
+              <p>{outcome}. Offers: {last.offer_count}.
+                {last.outcome !== 'PERMANENT_FAILURE' && last.retry_after_datetime &&
+                  <> Retry not before <time dateTime={last.retry_after_datetime}>{last.retry_after_datetime}</time>.</>}
+              </p>
+              {last.retry_requested ? <p>Owner retry requested.</p> : last.outcome !== 'PERMANENT_FAILURE' &&
+                <button type="button" disabled={busy || loading} onClick={() => void run(async () => {
+                  await requestProjectMessageRetry(envelope.message.uid);
+                  setHistory(await getProjectConversation(projectUid, limit));
+                })}>Request delivery retry</button>}
+            </>;
+          })()}
         </details>
         {envelope.message.recipient.kind === 'OWNER' && envelope.status !== 'READ' &&
           <button type="button" disabled={busy || loading} onClick={() => void run(async () => {

@@ -8,7 +8,7 @@ from lighthouse.node.messaging.v1 import messaging_pb2 as wire
 from lighthouse.node.messaging.v1 import messaging_pb2_grpc as rpc
 
 from src.backend.domain.administration import OwnerAuthority
-from src.backend.domain.communication import ReceiptMilestone
+from src.backend.domain.communication import HandoffOutcome, ReceiptMilestone
 from src.backend.domain.errors.messaging import (
     CommunicationDeniedError, CommunicationNotFoundError, MessageConflictError,
 )
@@ -18,7 +18,7 @@ from src.backend.domain.errors.runtime_participation import RuntimeAccessDeniedE
 from src.backend.services.api.communication_wire import (
     identity, read_draft, read_message, write_entry, write_envelope, write_message, write_offer, write_role,
 )
-from src.backend.services.models.communications import MAX_RESPONSE_BYTES, ReceiptInput
+from src.backend.services.models.communications import HandoffReport, MAX_RESPONSE_BYTES, ReceiptInput
 
 
 def _bearer(context) -> str:
@@ -61,8 +61,21 @@ def runtime_operation(graph, method: str, request, token: str):
         case "SubmitMessage":
             return wire.SubmitMessageResponse(envelope=write_envelope(graph.messaging.submit_message(read_message(request.message), token=token)))
         case "TakeNext":
-            offer = graph.delivery.take_next(token=token)
+            ref = request.host_context_ref
+            if len(ref) > 256 or not ref.isascii() or (ref and not ref.isprintable()):
+                raise ValueError("Invalid host context reference")
+            offer = graph.delivery.take_next(token=token, idempotent_acceptance=request.idempotent_acceptance,
+                                              host_context_ref=ref)
             return wire.TakeNextResponse() if offer is None else wire.TakeNextResponse(offer=write_offer(offer))
+        case "ReportOutcome":
+            outcomes = (HandoffOutcome.UNCERTAIN, HandoffOutcome.NOT_ACCEPTED, HandoffOutcome.PERMANENT_FAILURE)
+            if not request.HasField("outcome") or request.outcome not in range(len(outcomes)):
+                raise ValueError("Handoff outcome is required")
+            value = graph.delivery.report_outcome(HandoffReport(
+                message_uid=identity(request.message_uid), correlation_uid=identity(request.correlation_uid),
+                offer_count=request.offer_count, outcome=outcomes[request.outcome],
+            ), token=token)
+            return wire.ReportOutcomeResponse(envelope=write_envelope(value))
         case "Acknowledge":
             if not request.HasField("milestone") or request.milestone not in (0, 1):
                 raise ValueError("Receipt milestone is required")
@@ -112,6 +125,10 @@ class RuntimeCommunicationsRPC(rpc.RuntimeMessagingServiceServicer):
     def TakeNext(self, request, context):
         """Return a durable claimed offer or no eligible work."""
         return self._call(context, "TakeNext", request)
+
+    def ReportOutcome(self, request, context):
+        """Report an exact authenticated negative or uncertain offer result."""
+        return self._call(context, "ReportOutcome", request)
 
     def Acknowledge(self, request, context):
         """Record explicit evidence using the original attempt."""
@@ -173,3 +190,16 @@ class OwnerCommunicationsRPC(rpc.OwnerCommunicationsServiceServicer):
         return _result(context, lambda: self._workers.communications_call(lambda graph: wire.MarkOwnerReadResponse(
             envelope=write_envelope(graph.messaging.owner_read(identity(request.message_uid), owner=owner)),
         )))
+
+    def RequestOwnerRetry(self, request, context):
+        """Record an explicit Owner retry request through the protected service."""
+        owner = self._owner(context)
+        def request_retry(graph):
+            """Distinguish an authorized but unsafe retry from service authentication failure."""
+            try:
+                return wire.RequestOwnerRetryResponse(envelope=write_envelope(
+                    graph.delivery.request_retry(identity(request.message_uid), owner=owner),
+                ))
+            except CommunicationDeniedError:
+                context.abort(grpc.StatusCode.FAILED_PRECONDITION, "Message is not eligible for a safe retry")
+        return _result(context, lambda: self._workers.communications_call(request_retry))

@@ -43,8 +43,7 @@ class DeliveryService:
 
     The manually started host adapter polls only when its own context is ready;
     heartbeat runs independently. Busy/unoccupied/disconnected roles keep durable
-    PENDING responsibility. This first increment does not repeat attempted input;
-    MVP-05 adds bounded retry/recovery using actual gateway evidence.
+    PENDING responsibility. Same-context retries retain original attribution.
     """
 
     def __init__(
@@ -152,7 +151,7 @@ class DeliveryService:
     def take_next(
         self, *, token: str, idempotent_acceptance: bool = False, host_context_ref: str = "",
     ) -> DeliveryOffer | None:
-        """Claim FIFO unattempted input for this current role, or report no work.
+        """Claim FIFO eligible input for this current role, or report no work.
 
         Session/Redis I/O finishes before SQL. Fresh authority, Project activity,
         read permission and Node mode are checked before metadata commits. A
@@ -161,6 +160,11 @@ class DeliveryService:
         access = self._runtime.get_access(token)
         if access.connection_state is not ConnectionState.CONNECTED:
             return None
+        if self._queue is not None:
+            try:
+                self._queue.take_hints()
+            except DeliveryUnavailableError:
+                pass  # These are wake-up hints, never the source of work.
         with self._transactions.transaction():
             current_runtime(self._nodes, access)
             configuration = self._nodes.get_configuration()
@@ -175,15 +179,42 @@ class DeliveryService:
                 return None
             if MessagePermission.read not in role.permissions:
                 raise CommunicationDeniedError("ProjectRole does not permit reading Messages")
-            entry = self._journal.next_unattempted(role.uid)
-            if entry is None:
-                return None
+            now = self._clock()
+            policy = {"idempotent_acceptance": idempotent_acceptance, "host_context_ref": host_context_ref}
+            after = None
+            while page := self._journal.pending(role.uid, after=after):
+                for entry in page:
+                    last = entry.attempts[-1] if entry.attempts else None
+                    if last is not None:
+                        if last.requires_review(access.runtime_uid, assignment.uid, **policy):
+                            continue
+                        if now < last.retry_time():
+                            return None  # An ordinary head wait preserves role FIFO.
+                    return self._claim(entry, assignment, now, MessagePermission.acknowledge in role.permissions,
+                                       idempotent_acceptance=idempotent_acceptance, host_context_ref=host_context_ref)
+                edge = page[-1].envelope
+                after = (edge.accepted_datetime, edge.message.uid)
+        return None
+
+    def _claim(
+        self, entry: JournalEntry, assignment: RoleAssignment, now: datetime, acknowledgement_allowed: bool,
+        *, idempotent_acceptance: bool, host_context_ref: str,
+    ) -> DeliveryOffer:
+        """Stage a locked claim while retaining all earlier correlations and positive evidence."""
+        last = entry.attempts[-1] if entry.attempts else None
+        if (last is not None and last.runtime_uid == assignment.runtime_uid
+                and last.role_assignment_uid == assignment.uid and last.host_context_ref == host_context_ref
+                and last.idempotent_acceptance == idempotent_acceptance):
+            attempt = last.reoffered(now)
+            attempts = (*entry.attempts[:-1], attempt)
+        else:
             attempt = DeliveryAttribution(
-                entry.envelope.message.uid, access.runtime_uid, assignment.uid, uuid4(),
-                self._clock(), MessagePermission.acknowledge in role.permissions,
-                idempotent_acceptance=idempotent_acceptance,
+                entry.envelope.message.uid, assignment.runtime_uid, assignment.uid, uuid4(), now,
+                acknowledgement_allowed, idempotent_acceptance=idempotent_acceptance,
+                offer_count=last.offer_count + 1 if last is not None else 1,
                 host_context_ref=host_context_ref,
             )
-            self._journal.record_handoff(attempt)
-            offer = DeliveryOffer(entry.envelope.message, attempt.correlation_uid)
-        return offer
+            attempts = (*entry.attempts, attempt)
+        diagnostic = "Awaiting recipient evidence" if last is None else "Retry offered; awaiting recipient evidence"
+        self._journal.save_delivery(replace(entry, attempts=attempts, diagnostic=diagnostic))
+        return DeliveryOffer(entry.envelope.message, attempt.correlation_uid, attempt.offer_count)

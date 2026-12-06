@@ -22,3 +22,31 @@ class RedisMessageHints:
             self._client.xadd(self._stream, {"message_uid": str(message_uid)}, maxlen=1024)
         except RedisError:
             raise DeliveryUnavailableError("Message hint queue is unavailable") from None
+
+    def take_hints(self, limit: int = 100) -> tuple[UUID, ...]:
+        """Remove only observed IDs; concurrent observations cannot affect custody."""
+        try:
+            rows = self._client.xrange(self._stream, count=limit)
+            if rows:
+                self._client.xdel(self._stream, *(entry_id for entry_id, _ in rows))
+        except RedisError:
+            raise DeliveryUnavailableError("Message hint queue is unavailable") from None
+        hints = []
+        for _, fields in rows:
+            value = fields.get(b"message_uid", fields.get("message_uid"))
+            try:
+                hints.append(UUID(value.decode("ascii") if isinstance(value, bytes) else value))
+            except (UnicodeError, ValueError, AttributeError, TypeError):
+                continue  # A malformed hint cannot hide durable work.
+        return tuple(hints)
+
+    def rebuild(self, message_uids: tuple[UUID, ...]) -> None:
+        """Replace only this Node's transient stream with recovered UID hints."""
+        try:
+            with self._client.pipeline(transaction=True) as pipe:
+                pipe.delete(self._stream)
+                for uid in message_uids:
+                    pipe.xadd(self._stream, {"message_uid": str(uid)}, maxlen=1024)
+                pipe.execute()
+        except RedisError:
+            raise DeliveryUnavailableError("Message hint queue is unavailable") from None

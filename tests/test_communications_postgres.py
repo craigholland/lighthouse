@@ -1,5 +1,6 @@
 """Exercise the real Message journal only against a disposable PostgreSQL 17."""
 
+import json
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
@@ -91,3 +92,46 @@ class JournalTests(PostgresTestCase):
             self.assertEqual(candidate.attempts, (attempt,))
             history = journal.conversation(self.project, queued.message.recipient, 2)
             self.assertEqual([row.envelope.message.uid for row in history], [queued.message.uid, later.message.uid])
+
+    def test_delivery_jsonb_legacy_and_keyset_preserve_exact_attribution(self):
+        """Round-trip the new update path with old-shaped rows and positive receipts."""
+        from src.backend.domain.communication import DeliveryAttribution, HandoffOutcome
+        from src.backend.domain.errors.messaging import CommunicationDeniedError
+
+        old, new = (self.envelope(self.role, label) for label in ("old", "new"))
+        journal = self.resources.communications
+        attempt = DeliveryAttribution(old.message.uid, uuid4(), uuid4(), uuid4(), self.at, True)
+        with self.resources.transactions.transaction():
+            journal.accept(old, None)
+            journal.accept(new, None)
+        with self.connection() as connection:
+            connection.execute(text("""
+                UPDATE messages SET attempts = CAST(:attempt AS jsonb) WHERE uid = :uid
+            """), {"uid": old.message.uid, "attempt": json.dumps([{
+                "message_uid": str(attempt.message_uid), "runtime_uid": str(attempt.runtime_uid),
+                "role_assignment_uid": str(attempt.role_assignment_uid), "correlation_uid": str(attempt.correlation_uid),
+                "started_datetime": self.at.isoformat(), "acknowledgement_allowed": True,
+            }])})
+        with self.resources.transactions.transaction():
+            first, = journal.pending(self.role, 1)
+            second, = journal.pending(self.role, 1, after=(first.envelope.accepted_datetime, first.envelope.message.uid))
+            self.assertEqual({first.envelope.message.uid, second.envelope.message.uid},
+                             {old.message.uid, new.message.uid})
+            entry = journal.get(old.message.uid, for_update=True)
+            self.assertEqual(entry.attempts, (attempt,))
+            self.assertEqual(attempt.outcome, HandoffOutcome.UNCERTAIN)
+            known = attempt.reported(HandoffOutcome.NOT_ACCEPTED, self.at)
+            journal.save_delivery(replace(entry, attempts=(known,), diagnostic="NOT_ACCEPTED"))
+            other = DeliveryAttribution(old.message.uid, uuid4(), uuid4(), uuid4(), self.at + timedelta(seconds=5),
+                                        True, host_context_ref="test-context", offer_count=2)
+            journal.save_delivery(replace(entry, attempts=(known, other)))
+        with self.assertRaises(CommunicationDeniedError), self.resources.transactions.transaction():
+            entry = journal.get(old.message.uid, for_update=True)
+            journal.save_delivery(replace(entry, attempts=(other,)))
+        with self.resources.transactions.transaction():
+            entry = journal.get(old.message.uid, for_update=True)
+            self.assertEqual(entry.attempts, (known, other))
+            entry.envelope.mark_read(self.at + timedelta(seconds=6))
+            journal.save_envelope(entry.envelope)
+        with self.assertRaises(CommunicationDeniedError), self.resources.transactions.transaction():
+            journal.save_delivery(replace(entry, attempts=(known, other)))

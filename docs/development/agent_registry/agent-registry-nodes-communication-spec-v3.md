@@ -639,6 +639,23 @@ Agent tools or MessageStatus. Scope/expected observations are the finalized
 Run the existing contract checker and focused delivery/communication tests;
 actual PostgreSQL/Redis/interrupted-host demonstrations belong to B.
 
+### MVP-05B operation and verification boundary
+
+- The Owner can open **Message details** on an attempted PENDING message to
+  inspect the latest outcome, offer count and retry time. **Request delivery
+  retry** asks the Node for one safe offer; it does not resubmit the Message.
+  The server can refuse while a handoff is active, the current assignment is
+  unsafe, or eligibility cannot be proved. If the request outcome is unknown,
+  refresh history before requesting another offer.
+- Start/reconcile Node using the existing pilot configuration. It reconstructs
+  a bounded UID-only hint batch. Polling always checks PostgreSQL for the
+  current role, so a missing hint does not discard custody or reorder work.
+  Orphans remain pending and become discoverable when assigned.
+- Reopen the same dedicated Codex context for an uncertain reoffer. A new
+  context cannot prove acceptance for the original one. Exact retained input
+  can establish DELIVERED without a new turn; it cannot establish READ.
+  No claim of exactly-once model execution is made.
+
 ## 8. Bounded MVP acceptance
 
 Use the four named contexts in section 1. Register/manual-provision/authenticate each and assign distinct roles. Owner sends to Lead; Lead communicates with both Implementers and Architect; each returns an attributable reply; Lead reports to Owner. All four remain independently operating/authenticated during the demonstration.
