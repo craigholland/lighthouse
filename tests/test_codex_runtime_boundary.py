@@ -1,5 +1,6 @@
 """Prove exact host evidence and official SDK tool shape without invoking Codex."""
 
+import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -10,13 +11,32 @@ import sys
 
 from src.backend.domain.errors.messaging import AppServerUnavailable
 from src.backend.infrastructure.adapters.codex_app_server import AppServer
-from src.backend.infrastructure.adapters.codex_runtime import _history
+from src.backend.infrastructure.adapters.codex_runtime import Configuration, _configuration, _history
 from src.backend.infrastructure.adapters.runtime_node_client import HOST_TOKEN_ENV
 from tests.test_registry_enrollment_pg import _certificate
 
 
 class HostEvidenceTests(unittest.TestCase):
     """Separate user-input evidence from invented acknowledgement or replies."""
+
+    def test_config_preapproves_only_current_lighthouse_tools(self):
+        path = Path("unused")
+        argv = _configuration(Configuration(path, path, path, path, path, "127.0.0.1:1", "fixture", None))
+        settings = {name: json.loads(value) for name, value in (arg.split("=", 1) for arg in argv[1::2])}
+        expected = {
+            "lighthouse_project_context", "lighthouse_prepare_message", "lighthouse_submit_message",
+            "lighthouse_acknowledge_read", "lighthouse_sent_status", "lighthouse_conversation",
+        }
+        self.assertEqual(
+            {name: value for name, value in settings.items() if "approval_mode" in name or "default_tools" in name},
+            {f"mcp_servers.lighthouse.tools.{tool}.approval_mode": "approve" for tool in expected},
+        )
+        self.assertEqual(settings["approval_policy"], "never")
+        self.assertEqual(settings["sandbox_mode"], "read-only")
+        self.assertEqual(settings["shell_environment_policy.inherit"], "none")
+        self.assertEqual(settings["shell_environment_policy.exclude"], [HOST_TOKEN_ENV])
+        self.assertEqual(settings["mcp_servers.lighthouse.env_vars"], [HOST_TOKEN_ENV])
+        self.assertNotIn("mcp_servers.lighthouse.env", settings)
 
     def test_same_uid_with_changed_input_is_uncertain(self):
         uid = "00000000-0000-4000-8000-000000000123"

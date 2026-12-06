@@ -63,6 +63,12 @@ def _configuration(config: Configuration) -> tuple[str, ...]:
         "mcp_servers.lighthouse.cwd": str(_ROOT),
         "mcp_servers.lighthouse.env_vars": [HOST_TOKEN_ENV],
         "mcp_servers.lighthouse.required": True,
+        "mcp_servers.lighthouse.tools.lighthouse_project_context.approval_mode": "approve",
+        "mcp_servers.lighthouse.tools.lighthouse_prepare_message.approval_mode": "approve",
+        "mcp_servers.lighthouse.tools.lighthouse_submit_message.approval_mode": "approve",
+        "mcp_servers.lighthouse.tools.lighthouse_acknowledge_read.approval_mode": "approve",
+        "mcp_servers.lighthouse.tools.lighthouse_sent_status.approval_mode": "approve",
+        "mcp_servers.lighthouse.tools.lighthouse_conversation.approval_mode": "approve",
     }
     return tuple(word for name, value in settings.items() for word in ("-c", f"{name}={json.dumps(value)}"))
 
