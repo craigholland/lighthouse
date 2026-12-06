@@ -1,0 +1,84 @@
+"""Wire one independent Node process without sharing database Sessions."""
+
+from collections.abc import Callable
+from contextlib import contextmanager
+from dataclasses import dataclass, field
+from uuid import UUID
+
+from redis import Redis
+
+from src.backend.domain.errors.persistence import PersistenceError
+from src.backend.domain.errors.registry import NodeUnavailableError
+from src.backend.infrastructure.adapters.redis_presence import RedisRuntimePresence
+from src.backend.infrastructure.adapters.runtime_signatures import Ed25519RuntimeSignatureVerifier
+from src.backend.infrastructure.database.sqlalchemy.session import Database
+from src.backend.services.lighthouse_node.availability_service import NodeAvailabilityService
+from src.backend.services.lighthouse_node.process_state import NodeProcessState
+from src.backend.services.lighthouse_node.runtime_participation_service import RuntimeParticipationService
+from src.backend.services.models.node_status import NodeStatus
+
+
+@dataclass(frozen=True, slots=True)
+class NodeWorkers:
+    """Create fresh Service graphs on whichever worker actually handles a call."""
+
+    database: Database
+    presence: RedisRuntimePresence
+    node_uid: UUID
+    process: NodeProcessState = field(default_factory=NodeProcessState)
+
+    @classmethod
+    def discover(cls, database: Database, client: Redis) -> "NodeWorkers":
+        """Find persisted local identity before constructing its Redis namespace."""
+        with database.open() as scope, scope.transactions.transaction(read_only=True):
+            configured = scope.node.get_configuration()
+        if configured is None:
+            raise NodeUnavailableError("Local Node must be initialized before startup")
+        return cls(database, RedisRuntimePresence(client, configured.node.uid), configured.node.uid)
+
+    @contextmanager
+    def _scope(self):
+        """Invalidate admission if PostgreSQL preflight or a scope fails."""
+        try:
+            with self.database.open() as scope:
+                yield scope
+        except PersistenceError:
+            with self.process.lock:
+                self.process.reconciliation_required = True
+            raise
+
+    def availability_call(self, operation: Callable):
+        """Execute a readiness/proof call with worker-local persistence."""
+        with self._scope() as scope:
+            return operation(NodeAvailabilityService(scope.node, scope.transactions, self.presence, self.process))
+
+    def runtime_call(self, operation: Callable):
+        """Execute one Runtime operation without a process-global Session."""
+        with self._scope() as scope:
+            available = NodeAvailabilityService(scope.node, scope.transactions, self.presence, self.process)
+            return operation(RuntimeParticipationService(
+                self.node_uid, scope.node, scope.transactions, self.presence,
+                Ed25519RuntimeSignatureVerifier(), available,
+            ))
+
+    def status(self) -> NodeStatus:
+        """Report PostgreSQL preflight failure honestly without touching Redis."""
+        try:
+            return self.availability_call(lambda service: service.get_status())
+        except PersistenceError:
+            return NodeStatus(
+                node=None, desired_mode=None, ready=False, postgres_ready=False, redis_ready=False,
+                interfaces_ready=self.process.interfaces_ready, detail="PostgreSQL authority is unavailable",
+            )
+
+    def reconcile_startup(self) -> None:
+        """Clear stale Node presence once, preserving authoritative stored mode."""
+        status = self.availability_call(lambda service: service.reconcile())
+        if not (status.postgres_ready and status.redis_ready and status.node is not None
+                and status.node.uid == self.node_uid and not self.process.reconciliation_required):
+            raise NodeUnavailableError("Node startup reconciliation could not be confirmed")
+
+    def set_interfaces_ready(self, ready: bool) -> None:
+        """Set interface readiness only under the process flag guard."""
+        with self.process.lock:
+            self.process.interfaces_ready = ready

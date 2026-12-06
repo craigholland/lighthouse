@@ -19,17 +19,17 @@ native Machine/Node/Runtime identities and initial wire/build contracts. MVP-02A
 adds registry/audit orchestration and native-only credential download contracts.
 MVP-02B adds persistent registration and a protected native key save. See the
 [native enrollment pilot](docs/development/agent_registry/mvp-02b-native-enrollment.md).
-MVP-03A adds current-authority authentication, Session and readiness contracts.
-The Node entry point remains an explicit error-only stub until MVP-03B composes
-its adapters; saving a key does not authenticate a Runtime. Project defaults to
+MVP-03 adds an independent Node pilot with Runtime authentication, Sessions and readiness.
+See the [disposable Node guide](docs/development/agent_registry/mvp-03b-node-pilot.md).
+Saving a key does not authenticate a Runtime. Project defaults to
 ACTIVE in the domain; MVP-02B supplies its
 database backfill and MVP-06 its lifecycle operations. HTTP wire fields are unchanged.
 
 The [updated specification](docs/development/agent_registry/agent-registry-nodes-communication-spec-v3.md)
 records the approved independent Backend/Node containers, IPC/native gRPC,
 initial ENABLED mode with checked readiness, Project soft deletion and exactly
-PENDING/DELIVERED/READ. Implementation follows the paired capability Issues;
-Compose/Redis and real integrations are subsequent work. See the
+PENDING/DELIVERED/READ. Implementation follows the paired capability Issues.
+Real Agent host integrations are subsequent work. See the
 [contract checks](docs/development/__ai__.md#mvp-01a-contract-checks).
 
 ## Run locally

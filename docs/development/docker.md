@@ -267,8 +267,8 @@ References: [Compose secrets](https://docs.docker.com/reference/compose-file/con
 
 ## MVP-03B Node composition handoff
 
-This section is the next approved deployment contract. MVP-03A's entry point
-currently stops with an explicit error; it does not launch a healthy fake Node.
+This section records the approved deployment contract. At the MVP-03A handoff, its entry point
+stopped with an explicit error rather than launching an unwired Node.
 Dot implements the adapters/listeners and demonstrates them on a disposable
 project before any ordinary Owner deployment is considered.
 
@@ -296,6 +296,8 @@ project before any ordinary Owner deployment is considered.
   `/health/live` and `/health/ready`. Set interfaces_ready only after real listeners
   start, clear it on shutdown. Health GETs call queries and do not reset Sessions.
   Runtime SDK token verification and native RPCs share the application Services.
+  Compose checks /health/ready over HTTPS on localhost using the mounted public
+  Node CA, a 3-second probe timeout, 5-second interval and six failed attempts.
 - Build worker-local PostgreSQL Sessions/Services on the worker that uses them.
   Share only the Redis client/pool and NodeProcessState across workers. Keep
   Redis/signature work outside SQL scopes and use native atomic compare/expiry
@@ -316,3 +318,14 @@ stop PostgreSQL and verify no Runtime success, then restore/restart/reauthentica
 Report actual SDK compatibility, privileges and loopback publication. A generic
 test integration proves this Node slice; it is not a live Codex/Dot/Claude delivery
 demonstration. Do not use the Owner's ordinary stack, databases or credentials.
+
+Owner exception (December 5, 2026, Pacific): Engine 29 did not publish the loopback
+ports with only the three internal networks. Craig approved the separate
+[Node-only ingress overlay](../../compose.node-ingress.yaml) for disposable pilot
+verification, including its normal outbound connectivity. Node retains database,
+node_state and node_rpc; only Node joins the added bridge. Both host mappings
+stay on 127.0.0.1. No Caddy, other service, or host configuration changes; this
+does not authorize applying the overlay to the ordinary Owner deployment.
+
+See the [disposable MVP-03B Node guide](agent_registry/mvp-03b-node-pilot.md)
+for the implementation entry point, configuration and actual verification runner.

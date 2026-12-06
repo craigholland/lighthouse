@@ -1,0 +1,152 @@
+"""Store Node-scoped, expiring challenges and current Sessions in Redis."""
+
+from base64 import b64decode, b64encode
+from datetime import UTC, datetime
+from hashlib import sha256
+import json
+from uuid import UUID
+
+from redis import Redis
+from redis.exceptions import RedisError
+
+from src.backend.domain.errors.registry import NodeUnavailableError
+from src.backend.domain.runtime_participation import ConnectionState, RuntimeChallenge, RuntimeSession
+
+
+_REPLACE = """
+local prior = redis.call('HGET', KEYS[1], 'digest')
+if prior then redis.call('DEL', ARGV[1] .. prior) end
+redis.call('HSET', KEYS[1], 'digest', ARGV[2], 'credential', ARGV[3],
+    'expires', ARGV[4], 'state', 'CONNECTED')
+redis.call('PEXPIREAT', KEYS[1], ARGV[4])
+redis.call('SET', KEYS[2], ARGV[5], 'PXAT', ARGV[4])
+"""
+
+_CURRENT = """
+local runtime = redis.call('GET', KEYS[1])
+if not runtime then return false end
+local key = ARGV[1] .. runtime
+if redis.call('HGET', key, 'digest') ~= ARGV[2] then return false end
+if ARGV[3] == 'remove' then
+    redis.call('DEL', key, KEYS[1])
+    return false
+end
+local expires = redis.call('HGET', key, 'expires')
+if ARGV[3] == 'renew' and tonumber(ARGV[4]) > tonumber(expires) then
+    expires = ARGV[4]
+    redis.call('HSET', key, 'expires', expires)
+    redis.call('PEXPIREAT', key, expires)
+    redis.call('PEXPIREAT', KEYS[1], expires)
+elseif ARGV[3] == 'disconnect' then
+    redis.call('HSET', key, 'state', 'DISCONNECTING')
+end
+return {runtime, redis.call('HGET', key, 'credential'), expires, redis.call('HGET', key, 'state')}
+"""
+
+
+class RedisRuntimePresence:
+    """Use the shared Redis pool without moving authority out of PostgreSQL."""
+
+    def __init__(self, client: Redis, node_uid: UUID) -> None:
+        """Define this Node's exclusively transient namespace and no other keys."""
+        self._client = client
+        self._prefix = f"lighthouse:presence:v1:{node_uid}:"
+        self._runtime_prefix = self._prefix + "runtime:"
+        self._token_prefix = self._prefix + "token:"
+
+    def check_ready(self) -> None:
+        """Verify actual Redis responsiveness."""
+        if not self._request(self._client.ping):
+            raise NodeUnavailableError("Redis presence unavailable")
+
+    def reset(self) -> None:
+        """Remove only this Node's stale presence before interface admission."""
+        try:
+            # SCAN while deleting is safe here: only this Node owns this prefix
+            # and it admits no Runtime work until explicit reconciliation succeeds.
+            for key in self._client.scan_iter(match=self._prefix + "*", count=128):
+                self._client.delete(key)
+        except RedisError:
+            raise NodeUnavailableError("Redis presence reconciliation failed") from None
+
+    def put_challenge(self, challenge: RuntimeChallenge) -> None:
+        """Store exact bytes until expiry without establishing authority."""
+        payload = json.dumps((
+            str(challenge.runtime_uid), str(challenge.credential_uid),
+            b64encode(challenge.payload).decode("ascii"), _milliseconds(challenge.expires_datetime),
+        ), separators=(",", ":"))
+        inserted = self._request(self._client.set, self._prefix + f"challenge:{challenge.uid}",
+                                 payload, nx=True, pxat=_milliseconds(challenge.expires_datetime))
+        if not inserted:
+            raise NodeUnavailableError("Challenge could not be stored")
+
+    def take_challenge(self, challenge_uid: UUID) -> RuntimeChallenge | None:
+        """Consume the challenge atomically, whether or not the proof matches."""
+        raw = self._request(self._client.getdel, self._prefix + f"challenge:{challenge_uid}")
+        if raw is None:
+            return None
+        try:
+            runtime, credential, payload, expiry = json.loads(raw)
+            return RuntimeChallenge(challenge_uid, UUID(runtime), UUID(credential),
+                                    b64decode(payload, validate=True), _instant(expiry))
+        except (TypeError, ValueError, OverflowError):
+            raise NodeUnavailableError("Redis challenge state is invalid") from None
+
+    def replace_session(self, session: RuntimeSession) -> None:
+        """Replace the single current token and expire both indexes together."""
+        digest = _digest(session.token)
+        self._request(self._client.eval, _REPLACE, 2, self._runtime_prefix + str(session.runtime_uid),
+                      self._token_prefix + digest, self._token_prefix, digest,
+                      str(session.credential_uid), _milliseconds(session.expires_datetime), str(session.runtime_uid))
+
+    def get_session(self, token: str) -> RuntimeSession | None:
+        """Resolve only a token that remains the matching current Session."""
+        return self._current(token, "get")
+
+    def renew_session(self, token: str, expires: datetime) -> RuntimeSession | None:
+        """Extend only the exact token, without shortening a concurrent renewal."""
+        return self._current(token, "renew", _milliseconds(expires))
+
+    def mark_disconnecting(self, token: str) -> RuntimeSession | None:
+        """Update current connection evidence without touching its expiry."""
+        return self._current(token, "disconnect")
+
+    def remove_session(self, token: str) -> None:
+        """Discard this token only if it still owns the Runtime's current slot."""
+        self._current(token, "remove")
+
+    def _current(self, token: str, action: str, expiry: int = 0) -> RuntimeSession | None:
+        """Run the compare/action atomically and reconstruct detached native values."""
+        digest = _digest(token)
+        raw = self._request(self._client.eval, _CURRENT, 1, self._token_prefix + digest,
+                            self._runtime_prefix, digest, action, expiry)
+        if raw is None:
+            return None
+        try:
+            runtime, credential, expires, state = (value.decode("ascii") for value in raw)
+            return RuntimeSession(UUID(runtime), UUID(credential), token, _instant(expires), ConnectionState(state))
+        except (AttributeError, UnicodeError, TypeError, ValueError, OverflowError):
+            raise NodeUnavailableError("Redis Session state is invalid") from None
+
+    @staticmethod
+    def _request(method, *args, **kwargs):
+        """Turn operational failures into sanitized unavailability, never absence."""
+        try:
+            return method(*args, **kwargs)
+        except RedisError:
+            raise NodeUnavailableError("Redis presence unavailable") from None
+
+
+def _digest(token: str) -> str:
+    """Keep opaque session tokens out of Redis keys and stored values."""
+    return sha256(token.encode()).hexdigest()
+
+
+def _milliseconds(value: datetime) -> int:
+    """Convert a UTC deadline into the Redis absolute expiration timestamp."""
+    return int(value.timestamp() * 1000)
+
+
+def _instant(value: str | int) -> datetime:
+    """Read Redis epoch milliseconds as an aware application timestamp."""
+    return datetime.fromtimestamp(int(value) / 1000, UTC)

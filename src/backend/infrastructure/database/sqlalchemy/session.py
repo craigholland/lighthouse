@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from src.backend.domain.errors.persistence import PersistenceError
 from src.backend.infrastructure.database.repositories.authorization_binding_repository import AuthorizationBindingRepository
+from src.backend.infrastructure.database.repositories.node_repository import NodeRepository
 from src.backend.infrastructure.database.repositories.project_repository import ProjectRepository
 from src.backend.infrastructure.database.repositories.repo_account_repository import RepoAccountRepository
 from src.backend.infrastructure.database.repositories.registry_repository import AdministrativeAuditRepository, RegistryRepository
@@ -29,6 +30,7 @@ class RepositoryScope:
     bindings: AuthorizationBindingRepository
     registry: RegistryRepository
     audit: AdministrativeAuditRepository
+    node: NodeRepository
 
 
 class Database:
@@ -67,7 +69,7 @@ class Database:
             yield RepositoryScope(
                 transactions, ProjectRepository(session), RepoAccountRepository(session),
                 AuthorizationBindingRepository(session), RegistryRepository(session),
-                AdministrativeAuditRepository(session),
+                AdministrativeAuditRepository(session), NodeRepository(session),
             )
         finally:
             transactions.close()

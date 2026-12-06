@@ -64,8 +64,8 @@ authorization freshness and safe uncertain-outcome recovery.
 - RuntimeParticipationService consumes NodeRepository, RuntimePresence and
   RuntimeSignatureVerifier for current-key proof, one-current Session, heartbeat,
   self-access and voluntary disconnect. No Redis/crypto call occurs in a SQL scope.
-  PostgreSQL loss blocks all Runtime operations. The error-only __main__ entry
-  point is replaced by MVP-03B's actual SDK/gRPC/health composition.
+  PostgreSQL loss blocks all Runtime operations. The Node __main__ entry
+  point composes real SDK/gRPC/health interfaces with worker-local SQL scopes.
 - proto/ contains wire contracts for the next registry/status consumers.
   Generated Python/Rust classes are build artifacts and never enter Domain or
   Service imports. The current HTTP application is unchanged. The opt-in native TLS listener
