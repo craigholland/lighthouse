@@ -1,0 +1,15 @@
+version: v2
+modules:
+  - path: proto
+lint:
+  use:
+    - STANDARD
+  ignore_only:
+    # These are real two-/three-state vocabularies; absence is validated at the
+    # adapter. Do not add another application state just to name enum zero.
+    ENUM_ZERO_VALUE_SUFFIX:
+      - proto/lighthouse/backend/registry/v1/registry.proto
+      - proto/lighthouse/node/administration/v1/administration.proto
+breaking:
+  use:
+    - FILE

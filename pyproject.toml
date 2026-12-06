@@ -9,3 +9,4 @@ dependencies = [
 
 [project.optional-dependencies]
 test = ["httpx2==2.16.2"]
+contracts = ["grpcio-tools==1.86.0"]

@@ -1,0 +1,26 @@
+syntax = "proto3";
+
+package lighthouse.node.administration.v1;
+
+import "lighthouse/common/v1/node.proto";
+
+// Internal Backend consumer; this capability neither manages Docker nor
+// authenticates Agent Runtimes. The current Python preview is explicitly unready.
+service NodeAdministrationService {
+  rpc GetStatus(GetStatusRequest) returns (GetStatusResponse);
+}
+
+enum NodeAvailability {
+  NODE_AVAILABILITY_ENABLED = 0;
+  NODE_AVAILABILITY_SUSPENDED = 1;
+}
+
+message GetStatusRequest {}
+message GetStatusResponse {
+  lighthouse.common.v1.Node node = 1;
+  optional NodeAvailability desired_mode = 2;
+  bool ready = 3;
+  bool postgres_ready = 4;
+  bool redis_ready = 5;
+  string detail = 6;
+}

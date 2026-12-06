@@ -16,6 +16,18 @@ Present the Workspace accordion, read-only Project/account details, existing
 GitHub account registration and functional Add Project workflow. Transport,
 workflow state, presentation and application navigation have focused owners.
 
+## Planned native contract boundary
+
+The approved Agent Registry target uses React -> Tauri IPC -> native Rust gRPC
+client -> Backend. Rust mediates one-time credential saves without exposing key
+bytes to React. Current production frontend transport below remains unchanged
+until its implementation capability; MVP-01A's isolated tools/contract-smoke
+crate checks generated bindings and is not the desktop client.
+
+Tauri will not manage Docker, call Node/Redis/MCP directly or authenticate as a
+Runtime. Preserve current behavior/security during staged migration. No new
+frontend capability or runtime dependency is installed by the contract preview.
+
 ## Architectural Rules
 
 - Use React local state/hooks; no global state framework or router. Render plain

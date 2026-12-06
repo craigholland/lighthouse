@@ -16,7 +16,7 @@ limits in the [verification contract](docs/development/__ai__.md#verification-co
   application-owned Protocols and explicit injection. Pydantic models belong in
   services/models; SQLAlchemy records/repositories in infrastructure. Use absolute
   `src.backend` imports and meaningful Google-style production docstrings.
-- PostgreSQL 17 is the sole runtime store: `lighthousedb.public`, SQLAlchemy 2.x,
+- PostgreSQL 17 is the sole persistent application authority: `lighthousedb.public`, SQLAlchemy 2.x,
   Psycopg 3, Alembic. No alternate store or database-selection switch. Alembic
   alone creates/evolves schemas, never startup. Legacy persistence is retired.
 - Services own short explicit transaction scopes; infrastructure owns Session,
@@ -53,3 +53,10 @@ limits in the [verification contract](docs/development/__ai__.md#verification-co
   passed restart verification; Craig retains final operational acceptance.
   Agents, messaging and automatic orchestration remain unimplemented.
   Stop at the authorized milestone.
+
+- Agent Registry 3.0's approved target adds an independent containerized Node and
+  transient Redis infrastructure, IPC/native gRPC and Project soft deletion.
+  MVP-01A only establishes source contracts: documented temporary stubs/previews
+  are Owner-authorized, are not mounted in the running app, and must not claim
+  persisted registration, authentication or live readiness. Follow the active
+  specification and paired Issues; Node/Redis deployment belongs to MVP-03.

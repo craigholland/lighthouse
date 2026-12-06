@@ -21,6 +21,26 @@ paths and current implementation below are project-specific.
 | Engine/lifecycle | `infrastructure/database/sqlalchemy/`, lazy engine, finite pool/connect/query/lock waits, health checks, request-worker Session and shutdown disposal. |
 | Transactions | Application `TransactionManager.transaction(read_only=False)` Protocol. Services own boundaries; infrastructure owns mechanics. Nested scopes join; caught inner failures make the outer scope rollback-only. |
 
+## MVP-01A contract increment
+
+The approved Agent Registry target is independent Backend/Node containers with
+gRPC, native Rust IPC, persistent PostgreSQL authority and transient Redis.
+This is separate from the currently deployed HTTP metadata application below.
+Read the [active specification](../development/agent_registry/agent-registry-nodes-communication-spec-v3.md#72-mvp-01a-source-contract-increment)
+for the consumed-symbol inventory and [contract checks](../development/__ai__.md#mvp-01a-contract-checks).
+
+Native registry identities and ProjectState vocabulary are introduced without
+changing existing Project construction/storage. Registry reads consume an
+application-owned native repository/TransactionManager. Registration mutations
+are explicitly temporary NotImplementedError stubs; Node status is an unready
+preview. The Owner approved these placeholders for concept establishment.
+No preview is an HTTP/gRPC server, persistent authority or actual integration.
+
+MVP-02/03 finalize writes/credentials and real Node composition; MVP-06 completes
+Project lifecycle. Backend/Node/Admin/migration PostgreSQL logins remain separate
+requirements, not provisioned accounts in this PR. No schema or runtime lock
+changes are implied. Development-only generator locks are separate from runtime.
+
 ## Current persistence implementation
 
 The [PostgreSQL guide](../development/postgresql.md) records final schema,

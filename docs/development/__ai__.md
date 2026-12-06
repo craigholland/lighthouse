@@ -74,6 +74,34 @@ transactions and persistence. [Frontend](../../src/frontend/__ai__.md) owns type
 transport/UI state and exact IDs, retaining current wire behavior. These guides
 must track both; do not retain obsolete SQLite runtime instructions.
 
+## MVP-01A contract checks
+
+This source-contract increment does not start Backend/Node, migrate a database,
+read protected credentials or invoke an Agent/model. From the repository root:
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r requirements-contracts.lock
+.\.venv\Scripts\python.exe -m unittest tests.test_registry_contracts tests.test_domain -v
+.\.venv\Scripts\python.exe tools/check_contracts.py
+git diff --check
+```
+
+Use Python 3.15+ and Rust 1.93+. The Python tool generates temporary Python/gRPC
+bindings and a descriptor; the isolated locked Rust smoke crate compiles all
+generated APIs from that descriptor and round-trips one deliberately unready
+synthetic status. It does not replace the Tauri build or prove live transport,
+durability, Docker, cryptographic provisioning or Agent delivery. Generated
+bindings/fixtures are not committed. Application runtime locks are unchanged.
+
+Buf 1.76.0 uses the root v2 STANDARD lint/FILE compatibility configuration. Run
+`buf lint` and `buf format --diff --exit-code`; initial schemas have no previous
+wire baseline for a breaking comparison. MVP-01B completes build/runtime
+integration; do not declare it accepted merely from this language smoke check.
+
+The existing verification contract below still governs changes to existing
+application/infrastructure surfaces. Scope and report checks proportionately;
+missing disposable infrastructure is not a passed database/integration check.
+
 ## Verification Contract
 
 From repository root, using an isolated environment:
