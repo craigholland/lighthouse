@@ -15,13 +15,15 @@ class NodeStatus(BaseModel):
         ready: Whether the required checks establish readiness.
         postgres_ready: Whether persistent authority is currently available.
         redis_ready: Whether required transient participation state is available.
+        interfaces_ready: Whether real gRPC/MCP listeners have started.
         detail: Safe diagnostic explanation; never include protected configuration.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
-    node: Node
-    desired_mode: NodeAvailability
+    node: Node | None
+    desired_mode: NodeAvailability | None
     ready: bool
     postgres_ready: bool
     redis_ready: bool
+    interfaces_ready: bool = False
     detail: str

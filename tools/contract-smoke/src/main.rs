@@ -24,6 +24,11 @@ mod lighthouse {
         }
     }
     pub mod node {
+        pub mod runtime {
+            pub mod v1 {
+                include!(concat!(env!("OUT_DIR"), "/lighthouse.node.runtime.v1.rs"));
+            }
+        }
         pub mod administration {
             pub mod v1 {
                 include!(concat!(

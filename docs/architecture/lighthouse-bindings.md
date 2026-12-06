@@ -32,8 +32,10 @@ for the consumed-symbol inventory and [contract checks](../development/__ai__.md
 Native registry identities and initial read contracts were introduced in MVP-01A.
 MVP-02A adds Project.state with an ACTIVE default and registry/credential
 orchestration through consumed ports and the existing TransactionManager.
-MVP-02B implements persistence, key generation and the opt-in native enrollment adapters.
-Node status remains an unready preview from the Owner-authorized concept phase.
+MVP-02B implements persistence, key generation and opt-in native enrollment.
+MVP-03A replaces the Node status preview with injected readiness/recovery logic
+and Runtime participation contracts. The Node entry point is explicitly unwired
+until MVP-03B supplies the actual infrastructure and listeners.
 No preview is an HTTP/gRPC server, persistent authority or actual integration.
 
 MVP-03 supplies Node composition and proof queries; MVP-06 completes

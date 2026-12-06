@@ -120,6 +120,11 @@ Run the focused enrollment check with `.\.venv\Scripts\python.exe -m unittest
 tests.test_registry_contracts tests.test_runtime_credentials tests.test_domain
 tests.test_project_service tests.test_repo_account_service -v` from the root.
 
+For MVP-03A also run `tests.test_runtime_participation`. Its synthetic checks cover
+one-use proof, one current Session, heartbeat/expiry, current authority, suspended
+Node behavior, PostgreSQL failure and explicit recovery/readiness. This is not
+real Redis/cryptography/container evidence; MVP-03B supplies that demonstration.
+
 The existing verification contract still governs changes to application and
 infrastructure surfaces. Missing disposable infrastructure is not a passed
 database or integration check.

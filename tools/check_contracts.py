@@ -55,6 +55,7 @@ def main() -> None:
             "from lighthouse.backend.runtime_credentials.v1 import runtime_credentials_pb2, runtime_credentials_pb2_grpc",
             "from lighthouse.node.administration.v1 import administration_pb2 as api",
             "from lighthouse.node.administration.v1 import administration_pb2_grpc",
+            "from lighthouse.node.runtime.v1 import runtime_pb2, runtime_pb2_grpc",
             "value = api.GetStatusResponse(desired_mode=api.NODE_AVAILABILITY_ENABLED, detail='contract preview')",
             "value.node.uid = '00000000-0000-4000-8000-000000000001'",
             "value.node.machine_uid = '00000000-0000-4000-8000-000000000002'",

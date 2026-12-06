@@ -11,6 +11,7 @@ lint:
       - proto/lighthouse/backend/registry/v1/registry.proto
       - proto/lighthouse/node/administration/v1/administration.proto
       - proto/lighthouse/backend/runtime_credentials/v1/runtime_credentials.proto
+      - proto/lighthouse/node/runtime/v1/runtime.proto
 breaking:
   use:
     - FILE
