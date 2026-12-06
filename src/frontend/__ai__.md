@@ -21,7 +21,7 @@ workflow state, presentation and application navigation have focused owners.
 The approved Agent Registry target uses React -> Tauri IPC -> native Rust gRPC
 client -> Backend. Rust mediates one-time credential saves without exposing key
 bytes to React. Current production frontend transport below remains unchanged
-until its implementation capability; MVP-01A's isolated tools/contract-smoke
+for Project and account workflows; MVP-01A's isolated tools/contract-smoke
 crate checks generated bindings and is not the desktop client.
 
 Tauri will not manage Docker, call Node/Redis/MCP directly or authenticate as a
@@ -30,7 +30,7 @@ frontend capability or runtime dependency is installed by the contract preview.
 
 MVP-02A's `src-tauri/src/credential_enrollment.rs` defines the native result
 whitelist: Runtime UID, credential UID, basename and saved-awaiting-authentication
-outcome. The isolated smoke compiles it; MVP-02B implements the actual IPC command,
+outcome. The isolated smoke compiles it; MVP-02B supplies the actual IPC command,
 serde mapping, authenticated gRPC and restrictive file save. Handles/private bytes
 never enter React. A failed/uncertain save requires explicit revoke-and-replace.
 
@@ -106,7 +106,7 @@ MSVC and WebView2. No dependency, packaging or permission expansion.
 - `api/projectRegistration.ts`: protected discovery/Save, exact wire/association
   validation and curated errors. `api/github.ts` keeps device-flow translation
   using the shared session; it is not another CSRF/credential mechanism.
-- `Placeholder`: Agents and Settings overview only; Add Project is functional.
+- `Placeholder`: browser Agents and Settings overview only; Add Project is functional.
 
 ## File Index
 
@@ -130,7 +130,7 @@ MSVC and WebView2. No dependency, packaging or permission expansion.
 Live acceptance is separately Owner-assisted and recorded in the PR. Synthetic
 evidence is not live proof. Request bounds/cancellation do not stop admitted server
 work. Recovery/CSRF/attempts are process-local, not durable idempotency or agent
-authentication. Agent Registry, editing/deletion/reassignment, messaging,
+authentication. Registry enrollment is opt-in and native-only. Editing/deletion/reassignment, messaging,
 orchestration, tray, installers, sidecars and auto-update remain absent. Native
 evidence is Windows-specific. Start the API separately (native Python or the local Compose backend); ports
 remain 8000/1420. Protected GitHub operations use OpenBao; while sealed they fail safely;

@@ -6,7 +6,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from src.backend.domain.project import Project
+from src.backend.domain.project import Project, ProjectState
 from src.backend.domain.errors.project import DuplicateRepositoryError, ProjectAssociationError, ProjectNotFoundError, ProjectRepoAccountNotFoundError
 from src.backend.infrastructure.database.models.project_record import ProjectRecord
 from src.backend.infrastructure.database.repositories._operations import operation
@@ -32,7 +32,7 @@ class ProjectRepository:
         with operation(self._session):
             self._session.add(ProjectRecord(uid=project.uid, repo_account_uid=project.repo_account_uid,
                 github_repository_id=project.github_repository_id, github_repository=project.github_repository,
-                name=project.name, description=project.description))
+                name=project.name, description=project.description, state=project.state.value))
             try:
                 self._session.flush()
             except IntegrityError as error:
@@ -90,4 +90,4 @@ def _native(row: ProjectRecord) -> Project:
     """Copy scalar values while the Session is active into an immutable domain value."""
     return Project(uid=row.uid, repo_account_uid=row.repo_account_uid,
         github_repository_id=row.github_repository_id, github_repository=row.github_repository,
-        name=row.name, description=row.description)
+        name=row.name, description=row.description, state=ProjectState(row.state))

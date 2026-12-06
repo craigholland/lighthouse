@@ -1,0 +1,391 @@
+//! Call the verified local Backend; never serialize a handle or key to the WebView.
+
+use std::{env, fs::File, io::Read, time::Duration};
+
+use serde::Serialize;
+use tonic::{
+    metadata::MetadataValue,
+    transport::{Certificate, Channel, ClientTlsConfig, Endpoint},
+    Request, Status,
+};
+use uuid::Uuid;
+use zeroize::Zeroizing;
+
+use crate::{
+    credential_enrollment::{CredentialSaveOutcome, CredentialSaveResult},
+    protected_save,
+};
+
+mod lighthouse {
+    pub mod common {
+        pub mod v1 {
+            tonic::include_proto!("lighthouse.common.v1");
+        }
+    }
+    pub mod backend {
+        pub mod registry {
+            pub mod v1 {
+                tonic::include_proto!("lighthouse.backend.registry.v1");
+            }
+        }
+        pub mod runtime_credentials {
+            pub mod v1 {
+                tonic::include_proto!("lighthouse.backend.runtime_credentials.v1");
+            }
+        }
+    }
+}
+use lighthouse::backend::{registry::v1 as reg, runtime_credentials::v1 as keys};
+
+struct NativeClient {
+    channel: Channel,
+    bearer: MetadataValue<tonic::metadata::Ascii>,
+}
+
+impl NativeClient {
+    async fn connect() -> Result<Self, String> {
+        let port = env::var("LIGHTHOUSE_ENROLLMENT_PORT")
+            .unwrap_or_else(|_| "8001".into())
+            .parse::<u16>()
+            .ok()
+            .filter(|port| *port > 0)
+            .ok_or("Invalid native enrollment port")?;
+        let token = Zeroizing::new(config("TOKEN_FILE", 258)?);
+        let token = std::str::from_utf8(&token)
+            .map_err(|_| "Invalid native enrollment configuration")?
+            .trim_end_matches(['\r', '\n']);
+        if !(32..=256).contains(&token.len()) || token.bytes().any(|b| !(33..=126).contains(&b)) {
+            return Err("Invalid native enrollment configuration".into());
+        }
+        let header = Zeroizing::new(format!("Bearer {token}"));
+        let mut bearer = MetadataValue::try_from(header.as_str())
+            .map_err(|_| "Invalid native enrollment configuration")?;
+        bearer.set_sensitive(true);
+        let endpoint = Endpoint::from_shared(format!("https://127.0.0.1:{port}"))
+            .map_err(|_| "Invalid native enrollment endpoint")?
+            .connect_timeout(Duration::from_secs(5))
+            .timeout(Duration::from_secs(20))
+            .tls_config(
+                ClientTlsConfig::new()
+                    .domain_name("localhost")
+                    .ca_certificate(Certificate::from_pem(config("CA_FILE", 65_536)?)),
+            )
+            .map_err(|_| "Invalid native enrollment TLS configuration")?;
+        let channel = endpoint
+            .connect()
+            .await
+            .map_err(|_| "Native enrollment TLS connection unavailable")?;
+        Ok(Self { channel, bearer })
+    }
+
+    fn request<T>(&self, message: T) -> Request<T> {
+        let mut request = Request::new(message);
+        request.set_timeout(Duration::from_secs(20));
+        request
+            .metadata_mut()
+            .insert("authorization", self.bearer.clone());
+        request
+    }
+
+    fn registry(&self) -> reg::registry_service_client::RegistryServiceClient<Channel> {
+        reg::registry_service_client::RegistryServiceClient::new(self.channel.clone())
+    }
+
+    fn credentials(
+        &self,
+    ) -> keys::runtime_credential_service_client::RuntimeCredentialServiceClient<Channel> {
+        keys::runtime_credential_service_client::RuntimeCredentialServiceClient::new(
+            self.channel.clone(),
+        )
+    }
+}
+
+fn config(label: &str, maximum: u64) -> Result<Vec<u8>, String> {
+    let error = || "Native enrollment configuration is missing or invalid".to_owned();
+    let path = env::var_os(format!("LIGHTHOUSE_ENROLLMENT_{label}")).ok_or_else(error)?;
+    let mut bytes = Vec::new();
+    File::open(path)
+        .map_err(|_| error())?
+        .take(maximum + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|_| error())?;
+    if bytes.is_empty() || bytes.len() as u64 > maximum {
+        return Err(error());
+    }
+    Ok(bytes)
+}
+
+fn checked_uid(value: &str) -> Result<(), String> {
+    match Uuid::parse_str(value) {
+        Ok(uid) if uid.to_string() == value => Ok(()),
+        _ => Err("Invalid registry identity".into()),
+    }
+}
+
+fn safe_error(status: Status) -> String {
+    use tonic::Code;
+    if status
+        .metadata()
+        .get("lighthouse-outcome-unknown")
+        .is_some_and(|v| v == "true")
+    {
+        return "Outcome unknown. Refresh the registry before deciding whether to replace.".into();
+    }
+    match status.code() {
+        Code::Unauthenticated => "Native client credential was rejected",
+        Code::InvalidArgument => "Invalid registry input",
+        Code::NotFound => "Registry identity not found",
+        Code::FailedPrecondition => "Refresh the registry and inspect the current credential",
+        _ => "Native enrollment operation failed. Refresh before retrying",
+    }
+    .into()
+}
+
+/// Serializable Owner view containing only administrative facts.
+#[derive(Serialize)]
+pub struct RegistrySnapshot {
+    machine_name: Option<String>,
+    agents: Vec<Agent>,
+    runtimes: Vec<Runtime>,
+}
+
+#[derive(Serialize)]
+struct Agent {
+    uid: String,
+    name: String,
+}
+
+#[derive(Serialize)]
+struct Runtime {
+    uid: String,
+    name: String,
+    lifecycle: String,
+    has_credential: bool,
+}
+
+fn snapshot(value: Option<reg::RegistrySnapshot>) -> Result<RegistrySnapshot, String> {
+    let value = value.ok_or("Registry response is incomplete")?;
+    Ok(RegistrySnapshot {
+        machine_name: value
+            .installation
+            .and_then(|local| local.machine)
+            .map(|machine| machine.name),
+        agents: value
+            .agents
+            .into_iter()
+            .map(|agent| Agent {
+                uid: agent.uid,
+                name: agent.name,
+            })
+            .collect(),
+        runtimes: value
+            .runtimes
+            .into_iter()
+            .map(|runtime| Runtime {
+                uid: runtime.uid,
+                name: runtime.name,
+                lifecycle: runtime
+                    .lifecycle
+                    .and_then(|v| reg::RuntimeLifecycle::try_from(v).ok())
+                    .map(|mode| {
+                        mode.as_str_name()
+                            .trim_start_matches("RUNTIME_LIFECYCLE_")
+                            .to_owned()
+                    })
+                    .unwrap_or_else(|| "UNKNOWN".into()),
+                has_credential: runtime.credential_ref.is_some(),
+            })
+            .collect(),
+    })
+}
+
+#[tauri::command]
+pub async fn registry_snapshot() -> Result<RegistrySnapshot, String> {
+    let client = NativeClient::connect().await?;
+    snapshot(
+        client
+            .registry()
+            .get_registry(client.request(reg::GetRegistryRequest {}))
+            .await
+            .map_err(safe_error)?
+            .into_inner()
+            .snapshot,
+    )
+}
+
+#[tauri::command]
+pub async fn initialize_local_installation(
+    machine_name: String,
+) -> Result<RegistrySnapshot, String> {
+    let client = NativeClient::connect().await?;
+    snapshot(
+        client
+            .registry()
+            .initialize_local_installation(
+                client.request(reg::InitializeLocalInstallationRequest { machine_name }),
+            )
+            .await
+            .map_err(safe_error)?
+            .into_inner()
+            .snapshot,
+    )
+}
+
+#[tauri::command]
+pub async fn register_registry_agent(
+    name: String,
+    description: String,
+) -> Result<RegistrySnapshot, String> {
+    let client = NativeClient::connect().await?;
+    snapshot(
+        client
+            .registry()
+            .register_agent(client.request(reg::RegisterAgentRequest { name, description }))
+            .await
+            .map_err(safe_error)?
+            .into_inner()
+            .snapshot,
+    )
+}
+
+#[tauri::command]
+pub async fn register_registry_runtime(
+    agent_uid: String,
+    name: String,
+    integration_key: String,
+) -> Result<RegistrySnapshot, String> {
+    checked_uid(&agent_uid)?;
+    let client = NativeClient::connect().await?;
+    snapshot(
+        client
+            .registry()
+            .register_runtime(client.request(reg::RegisterRuntimeRequest {
+                agent_uid,
+                name,
+                integration_key,
+            }))
+            .await
+            .map_err(safe_error)?
+            .into_inner()
+            .snapshot,
+    )
+}
+
+/// Choose a directory before issuing; a cancelled picker changes nothing.
+#[tauri::command]
+pub async fn enroll_runtime_credential(
+    runtime_uid: String,
+) -> Result<CredentialSaveResult, String> {
+    if !cfg!(windows) {
+        return Err("Protected Runtime save is not verified on this platform".into());
+    }
+    checked_uid(&runtime_uid)?;
+    let folder = rfd::AsyncFileDialog::new()
+        .set_title("Choose a protected folder for the Runtime key")
+        .pick_folder()
+        .await
+        .ok_or("Save cancelled; no credential was issued")?;
+    enroll_into_directory(runtime_uid, folder.path()).await
+}
+
+async fn enroll_into_directory(
+    runtime_uid: String,
+    directory: &std::path::Path,
+) -> Result<CredentialSaveResult, String> {
+    let filename = format!("{runtime_uid}.pem");
+    let path = directory.join(&filename);
+    if path.symlink_metadata().is_ok() {
+        return Err(
+            "The key file already exists. Choose a different folder; files are never overwritten."
+                .into(),
+        );
+    }
+    let client = NativeClient::connect().await?;
+    let mut rpc = client.credentials();
+    let issued = rpc
+        .issue_credential(client.request(keys::IssueCredentialRequest {
+            runtime_uid: runtime_uid.clone(),
+        }))
+        .await
+        .map_err(safe_error)?
+        .into_inner();
+    let summary = issued
+        .summary
+        .ok_or("Issue returned no confirmation; inspect the registry")?;
+    let credential_uid = summary
+        .credential_uid
+        .ok_or("Issue returned no credential; inspect the registry")?;
+    checked_uid(&credential_uid)?;
+    if summary.runtime_uid != runtime_uid {
+        return Err("Issue returned a different Runtime; inspect the registry".into());
+    }
+    let downloaded = rpc
+        .redeem_credential(client.request(keys::RedeemCredentialRequest {
+            runtime_uid: runtime_uid.clone(),
+            credential_uid: credential_uid.clone(),
+            download_handle: issued.download_handle,
+        }))
+        .await
+        .map_err(safe_error)?
+        .into_inner();
+    {
+        let pem = Zeroizing::new(downloaded.private_key_pem);
+        if downloaded.runtime_uid != runtime_uid
+            || downloaded.credential_uid != credential_uid
+            || downloaded.filename != filename
+            || pem.is_empty()
+            || pem.len() > 4096
+        {
+            return Err("Invalid key response; inspect the registry before replacing".into());
+        }
+        protected_save::save_exclusive(&path, &pem).map_err(|_| {
+            "Protected save failed; inspect the registry and destination before replacing"
+        })?;
+    }
+    let confirmed = rpc
+        .confirm_credential_saved(client.request(keys::ConfirmCredentialSavedRequest {
+            runtime_uid: runtime_uid.clone(),
+            credential_uid: credential_uid.clone(),
+        }))
+        .await
+        .map_err(|_| {
+            "The file was saved but Backend confirmation failed. Inspect both before replacing."
+        })?
+        .into_inner()
+        .summary;
+    if !confirmed.is_some_and(|value| {
+        value.runtime_uid == runtime_uid
+            && value.credential_uid.as_deref() == Some(credential_uid.as_str())
+            && value.saved_datetime.is_some()
+    }) {
+        return Err("The file was saved but Backend confirmation is incomplete. Inspect both before replacing.".into());
+    }
+    Ok(CredentialSaveResult {
+        runtime_uid,
+        credential_uid,
+        filename,
+        outcome: CredentialSaveOutcome::SavedAwaitingAuthentication,
+    })
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    /// Opt-in actual TLS/PG integration, invoked by the synthetic fixture only.
+    #[test]
+    #[ignore = "requires the disposable TLS enrollment fixture"]
+    fn native_round_trip() {
+        let uid = std::env::var("LIGHTHOUSE_TEST_NATIVE_RUNTIME_UID").unwrap();
+        let directory = std::env::var_os("LIGHTHOUSE_TEST_NATIVE_DESTINATION").unwrap();
+        let result = tauri::async_runtime::block_on(super::enroll_into_directory(
+            uid.clone(),
+            std::path::Path::new(&directory),
+        ))
+        .expect("native enrollment failed");
+        assert_eq!(result.runtime_uid, uid);
+        assert_eq!(result.filename, format!("{uid}.pem"));
+        assert_eq!(
+            result.outcome,
+            crate::credential_enrollment::CredentialSaveOutcome::SavedAwaitingAuthentication
+        );
+    }
+}

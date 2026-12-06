@@ -44,13 +44,13 @@ authorization freshness and safe uncertain-outcome recovery.
   are never accessed by automated tests. Public App config and protected AppRole/TLS
   files are externally configured, separately from DSN/password.
 
-## MVP-01/02 source contracts
+## MVP-01/02 enrollment boundary
 
 - domain/registry.py defines stable native Machine, Node and AgentRuntime values;
   Agent remains the existing logical grouping. domain/node_status.py owns desired
   availability; models/node_status.py separates it from observed readiness.
-  Project.state defaults to ACTIVE; MVP-02B supplies its migration/reconstitution
-  and MVP-06 its lifecycle operations. Existing HTTP output fields stay stable.
+  Project.state is backfilled and reconstituted as ACTIVE for existing Projects;
+  MVP-06 supplies lifecycle operations. Existing HTTP output fields stay stable.
 - RegistryService uses RegistryRepository, AdministrativeAuditRepository and the
   existing TransactionManager for atomic administrative registration.
 - RuntimeCredentialService uses those same worker-local ports, RuntimeKeyGenerator
@@ -62,7 +62,8 @@ authorization freshness and safe uncertain-outcome recovery.
   The real Node process, Sessions and infrastructure belong to MVP-03/08.
 - proto/ contains wire contracts for the next registry/status consumers.
   Generated Python/Rust classes are build artifacts and never enter Domain or
-  Service imports. The current HTTP application is not rewired by this increment.
+  Service imports. The current HTTP application is unchanged. The opt-in native TLS listener
+  translates the published contracts and serves one authenticated RPC at a time.
 - Keep administrative writes Backend-owned and communication/operational writes
   Node-owned. PostgreSQL remains persistent authority; approved Redis is transient.
   No transaction may span Redis/host/provider I/O.
@@ -75,7 +76,7 @@ for signatures, schema constraints, four-login grants and the source/adaptor spl
 Python >=3.15, Pydantic 2.14.4, FastAPI 0.165.0, Uvicorn 0.55.0,
 SQLAlchemy 2.1.9, Alembic 1.20.1, Psycopg/binary 3.3.9; HTTPX2 2.16.2 for tests.
 Root pyproject/locks own the resolution. requirements-runtime.lock is the exact
-20-package Linux production closure; requirements-dev.lock adds the same approved
+Linux production closure; requirements-dev.lock adds the same approved
 test packages and Windows tzdata, with no independently resolved versions. No manager/build framework is introduced.
 Domain imports none of these libraries. The OpenBao adapter uses standard-library
 verified HTTPS; no new runtime dependency. Native and container composition use
@@ -145,7 +146,7 @@ the same adapter, with test-owned fakes and actual disposable TLS vault tests.
 
 Single owner, one backend process/worker, loopback API. Process-local attempts,
 CSRF/recovery and soft provider timing bounds remain. No joint database/vault
-transaction, distributed idempotency, agent authentication, registry, messaging or
+transaction, distributed idempotency, Agent authentication, messaging or
 automatic handoffs. Local Docker/Compose and centralized protected retention are
 implemented; sealed vaults leave metadata/database readiness usable. Caddy uses
 its internal proxy plus the Owner-approved separate ingress bridge. The approved

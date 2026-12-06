@@ -1,6 +1,6 @@
 #!/bin/sh
-# Official PostgreSQL init hook, sourced once as postgres on an empty data volume.
-# Files are bound locally; no password enters shell/psql arguments or SQL literals.
+# Official PostgreSQL init hook; invoked only on a new data volume.
+# Files are bound locally; no password enters shell/psql arguments.
 set -eu
 if ! psql --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" --no-psqlrc \
     --set ON_ERROR_STOP=1 >/dev/null 2>&1 <<'SQL'
@@ -11,27 +11,28 @@ BEGIN;
 REVOKE ALL ON DATABASE lighthousedb FROM PUBLIC;
 REVOKE ALL ON SCHEMA public FROM PUBLIC;
 CREATE ROLE lighthouse_migrate LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION;
-CREATE ROLE lighthouse_runtime LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION;
+CREATE ROLE lighthouse_backend LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION;
+CREATE ROLE lighthouse_node LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION;
 DO $roles$
 DECLARE
-    migration_raw text := pg_read_file('/run/secrets/migrate_password');
-    runtime_raw text := pg_read_file('/run/secrets/runtime_password');
-    migration_secret text := rtrim(migration_raw, E'\r\n');
-    runtime_secret text := rtrim(runtime_raw, E'\r\n');
+    account text;
+    raw text;
+    secret text;
 BEGIN
-    IF migration_secret = '' OR runtime_secret = ''
-        OR octet_length(migration_raw) > 4098 OR octet_length(runtime_raw) > 4098
-        OR octet_length(migration_secret) > 4096 OR octet_length(runtime_secret) > 4096
-        OR migration_secret ~ E'[\r\n]' OR runtime_secret ~ E'[\r\n]' THEN
-        RAISE EXCEPTION 'Database role secret is invalid';
-    END IF;
-    EXECUTE format('ALTER ROLE lighthouse_migrate PASSWORD %L', migration_secret);
-    EXECUTE format('ALTER ROLE lighthouse_runtime PASSWORD %L', runtime_secret);
+    FOREACH account IN ARRAY ARRAY['backend', 'node', 'migrate'] LOOP
+        raw := pg_read_file('/run/secrets/' || account || '_password', 0, 4099);
+        secret := rtrim(raw, E'\r\n');
+        IF secret = '' OR octet_length(raw) > 4098
+            OR octet_length(secret) > 4096 OR secret ~ E'[\r\n]' THEN
+            RAISE EXCEPTION 'Database role secret is invalid';
+        END IF;
+        EXECUTE format('ALTER ROLE %I PASSWORD %L', 'lighthouse_' || account, secret);
+    END LOOP;
 END
 $roles$;
-GRANT CONNECT ON DATABASE lighthousedb TO lighthouse_migrate, lighthouse_runtime;
+GRANT CONNECT ON DATABASE lighthousedb TO lighthouse_migrate, lighthouse_backend, lighthouse_node;
 GRANT USAGE, CREATE ON SCHEMA public TO lighthouse_migrate;
-GRANT USAGE ON SCHEMA public TO lighthouse_runtime;
+GRANT USAGE ON SCHEMA public TO lighthouse_backend, lighthouse_node;
 COMMIT;
 SQL
 then

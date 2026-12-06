@@ -87,7 +87,10 @@ class PostgresPersistenceTests(PostgresTestCase):
     def test_native_uuid_and_named_constraints_match_alembic_metadata(self):
         with self.connection() as connection:
             inspector = inspect(connection)
-            self.assertEqual(set(inspector.get_table_names(schema="public")), {"alembic_version","repo_accounts","repo_account_authorizations","projects"})
+            self.assertEqual(set(inspector.get_table_names(schema="public")), {
+                "alembic_version", "repo_accounts", "repo_account_authorizations", "projects",
+                "machines", "nodes", "agents", "agent_runtimes", "runtime_credentials", "administrative_audits",
+            })
             for table in ("repo_accounts","repo_account_authorizations","projects"):
                 self.assertEqual(inspector.get_pk_constraint(table, schema="public")["constrained_columns"], ["uid"])
                 uid = next(column for column in inspector.get_columns(table, schema="public") if column["name"] == "uid")

@@ -39,8 +39,10 @@ From repository root, with the isolated locked Python environment and intended
 .\.venv\Scripts\python.exe -m src.backend.services.api --port 8000
 ```
 
-Alembic alone creates/evolves schema. Initial revision **`20261130_01`** creates tables; current head **`20261130_02`**
-adds narrow grants for the optional pre-bootstrapped Compose runtime role. This is fresh
+Alembic alone creates/evolves schema. Initial revision **`20261130_01`** creates tables; prior revision **`20261130_02`**
+added the previous runtime grants. Current head **20261206_01** adds active-state
+backfill, registry and public credential authority, and separates Backend/Node grants.
+This is fresh
 provisioning, not a SQLite data migration. Paths resolve from configuration/code,
 not a runtime working-directory convention. If invoking outside repository root,
 select the absolute alembic.ini path with `-c` and retain the project's normal
@@ -75,7 +77,7 @@ Only infrastructure imports SQLAlchemy. Records map to native frozen Project,
 RepoAccount and AuthorizationBinding values before returning; services translate
 to validated output models. No ORM object leaks to domain/API. Binding reads
 reject malformed stored metadata; they never infer absence from corrupt data.
-There are no Agent, Role, Assignment or Message tables.
+See the registry schema below. There are no Role, Assignment or Message tables.
 
 ## Transaction ownership and lifecycle
 
@@ -154,9 +156,10 @@ Authenticated distributed deployment remains Pass 4.
 
 ## MVP-02B registry persistence handoff
 
-This is the approved next adapter/migration contract, not an assertion that the
-tables/logins below already exist. Reuse the current Session/TransactionManager,
+Revision 20261206_01 implements these repository and schema boundaries. The
+logins are provisioned separately. The adapter reuses the current Session/TransactionManager,
 native mappings, sanitized PersistenceError and Alembic; no new storage engine.
+See the [native pilot](agent_registry/mvp-02b-native-enrollment.md).
 
 | Table | Required facts and constraints |
 | --- | --- |
