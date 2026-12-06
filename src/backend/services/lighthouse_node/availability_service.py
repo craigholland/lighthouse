@@ -1,42 +1,99 @@
-"""Establish the Node status API concept before the MVP-03 process exists.
+"""Coordinate persisted Node intent with actual dependency/readiness evidence."""
 
-This explicitly temporary preview is not mounted in any running API. It returns
-unready diagnostic data, not successful checks, authenticated authority or a
-persisted mode. MVP-03/08 replace the preview with PostgreSQL-owned state and
-actual dependency observations. Docker Compose remains the process owner.
-"""
+from uuid import UUID
 
-from src.backend.domain.node_status import NodeAvailability
-from src.backend.domain.registry import Node
+from src.backend.domain.errors.persistence import PersistenceError
+from src.backend.domain.errors.registry import NodeUnavailableError
+from src.backend.services.contracts.runtime_participation import NodeRepository, RuntimePresence
+from src.backend.services.contracts.transaction import TransactionManager
+from src.backend.services.lighthouse_node.process_state import NodeProcessState
 from src.backend.services.models.node_status import NodeStatus
+from src.backend.services.models.runtime_participation import RuntimePossessionView
 
 
 class NodeAvailabilityService:
-    """Expose an honest temporary status value for the next Node consumer."""
+    """Own minimum readiness and current proof reads, without Docker supervision.
 
-    def __init__(self, node: Node, desired_mode: NodeAvailability = NodeAvailability.ENABLED) -> None:
-        """Retain a proposed identity/mode without accessing infrastructure.
+    Each worker receives its own repositories/transaction capability plus one
+    process-shared readiness state. Redis calls occur outside SQL scopes. Desired
+    ENABLED/SUSPENDED is read from PostgreSQL, never guessed after a failure.
+    """
 
-        Args:
-            node: Stable identity; no process or Machine discovery occurs.
-            desired_mode: Preview value. Real startup must load persisted Owner
-                intent, using ENABLED only for first-install initialization.
-        """
-        self._node = node
-        self._desired_mode = desired_mode
+    def __init__(
+        self, repository: NodeRepository, transactions: TransactionManager,
+        presence: RuntimePresence, process: NodeProcessState,
+    ) -> None:
+        """Retain explicit worker-local ports and separately composed process flags."""
+        self._repository, self._transactions = repository, transactions
+        self._presence, self._process = presence, process
+
+    def invalidate(self) -> None:
+        """Close readiness until stale transient state has been reconciled."""
+        with self._process.lock:
+            self._process.reconciliation_required = True
 
     def get_status(self) -> NodeStatus:
-        """Return deliberately faked, unready data documenting unimplemented checks.
+        """Probe readiness without clearing Sessions or changing persisted intent."""
+        return self._check(reconcile=False)
 
-        Returns:
-            A preview with all readiness checks false. It must not be interpreted
-            as a live health probe or grant participation. No state is persisted.
+    def reconcile(self) -> NodeStatus:
+        """Clear stale transient participation at explicit startup/recovery only."""
+        return self._check(reconcile=True)
+
+    def _check(self, *, reconcile: bool) -> NodeStatus:
+        """Read authoritative identity/mode and optionally perform explicit recovery.
+
+        A healthy suspended Node is ready for its permitted control/Session work;
+        new authentication still checks ENABLED independently. PostgreSQL failure
+        returns diagnostics with unknown identity/mode and performs no Redis I/O.
         """
-        return NodeStatus(
-            node=self._node,
-            desired_mode=self._desired_mode,
-            ready=False,
-            postgres_ready=False,
-            redis_ready=False,
-            detail="MVP-01A preview: startup and dependency checks are not implemented",
-        )
+        with self._process.lock:
+            try:
+                with self._transactions.transaction(read_only=True):
+                    configuration = self._repository.get_configuration()
+            except PersistenceError:
+                self._process.reconciliation_required = True
+                return NodeStatus(node=None, desired_mode=None, ready=False, postgres_ready=False,
+                                  redis_ready=False, interfaces_ready=self._process.interfaces_ready,
+                                  detail="PostgreSQL authority is unavailable")
+            if configuration is None:
+                self._process.reconciliation_required = True
+                return NodeStatus(node=None, desired_mode=None, ready=False, postgres_ready=True,
+                                  redis_ready=False, interfaces_ready=self._process.interfaces_ready,
+                                  detail="local Machine/Node initialization is required")
+            try:
+                self._presence.check_ready()
+                if self._process.reconciliation_required:
+                    if not reconcile:
+                        return NodeStatus(node=configuration.node, desired_mode=configuration.desired_mode,
+                                          ready=False, postgres_ready=True, redis_ready=True,
+                                          interfaces_ready=self._process.interfaces_ready,
+                                          detail="startup/recovery reconciliation is required")
+                    self._presence.reset()
+                with self._transactions.transaction(read_only=True):
+                    current = self._repository.get_configuration()
+                if current is None or current.node != configuration.node:
+                    raise NodeUnavailableError("local Node identity changed; reconcile startup")
+            except (NodeUnavailableError, PersistenceError) as error:
+                self._process.reconciliation_required = True
+                pg_ready = not isinstance(error, PersistenceError)
+                return NodeStatus(node=configuration.node if pg_ready else None,
+                                  desired_mode=configuration.desired_mode if pg_ready else None,
+                                  ready=False, postgres_ready=pg_ready,
+                                  redis_ready=False, interfaces_ready=self._process.interfaces_ready,
+                                  detail="dependency reconciliation is incomplete")
+            self._process.reconciliation_required = False
+            return NodeStatus(node=current.node, desired_mode=current.desired_mode,
+                              ready=self._process.interfaces_ready, postgres_ready=True, redis_ready=True,
+                              interfaces_ready=self._process.interfaces_ready,
+                              detail="dependencies verified" if self._process.interfaces_ready else "listeners are not ready")
+
+    def get_possession(self, runtime_uid: UUID, credential_uid: UUID) -> RuntimePossessionView | None:
+        """Read current persistent proof for Backend, without requiring Redis health."""
+        try:
+            with self._transactions.transaction(read_only=True):
+                evidence = self._repository.get_possession(runtime_uid, credential_uid)
+        except PersistenceError:
+            self.invalidate()
+            raise NodeUnavailableError("PostgreSQL proof evidence is unavailable") from None
+        return None if evidence is None else RuntimePossessionView.model_validate(evidence)

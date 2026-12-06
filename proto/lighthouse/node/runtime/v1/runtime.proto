@@ -1,0 +1,71 @@
+syntax = "proto3";
+
+package lighthouse.node.runtime.v1;
+
+import "google/protobuf/timestamp.proto";
+
+// Programmatic integration -> Node, over loopback/private authenticated TLS.
+// Signing and heartbeats are host code, never a model reasoning requirement.
+service RuntimeParticipationService {
+  rpc BeginAuthentication(BeginAuthenticationRequest) returns (BeginAuthenticationResponse);
+  rpc Authenticate(AuthenticateRequest) returns (AuthenticateResponse);
+  rpc GetAccess(GetAccessRequest) returns (GetAccessResponse);
+  rpc Heartbeat(HeartbeatRequest) returns (HeartbeatResponse);
+  rpc Disconnect(DisconnectRequest) returns (DisconnectResponse);
+}
+
+enum ConnectionState {
+  CONNECTION_STATE_DISCONNECTED = 0;
+  CONNECTION_STATE_CONNECTED = 1;
+  CONNECTION_STATE_DISCONNECTING = 2;
+}
+
+message RuntimeAccess {
+  string runtime_uid = 1;
+  string credential_uid = 2;
+  google.protobuf.Timestamp expires_datetime = 3;
+  optional ConnectionState connection_state = 4;
+}
+
+message BeginAuthenticationRequest {
+  string runtime_uid = 1;
+}
+message BeginAuthenticationResponse {
+  string challenge_uid = 1;
+  string runtime_uid = 2;
+  string credential_uid = 3;
+  // Sign these exact bytes with the locally provisioned Ed25519 key.
+  bytes payload = 4;
+  google.protobuf.Timestamp expires_datetime = 5;
+}
+message AuthenticateRequest {
+  string runtime_uid = 1;
+  string challenge_uid = 2;
+  bytes signature = 3;
+}
+message AuthenticateResponse {
+  string runtime_uid = 1;
+  string credential_uid = 2;
+  // Opaque integration-only bearer value; never log or return to Agent text.
+  string session_token = 3;
+  google.protobuf.Timestamp expires_datetime = 4;
+  uint32 heartbeat_interval_seconds = 5;
+}
+message GetAccessRequest {
+  string session_token = 1;
+}
+message GetAccessResponse {
+  RuntimeAccess access = 1;
+}
+message HeartbeatRequest {
+  string session_token = 1;
+}
+message HeartbeatResponse {
+  RuntimeAccess access = 1;
+}
+message DisconnectRequest {
+  string session_token = 1;
+}
+message DisconnectResponse {
+  RuntimeAccess access = 1;
+}

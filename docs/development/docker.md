@@ -258,3 +258,55 @@ References: [Compose secrets](https://docs.docker.com/reference/compose-file/con
 [Compose merge rules](https://docs.docker.com/reference/compose-file/merge/),
 [PostgreSQL logging](https://www.postgresql.org/docs/17/runtime-config-logging.html),
 [WSL systemd lifetime](https://learn.microsoft.com/en-us/windows/wsl/systemd/).
+
+## MVP-03B Node composition handoff
+
+This section is the next approved deployment contract. MVP-03A's entry point
+currently stops with an explicit error; it does not launch a healthy fake Node.
+Dot implements the adapters/listeners and demonstrates them on a disposable
+project before any ordinary Owner deployment is considered.
+
+- Reuse the reviewed nonroot Python 3.15+ application image and locked dependencies.
+  The independent `node` service overrides its command with
+  `python -m src.backend.services.lighthouse_node`. It does not spawn Backend or
+  use Backend as a supervisor. Pin compatible grpcio/official MCP SDK/redis-py/
+  cryptography packages through the existing dependency process.
+- Add one official pinned Redis container. Node joins the existing private
+  database network, a private `node_state` network shared only with Redis, and
+  private `node_rpc` shared with Backend. Backend gains only that RPC membership.
+  Node receives its own PostgreSQL credential and Node TLS/service/Redis secrets,
+  never Backend/Admin/migration credentials, OpenBao access or Runtime private keys.
+- Native Node gRPC uses port 50052; MCP/health HTTP uses 8001 with the SDK's
+  standard `/mcp` route. Host publication, where needed, is exclusively
+  127.0.0.1. Internal Backend calls use `node:50052` with verified TLS and the
+  separate Backend service credential. Runtime proof uses its own key/Session
+  interfaces, never that administrative credential. Preserve existing Caddy routes,
+  ingress/address approval and network separation; no additional LAN exposure.
+- Node startup depends on healthy PostgreSQL, successful explicit Alembic and
+  healthy Redis, never Backend/frontend availability. Check schema and the single
+  persisted local identity/mode. Explicitly reconcile Node-scoped presence before
+  admitting Runtimes; never reset stored SUSPENDED to ENABLED or run startup DDL.
+- In one process compose gRPC, the official SDK ASGI interface and narrow FastAPI
+  `/health/live` and `/health/ready`. Set interfaces_ready only after real listeners
+  start, clear it on shutdown. Health GETs call queries and do not reset Sessions.
+  Runtime SDK token verification and native RPCs share the application Services.
+- Build worker-local PostgreSQL Sessions/Services on the worker that uses them.
+  Share only the Redis client/pool and NodeProcessState across workers. Keep
+  Redis/signature work outside SQL scopes and use native atomic compare/expiry
+  for one-use challenges and current-token renewal. Reset only this Node's
+  presence namespace, not queues/other Redis data; never use FLUSHALL/FLUSHDB.
+- Readiness fails on PostgreSQL/schema/identity, Redis/reconciliation or listener
+  failure. PostgreSQL loss stops every Runtime operation, including heartbeats.
+  For the MVP, restore dependencies, restart Node (which reconciles stale presence),
+  then reauthenticate. No automatic recovery/supervision framework is needed.
+- Stop gracefully with finite RPC/shutdown waits and release resources. Compose
+  owns start/stop; no Windows Service, host helper, host boot/sign-in automation,
+  Docker-control API, distributed Node or broader Settings work.
+
+Demonstrate with disposable PG17/Redis and test-only provisioned credentials:
+start the independent Node; prove the private key; observe 15-second programmatic
+heartbeats/60-second expiry; keep Node operating with Backend/frontend stopped;
+stop PostgreSQL and verify no Runtime success, then restore/restart/reauthenticate.
+Report actual SDK compatibility, privileges and loopback publication. A generic
+test integration proves this Node slice; it is not a live Codex/Dot/Claude delivery
+demonstration. Do not use the Owner's ordinary stack, databases or credentials.

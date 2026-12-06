@@ -33,7 +33,9 @@ Native registry identities and initial read contracts were introduced in MVP-01A
 MVP-02A adds Project.state with an ACTIVE default and registry/credential
 orchestration through consumed ports and the existing TransactionManager.
 Dot's MVP-02B supplies actual persistence, key generation and native adapters.
-Node status remains an unready preview from the Owner-authorized concept phase.
+MVP-03A replaces the Node status preview with injected readiness/recovery logic
+and Runtime participation contracts. The entry point is explicitly unwired
+until Dot supplies the actual infrastructure/listeners in MVP-03B.
 No preview is an HTTP/gRPC server, persistent authority or actual integration.
 
 MVP-02B/03 supply adapters and real Node composition; MVP-06 completes
