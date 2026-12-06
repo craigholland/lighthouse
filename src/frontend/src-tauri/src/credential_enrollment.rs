@@ -23,3 +23,14 @@ pub struct CredentialSaveResult {
     /// Serialize as `saved_awaiting_authentication` in the native IPC adapter.
     pub outcome: CredentialSaveOutcome,
 }
+
+/// Native IPC command concept; only the Runtime UID comes from React.
+///
+/// MVP-02B implements authenticated gRPC, native destination selection and
+/// restrictive save before ConfirmSaved. This temporary stub performs no I/O
+/// and cannot report a successful fake enrollment. Do not mount it as working.
+pub async fn enroll_runtime_credential(
+    _runtime_uid: String,
+) -> Result<CredentialSaveResult, String> {
+    Err("MVP-02B: native credential save is not implemented".to_owned())
+}
