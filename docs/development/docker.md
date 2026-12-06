@@ -296,6 +296,8 @@ project before any ordinary Owner deployment is considered.
   `/health/live` and `/health/ready`. Set interfaces_ready only after real listeners
   start, clear it on shutdown. Health GETs call queries and do not reset Sessions.
   Runtime SDK token verification and native RPCs share the application Services.
+  Compose checks /health/ready over HTTPS on localhost using the mounted public
+  Node CA, a 3-second probe timeout, 5-second interval and six failed attempts.
 - Build worker-local PostgreSQL Sessions/Services on the worker that uses them.
   Share only the Redis client/pool and NodeProcessState across workers. Keep
   Redis/signature work outside SQL scopes and use native atomic compare/expiry

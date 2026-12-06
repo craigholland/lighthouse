@@ -32,7 +32,25 @@ services:
       LIGHTHOUSE_NODE_TLS_CERT_FILE: /run/secrets/node_certificate
       LIGHTHOUSE_NODE_TLS_KEY_FILE: /run/secrets/node_private_key
       LIGHTHOUSE_NODE_SERVICE_TOKEN_FILE: /run/secrets/node_service_token
-    secrets: [node_password, redis_password, node_certificate, node_private_key, node_service_token]
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - |
+          import ssl
+          from contextlib import closing
+          from http.client import HTTPSConnection
+
+          trust = ssl.create_default_context(cafile="/run/secrets/node_ca")
+          with closing(HTTPSConnection("localhost", 8001, context=trust, timeout=2)) as client:
+              client.request("GET", "/health/ready")
+              raise SystemExit(client.getresponse().status != 200)
+      interval: 5s
+      timeout: 3s
+      retries: 6
+      start_period: 5s
+    secrets: [node_password, redis_password, node_certificate, node_private_key, node_service_token, node_ca]
     networks: [database, node_state, node_rpc]
     ports:
       - "127.0.0.1:${LIGHTHOUSE_NODE_GRPC_HOST_PORT:-50052}:50052"

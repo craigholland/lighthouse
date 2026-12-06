@@ -222,6 +222,13 @@ finally:
         }
         for service, networks in expected.items():
             identity = self.compose("ps", "-q", service)
+            if service == "node":
+                health = subprocess.check_output(
+                    [*self.docker, "inspect", "--format", "{{.State.Health.Status}}", identity],
+                    cwd=ROOT, env=self.environment, text=True, timeout=20,
+                ).strip()
+                assert health == "healthy", f"Unexpected Node Compose health: {health}"
+                print("Compose reports Node healthy after CA-verified HTTPS readiness", flush=True)
             scoped = subprocess.check_output(
                 [*self.docker, "inspect", "--format", "{{json .NetworkSettings}}", identity],
                 cwd=ROOT, env=self.environment, text=True, timeout=20,
