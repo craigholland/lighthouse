@@ -384,9 +384,34 @@ Run tools/check_contracts.py for an actual Python → Rust → Python synthetic,
 
 ### 7.3 Bounded Codex readiness evidence
 
-Installed codex-cli 0.173.0-alpha.4.1 can generate inert App Server JSON schemas exposing thread/resume, turn/start and turn/steer. Official [App Server documentation](https://developers.openai.com/codex/app-server/) describes contextual input and streamed events, but labels TCP WebSocket transport experimental/unsupported. No server, thread or turn was started for this contract increment.
+On KEVEN (Windows), installed codex-cli 0.173.0-alpha.4.1 returned a successful
+JSON-RPC `initialize` response to a local `codex app-server --listen stdio://`
+child process with a temporary empty Codex home. The process exited on EOF.
+No account, thread, Agent/model turn, or real Runtime credential was used.
+The MVP-01A generated schemas and [App Server documentation](https://developers.openai.com/codex/app-server/)
+identify `thread/resume`, `turn/start`, and `turn/steer` as candidate operations,
+not evidence that Lighthouse has reached or delivered to an intended context.
 
-The remaining concrete gaps are supported container-to-host access and a programmatic Runtime-side signer/heartbeat component that keeps the private key outside model context. CLI/schema presence does not prove those capabilities or DELIVERED/READ. MVP-01B must resolve or report them within the three-attempt rule; no helper, private interface or fake positive proof is selected here.
+**Container-to-Windows-host input remains unresolved.** The supported stdio
+path connects the process that launches Codex to that child, not a separate
+Node container to a Windows Codex process. The documented Unix socket is a
+local endpoint; no supported Windows-container crossing was demonstrated.
+TCP WebSocket is documented as experimental and unsupported, so no listener
+was started or selected. A Docker host address alone would not establish a
+supported App Server transport.
+
+**Runtime-side signing and heartbeats remain unresolved.** The
+[Codex MCP documentation](https://developers.openai.com/codex/mcp/)
+describes Codex as an MCP client and lists transport authentication options;
+it does not establish a built-in Lighthouse challenge signer or a 15-second
+heartbeat independent of reasoning. No signer, host helper, or key transfer
+was implemented or tested. A host-owned integration would need separate
+design and approval if no supported native mechanism can satisfy this gap.
+
+Carry both gaps forward explicitly; do not infer Runtime authentication,
+working-context delivery, attributable reply or DELIVERED/READ from a schema
+build or initialize response. No additional transport or real-turn trial was
+run in MVP-01B.
 
 ## 8. Bounded MVP acceptance
 
