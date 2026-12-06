@@ -14,6 +14,7 @@ service RuntimeMessagingService {
   rpc GetConversation(GetConversationRequest) returns (GetConversationResponse);
   rpc GetSentStatus(GetSentStatusRequest) returns (GetSentStatusResponse);
   rpc GetProjectContext(GetProjectContextRequest) returns (GetProjectContextResponse);
+  rpc ReportOutcome(ReportOutcomeRequest) returns (ReportOutcomeResponse);
 }
 
 // Backend service credential only, independent of Runtime authentication.
@@ -22,6 +23,7 @@ service OwnerCommunicationsService {
   rpc SubmitOwnerMessage(SubmitOwnerMessageRequest) returns (SubmitOwnerMessageResponse);
   rpc GetOwnerConversation(GetOwnerConversationRequest) returns (GetOwnerConversationResponse);
   rpc MarkOwnerRead(MarkOwnerReadRequest) returns (MarkOwnerReadResponse);
+  rpc RequestOwnerRetry(RequestOwnerRetryRequest) returns (RequestOwnerRetryResponse);
 }
 
 message PrepareMessageRequest {
@@ -36,7 +38,12 @@ message SubmitMessageRequest {
 message SubmitMessageResponse {
   lighthouse.common.v1.Envelope envelope = 1;
 }
-message TakeNextRequest {}
+message TakeNextRequest {
+  // Programmatic integration guarantee, not model/provider capability inference.
+  bool idempotent_acceptance = 1;
+  // Actual dedicated host context, supplied programmatically, never by the Agent.
+  string host_context_ref = 2;
+}
 message TakeNextResponse {
   // Absent means no currently eligible work, not lost accepted responsibility.
   lighthouse.common.v1.DeliveryOffer offer = 1;
@@ -93,5 +100,21 @@ message MarkOwnerReadRequest {
   string message_uid = 1;
 }
 message MarkOwnerReadResponse {
+  lighthouse.common.v1.Envelope envelope = 1;
+}
+
+message ReportOutcomeRequest {
+  string message_uid = 1;
+  string correlation_uid = 2;
+  uint32 offer_count = 3;
+  optional lighthouse.common.v1.HandoffOutcome outcome = 4;
+}
+message ReportOutcomeResponse {
+  lighthouse.common.v1.Envelope envelope = 1;
+}
+message RequestOwnerRetryRequest {
+  string message_uid = 1;
+}
+message RequestOwnerRetryResponse {
   lighthouse.common.v1.Envelope envelope = 1;
 }

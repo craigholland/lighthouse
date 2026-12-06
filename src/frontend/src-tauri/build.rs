@@ -2,6 +2,9 @@
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let root = std::path::Path::new("../../../proto");
+    // Tauri emits its own file watches; include schemas so a warm native build
+    // cannot silently retain generated bindings from the previous contract.
+    println!("cargo:rerun-if-changed={}", root.display());
     let compiler = protoc_bin_vendored::protoc_bin_path()?;
     let include = protoc_bin_vendored::include_path()?;
     let sources = [

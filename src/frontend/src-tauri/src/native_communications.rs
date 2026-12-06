@@ -241,6 +241,14 @@ pub async fn mark_project_message_read(message_uid: String) -> Result<ipc::Envel
     envelope(response.envelope)
 }
 
+/// MVP-05 native contract. B wires the protected Backend RPC and registers this
+/// command with Tauri; no browser/Runtime authority or automatic retry is added.
+#[tauri::command]
+pub async fn request_project_message_retry(message_uid: String) -> Result<ipc::Envelope> {
+    let _ = message_uid;
+    Err(failure("Delivery retry wiring is not implemented yet.", false))
+}
+
 // Do not infer size or disclose an unrecognized upstream message from a status code alone.
 #[cfg(test)]
 mod tests {

@@ -1,5 +1,6 @@
 """Define consumed journal, queue and supported host input capabilities."""
 
+from datetime import datetime
 from typing import Protocol
 from uuid import UUID
 
@@ -50,6 +51,39 @@ class CommunicationsJournal(Protocol):
         """
         ...
 
+    def pending(
+        self, role_uid: UUID, limit: int = 100, *, after: tuple[datetime, UUID] | None = None,
+    ) -> tuple[JournalEntry, ...]:
+        """Lock a role-specific PENDING batch in acceptance/UID order.
+
+        DeliveryService evaluates native eligibility and bypasses review-required
+        records. Lock only this role's rows; do not filter away uncertainty or
+        use a global delivery lock. MVP-05B replaces next_unattempted consumption.
+        The optional exclusive (accepted_datetime, uid) boundary lets the caller
+        advance past a review-only page without stranding the next eligible row.
+        This is internal keyset selection, not a public conversation cursor API.
+        """
+        ...
+
+    def pending_recovery(self, limit: int = 100) -> tuple[JournalEntry, ...]:
+        """Read bounded PENDING work for explicit startup/manual reconstruction.
+
+        DeliveryService excludes unoccupied, paused and unsafe work before Redis
+        I/O. A missing/trimmed hint never strands work: role polling reads pending
+        even when a different poll has already consumed the global hint.
+        """
+        ...
+
+    def save_delivery(self, entry: JournalEntry) -> None:
+        """Stage operational metadata/diagnostics on the caller's locked Message.
+
+        Preserve immutable Message, accepted time, positive milestones and all
+        earlier Runtime/correlation/closed-assignment facts. Retrying uncertainty
+        changes the last attribution's count/time, not its original correlation.
+        No autonomous commit, Envelope regression or external I/O.
+        """
+        ...
+
     def save_envelope(self, envelope: Envelope) -> None:
         """Stage only mutable milestones on a locked record, preserving its Message.
 
@@ -80,6 +114,25 @@ class MessageQueue(Protocol):
         """Add a UID hint outside SQL; raise DeliveryUnavailableError on Redis failure."""
         ...
 
+    def take_hints(self, limit: int = 100) -> tuple[UUID, ...]:
+        """Consume/ack bounded Stream UID hints outside SQL, not delivery evidence.
+
+        Single-Node consumption may immediately remove observed entries. Duplicate,
+        absent or trimmed hints never determine journal eligibility/FIFO; each
+        authenticated poll reads PostgreSQL regardless. Empty means a successful
+        empty read; Redis failure raises DeliveryUnavailableError.
+        """
+        ...
+
+    def rebuild(self, message_uids: tuple[UUID, ...]) -> None:
+        """Replace transient hints at explicit startup/recovery outside SQL.
+
+        Use bounded eligible UID references only, not complete Messages. Do not
+        loop circulating orphan/disconnected work. PostgreSQL polling recovers
+        records beyond this bounded hint batch; no worker/outbox framework.
+        """
+        ...
+
 
 class RuntimeGateway(Protocol):
     """Supported input boundary consumed by deliver_to_host's native adapter loop.
@@ -98,5 +151,12 @@ class RuntimeGateway(Protocol):
         host history, including ordinary restart; never use model memory. If that
         cannot be established, retain uncertainty rather than repeat input. Raise
         DeliveryUnavailableError only for established pre-handoff unavailability.
+        Same-Runtime retries preserve the original correlation and complete offer;
+        an exact retained input must not initiate another reasoning turn. The
+        integration declares that guarantee programmatically through TakeNext,
+        not through model reasoning or its provider label.
+        A fresh/different context is not evidence that an earlier context never
+        accepted input. Supply the actual retained host_context_ref on each poll;
+        uncertainty cannot move to a new context, even for the same Runtime.
         """
         ...
