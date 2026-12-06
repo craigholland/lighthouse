@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 import ssl
 import sys
+import time
 
 import grpc
 import httpx2 as httpx
@@ -66,6 +67,10 @@ def main():
     request = json.load(sys.stdin)
     action = request["action"]
     if action == "rpc":
+        wait = request.get("wait_seconds", 0)
+        if not 0 <= wait <= 62:
+            raise ValueError("Invalid test wait")
+        time.sleep(wait)
         result = _rpc(request)
     elif action == "http":
         result = _http(request)

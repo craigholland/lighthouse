@@ -184,9 +184,9 @@ finally:
                               input=json.dumps(dict(request, action=action)))
         return json.loads(result)
 
-    def rpc(self, method, request, *, service="runtime", authorized=False, expected="OK"):
+    def rpc(self, method, request, *, service="runtime", authorized=False, expected="OK", wait_seconds=0):
         """Decode verified response bytes without emitting tokens or native payloads."""
-        result = self.probe("rpc", method=method, service=service, authenticate_backend=authorized,
+        result = self.probe("rpc", method=method, service=service, authenticate_backend=authorized, wait_seconds=wait_seconds,
                             request=b64encode(request.SerializeToString()).decode("ascii"))
         assert result["status"] == expected, f"{method}: expected {expected}, got {result['status']}"
         if expected == "OK":
@@ -300,8 +300,10 @@ def _run(f):
         assert 54 <= remaining <= 61, f"Unexpected renewed expiry window: {remaining}"
         assert renewed > current.expires_datetime.ToDatetime(tzinfo=UTC)
         print(f"Heartbeat observed after {observed:.2f}s; renewed TTL evidence {remaining:.2f}s remaining", flush=True)
-        time.sleep(remaining + 0.45)
-        f.rpc("Heartbeat", beat_request, expected="UNAUTHENTICATED")
+        # Keep the actual in-network client attached during the entire wait.
+        # An idle Windows-side wait can otherwise leave the WSL test unobserved.
+        wait_seconds = remaining + 0.45
+        f.rpc("Heartbeat", beat_request, expected="UNAUTHENTICATED", wait_seconds=wait_seconds)
         current, replay = authenticate()
 
     with _phase("Stop PostgreSQL with Redis running; deny all operations and preserve loss until explicit recovery"):
