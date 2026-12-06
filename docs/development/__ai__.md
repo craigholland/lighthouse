@@ -76,31 +76,42 @@ must track both; do not retain obsolete SQLite runtime instructions.
 
 ## MVP-01A contract checks
 
-This source-contract increment does not start Backend/Node, migrate a database,
-read protected credentials or invoke an Agent/model. From the repository root:
+From the repository root, use a dedicated Python 3.15+ virtual environment, Rust
+1.93+ with Cargo, and Buf 1.76.0 on PATH. The contract Python dependencies and
+the isolated Rust smoke crate have their own locks; do not update application
+runtime locks to run these checks.
 
 ```powershell
-.\.venv\Scripts\python.exe -m pip install -r requirements-contracts.lock
-.\.venv\Scripts\python.exe -m unittest tests.test_registry_contracts tests.test_domain -v
-.\.venv\Scripts\python.exe tools/check_contracts.py
+$contractEnv = Join-Path $env:TEMP 'lighthouse-contracts-venv'
+py -3.15 -m venv $contractEnv
+$contractPython = Join-Path $contractEnv 'Scripts\python.exe'
+& $contractPython -m pip install -r requirements-contracts.lock
+& $contractPython -m pip check
+& $contractPython tools/check_contracts.py
 git diff --check
 ```
 
-Use Python 3.15+ and Rust 1.93+. The Python tool generates temporary Python/gRPC
-bindings and a descriptor; the isolated locked Rust smoke crate compiles all
-generated APIs from that descriptor and round-trips one deliberately unready
-synthetic status. It does not replace the Tauri build or prove live transport,
-durability, Docker, cryptographic provisioning or Agent delivery. Generated
-bindings/fixtures are not committed. Application runtime locks are unchanged.
+The checker runs Buf STANDARD lint, generates Python/gRPC
+bindings and a shared descriptor, compiles the Rust APIs using Cargo `--locked`,
+and checks explicit zero-enum presence in a Python → Rust → Python round trip.
+It can be invoked by absolute path from outside the checkout. Generated bindings,
+fixtures, and the Rust target directory are temporary. Initial schemas have no
+previous wire baseline for a Buf FILE breaking comparison.
 
-Buf 1.76.0 uses the root v2 STANDARD lint/FILE compatibility configuration. Run
-`buf lint` and `buf format --diff --exit-code`; initial schemas have no previous
-wire baseline for a breaking comparison. MVP-01B completes build/runtime
-integration; do not declare it accepted merely from this language smoke check.
+Keep Buf formatting as a separate read-only check: run
+`buf format --diff --exit-code` from the repository root with a native
+`diff` executable on PATH (a PowerShell alias is insufficient). Do not
+treat generation or lint as a passed format check when that executable is missing.
 
-The existing verification contract below still governs changes to existing
-application/infrastructure surfaces. Scope and report checks proportionately;
-missing disposable infrastructure is not a passed database/integration check.
+This synthetic, deliberately unready status does not prove live gRPC/MCP,
+durability, Docker, credential provisioning, Tauri or Agent communication.
+The checker does not start Backend/Node, migrate a database, access protected
+credentials or invoke an Agent/model. For domain tests, use the separate
+development environment and test commands under the verification contract below.
+
+The existing verification contract still governs changes to application and
+infrastructure surfaces. Missing disposable infrastructure is not a passed
+database or integration check.
 
 ## Verification Contract
 

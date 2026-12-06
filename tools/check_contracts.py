@@ -1,9 +1,8 @@
 """Generate Python/Rust bindings and round-trip a synthetic status without servers.
 
-Run with Python 3.15+ after installing requirements-contracts.lock. Bindings and
-fixtures remain temporary build output; authored application imports are not
-rewritten and no PYTHONPATH is configured. Buf lint/breaking are separate schema
-checks; this script checks the actual language generators and wire agreement.
+Run with Python 3.15+ after installing requirements-contracts.lock and putting
+Buf 1.76.0 and Cargo on PATH. The check validates the schemas, compiles the
+actual bindings, and keeps generated files and Rust build output temporary.
 """
 
 import argparse
@@ -14,32 +13,41 @@ import sys
 import tempfile
 
 
+BUF_VERSION = "1.76.0"
+
+
 def main() -> None:
     """Compile the current schemas and verify explicit zero-enum presence.
 
     Raises:
-        RuntimeError: The selected interpreter is below the mandatory baseline.
-        CalledProcessError: A generator, Rust build or round-trip check fails.
+        RuntimeError: A required version or the schema inventory is invalid.
+        subprocess.CalledProcessError: A lint, build or wire check fails.
     """
     if sys.version_info < (3, 15):
         raise RuntimeError("contract checks require Python 3.15+")
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--bootstrap-lock", action="store_true", help="resolve the initial Rust smoke lock once")
-    args = parser.parse_args()
+    argparse.ArgumentParser(description=__doc__).parse_args()
     root = Path(__file__).resolve().parents[1]
     protos = sorted((root / "proto").rglob("*.proto"))
+    if not protos:
+        raise RuntimeError("no Lighthouse Protobuf schemas found")
+
+    buf_version = subprocess.check_output(["buf", "--version"], text=True).strip()
+    if buf_version != BUF_VERSION:
+        raise RuntimeError(f"contract checks require Buf {BUF_VERSION}, found {buf_version}")
+    subprocess.run(["buf", "lint"], cwd=root, check=True)
+
     with tempfile.TemporaryDirectory(prefix="lighthouse-contracts-") as directory:
         output = Path(directory)
         descriptor = output / "contracts.pb"
         subprocess.run([
-            sys.executable, "-m", "grpc_tools.protoc", f"-I{root / 'proto'}",
+            sys.executable, "-E", "-m", "grpc_tools.protoc", f"-I{root / 'proto'}",
             f"--python_out={output}", f"--grpc_python_out={output}",
             f"--descriptor_set_out={descriptor}", "--include_imports",
             *(str(path) for path in protos),
         ], check=True)
         # Run from the generated artifact root, as a consumer of build output.
         # Production packages and sys.path are never patched for this check.
-        subprocess.run([sys.executable, "-c", "\n".join([
+        subprocess.run([sys.executable, "-E", "-c", "\n".join([
             "from lighthouse.backend.registry.v1 import registry_pb2, registry_pb2_grpc",
             "from lighthouse.node.administration.v1 import administration_pb2 as api",
             "from lighthouse.node.administration.v1 import administration_pb2_grpc",
@@ -51,12 +59,13 @@ def main() -> None:
         ])], cwd=output, check=True)
         environment = os.environ.copy()
         environment["LIGHTHOUSE_CONTRACT_DESCRIPTOR"] = str(descriptor)
-        command = ["cargo", "run", "--manifest-path", str(root / "tools/contract-smoke/Cargo.toml")]
-        if not args.bootstrap_lock:
-            command.append("--locked")
-        command += ["--", str(output / "status.pb"), str(output / "roundtrip.pb")]
-        subprocess.run(command, env=environment, check=True)
-        subprocess.run([sys.executable, "-c", "\n".join([
+        subprocess.run([
+            "cargo", "run", "--locked",
+            "--manifest-path", str(root / "tools/contract-smoke/Cargo.toml"),
+            "--target-dir", str(output / "target"),
+            "--", str(output / "status.pb"), str(output / "roundtrip.pb"),
+        ], cwd=root, env=environment, check=True)
+        subprocess.run([sys.executable, "-E", "-c", "\n".join([
             "from lighthouse.node.administration.v1 import administration_pb2 as api",
             "value = api.GetStatusResponse.FromString(open('roundtrip.pb', 'rb').read())",
             "assert value.HasField('desired_mode') and value.desired_mode == api.NODE_AVAILABILITY_ENABLED",
