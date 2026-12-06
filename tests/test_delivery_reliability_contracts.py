@@ -15,6 +15,7 @@ import tests.test_communications as fixtures
 
 class DeliveryReliabilityContracts(unittest.TestCase):
     def setUp(self):
+        self.context = 'fixture-retained-context'
         self.f = fixtures.CommunicationTests()
         self.f.setUp()
         f = self.f
@@ -36,28 +37,43 @@ class DeliveryReliabilityContracts(unittest.TestCase):
         f = self.f
         message = f.prepare()
         f.messaging.submit_message(message, owner=f.owner)
-        offer = self.delivery.take_next(token="a", idempotent_acceptance=idempotent)
+        offer = self.delivery.take_next(token="a", idempotent_acceptance=idempotent, host_context_ref=self.context)
         return message, offer, f.journal.entries[message.uid].attempts[-1]
 
     def test_uncertain_retry_keeps_the_exact_offer_and_has_a_finite_budget(self):
         f = self.f
         message, offer, attempt = self.pending()
         self.assertFalse(attempt.can_retry(f.now, f.runtime_a.uid, f.assignment_a.uid,
-                                          idempotent_acceptance=True))
+                                          idempotent_acceptance=True, host_context_ref=self.context))
+        self.assertFalse(attempt.requires_review(f.runtime_a.uid, f.assignment_a.uid,
+                                                idempotent_acceptance=True, host_context_ref=self.context))
         f.now += timedelta(seconds=120)
         self.assertTrue(attempt.can_retry(f.now, f.runtime_a.uid, f.assignment_a.uid,
-                                         idempotent_acceptance=True))
+                                         idempotent_acceptance=True, host_context_ref=self.context))
         self.assertFalse(attempt.can_retry(f.now, f.runtime_b.uid, f.assignment_b.uid,
-                                          idempotent_acceptance=True, manual=True))
+                                          idempotent_acceptance=True, host_context_ref=self.context, manual=True))
         retried = attempt.reoffered(f.now)
         self.assertEqual((retried.message_uid, retried.correlation_uid), (message.uid, offer.correlation_uid))
         self.assertEqual(retried.offer_count, 2)
         exhausted = replace(retried, offer_count=3)
         f.now += timedelta(seconds=120)
         self.assertFalse(exhausted.can_retry(f.now, f.runtime_a.uid, f.assignment_a.uid,
-                                            idempotent_acceptance=True))
+                                            idempotent_acceptance=True, host_context_ref=self.context))
         self.assertTrue(exhausted.can_retry(f.now, f.runtime_a.uid, f.assignment_a.uid,
-                                           idempotent_acceptance=True, manual=True))
+                                           idempotent_acceptance=True, host_context_ref=self.context, manual=True))
+        granted = replace(exhausted, retry_requested=True).reoffered(f.now)
+        self.assertFalse(granted.retry_requested)
+        self.assertFalse(granted.can_retry(f.now + timedelta(seconds=120), f.runtime_a.uid,
+                                          f.assignment_a.uid, idempotent_acceptance=True,
+                                          host_context_ref=self.context))
+        self.assertTrue(granted.can_retry(f.now + timedelta(seconds=120), f.runtime_a.uid,
+                                         f.assignment_a.uid, idempotent_acceptance=True,
+                                         host_context_ref=self.context, manual=True))
+        self.assertFalse(attempt.can_retry(f.now, f.runtime_a.uid, f.assignment_a.uid,
+                                          idempotent_acceptance=True, host_context_ref="new-empty-context", manual=True))
+        self.assertFalse(replace(attempt, host_context_ref="").can_retry(
+            f.now, f.runtime_a.uid, f.assignment_a.uid, idempotent_acceptance=True,
+            host_context_ref=self.context, manual=True))
 
     def test_non_acceptance_can_follow_the_role_but_permanent_failure_cannot(self):
         f = self.f
@@ -67,7 +83,7 @@ class DeliveryReliabilityContracts(unittest.TestCase):
         self.assertTrue(known.can_retry(f.now, uuid4(), uuid4(), idempotent_acceptance=False))
         permanent = known.reported(HandoffOutcome.PERMANENT_FAILURE, f.now)
         self.assertFalse(permanent.can_retry(f.now + timedelta(seconds=300), f.runtime_a.uid,
-                                            f.assignment_a.uid, idempotent_acceptance=True, manual=True))
+                                            f.assignment_a.uid, idempotent_acceptance=True, host_context_ref=self.context, manual=True))
         self.assertEqual(permanent.reported(HandoffOutcome.NOT_ACCEPTED, f.now), permanent)
         self.assertEqual(set(MessageStatus), {MessageStatus.PENDING, MessageStatus.DELIVERED, MessageStatus.READ})
 

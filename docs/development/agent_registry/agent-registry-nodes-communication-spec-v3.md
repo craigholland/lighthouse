@@ -567,21 +567,24 @@ operational metadata and bounded recovery, not an Attempt entity or retry framew
 
 | Source / consumer | Contract and responsibility |
 | --- | --- |
-| `domain/communication.py` | `HandoffOutcome` is UNCERTAIN, NOT_ACCEPTED or PERMANENT_FAILURE metadata. `DeliveryAttribution` retains original identity/correlation plus idempotency declaration, offer count, latest offer time, retry time and one explicit retry request. `can_retry`, `reported` and `reoffered` own deterministic policy. |
+| `domain/communication.py` | `HandoffOutcome` is UNCERTAIN, NOT_ACCEPTED or PERMANENT_FAILURE metadata. `DeliveryAttribution` retains original identity/correlation and opaque host context, plus idempotency declaration, offer count, latest offer time, retry time and one explicit retry request. `can_retry`, `reported` and `reoffered` own deterministic policy. |
 | `lighthouse_node/delivery_service.py` | `report_outcome(HandoffReport, token=...) -> Envelope` validates current authenticated Runtime and the exact latest correlation/count; stale negative evidence cannot describe a later offer. `request_retry(UUID, owner=...) -> Envelope` durably requests one safe extra offer. `recover(limit=100) -> int` rebuilds eligible hints after its SQL scope ends. Supply the existing `MessageQueue` through keyword injection. |
-| `services/contracts/communications.py` | Existing journal adds `pending(role_uid, limit=100)`, `pending_recovery(limit=100)` and `save_delivery(JournalEntry)`. Existing queue adds `take_hints(limit=100)` and `rebuild(tuple[UUID, ...])`. SQLAlchemy and Redis adapters implement these in B; no new Protocol or entity. |
+| `services/contracts/communications.py` | Existing journal adds `pending(role_uid, limit=100, after=None)`, `pending_recovery(limit=100)` and `save_delivery(JournalEntry)`. Existing queue adds `take_hints(limit=100)` and `rebuild(tuple[UUID, ...])`. SQLAlchemy and Redis adapters implement these in B; no new Protocol or entity. |
 | Protobuf / native | Runtime `TakeNextRequest.idempotent_acceptance` is a programmatic integration guarantee, default false. `DeliveryOffer.offer_count` and authenticated `ReportOutcome` correlate current negative evidence. Owner-only Node `RequestOwnerRetry` and Backend `RequestRetry` return Envelope; native `request_project_message_retry(String)` is an explicit error-only placeholder for B to wire/register. No Agent retry tool or internal worker RPC. |
 
 An outstanding handoff has a 120-second deadline. Known non-acceptance uses fixed
 5/15/60-second retry delays; uncertainty never shortens its current deadline.
 Allow three automatic offers. At that bound keep PENDING with visible review
 diagnostics; an explicit Owner request may authorize one further **safe** offer.
+That request is consumed by the next offer; a later distinct Owner request may
+authorize another safe offer, without restarting an automatic loop. This is not
+a lifetime four-offer limit or automatic Message expiration.
 Permanent failure, missing idempotency, changed uncertain occupancy, active
 handoff/deadline or current administrative ineligibility cannot be overridden.
 These are ordinary MVP defaults, not a configurable retry framework.
 
 **Exact input and attribution:** an uncertain retry retains the original Message,
-Runtime, RoleAssignment and correlation. The integration's changing `offer_count`
+Runtime, RoleAssignment, original host context and correlation. The integration's changing `offer_count`
 is bookkeeping only: B must exclude it from the canonical `LIGHTHOUSE_INPUT`
 text so retained input comparison is stable. Its RuntimeGateway recognizes the
 exact existing input without starting another Agent turn. Negative reports echo
@@ -590,16 +593,29 @@ their original contract. Definitive non-acceptance can follow a role to a new
 occupant, adding attribution without erasing earlier history. Carry the bounded
 offer count forward when creating that new correlation.
 
+The adapter supplies its actual `host_context_ref` programmatically on TakeNext;
+Codex uses its dedicated retained thread identifier. This opaque journal fact is
+internal/Owner-only, not a new identity, credential or authority mechanism. An
+uncertain retry requires a nonempty match to the original context. A newly
+created context's empty history cannot prove that the previous context never
+accepted input, even when Runtime and RoleAssignment are unchanged.
+
 **B implementation:** change `take_next` from unattempted-only selection to a
 bounded, locked `pending` batch in acceptance/UID order. Evaluate native policy,
 bypass review-required rows, revalidate current Session/role/Project/Node authority
 and read permission, then commit attribution before returning an offer. Current
 TakeNext idempotency declaration must agree before retrying uncertainty. Keep
-different roles independent. Do not infer capability from provider/model labels.
+different roles independent. Advance past review-only pages with the exclusive
+`after=(accepted_datetime, uid)` keyset boundary; row 101 must not be stranded
+behind a full held-only page. This internal selection is not MVP-07's public
+conversation cursor. `requires_review` distinguishes bypassable review work from
+an ordinary outstanding/backoff wait: the latter waits at the head of its role
+until eligible, preserving FIFO without impeding other roles. Do not infer
+capability from provider/model labels.
 
 Persist the added fields inside the existing PostgreSQL journal JSONB, with
 conservative defaults for old records (UNCERTAIN, no idempotency guarantee,
-count one, deadline derived from original time). Preserve milestones and all
+count one, missing host context, deadline derived from original time). Preserve milestones and all
 previous correlations/closed assignments. No additional tables, schema ownership,
 database role or transaction manager is introduced. B replaces initial-only
 `record_handoff`/`next_unattempted` consumption as needed, preserving their callers

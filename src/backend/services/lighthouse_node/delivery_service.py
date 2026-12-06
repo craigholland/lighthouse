@@ -102,6 +102,7 @@ class DeliveryService:
         if entry.attempts and not entry.attempts[-1].can_retry(
             self._clock(), assignment.runtime_uid, assignment.uid,
             idempotent_acceptance=entry.attempts[-1].idempotent_acceptance, manual=manual,
+            host_context_ref=entry.attempts[-1].host_context_ref,
         ):
             return None
         return assignment
@@ -148,7 +149,9 @@ class DeliveryService:
         self._queue.rebuild(uids)
         return len(uids)
 
-    def take_next(self, *, token: str, idempotent_acceptance: bool = False) -> DeliveryOffer | None:
+    def take_next(
+        self, *, token: str, idempotent_acceptance: bool = False, host_context_ref: str = "",
+    ) -> DeliveryOffer | None:
         """Claim FIFO unattempted input for this current role, or report no work.
 
         Session/Redis I/O finishes before SQL. Fresh authority, Project activity,
@@ -179,6 +182,7 @@ class DeliveryService:
                 entry.envelope.message.uid, access.runtime_uid, assignment.uid, uuid4(),
                 self._clock(), MessagePermission.acknowledge in role.permissions,
                 idempotent_acceptance=idempotent_acceptance,
+                host_context_ref=host_context_ref,
             )
             self._journal.record_handoff(attempt)
             offer = DeliveryOffer(entry.envelope.message, attempt.correlation_uid)

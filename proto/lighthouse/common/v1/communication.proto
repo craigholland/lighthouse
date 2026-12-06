@@ -87,6 +87,8 @@ message DeliveryAttribution {
   google.protobuf.Timestamp last_offered_datetime = 10;
   google.protobuf.Timestamp retry_after_datetime = 11;
   bool retry_requested = 12;
+  // Opaque integration context; retained internally/for Owner inspection only.
+  string host_context_ref = 13;
 }
 
 // Operational journal metadata; MessageStatus is unchanged.

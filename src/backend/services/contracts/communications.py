@@ -1,5 +1,6 @@
 """Define consumed journal, queue and supported host input capabilities."""
 
+from datetime import datetime
 from typing import Protocol
 from uuid import UUID
 
@@ -50,12 +51,17 @@ class CommunicationsJournal(Protocol):
         """
         ...
 
-    def pending(self, role_uid: UUID, limit: int = 100) -> tuple[JournalEntry, ...]:
+    def pending(
+        self, role_uid: UUID, limit: int = 100, *, after: tuple[datetime, UUID] | None = None,
+    ) -> tuple[JournalEntry, ...]:
         """Lock a role-specific PENDING batch in acceptance/UID order.
 
         DeliveryService evaluates native eligibility and bypasses review-required
         records. Lock only this role's rows; do not filter away uncertainty or
         use a global delivery lock. MVP-05B replaces next_unattempted consumption.
+        The optional exclusive (accepted_datetime, uid) boundary lets the caller
+        advance past a review-only page without stranding the next eligible row.
+        This is internal keyset selection, not a public conversation cursor API.
         """
         ...
 
@@ -149,5 +155,8 @@ class RuntimeGateway(Protocol):
         an exact retained input must not initiate another reasoning turn. The
         integration declares that guarantee programmatically through TakeNext,
         not through model reasoning or its provider label.
+        A fresh/different context is not evidence that an earlier context never
+        accepted input. Supply the actual retained host_context_ref on each poll;
+        uncertainty cannot move to a new context, even for the same Runtime.
         """
         ...

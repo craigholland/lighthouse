@@ -60,6 +60,7 @@ class DeliveryAttribution:
     last_offered_datetime: datetime | None = None
     retry_after_datetime: datetime | None = None
     retry_requested: bool = False
+    host_context_ref: str = ""
 
     def retry_time(self) -> datetime:
         """Return the finite outstanding-handoff deadline or reported backoff."""
@@ -69,21 +70,38 @@ class DeliveryAttribution:
 
     def can_retry(
         self, when: datetime, runtime_uid: UUID, assignment_uid: UUID,
-        *, idempotent_acceptance: bool, manual: bool = False,
+        *, idempotent_acceptance: bool, host_context_ref: str = "", manual: bool = False,
     ) -> bool:
         """Permit elapsed safe retries; manual requests never override safety.
 
         Known non-acceptance may follow the role. Uncertainty requires the same
-        Runtime and assignment, plus retained and current integration guarantees.
-        An Owner request grants one extra offer after the automatic budget.
+        Runtime, assignment and nonempty retained host context, plus retained and
+        current integration guarantees. Each Owner request permits one safe offer;
+        it is consumed by that offer, and does not reset the automatic budget.
         """
-        if when < self.retry_time() or self.outcome is HandoffOutcome.PERMANENT_FAILURE:
-            return False
+        return when >= self.retry_time() and not self.requires_review(
+            runtime_uid, assignment_uid, idempotent_acceptance=idempotent_acceptance,
+            host_context_ref=host_context_ref, manual=manual,
+        )
+
+    def requires_review(
+        self, runtime_uid: UUID, assignment_uid: UUID, *, idempotent_acceptance: bool,
+        host_context_ref: str = "", manual: bool = False,
+    ) -> bool:
+        """Distinguish bypassable review work from an ordinary FIFO retry wait.
+
+        An otherwise safe outstanding/backoff wait blocks this role until its
+        retry time. Review-required work may be bypassed by subsequent Messages.
+        A manual request can extend only the budget, never the safety conditions.
+        """
+        if self.outcome is HandoffOutcome.PERMANENT_FAILURE:
+            return True
         if self.offer_count >= AUTOMATIC_OFFER_LIMIT and not (manual or self.retry_requested):
-            return False
-        return self.outcome is HandoffOutcome.NOT_ACCEPTED or (
+            return True
+        return self.outcome is not HandoffOutcome.NOT_ACCEPTED and not (
             self.idempotent_acceptance and idempotent_acceptance
             and self.runtime_uid == runtime_uid and self.role_assignment_uid == assignment_uid
+            and bool(self.host_context_ref) and self.host_context_ref == host_context_ref
         )
 
     def reported(self, outcome: HandoffOutcome, when: datetime) -> "DeliveryAttribution":

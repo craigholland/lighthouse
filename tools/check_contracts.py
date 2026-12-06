@@ -63,6 +63,7 @@ def main() -> None:
             "report = messaging_pb2.ReportOutcomeRequest(offer_count=1, outcome=comm.HANDOFF_OUTCOME_UNCERTAIN)",
             "assert report.HasField('outcome') and report.outcome == 0",
             "assert messaging_pb2.TakeNextRequest(idempotent_acceptance=True).idempotent_acceptance",
+            "assert messaging_pb2.TakeNextRequest(host_context_ref='fixture-context').host_context_ref == 'fixture-context'",
             "assert 'RequestRetry' in communications_pb2.DESCRIPTOR.services_by_name['CommunicationsService'].methods_by_name",
             "assert 'ReportOutcome' in messaging_pb2.DESCRIPTOR.services_by_name['RuntimeMessagingService'].methods_by_name",
             "assert len(comm.MessageStatus.DESCRIPTOR.values) == 3",

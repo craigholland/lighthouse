@@ -41,6 +41,8 @@ message SubmitMessageResponse {
 message TakeNextRequest {
   // Programmatic integration guarantee, not model/provider capability inference.
   bool idempotent_acceptance = 1;
+  // Actual dedicated host context, supplied programmatically, never by the Agent.
+  string host_context_ref = 2;
 }
 message TakeNextResponse {
   // Absent means no currently eligible work, not lost accepted responsibility.
