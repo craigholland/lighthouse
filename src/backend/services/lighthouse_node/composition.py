@@ -9,13 +9,26 @@ from redis import Redis
 
 from src.backend.domain.errors.persistence import PersistenceError
 from src.backend.domain.errors.registry import NodeUnavailableError
+from src.backend.infrastructure.adapters.redis_message_hints import RedisMessageHints
 from src.backend.infrastructure.adapters.redis_presence import RedisRuntimePresence
 from src.backend.infrastructure.adapters.runtime_signatures import Ed25519RuntimeSignatureVerifier
 from src.backend.infrastructure.database.sqlalchemy.session import Database
 from src.backend.services.lighthouse_node.availability_service import NodeAvailabilityService
+from src.backend.services.lighthouse_node.conversation_service import ConversationService
+from src.backend.services.lighthouse_node.delivery_service import DeliveryService
+from src.backend.services.lighthouse_node.messaging_service import MessagingService
 from src.backend.services.lighthouse_node.process_state import NodeProcessState
 from src.backend.services.lighthouse_node.runtime_participation_service import RuntimeParticipationService
 from src.backend.services.models.node_status import NodeStatus
+
+
+@dataclass(frozen=True, slots=True)
+class CommunicationsServices:
+    """Worker-owned Services sharing only the current workflow's SQL scope."""
+
+    messaging: MessagingService
+    delivery: DeliveryService
+    conversation: ConversationService
 
 
 @dataclass(frozen=True, slots=True)
@@ -25,6 +38,7 @@ class NodeWorkers:
     database: Database
     presence: RedisRuntimePresence
     node_uid: UUID
+    queue: RedisMessageHints
     process: NodeProcessState = field(default_factory=NodeProcessState)
 
     @classmethod
@@ -34,7 +48,8 @@ class NodeWorkers:
             configured = scope.node.get_configuration()
         if configured is None:
             raise NodeUnavailableError("Local Node must be initialized before startup")
-        return cls(database, RedisRuntimePresence(client, configured.node.uid), configured.node.uid)
+        uid = configured.node.uid
+        return cls(database, RedisRuntimePresence(client, uid), uid, RedisMessageHints(client, uid))
 
     @contextmanager
     def _scope(self):
@@ -52,13 +67,27 @@ class NodeWorkers:
         with self._scope() as scope:
             return operation(NodeAvailabilityService(scope.node, scope.transactions, self.presence, self.process))
 
+    def _runtime(self, scope) -> RuntimeParticipationService:
+        """Build Runtime authorization on this worker's transaction port."""
+        available = NodeAvailabilityService(scope.node, scope.transactions, self.presence, self.process)
+        return RuntimeParticipationService(
+            self.node_uid, scope.node, scope.transactions, self.presence,
+            Ed25519RuntimeSignatureVerifier(), available,
+        )
+
     def runtime_call(self, operation: Callable):
         """Execute one Runtime operation without a process-global Session."""
         with self._scope() as scope:
-            available = NodeAvailabilityService(scope.node, scope.transactions, self.presence, self.process)
-            return operation(RuntimeParticipationService(
-                self.node_uid, scope.node, scope.transactions, self.presence,
-                Ed25519RuntimeSignatureVerifier(), available,
+            return operation(self._runtime(scope))
+
+    def communications_call(self, operation: Callable):
+        """Compose the same Services for each gRPC or MCP communication call."""
+        with self._scope() as scope:
+            dependencies = (scope.communications, scope.participation, scope.node, scope.transactions, self._runtime(scope))
+            return operation(CommunicationsServices(
+                MessagingService(*dependencies, self.queue),
+                DeliveryService(*dependencies),
+                ConversationService(*dependencies),
             ))
 
     def status(self) -> NodeStatus:

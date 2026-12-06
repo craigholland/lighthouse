@@ -1,0 +1,55 @@
+"""Prove exact host evidence and official SDK tool shape without invoking Codex."""
+
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+
+from mcp import ClientSession, StdioServerParameters
+from mcp.client.stdio import stdio_client
+import sys
+
+from src.backend.infrastructure.adapters.codex_app_server import AppServer, AppServerUnavailable
+from src.backend.infrastructure.adapters.codex_runtime import _history
+from src.backend.infrastructure.adapters.runtime_node_client import HOST_TOKEN_ENV
+from tests.test_registry_enrollment_pg import _certificate
+
+
+class HostEvidenceTests(unittest.TestCase):
+    """Separate user-input evidence from invented acknowledgement or replies."""
+
+    def test_same_uid_with_changed_input_is_uncertain(self):
+        uid = "00000000-0000-4000-8000-000000000123"
+        original = 'LIGHTHOUSE_INPUT {"message":{"uid":"'+uid+'","content":"original"}}'
+        altered = original.replace("original", "changed")
+        item = {"type": "userMessage", "content": [{"type": "text", "text": original, "text_elements": []}]}
+        thread = {"turns": [{"items": [item]}]}
+        self.assertTrue(_history(thread, uid, original))
+        self.assertFalse(AppServer.matches({**item, "type": "agentMessage"}, original))
+        with self.assertRaises(AppServerUnavailable):
+            _history(thread, uid, altered)
+        with self.assertRaises(AppServerUnavailable):
+            _history({}, uid, original)
+
+
+class StdioCatalogTests(unittest.IsolatedAsyncioTestCase):
+    """Discover the actual official SDK 2.3 child catalog without data or model I/O."""
+
+    async def test_bridge_discovery_uses_only_the_six_bound_tools(self):
+        with TemporaryDirectory(prefix="lighthouse-mcp-catalog-") as directory:
+            certificate, _ = _certificate()
+            ca = Path(directory) / "ca.pem"
+            ca.write_bytes(certificate)
+            parameters = StdioServerParameters(
+                command=sys.executable,
+                args=["-m", "src.backend.infrastructure.adapters.codex_stdio_bridge",
+                      "--target", "127.0.0.1:1", "--ca-file", str(ca)],
+                env={HOST_TOKEN_ENV: "synthetic-test-bearer-never-transmitted"},
+            )
+            async with stdio_client(parameters) as (reader, writer):
+                async with ClientSession(reader, writer) as session:
+                    await session.initialize()
+                    tools = (await session.list_tools()).tools
+        self.assertEqual({tool.name for tool in tools}, {
+            "lighthouse_project_context", "lighthouse_prepare_message", "lighthouse_submit_message",
+            "lighthouse_acknowledge_read", "lighthouse_sent_status", "lighthouse_conversation",
+        })

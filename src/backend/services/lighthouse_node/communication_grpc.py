@@ -1,0 +1,175 @@
+"""Expose the Node's role and protected Owner communications RPCs."""
+
+from collections.abc import Callable
+from secrets import compare_digest
+
+import grpc
+from lighthouse.node.messaging.v1 import messaging_pb2 as wire
+from lighthouse.node.messaging.v1 import messaging_pb2_grpc as rpc
+
+from src.backend.domain.administration import OwnerAuthority
+from src.backend.domain.communication import ReceiptMilestone
+from src.backend.domain.errors.messaging import (
+    CommunicationDeniedError, CommunicationNotFoundError, MessageConflictError,
+)
+from src.backend.domain.errors.persistence import PersistenceError
+from src.backend.domain.errors.registry import NodeUnavailableError
+from src.backend.domain.errors.runtime_participation import RuntimeAccessDeniedError
+from src.backend.services.api.communication_wire import (
+    identity, read_draft, read_message, write_entry, write_envelope, write_message, write_offer, write_role,
+)
+from src.backend.services.models.communications import MAX_RESPONSE_BYTES, ReceiptInput
+
+
+def _bearer(context) -> str:
+    """Read exactly one Runtime or service token, never a request authority flag."""
+    values = [value for key, value in context.invocation_metadata() if key == "authorization"]
+    if len(values) != 1 or not values[0].startswith("Bearer "):
+        context.abort(grpc.StatusCode.UNAUTHENTICATED, "Current communication authority is required")
+    token = values[0][7:]
+    if not 1 <= len(token) <= 256 or not token.isascii() or any(char.isspace() for char in token):
+        context.abort(grpc.StatusCode.UNAUTHENTICATED, "Current communication authority is required")
+    return token
+
+
+def _result(context, operation: Callable):
+    """Return bounded replies and translate failures without disclosing inputs."""
+    try:
+        response = operation()
+    except MessageConflictError:
+        context.abort(grpc.StatusCode.ALREADY_EXISTS, "Message UID identifies a different Message")
+    except CommunicationDeniedError:
+        context.abort(grpc.StatusCode.PERMISSION_DENIED, "Current participation does not authorize this operation")
+    except CommunicationNotFoundError:
+        context.abort(grpc.StatusCode.NOT_FOUND, "Requested communication is not available")
+    except RuntimeAccessDeniedError:
+        context.abort(grpc.StatusCode.UNAUTHENTICATED, "Current Runtime authority could not be established")
+    except (PersistenceError, NodeUnavailableError):
+        context.abort(grpc.StatusCode.UNAVAILABLE, "Communication outcome could not be confirmed")
+    except ValueError:
+        context.abort(grpc.StatusCode.INVALID_ARGUMENT, "Invalid communication request")
+    if response.ByteSize() > MAX_RESPONSE_BYTES:
+        context.abort(grpc.StatusCode.RESOURCE_EXHAUSTED, "History exceeds the response limit; request fewer records")
+    return response
+
+
+def runtime_operation(graph, method: str, request, token: str):
+    """Translate one Runtime operation shared by gRPC and the official MCP SDK."""
+    match method:
+        case "PrepareMessage":
+            return wire.PrepareMessageResponse(message=write_message(graph.messaging.prepare_message(read_draft(request.draft), token=token)))
+        case "SubmitMessage":
+            return wire.SubmitMessageResponse(envelope=write_envelope(graph.messaging.submit_message(read_message(request.message), token=token)))
+        case "TakeNext":
+            offer = graph.delivery.take_next(token=token)
+            return wire.TakeNextResponse() if offer is None else wire.TakeNextResponse(offer=write_offer(offer))
+        case "Acknowledge":
+            if not request.HasField("milestone") or request.milestone not in (0, 1):
+                raise ValueError("Receipt milestone is required")
+            milestone = ReceiptMilestone.READ if request.milestone == 1 else ReceiptMilestone.DELIVERED
+            value = graph.messaging.acknowledge(ReceiptInput(
+                message_uid=identity(request.message_uid), correlation_uid=identity(request.correlation_uid), milestone=milestone,
+            ), token=token)
+            return wire.AcknowledgeResponse(envelope=write_envelope(value))
+        case "GetConversation":
+            value = graph.conversation.runtime_history(identity(request.project_uid), token=token, limit=request.limit or 50)
+            return wire.GetConversationResponse(messages=[write_envelope(item) for item in value.messages])
+        case "GetSentStatus":
+            value = graph.conversation.sent_status(identity(request.message_uid), token=token)
+            return wire.GetSentStatusResponse(envelope=write_envelope(value))
+        case "GetProjectContext":
+            value = graph.conversation.project_context(identity(request.project_uid), token=token)
+            return wire.GetProjectContextResponse(
+                project_uid=str(value.project_uid), own_role_uid=str(value.own_role_uid),
+                roles=[write_role(role) for role in value.roles],
+            )
+        case _:
+            raise ValueError("Unsupported Runtime operation")
+
+
+class RuntimeCommunicationsRPC(rpc.RuntimeMessagingServiceServicer):
+    """Translate only current Runtime messages and role-safe views."""
+
+    def __init__(self, workers) -> None:
+        """Retain a worker factory, never a SQLAlchemy Session."""
+        self._workers = workers
+
+    def _call(self, context, method, request):
+        """Authenticate the caller and translate the shared operation outcome."""
+        token = _bearer(context)
+        return _result(context, lambda: self._workers.communications_call(
+            lambda graph: runtime_operation(graph, method, request, token),
+        ))
+
+    def PrepareMessage(self, request, context):
+        """Prepare without a durable acceptance write."""
+        return self._call(context, "PrepareMessage", request)
+
+    def SubmitMessage(self, request, context):
+        """Return positive submission only after confirmed commit."""
+        return self._call(context, "SubmitMessage", request)
+
+    def TakeNext(self, request, context):
+        """Return a durable claimed offer or no eligible work."""
+        return self._call(context, "TakeNext", request)
+
+    def Acknowledge(self, request, context):
+        """Record explicit evidence using the original attempt."""
+        return self._call(context, "Acknowledge", request)
+
+    def GetConversation(self, request, context):
+        """Return only current-role history."""
+        return self._call(context, "GetConversation", request)
+
+    def GetSentStatus(self, request, context):
+        """Return status for a Message sent by the current role."""
+        return self._call(context, "GetSentStatus", request)
+
+    def GetProjectContext(self, request, context):
+        """Expose role definitions, not other Runtime identities."""
+        return self._call(context, "GetProjectContext", request)
+
+
+class OwnerCommunicationsRPC(rpc.OwnerCommunicationsServiceServicer):
+    """Require the independent Backend service credential for Owner authority."""
+
+    def __init__(self, workers, service_token: bytes) -> None:
+        """Retain protected service authority without accepting Runtime tokens."""
+        self._workers = workers
+        self._service_token = service_token
+
+    def _owner(self, context) -> OwnerAuthority:
+        """Construct Owner only after Backend service authentication."""
+        if not compare_digest(_bearer(context).encode("ascii"), self._service_token):
+            context.abort(grpc.StatusCode.UNAUTHENTICATED, "Current Backend authority is required")
+        return OwnerAuthority()
+
+    def PrepareOwnerMessage(self, request, context):
+        """Prepare a stable Owner draft through the shared MessagingService."""
+        owner = self._owner(context)
+        return _result(context, lambda: self._workers.communications_call(lambda graph: wire.PrepareOwnerMessageResponse(
+            message=write_message(graph.messaging.prepare_message(read_draft(request.draft), owner=owner)),
+        )))
+
+    def SubmitOwnerMessage(self, request, context):
+        """Return a positively committed Owner submission or a safe failure."""
+        owner = self._owner(context)
+        return _result(context, lambda: self._workers.communications_call(lambda graph: wire.SubmitOwnerMessageResponse(
+            envelope=write_envelope(graph.messaging.submit_message(read_message(request.message), owner=owner)),
+        )))
+
+    def GetOwnerConversation(self, request, context):
+        """Return complete bounded Owner history, including all attribution."""
+        owner = self._owner(context)
+        return _result(context, lambda: self._workers.communications_call(lambda graph: wire.GetOwnerConversationResponse(
+            entries=[write_entry(item) for item in graph.conversation.owner_history(
+                identity(request.project_uid), owner=owner, limit=request.limit or 50,
+            )],
+        )))
+
+    def MarkOwnerRead(self, request, context):
+        """Record explicit Owner viewing of a retained Owner-addressed Message."""
+        owner = self._owner(context)
+        return _result(context, lambda: self._workers.communications_call(lambda graph: wire.MarkOwnerReadResponse(
+            envelope=write_envelope(graph.messaging.owner_read(identity(request.message_uid), owner=owner)),
+        )))

@@ -1,0 +1,173 @@
+import { invoke } from '@tauri-apps/api/core';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import {
+  assignProjectRole, createProjectRole, getProjectConversation, getProjectParticipation,
+  markProjectMessageRead, prepareProjectMessage, submitProjectMessage,
+  type CommunicationFailure, type Message, type OwnerJournalEntry, type Participant, type ParticipationView,
+} from '../api/communications';
+
+type RuntimeOption = { uid: string; name: string; lifecycle: string };
+const permissions = ['message.send', 'message.read', 'message.acknowledge'];
+// Keep the original value available across project navigation in this window; no persistent client datastore.
+const pending = new Map<string, Message>();
+
+function errorDetail(error: unknown): string {
+  if (error && typeof error === 'object' && 'detail' in error && typeof error.detail === 'string') {
+    return (error as CommunicationFailure).detail;
+  }
+  return 'Communication unavailable. Verify the disposable native Backend and Node.';
+}
+
+export function ProjectConversation({ projectUid }: { projectUid: string }) {
+  const [roles, setRoles] = useState<ParticipationView>();
+  const [runtimeOptions, setRuntimeOptions] = useState<RuntimeOption[]>([]);
+  const [history, setHistory] = useState<OwnerJournalEntry[]>([]);
+  const [limit, setLimit] = useState(50);
+  const [prepared, setPrepared] = useState(() => pending.get(projectUid));
+  const [content, setContent] = useState(prepared?.content ?? '');
+  const [recipient, setRecipient] = useState(prepared?.recipient.kind === 'PROJECT_ROLE' ? prepared.recipient.project_role_uid : '');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const active = useRef(false);
+
+  useEffect(() => {
+    let current = true;
+    void Promise.all([
+      getProjectParticipation(projectUid),
+      invoke<{ runtimes: RuntimeOption[] }>('registry_snapshot'),
+    ]).then(([participation, registry]) => {
+      if (current) {
+        setRoles(participation);
+        setRuntimeOptions(registry.runtimes.filter(runtime => runtime.lifecycle === 'ENABLED'));
+      }
+    }).catch(cause => { if (current) setError(errorDetail(cause)); });
+    void getProjectConversation(projectUid, 50)
+      .then(entries => { if (current) setHistory(entries); })
+      .catch(cause => { if (current) setError(errorDetail(cause)); });
+    return () => { current = false; };
+  }, [projectUid]);
+
+  async function run(action: () => Promise<void>) {
+    if (active.current) return;
+    active.current = true;
+    setBusy(true);
+    setError('');
+    try {
+      await action();
+    } catch (cause) {
+      setError(errorDetail(cause));
+    } finally {
+      active.current = false;
+      setBusy(false);
+    }
+  }
+
+  function createRole(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const data = new FormData(form);
+    void run(async () => {
+      await createProjectRole({
+        project_uid: projectUid, name: String(data.get('role_name') ?? '').trim(),
+        description: '', responsibilities: [], permissions: data.getAll('permission').map(String),
+      });
+      form.reset();
+      setRoles(await getProjectParticipation(projectUid));
+    });
+  }
+
+  function assign(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    void run(async () => {
+      await assignProjectRole(String(data.get('role_uid')), String(data.get('runtime_uid')));
+      setRoles(await getProjectParticipation(projectUid));
+    });
+  }
+
+  function send(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    void run(async () => {
+      const message = pending.get(projectUid) ?? await prepareProjectMessage({
+        project_uid: projectUid, recipient: { kind: 'PROJECT_ROLE', project_role_uid: recipient },
+        content, reply_to_uid: null,
+      });
+      pending.set(projectUid, message);
+      setPrepared(message);
+      await submitProjectMessage(message);
+      pending.delete(projectUid);
+      setPrepared(undefined);
+      setContent('');
+      setHistory(await getProjectConversation(projectUid, limit));
+    });
+  }
+
+  function name(participant: Participant) {
+    if (participant.kind === 'OWNER') return 'Owner';
+    return roles?.roles.find(role => role.uid === participant.project_role_uid)?.name ?? 'Project role';
+  }
+
+  return <section className="detail-card mt-5 space-y-4" aria-label="Project conversation">
+    <h2>Project conversation</h2>
+    {error && <p role="alert">{error}</p>}
+    <label>History limit <input type="number" min={1} max={100} value={limit} onChange={event => setLimit(Number(event.target.value))} /></label>
+    <button type="button" disabled={busy || !Number.isInteger(limit) || limit < 1 || limit > 100}
+      onClick={() => void run(async () => { setHistory(await getProjectConversation(projectUid, limit)); })}>Refresh history</button>
+    <ul className="space-y-3">
+      {history.map(({ envelope, attempts, diagnostic }) => <li key={envelope.message.uid}>
+        <p>{name(envelope.message.sender)} → {name(envelope.message.recipient)} · {envelope.status}</p>
+        <p className="whitespace-pre-wrap break-words">{envelope.message.content}</p>
+        <details>
+          <summary>Message details</summary>
+          <p className="break-all">{envelope.message.uid}{envelope.message.reply_to_uid && ' · Reply to ' + envelope.message.reply_to_uid}</p>
+          {diagnostic && <p>{diagnostic}</p>}
+          {attempts.map(attempt => <p className="break-all" key={attempt.correlation_uid}>
+            Attempt {attempt.correlation_uid} · Runtime {attempt.runtime_uid} · Assignment {attempt.role_assignment_uid}
+          </p>)}
+        </details>
+        {envelope.message.recipient.kind === 'OWNER' && envelope.status !== 'READ' &&
+          <button type="button" disabled={busy} onClick={() => void run(async () => {
+            const confirmed = await markProjectMessageRead(envelope.message.uid);
+            setHistory(entries => entries.map(entry => entry.envelope.message.uid === confirmed.message.uid
+              ? { ...entry, envelope: confirmed } : entry));
+          })}>Mark read</button>}
+      </li>)}
+    </ul>
+    {roles && <fieldset className="space-y-3" disabled={busy}>
+      <form onSubmit={send} className="space-y-2">
+        <label>To <select value={recipient} onChange={event => setRecipient(event.target.value)} disabled={!!prepared} required>
+          <option value="">Select role</option>
+          {roles.roles.map(role => <option key={role.uid} value={role.uid}>{role.name}</option>)}
+        </select></label>
+        <label>Message <textarea value={content} onChange={event => setContent(event.target.value)} readOnly={!!prepared} required /></label>
+        {prepared && <p role="status">Submission not confirmed. Refresh history or retry this exact Message.</p>}
+        <button type="submit" disabled={!recipient || !content}>{prepared ? 'Retry original message' : 'Send'}</button>
+      </form>
+      <details>
+        <summary>Roles and assignments</summary>
+        <ul>{roles.roles.map(role => <li key={role.uid}>{role.name}: {
+          runtimeOptions.find(runtime => runtime.uid === roles.assignments.find(assignment => assignment.project_role_uid === role.uid)?.runtime_uid)?.name
+          ?? (roles.assignments.some(assignment => assignment.project_role_uid === role.uid) ? 'Assigned' : 'Unoccupied')
+        }</li>)}</ul>
+        <form onSubmit={createRole} className="space-y-2">
+          <label>Role name <input name="role_name" required /></label>
+          {permissions.map(permission => <label key={permission}><input type="checkbox" name="permission" value={permission} /> {permission}</label>)}
+          <button type="submit">Create role</button>
+        </form>
+        <form onSubmit={assign} className="space-y-2">
+          <label>Role <select name="role_uid" required>
+            <option value="">Select unoccupied role</option>
+            {roles.roles.filter(role => !roles.assignments.some(assignment => assignment.project_role_uid === role.uid))
+              .map(role => <option key={role.uid} value={role.uid}>{role.name}</option>)}
+          </select></label>
+          <label>Runtime <select name="runtime_uid" required>
+            <option value="">Select enabled Runtime</option>
+            {runtimeOptions.filter(runtime => !roles.assignments.some(assignment => assignment.runtime_uid === runtime.uid))
+              .map(runtime => <option key={runtime.uid} value={runtime.uid}>{runtime.name}</option>)}
+          </select></label>
+          <button type="submit">Assign role</button>
+        </form>
+      </details>
+    </fieldset>}
+  </section>;
+}

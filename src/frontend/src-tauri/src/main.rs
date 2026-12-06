@@ -1,5 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod conversation_contracts;
+mod native_communications;
 mod credential_enrollment;
 mod native_enrollment;
 mod protected_save;
@@ -13,6 +15,13 @@ fn main() {
             native_enrollment::register_registry_agent,
             native_enrollment::register_registry_runtime,
             native_enrollment::enroll_runtime_credential,
+            native_communications::create_project_role,
+            native_communications::assign_project_role,
+            native_communications::get_project_participation,
+            native_communications::prepare_project_message,
+            native_communications::submit_project_message,
+            native_communications::get_project_conversation,
+            native_communications::mark_project_message_read,
         ])
         .run(tauri::generate_context!())
         .expect("Lighthouse desktop shell failed");

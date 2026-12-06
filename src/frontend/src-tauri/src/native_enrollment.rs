@@ -16,13 +16,23 @@ use crate::{
     protected_save,
 };
 
-mod lighthouse {
+pub(super) mod lighthouse {
     pub mod common {
         pub mod v1 {
             tonic::include_proto!("lighthouse.common.v1");
         }
     }
     pub mod backend {
+        pub mod communications {
+            pub mod v1 {
+                tonic::include_proto!("lighthouse.backend.communications.v1");
+            }
+        }
+        pub mod participation {
+            pub mod v1 {
+                tonic::include_proto!("lighthouse.backend.participation.v1");
+            }
+        }
         pub mod registry {
             pub mod v1 {
                 tonic::include_proto!("lighthouse.backend.registry.v1");
@@ -37,13 +47,13 @@ mod lighthouse {
 }
 use lighthouse::backend::{registry::v1 as reg, runtime_credentials::v1 as keys};
 
-struct NativeClient {
-    channel: Channel,
+pub(super) struct NativeClient {
+    pub(super) channel: Channel,
     bearer: MetadataValue<tonic::metadata::Ascii>,
 }
 
 impl NativeClient {
-    async fn connect() -> Result<Self, String> {
+    pub(super) async fn connect() -> Result<Self, String> {
         let port = env::var("LIGHTHOUSE_ENROLLMENT_PORT")
             .unwrap_or_else(|_| "8001".into())
             .parse::<u16>()
@@ -78,7 +88,7 @@ impl NativeClient {
         Ok(Self { channel, bearer })
     }
 
-    fn request<T>(&self, message: T) -> Request<T> {
+    pub(super) fn request<T>(&self, message: T) -> Request<T> {
         let mut request = Request::new(message);
         request.set_timeout(Duration::from_secs(20));
         request

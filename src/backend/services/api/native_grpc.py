@@ -18,6 +18,7 @@ from pydantic import ValidationError
 
 from src.backend.domain.administration import OwnerAuthority
 from src.backend.domain.errors.persistence import PersistenceError
+from src.backend.domain.errors.messaging import CommunicationDeniedError, CommunicationNotFoundError
 from src.backend.domain.errors.registry import (
     CredentialDownloadUnavailableError, RegistryConflictError, RegistryNotFoundError,
     RuntimeKeyGenerationError,
@@ -25,6 +26,13 @@ from src.backend.domain.errors.registry import (
 from src.backend.infrastructure.adapters.runtime_keys import Ed25519RuntimeKeyGenerator
 from src.backend.infrastructure.database.sqlalchemy.session import Database, RepositoryScope
 from src.backend.services.contracts.runtime_credentials import RuntimeProofReader
+from src.backend.services.api.communication_wire import SERVER_SIZES, write_assignment, write_role
+from src.backend.services.api.native_communications import NativeCommunicationsRPC, NodeOwnerClient, node_owner_client
+from src.backend.services.models.project_participation import ProjectRoleCreate, RoleAssignmentCreate
+from src.backend.services.project_participation_service import ProjectParticipationService
+from lighthouse.backend.communications.v1 import communications_pb2_grpc as communication_rpc
+from lighthouse.backend.participation.v1 import participation_pb2 as roles
+from lighthouse.backend.participation.v1 import participation_pb2_grpc as roles_rpc
 from src.backend.services.models.registry import AgentRegistration, LocalInstallationCreate, RegistryView, RuntimeRegistration
 from src.backend.services.models.runtime_credentials import CredentialRedemption, CredentialSummary
 from src.backend.services.registry_service import RegistryService
@@ -42,18 +50,24 @@ class _NativeServices:
         self.downloads = RuntimeCredentialDownloads()
         self.keys = Ed25519RuntimeKeyGenerator()
 
-    def call(self, context: grpc.ServicerContext, operation: Callable):
-        """Run an authenticated RPC and map failures without diagnostic secrets."""
+    def authorize(self, context: grpc.ServicerContext) -> None:
+        """Verify the native-client boundary before opening SQL or contacting Node."""
         supplied = [value for name, value in context.invocation_metadata() if name == "authorization"]
         if (len(supplied) != 1 or not isinstance(supplied[0], str)
                 or not compare_digest(supplied[0].encode(), self.bearer)):
             context.abort(grpc.StatusCode.UNAUTHENTICATED, "Native client authentication is required")
+
+    def call(self, context: grpc.ServicerContext, operation: Callable):
+        """Run an authenticated RPC and map failures without diagnostic secrets."""
+        self.authorize(context)
         try:
             with self.database.open() as scope:
                 return operation(scope, OwnerAuthority())
         except (ValidationError, ValueError):
             context.abort(grpc.StatusCode.INVALID_ARGUMENT, "Invalid enrollment input")
-        except RegistryNotFoundError:
+        except CommunicationDeniedError:
+            context.abort(grpc.StatusCode.PERMISSION_DENIED, "Participation is not authorized")
+        except (RegistryNotFoundError, CommunicationNotFoundError):
             context.abort(grpc.StatusCode.NOT_FOUND, "Registry identity not found")
         except (RegistryConflictError, CredentialDownloadUnavailableError):
             context.abort(grpc.StatusCode.FAILED_PRECONDITION, "Refresh registry state before deciding whether to replace")
@@ -167,6 +181,49 @@ class _CredentialRPC(credential_rpc.RuntimeCredentialServiceServicer):
         ))
 
 
+class _ParticipationRPC(roles_rpc.ProjectParticipationServiceServicer):
+    """Translate minimum Owner role and occupancy administration."""
+
+    def __init__(self, services: _NativeServices) -> None:
+        """Use the existing verified native client gate."""
+        self.services = services
+
+    @staticmethod
+    def _service(scope):
+        """Construct one Service with the worker's single transaction scope."""
+        return ProjectParticipationService(scope.participation, scope.transactions, scope.audit)
+
+    def CreateRole(self, request, context):
+        """Create a role without inferring permissions or assignment."""
+        return self.services.call(context, lambda scope, owner: roles.CreateRoleResponse(
+            role=write_role(self._service(scope).create_role(ProjectRoleCreate(
+                project_uid=_uid(request.project_uid), name=request.name, description=request.description,
+                responsibilities=tuple(request.responsibilities), permissions=frozenset(request.permissions),
+            ), owner=owner)),
+        ))
+
+    def AssignRole(self, request, context):
+        """Assign an eligible Runtime without replacing another participant."""
+        return self.services.call(context, lambda scope, owner: roles.AssignRoleResponse(
+            assignment=write_assignment(self._service(scope).assign(RoleAssignmentCreate(
+                project_role_uid=_uid(request.project_role_uid), runtime_uid=_uid(request.runtime_uid),
+            ), owner=owner)),
+        ))
+
+    def GetParticipation(self, request, context):
+        """Return retained role definitions and current Owner-visible assignments."""
+
+        def snapshot(scope, owner):
+            """Translate complete Owner participation without leaking credentials."""
+            value = self._service(scope).snapshot(_uid(request.project_uid))
+            return roles.GetParticipationResponse(
+                project_uid=str(value.project_uid), roles=[write_role(role) for role in value.roles],
+                assignments=[write_assignment(item) for item in value.assignments],
+            )
+
+        return self.services.call(context, snapshot)
+
+
 def _uid(value: str) -> UUID:
     """Reject noncanonical wire identities."""
     uid = UUID(value)
@@ -218,7 +275,7 @@ def _snapshot(value: RegistryView) -> registry.RegistrySnapshot:
 @contextmanager
 def enrollment_server(
     database: Database, address: str, *, certificate: bytes, private_key: bytes, token: bytes,
-    proof: RuntimeProofReader | None = None,
+    proof: RuntimeProofReader | None = None, node_owner: NodeOwnerClient | None = None,
 ) -> Iterator[int]:
     """Start and stop only the TLS enrollment listener, with no background client.
 
@@ -230,10 +287,14 @@ def enrollment_server(
     services = _NativeServices(database, b"Bearer " + token, proof)
     with ThreadPoolExecutor(max_workers=1) as workers:
         server = grpc.server(workers, maximum_concurrent_rpcs=4, options=(
-            ("grpc.max_receive_message_length", 16_384), ("grpc.enable_retries", 0),
+            *SERVER_SIZES, ("grpc.enable_retries", 0),
         ))
         registry_rpc.add_RegistryServiceServicer_to_server(_RegistryRPC(services), server)
         credential_rpc.add_RuntimeCredentialServiceServicer_to_server(_CredentialRPC(services), server)
+        roles_rpc.add_ProjectParticipationServiceServicer_to_server(_ParticipationRPC(services), server)
+        communication_rpc.add_CommunicationsServiceServicer_to_server(
+            NativeCommunicationsRPC(services.authorize, node_owner), server,
+        )
         port = server.add_secure_port(address, grpc.ssl_server_credentials(((private_key, certificate),)))
         server.start()
         try:
@@ -256,9 +317,9 @@ def serve_from_config(database: Database, environment: Mapping[str, str]):
         raise ValueError("Invalid native enrollment port")
     from src.backend.infrastructure.adapters.node_proof import node_proof_reader
 
-    with node_proof_reader(environment) as proof, enrollment_server(
+    with node_proof_reader(environment) as proof, node_owner_client(environment) as node_owner, enrollment_server(
         database, f"127.0.0.1:{port}", certificate=certificate,
-                             private_key=key, token=token.rstrip(b"\r\n"), proof=proof,
+                             private_key=key, token=token.rstrip(b"\r\n"), proof=proof, node_owner=node_owner,
     ) as bound_port:
         yield bound_port
 

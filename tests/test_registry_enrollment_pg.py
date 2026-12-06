@@ -214,8 +214,66 @@ class RegistryEnrollmentTests(unittest.TestCase):
                 if os.getenv("LIGHTHOUSE_TEST_NATIVE_ENROLLMENT_EXE"):
                     expected += ["runtime.credential.issue", "runtime.credential.save_confirmed"]
                 self.assertCountEqual([row[0] for row in entries], expected)
+            self._exercise_communication_grants(url, database_name, passwords, connect, project_uid, first.uid)
         finally:
             migration.dispose()
+
+
+    def _exercise_communication_grants(self, url, database_name, passwords, connect, project_uid, runtime_uid):
+        """Verify the state-only read and the actual Backend/Node split for the journal."""
+        from uuid import UUID
+        from src.backend.domain.administration import OwnerAuthority
+        from src.backend.domain.errors.registry import RegistryConflictError
+        from src.backend.domain.message import Envelope, Message, MessageStatus, Participant, ParticipantKind
+        from src.backend.domain.project import ProjectState
+        from src.backend.infrastructure.database.sqlalchemy.session import Database
+        from src.backend.services.models.project_participation import ProjectRoleCreate, RoleAssignmentCreate
+        from src.backend.services.project_participation_service import ProjectParticipationService
+
+        def database(role):
+            """Build the real restricted application database connection."""
+            result = Database(url.set(database=database_name, username=role, password=passwords[role]))
+            self.addCleanup(result.dispose)
+            return result
+
+        backend, node = database("lighthouse_backend"), database("lighthouse_node")
+        owner = OwnerAuthority()
+        with backend.open() as scope:
+            service = ProjectParticipationService(scope.participation, scope.transactions, scope.audit)
+            role = service.create_role(ProjectRoleCreate(project_uid=project_uid, name="Lead"), owner=owner)
+            other = service.create_role(ProjectRoleCreate(project_uid=project_uid, name="Peer"), owner=owner)
+            assignment = service.assign(RoleAssignmentCreate(
+                project_role_uid=role.uid, runtime_uid=UUID(runtime_uid),
+            ), owner=owner)
+            with self.assertRaises(RegistryConflictError):
+                service.assign(RoleAssignmentCreate(project_role_uid=other.uid, runtime_uid=UUID(runtime_uid)), owner=owner)
+        now = datetime.now(UTC)
+        message = Message(uuid4(), project_uid, Participant(ParticipantKind.OWNER),
+                          Participant(ParticipantKind.PROJECT_ROLE, role.uid), "synthetic", now)
+        with node.open() as scope:
+            with scope.transactions.transaction():
+                self.assertEqual(scope.participation.get_project_state(project_uid), ProjectState.ACTIVE)
+                self.assertIsNone(scope.participation.get_project_state(uuid4()))
+                self.assertEqual(scope.participation.get_role_assignment(role.uid), assignment)
+                scope.communications.accept(Envelope(message, MessageStatus.PENDING, now), None)
+            with scope.transactions.transaction():
+                persisted = scope.communications.get(message.uid, for_update=True).envelope
+                persisted.mark_delivered(now)
+                scope.communications.save_envelope(persisted)
+        with connect("lighthouse_node") as node_sql, connect("lighthouse_backend") as backend_sql:
+            for db, forbidden in (
+                (node_sql, "SELECT github_repository FROM projects"),
+                (node_sql, "SELECT uid FROM projects FOR UPDATE"),
+                (node_sql, "UPDATE messages SET content='forbidden'"),
+                (node_sql, "UPDATE project_roles SET name='forbidden'"),
+                (node_sql, "UPDATE role_assignments SET released_datetime=now()"),
+                (backend_sql, "SELECT uid FROM messages"),
+                (backend_sql, "UPDATE messages SET status='PENDING'"),
+            ):
+                with self.assertRaises(psycopg.errors.InsufficientPrivilege):
+                    db.execute(forbidden)
+        backend.dispose()
+        node.dispose()
 
 
 def _run_native(executable, port, certificate, token, runtime_uid):

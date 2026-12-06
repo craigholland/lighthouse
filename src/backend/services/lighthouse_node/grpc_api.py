@@ -12,6 +12,7 @@ import grpc
 from google.protobuf.timestamp_pb2 import Timestamp
 from lighthouse.node.administration.v1 import administration_pb2 as admin
 from lighthouse.node.administration.v1 import administration_pb2_grpc as admin_rpc
+from lighthouse.node.messaging.v1 import messaging_pb2_grpc as communication_rpc
 from lighthouse.node.runtime.v1 import runtime_pb2 as runtime
 from lighthouse.node.runtime.v1 import runtime_pb2_grpc as runtime_rpc
 from pydantic import ValidationError
@@ -19,6 +20,8 @@ from pydantic import ValidationError
 from src.backend.domain.errors.persistence import PersistenceError
 from src.backend.domain.errors.registry import NodeUnavailableError
 from src.backend.domain.errors.runtime_participation import RuntimeAccessDeniedError
+from src.backend.services.api.communication_wire import SERVER_SIZES
+from src.backend.services.lighthouse_node.communication_grpc import OwnerCommunicationsRPC, RuntimeCommunicationsRPC
 from src.backend.services.models.runtime_participation import RuntimeAuthentication
 
 if TYPE_CHECKING:
@@ -172,10 +175,12 @@ def grpc_listener(workers: NodeWorkers, address: str, *, certificate: bytes, key
     """Start the TLS listener with bounded writes and drain workers on shutdown."""
     with ThreadPoolExecutor(max_workers=8) as executor:
         server = grpc.server(executor, maximum_concurrent_rpcs=16, options=(
-            ("grpc.max_receive_message_length", 16_384), ("grpc.enable_retries", 0),
+            *SERVER_SIZES, ("grpc.enable_retries", 0),
         ))
         runtime_rpc.add_RuntimeParticipationServiceServicer_to_server(_RuntimeRPC(workers), server)
         admin_rpc.add_NodeAdministrationServiceServicer_to_server(_BackendRPC(workers, token), server)
+        communication_rpc.add_RuntimeMessagingServiceServicer_to_server(RuntimeCommunicationsRPC(workers), server)
+        communication_rpc.add_OwnerCommunicationsServiceServicer_to_server(OwnerCommunicationsRPC(workers, token), server)
         port = server.add_secure_port(address, grpc.ssl_server_credentials(((key, certificate),)))
         server.start()
         try:
