@@ -77,6 +77,44 @@ def _wait(check, limit: float, label: str):
 
 
 @contextmanager
+def _wsl_hold(wsl):
+    """Keep the fixture's WSL instance alive until container teardown finishes."""
+    client = subprocess.Popen(
+        ["wsl.exe", "-d", wsl, "--exec", "/bin/cat"],
+        env=_environment(), stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW,
+    )
+    operation_failed = False
+    try:
+        if client.poll() is not None:
+            raise RuntimeError("Disposable WSL client exited before fixture setup")
+        yield
+        if client.poll() is not None:
+            raise RuntimeError("Disposable WSL client exited before fixture teardown finished")
+    except BaseException:
+        operation_failed = True
+        raise
+    finally:
+        try:
+            try:
+                client.stdin.close()
+            finally:
+                try:
+                    exit_code = client.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    client.kill()
+                    client.wait(timeout=5)
+                    raise RuntimeError("Disposable WSL client did not exit on stdin close") from None
+            if exit_code:
+                raise RuntimeError(f"Disposable WSL client exited with code {exit_code}")
+        except (OSError, RuntimeError, subprocess.SubprocessError) as cleanup:
+            if not operation_failed:
+                raise
+            reason = str(cleanup) if isinstance(cleanup, RuntimeError) else type(cleanup).__name__
+            print(f"WSL client cleanup failed: {reason}", file=sys.stderr, flush=True)
+
+
+@contextmanager
 def _container(wsl, name, port, image, args, env, *, image_args=()):
     """Use one uniquely named loopback-only disposable container and verify removal."""
     docker = ["wsl.exe", "-d", wsl, "--exec", "docker", "--context", "default"]
@@ -402,7 +440,7 @@ def main():
     redis_secret = secrets.token_hex(32)
     env = _environment() | {"POSTGRES_PASSWORD": postgres, "WSLENV": "POSTGRES_PASSWORD"}
     try:
-        with tempfile.TemporaryDirectory(prefix="lighthouse-mvp04b-") as home:
+        with _wsl_hold(args.wsl), tempfile.TemporaryDirectory(prefix="lighthouse-mvp04b-") as home:
             folder = Path(home)
             redis_file = folder / "redis.conf"
             redis_file.write_text(f"requirepass {redis_secret}\nsave \"\"\nappendonly no\n", encoding="ascii")
