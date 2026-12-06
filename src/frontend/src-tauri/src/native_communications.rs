@@ -27,7 +27,10 @@ fn rpc_failure(status: Status, mutation: bool) -> ipc::CommunicationFailure {
             || matches!(status.code(), Code::Unavailable | Code::DeadlineExceeded | Code::Cancelled | Code::Unknown));
     let detail = match status.code() {
         _ if uncertain => "Outcome unknown. Refresh history or retry the original Message.",
-        Code::ResourceExhausted => "History exceeds the response limit. Request fewer records.",
+        Code::ResourceExhausted if status.message() == "Concurrent RPC limit exceeded!" => {
+            "The native Backend is busy. Try again."
+        }
+        Code::ResourceExhausted => "The native Backend or Node reached a request limit. Try again.",
         Code::AlreadyExists => "The Message UID already identifies a different Message.",
         Code::InvalidArgument => "Invalid communication request.",
         Code::PermissionDenied | Code::Unauthenticated => "Communication is not authorized.",
@@ -36,6 +39,18 @@ fn rpc_failure(status: Status, mutation: bool) -> ipc::CommunicationFailure {
         _ => "The native Backend or Node could not complete the request.",
     };
     failure(detail, uncertain)
+}
+
+fn history_failure(status: Status) -> ipc::CommunicationFailure {
+    let oversized = match status.code() {
+        Code::ResourceExhausted => status.message() == "Response exceeds the limit; request fewer records",
+        Code::OutOfRange => status.message().starts_with("Error, decoded message length too large:"),
+        _ => false,
+    };
+    if oversized {
+        return failure("History exceeds the response limit. Request fewer records.", false);
+    }
+    rpc_failure(status, false)
 }
 
 async fn connect() -> Result<NativeClient> {
@@ -213,7 +228,7 @@ pub async fn get_project_conversation(project_uid: String, limit: u32) -> Result
     let conn = connect().await?;
     let response = communication_client(&conn).get_conversation(conn.request(communication::GetConversationRequest {
         project_uid: uid(project_uid)?, limit,
-    })).await.map_err(|error| rpc_failure(error, false))?.into_inner();
+    })).await.map_err(history_failure)?.into_inner();
     response.entries.into_iter().map(entry).collect()
 }
 
@@ -224,4 +239,44 @@ pub async fn mark_project_message_read(message_uid: String) -> Result<ipc::Envel
         message_uid: uid(message_uid)?,
     })).await.map_err(|error| rpc_failure(error, true))?.into_inner();
     envelope(response.envelope)
+}
+
+// Do not infer size or disclose an unrecognized upstream message from a status code alone.
+#[cfg(test)]
+mod tests {
+    use super::{history_failure, rpc_failure};
+    use tonic::Status;
+
+    #[test]
+    fn history_distinguishes_capacity_size_and_unknown_exhaustion() {
+        let busy = history_failure(Status::resource_exhausted("Concurrent RPC limit exceeded!"));
+        assert_eq!(busy.detail, "The native Backend is busy. Try again.");
+        assert!(!busy.outcome_unknown);
+
+        for status in [
+            Status::resource_exhausted("Response exceeds the limit; request fewer records"),
+            Status::out_of_range("Error, decoded message length too large: found 16777217 bytes, the limit is: 16777216 bytes"),
+        ] {
+            let failure = history_failure(status);
+            assert_eq!(failure.detail, "History exceeds the response limit. Request fewer records.");
+            assert!(!failure.outcome_unknown);
+        }
+
+        let unknown = history_failure(Status::resource_exhausted("unrecognized upstream detail"));
+        assert_eq!(unknown.detail, "The native Backend or Node reached a request limit. Try again.");
+        assert!(!unknown.outcome_unknown);
+    }
+
+    #[test]
+    fn mutation_preserves_outcome_uncertainty_before_classifying_capacity() {
+        let mut explicit = Status::resource_exhausted("Concurrent RPC limit exceeded!");
+        explicit.metadata_mut().insert("lighthouse-outcome-unknown", "true".parse().unwrap());
+        for status in [explicit, Status::unavailable("unconfirmed upstream operation")] {
+            let failure = rpc_failure(status, true);
+            assert!(failure.outcome_unknown);
+            assert_eq!(failure.detail, "Outcome unknown. Refresh history or retry the original Message.");
+        }
+        let rejected = rpc_failure(Status::resource_exhausted("Concurrent RPC limit exceeded!"), true);
+        assert!(!rejected.outcome_unknown);
+    }
 }

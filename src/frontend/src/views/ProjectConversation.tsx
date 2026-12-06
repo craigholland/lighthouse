@@ -30,22 +30,40 @@ export function ProjectConversation({ projectUid }: { projectUid: string }) {
   const [error, setError] = useState('');
   const active = useRef(false);
 
+  const [requestedLimit, requestLoad] = useState({ limit: 50 });
+  const [loading, setLoading] = useState(true);
+
   useEffect(() => {
     let current = true;
-    void Promise.all([
-      getProjectParticipation(projectUid),
-      invoke<{ runtimes: RuntimeOption[] }>('registry_snapshot'),
-    ]).then(([participation, registry]) => {
-      if (current) {
-        setRoles(participation);
-        setRuntimeOptions(registry.runtimes.filter(runtime => runtime.lifecycle === 'ENABLED'));
+    let firstError = '';
+    setLoading(true);
+    setError('');
+
+    async function read<T>(request: () => Promise<T>, apply: (value: T) => void) {
+      if (!current) return;
+      try {
+        const value = await request();
+        if (current) apply(value);
+      } catch (cause) {
+        if (current) firstError ||= errorDetail(cause);
       }
-    }).catch(cause => { if (current) setError(errorDetail(cause)); });
-    void getProjectConversation(projectUid, 50)
-      .then(entries => { if (current) setHistory(entries); })
-      .catch(cause => { if (current) setError(errorDetail(cause)); });
+    }
+
+    async function load() {
+      await read(() => getProjectParticipation(projectUid), setRoles);
+      await read(() => invoke<{ runtimes: RuntimeOption[] }>('registry_snapshot'), registry => {
+        setRuntimeOptions(registry.runtimes.filter(runtime => runtime.lifecycle === 'ENABLED'));
+      });
+      await read(() => getProjectConversation(projectUid, requestedLimit.limit), setHistory);
+      if (current) {
+        setError(firstError);
+        setLoading(false);
+      }
+    }
+
+    void load();
     return () => { current = false; };
-  }, [projectUid]);
+  }, [projectUid, requestedLimit]);
 
   async function run(action: () => Promise<void>) {
     if (active.current) return;
@@ -111,8 +129,8 @@ export function ProjectConversation({ projectUid }: { projectUid: string }) {
     <h2>Project conversation</h2>
     {error && <p role="alert">{error}</p>}
     <label>History limit <input type="number" min={1} max={100} value={limit} onChange={event => setLimit(Number(event.target.value))} /></label>
-    <button type="button" disabled={busy || !Number.isInteger(limit) || limit < 1 || limit > 100}
-      onClick={() => void run(async () => { setHistory(await getProjectConversation(projectUid, limit)); })}>Refresh history</button>
+    <button type="button" disabled={busy || loading || !Number.isInteger(limit) || limit < 1 || limit > 100}
+      onClick={() => { setLoading(true); requestLoad({ limit }); }}>Refresh history</button>
     <ul className="space-y-3">
       {history.map(({ envelope, attempts, diagnostic }) => <li key={envelope.message.uid}>
         <p>{name(envelope.message.sender)} → {name(envelope.message.recipient)} · {envelope.status}</p>
@@ -126,14 +144,14 @@ export function ProjectConversation({ projectUid }: { projectUid: string }) {
           </p>)}
         </details>
         {envelope.message.recipient.kind === 'OWNER' && envelope.status !== 'READ' &&
-          <button type="button" disabled={busy} onClick={() => void run(async () => {
+          <button type="button" disabled={busy || loading} onClick={() => void run(async () => {
             const confirmed = await markProjectMessageRead(envelope.message.uid);
             setHistory(entries => entries.map(entry => entry.envelope.message.uid === confirmed.message.uid
               ? { ...entry, envelope: confirmed } : entry));
           })}>Mark read</button>}
       </li>)}
     </ul>
-    {roles && <fieldset className="space-y-3" disabled={busy}>
+    {roles && <fieldset className="space-y-3" disabled={busy || loading}>
       <form onSubmit={send} className="space-y-2">
         <label>To <select value={recipient} onChange={event => setRecipient(event.target.value)} disabled={!!prepared} required>
           <option value="">Select role</option>
