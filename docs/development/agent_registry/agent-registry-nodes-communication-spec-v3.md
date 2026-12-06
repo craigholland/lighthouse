@@ -463,27 +463,76 @@ Consumers/implementations: NodeRepository → NodeAvailabilityService/RuntimePar
 
 The SDK's standard Streamable HTTP interface uses the same RuntimeParticipationService through supported [token-verification hooks](https://py.sdk.modelcontextprotocol.io/run/authorization/); it does not implement custom MCP frames or an Owner/OAuth subsystem. Native gRPC handles programmatic key proof/heartbeats independently of model reasoning. SDK/server composition and Python 3.15 compatibility are bounded MVP-03B checks. This does not resolve the unsupported Codex host path recorded in section 7.3 or implement messaging/observations/Settings controls. The [Docker handoff](../docker.md#mvp-03b-node-composition-handoff) defines the concrete container boundaries.
 
-### 7.6 MVP-04A contract increment in progress
+### 7.6 MVP-04A conversation handoff
 
-The initial native increment establishes `domain/message.py` (`Participant`,
-`Message`, `Envelope`, `MessageStatus`), `domain/role_assignment.py` and
-`ProjectParticipationService.create_role`, `assign` and `snapshot`. The
-application-owned `ProjectParticipationRepository` supplies current reads and
-Backend-only administrative writes; its PostgreSQL implementation and atomic
-occupancy constraints belong to MVP-04B. Role creation/assignment and their audit
-share one transaction. Disconnection does not prevent assignment; INACTIVE
-Projects and non-ENABLED Runtimes refuse new occupancy. This is not a released
-MVP-04B handoff: messaging Services, wire contracts, persistence and actual Agent
-delivery remain unfinished.
+This increment supplies native behavior and injected orchestration; MVP-04B
+supplies concrete persistence, adapters, listeners and the working demonstration.
 
-**OD-01 implementation decision pending Owner approval:** the proposed Codex
-adapter is manually launched per Runtime on the host, controls its own Codex
+| Source / API | Responsibility / next implementation |
+| --- | --- |
+| domain/message.py | Immutable seven-field Message; Owner/role Participant; fixed-Message Envelope; exactly PENDING/DELIVERED/READ and monotonic idempotent milestone methods. |
+| domain/role_assignment.py; ProjectParticipationService.create_role/assign/snapshot | Retained occupancy; Backend write/audit transaction; reject either occupied side and new inactive/disabled participation. No implicit reassignment or Agent lifecycle. |
+| lighthouse_node/messaging_service.py: prepare_message/submit_message | Derive sender; prepare UUID/time without persistence; retain complete value before submit; fresh authority and exact duplicate equality; confirmed commit precedes queue hint/positive result. Owner inbox acceptance also establishes DELIVERED. |
+| MessagingService.acknowledge/owner_read | Validate current-key historical Runtime/Message/correlation evidence or explicit Owner viewing. Preserve closed assignment attribution and established timestamps without restoring former role authority. |
+| lighthouse_node/delivery_service.py: take_next; deliver_to_host | Commit Runtime/assignment/correlation metadata before returning an outward-polled offer; native host function validates correlated gateway evidence outside SQL. Initially never repeat an attempted handoff; MVP-05 completes retries/recovery. |
+| ConversationService.owner_history/runtime_history/sent_status/project_context | Bounded retained snapshots/status and role directory, with internal attribution only for Owner inspection. Full streaming/catch-up remains MVP-07. |
+| contracts/project_participation.py; contracts/communications.py | Current administrative reads, Backend-only role writes, Node-owned journal, Redis UID hints and supported RuntimeGateway. All SQL ports share the worker's TransactionManager; repositories do not commit. |
+| common.communication.v1; backend.participation.v1; backend.communications.v1; node.messaging.v1 | Concrete shared values, Owner administration/proxy and Runtime messaging. Node Owner RPC requires the Backend service credential; Runtime RPC uses current Session bearer metadata. No request Boolean grants authority. |
+| conversation_contracts.rs; api/communications.ts | Native IPC whitelist and seven typed invoke names for Dot's Rust client/React conversation surface. No key/token reaches React; no UI-to-Node connection. |
+
+Runtime permission checks use the exact current role for sending, reading and
+Project context. Each attempted handoff retains whether `message.acknowledge`
+was granted; later evidence is limited to that authorized recorded attempt. It
+is not a new Project operation. Sender/recipient must belong to one Project;
+Runtime conversation values omit other Runtime/assignment identities. Content
+is limited to 16,384 characters; message-capable RPC/MCP boundaries use a finite
+256 KiB request limit and ordinary finite deadlines (20 seconds initially).
+Preserve unconfirmed commit/transport outcomes through the Backend proxy and
+native `CommunicationFailure.outcome_unknown`; the Owner retains the original
+Message and uses inspection/identical retry rather than automatic preparation.
+
+The [PostgreSQL handoff](../postgresql.md#mvp-04b-communications-persistence-handoff)
+defines the three new tables, JSONB journal metadata and narrow grants. FIFO is
+the recorded acceptance order, with UID as a stable timestamp tie-breaker.
+One adapter polls serially per Runtime; roles progress independently. Redis
+failure cannot retract committed Owner acceptance. An unoccupied role is durable
+pending responsibility; enqueue when occupied, without circulating orphan UIDs.
+
+**OD-01 bounded implementation direction approved by Craig on December 6, 2026
+(Pacific):** the Codex adapter is manually launched per Runtime on the host, controls its own Codex
 App Server child over supported local stdio, and connects outward to Node TLS
-RPC. It would own local key signing, the single Lighthouse Session and the
-programmatic heartbeat; an official-SDK stdio MCP bridge would share that
+RPC. It owns local key signing, the single Lighthouse Session and the
+programmatic heartbeat; an official-SDK stdio MCP bridge shares that
 authority for Agent-facing tools. No host listener, automatic helper/service,
-desktop-chat attachment or experimental WebSocket is proposed. Busy-thread and
-interrupted-handoff evidence still need bounded validation before release.
+desktop-chat attachment or experimental WebSocket is selected.
+
+The adapter starts/resumes a dedicated, retained Codex thread. Poll only while
+that context is idle; otherwise leave input pending and continue heartbeats.
+Submit input with `turn/start`, including the original immutable Message and
+opaque correlation. A successful request alone is not DELIVERED: establish the
+exact UID/value in that intended thread's supported user-input event/history.
+READ requires the Agent's explicit `lighthouse_acknowledge_read` tool call from
+active context. Never infer consumption from a reply. Busy/approval handling is
+bounded deferral, not automatic approval or turn steering.
+
+Use official-SDK tools `lighthouse_project_context`, `lighthouse_prepare_message`,
+`lighthouse_submit_message`, `lighthouse_acknowledge_read`,
+`lighthouse_sent_status` and `lighthouse_conversation`. Node HTTP calls the same
+Services; the host stdio bridge only translates to authenticated Node gRPC.
+Preparation/submission tools expose the complete immutable value, never Session
+tokens. The bridge does not authenticate a second Session. Pass its token through
+the child environment and an allowlisted MCP `env_vars` name, never inline in
+App Server config, prompts, tool arguments/results or persisted logs. The private
+key stays in the native adapter; it is not passed to Codex or its MCP child.
+
+Retain the thread identifier in private operator configuration and use that same
+thread on ordinary restart. Deterministically inspect supported retained input
+history for the exact Message UID/value before another host submission. Missing,
+incomplete or unreadable history is uncertainty, not permission to repeat.
+Do not reset, revert or share the managed context behind the adapter. Session
+loss uses the existing restart/reauthentication procedure; start the child with
+the fresh Session environment and resume the retained context. No automatic
+host supervisor or additional local message datastore is required.
 
 A disposable, empty-home probe on December 6, 2026 (Pacific), using installed
 Codex 0.173.0-alpha.4.1 and official Python MCP SDK 2.3.0, created an isolated
@@ -491,8 +540,12 @@ ephemeral context and discovered the SDK tool catalog over local stdio. No
 account, model turn or Runtime key was used. This narrows local protocol wiring;
 it does not establish container-to-host delivery, signing, heartbeat, receipt
 evidence or a working collaboration. The earlier evidence limits in Section 7.3
-remain applicable. Dot waits for the complete exact merged #102 handoff; #104/105
-retain the working MVP-04 prerequisite.
+remain applicable until MVP-04B provides real evidence. Use normal Codex account
+authentication through Codex itself for the live demonstration; never inspect or
+copy protected account credentials into automated fixtures. Use disposable
+Lighthouse keys/data and read-only demonstration workspaces. Dot consumes the
+exact merged #102 inventory and the [capability acceptance outline](https://github.com/craigholland/lighthouse/issues/86);
+#104/105 retain the working MVP-04 prerequisite.
 
 ## 8. Bounded MVP acceptance
 
@@ -502,7 +555,7 @@ Verify role-only addressing/current authority, retained history and honest suppo
 
 Use small relevant checks and real functional evidence. Fakes, schema generation and container health cannot establish actual working-context delivery. No 100-Runtime load campaign, adversarial threat program, exhaustive type validation, cancellation or production-polish requirement.
 
-Craig accepts the assembled result. Required unresolved capabilities remain visibly unresolved rather than marked passed. A Lead issue completes after required contracts/checks are approved and merged into the authorized base (the scoped integration branch for MVP-01–03); its Dot sibling then consumes those exact contracts subject to genuine upstream prerequisites.
+Craig accepts the assembled result. Required unresolved capabilities remain visibly unresolved rather than marked passed. A Lead issue completes after required contracts/checks are approved and merged into the authorized base (the scoped integration branch for the Owner-released tranche); its Dot sibling then consumes those exact contracts subject to genuine upstream prerequisites.
 
 
 ## 9. Post-MVP expansion and deliberate exclusions

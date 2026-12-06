@@ -22,8 +22,29 @@ mod lighthouse {
                 ));
             }
         }
+        pub mod participation {
+            pub mod v1 {
+                include!(concat!(
+                    env!("OUT_DIR"),
+                    "/lighthouse.backend.participation.v1.rs"
+                ));
+            }
+        }
+        pub mod communications {
+            pub mod v1 {
+                include!(concat!(
+                    env!("OUT_DIR"),
+                    "/lighthouse.backend.communications.v1.rs"
+                ));
+            }
+        }
     }
     pub mod node {
+        pub mod messaging {
+            pub mod v1 {
+                include!(concat!(env!("OUT_DIR"), "/lighthouse.node.messaging.v1.rs"));
+            }
+        }
         pub mod runtime {
             pub mod v1 {
                 include!(concat!(env!("OUT_DIR"), "/lighthouse.node.runtime.v1.rs"));
@@ -47,6 +68,10 @@ use prost::Message;
 #[allow(dead_code)]
 mod credential_enrollment;
 
+#[path = "../../../src/frontend/src-tauri/src/conversation_contracts.rs"]
+#[allow(dead_code)]
+mod conversation_contracts;
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = std::env::args().collect();
     if args.len() != 3 {
@@ -57,6 +82,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Err("contract fixture must not claim live readiness".into());
     }
     std::fs::write(&args[2], status.encode_to_vec())?;
+    let fixture_root = std::path::Path::new(&args[1])
+        .parent()
+        .ok_or("missing fixture root")?;
+    let envelope = lighthouse::common::v1::Envelope::decode(
+        std::fs::read(fixture_root.join("message.pb"))?.as_slice(),
+    )?;
+    std::fs::write(
+        fixture_root.join("message-roundtrip.pb"),
+        envelope.encode_to_vec(),
+    )?;
     println!("Rust generated APIs compiled; unready status round trip passed");
     Ok(())
 }

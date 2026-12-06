@@ -77,6 +77,14 @@ authorization freshness and safe uncertain-outcome recovery.
 See specification 7.4 and the [PostgreSQL handoff](../../docs/development/postgresql.md#mvp-02b-registry-persistence-handoff)
 for enrollment; specification 7.5 and the Docker guide define the Node handoff.
 
+MVP-04A adds native Message/Envelope/RoleAssignment values, injected
+ProjectParticipation/Messaging/Delivery/Conversation behavior and role-safe wire/IPC
+contracts. The [conversation handoff](../../docs/development/agent_registry/agent-registry-nodes-communication-spec-v3.md#76-mvp-04a-conversation-handoff)
+defines exact consumers, the Owner-approved manual Codex adapter and evidence
+limits. MVP-04B supplies persistence/adapters and actual working-context proof.
+The Node journal owns durable acceptance and retained attempt attribution;
+outward poll/host I/O follows commit. Historical receipts grant no role authority.
+
 ## Allowed Dependencies
 
 Python >=3.15, Pydantic 2.14.4, FastAPI 0.165.0, Uvicorn 0.55.0,

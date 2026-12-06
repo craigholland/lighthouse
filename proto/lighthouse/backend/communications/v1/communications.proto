@@ -1,0 +1,41 @@
+syntax = "proto3";
+
+package lighthouse.backend.communications.v1;
+
+import "lighthouse/common/v1/communication.proto";
+
+// Owner -> Backend -> Node. Backend proxies these operations; it never writes
+// Node journal records directly. Native mutations have no automatic RPC retry.
+service CommunicationsService {
+  rpc PrepareMessage(PrepareMessageRequest) returns (PrepareMessageResponse);
+  rpc SubmitMessage(SubmitMessageRequest) returns (SubmitMessageResponse);
+  rpc GetConversation(GetConversationRequest) returns (GetConversationResponse);
+  rpc MarkRead(MarkReadRequest) returns (MarkReadResponse);
+}
+
+message PrepareMessageRequest {
+  lighthouse.common.v1.MessageDraft draft = 1;
+}
+message PrepareMessageResponse {
+  lighthouse.common.v1.Message message = 1;
+}
+message SubmitMessageRequest {
+  lighthouse.common.v1.Message message = 1;
+}
+message SubmitMessageResponse {
+  lighthouse.common.v1.Envelope envelope = 1;
+}
+message GetConversationRequest {
+  string project_uid = 1;
+  // 1..100; caller explicitly supplies its bounded snapshot size.
+  uint32 limit = 2;
+}
+message GetConversationResponse {
+  repeated lighthouse.common.v1.OwnerJournalEntry entries = 1;
+}
+message MarkReadRequest {
+  string message_uid = 1;
+}
+message MarkReadResponse {
+  lighthouse.common.v1.Envelope envelope = 1;
+}

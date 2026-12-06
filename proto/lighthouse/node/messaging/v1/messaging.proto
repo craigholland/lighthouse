@@ -1,0 +1,97 @@
+syntax = "proto3";
+
+package lighthouse.node.messaging.v1;
+
+import "lighthouse/common/v1/communication.proto";
+
+// Integration -> Node over verified TLS, with current Lighthouse Session in
+// authorization: Bearer metadata. Secrets never enter Agent-facing tool inputs.
+service RuntimeMessagingService {
+  rpc PrepareMessage(PrepareMessageRequest) returns (PrepareMessageResponse);
+  rpc SubmitMessage(SubmitMessageRequest) returns (SubmitMessageResponse);
+  rpc TakeNext(TakeNextRequest) returns (TakeNextResponse);
+  rpc Acknowledge(AcknowledgeRequest) returns (AcknowledgeResponse);
+  rpc GetConversation(GetConversationRequest) returns (GetConversationResponse);
+  rpc GetSentStatus(GetSentStatusRequest) returns (GetSentStatusResponse);
+  rpc GetProjectContext(GetProjectContextRequest) returns (GetProjectContextResponse);
+}
+
+// Backend service credential only, independent of Runtime authentication.
+service OwnerCommunicationsService {
+  rpc PrepareOwnerMessage(PrepareOwnerMessageRequest) returns (PrepareOwnerMessageResponse);
+  rpc SubmitOwnerMessage(SubmitOwnerMessageRequest) returns (SubmitOwnerMessageResponse);
+  rpc GetOwnerConversation(GetOwnerConversationRequest) returns (GetOwnerConversationResponse);
+  rpc MarkOwnerRead(MarkOwnerReadRequest) returns (MarkOwnerReadResponse);
+}
+
+message PrepareMessageRequest {
+  lighthouse.common.v1.MessageDraft draft = 1;
+}
+message PrepareMessageResponse {
+  lighthouse.common.v1.Message message = 1;
+}
+message SubmitMessageRequest {
+  lighthouse.common.v1.Message message = 1;
+}
+message SubmitMessageResponse {
+  lighthouse.common.v1.Envelope envelope = 1;
+}
+message TakeNextRequest {}
+message TakeNextResponse {
+  // Absent means no currently eligible work, not lost accepted responsibility.
+  lighthouse.common.v1.DeliveryOffer offer = 1;
+}
+message AcknowledgeRequest {
+  string message_uid = 1;
+  string correlation_uid = 2;
+  optional lighthouse.common.v1.ReceiptMilestone milestone = 3;
+}
+message AcknowledgeResponse {
+  lighthouse.common.v1.Envelope envelope = 1;
+}
+message GetConversationRequest {
+  string project_uid = 1;
+  uint32 limit = 2;
+}
+message GetConversationResponse {
+  repeated lighthouse.common.v1.Envelope messages = 1;
+}
+message GetSentStatusRequest {
+  string message_uid = 1;
+}
+message GetSentStatusResponse {
+  lighthouse.common.v1.Envelope envelope = 1;
+}
+message GetProjectContextRequest {
+  string project_uid = 1;
+}
+message GetProjectContextResponse {
+  string project_uid = 1;
+  string own_role_uid = 2;
+  repeated lighthouse.common.v1.ProjectRole roles = 3;
+}
+message PrepareOwnerMessageRequest {
+  lighthouse.common.v1.MessageDraft draft = 1;
+}
+message PrepareOwnerMessageResponse {
+  lighthouse.common.v1.Message message = 1;
+}
+message SubmitOwnerMessageRequest {
+  lighthouse.common.v1.Message message = 1;
+}
+message SubmitOwnerMessageResponse {
+  lighthouse.common.v1.Envelope envelope = 1;
+}
+message GetOwnerConversationRequest {
+  string project_uid = 1;
+  uint32 limit = 2;
+}
+message GetOwnerConversationResponse {
+  repeated lighthouse.common.v1.OwnerJournalEntry entries = 1;
+}
+message MarkOwnerReadRequest {
+  string message_uid = 1;
+}
+message MarkOwnerReadResponse {
+  lighthouse.common.v1.Envelope envelope = 1;
+}

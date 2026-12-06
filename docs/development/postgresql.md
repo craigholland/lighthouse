@@ -207,3 +207,41 @@ Backend registration/audit succeeds but Node proof mutation fails; Node authorit
 reads/proof writes succeed but administrative/Project mutation fails; both runtime
 logins fail DDL and audit UPDATE/DELETE; Admin can administer and migrate can run
 Alembic. Do not inspect or change the Owner's live credentials/data for these checks.
+
+## MVP-04B communications persistence handoff
+
+Extend the same database, Session/transaction implementation and Alembic chain.
+The immediately consumed native contracts are in specification
+[Section 7.6](agent_registry/agent-registry-nodes-communication-spec-v3.md#76-mvp-04a-conversation-handoff).
+
+| Table | Required mapping / ownership |
+| --- | --- |
+| project_roles | Backend-created UUID uid, project_uid FK, name/description, responsibilities and canonical permission strings. Node reads current definitions. |
+| role_assignments | Backend-created independent UUID uid, project_role_uid/runtime_uid FKs, assigned/released UTC times. Partial unique indexes on each side while released_datetime IS NULL enforce global occupancy. Retain closed rows; no cascading deletion. |
+| messages | Node-created immutable Message UID/Project/participant/content/created/reply fields, Envelope milestone fields, internal submission attribution and structured JSONB attempt/diagnostic metadata. One Message record holds Envelope state; no Envelope/Receipt/Attempt/outbox table or second UID. |
+
+Keep original Runtime, RoleAssignment and correlation facts for every attempted
+handoff even after closure. A JSONB list on the existing Message record is
+sufficient; metadata snapshots are native values, not new entities. Store no
+private key, Session token or Codex account credential. Use aware UTC mappings;
+Message UID equality compares all seven immutable fields. Unique-UID insertion
+must atomically return an identical stored value or reject conflicting reuse,
+including concurrent submissions; the outer Service confirms the commit.
+
+Order pending selection by accepted_datetime and UID. Lock only Node-owned
+Message rows during claim/evidence update; persist attribution before returning
+an offer. Do not hold a transaction during Redis, RPC, host or model execution.
+The first slice excludes any previously attempted input from automatic delivery;
+MVP-05 extends the same metadata for safe retry/recovery. No new worker framework.
+
+Backend gets the necessary role/assignment SELECT/INSERT and atomic audit rights,
+without journal writes or direct journal reads. Node gets necessary administrative
+SELECT, messages SELECT/INSERT and UPDATE restricted to mutable milestone/metadata
+columns. It cannot update the seven Message fields or administrative role state.
+Keep both application principals nonsuperuser, without DDL/migration inheritance;
+do not grant administrative UPDATE solely for locking. Migrate alone owns DDL.
+
+Demonstrate mapping, exact duplicate/concurrent insertion, occupancy constraints,
+pre-handoff attribution, milestone persistence and these grants with disposable
+PostgreSQL 17. Use the same disposable installation for enrollment, Node, roles,
+Owner history and the two real Codex contexts; do not seed the Owner database.
