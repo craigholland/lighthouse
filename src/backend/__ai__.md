@@ -44,6 +44,26 @@ authorization freshness and safe uncertain-outcome recovery.
   are never accessed by automated tests. Public App config and protected AppRole/TLS
   files are externally configured, separately from DSN/password.
 
+## MVP-01A source contracts
+
+- domain/registry.py defines stable native Machine, Node and AgentRuntime values;
+  Agent remains the existing logical grouping. domain/node_status.py owns desired
+  availability; models/node_status.py separates it from observed readiness.
+  ProjectState is vocabulary only until
+  the approved state field/backfill/lifecycle increments land together.
+- RegistryService.snapshot consumes RegistryRepository's native reads and the
+  existing TransactionManager. Mutation signatures are documented temporary
+  stubs raising NotImplementedError, not successful fake persistence.
+- services/lighthouse_node/availability_service.py returns a clearly labelled
+  unready preview; it is not mounted, probes nothing and persists nothing.
+  The real Node process, Sessions and infrastructure belong to MVP-03/08.
+- proto/ contains wire contracts for the next registry/status consumers.
+  Generated Python/Rust classes are build artifacts and never enter Domain or
+  Service imports. The current HTTP application is not rewired by this increment.
+- Keep administrative writes Backend-owned and communication/operational writes
+  Node-owned. PostgreSQL remains persistent authority; approved Redis is transient.
+  No transaction may span Redis/host/provider I/O.
+
 ## Allowed Dependencies
 
 Python >=3.15, Pydantic 2.14.4, FastAPI 0.165.0, Uvicorn 0.55.0,

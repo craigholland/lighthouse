@@ -1,0 +1,10 @@
+syntax = "proto3";
+
+package lighthouse.common.v1;
+
+// Shared by Backend registration and Node administration. UUID strings use the
+// canonical hyphenated representation; adapters translate to native UUIDs.
+message Node {
+  string uid = 1;
+  string machine_uid = 2;
+}

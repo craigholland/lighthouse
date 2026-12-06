@@ -12,6 +12,21 @@ persistence; Alembic alone owns schema evolution. Domain values remain native
 dataclasses. Metadata GETs remain read-only; protected local POSTs own explicit
 GitHub/account/Project workflows. Tokens stay outside the database and frontend.
 
+## Agent Registry contract increment
+
+[MVP-01A / #96](https://github.com/craigholland/lighthouse/issues/96) establishes
+native Machine/Node/Runtime identities, an injected registry snapshot read,
+explicit registration stubs and an unready Node status preview. These concepts
+are not wired into the running application and do not enroll or authenticate
+Runtimes. The existing Project storage/API remains unchanged in this increment.
+
+The [updated specification](docs/development/agent_registry/agent-registry-nodes-communication-spec-v3.md)
+records the approved independent Backend/Node containers, IPC/native gRPC,
+initial ENABLED mode with checked readiness, Project soft deletion and exactly
+PENDING/DELIVERED/READ. Implementation follows the paired capability Issues;
+Compose/Redis and real integrations are subsequent work. See the
+[contract checks](docs/development/__ai__.md#mvp-01a-contract-checks).
+
 ## Run locally
 
 Follow the [Docker operator guide](docs/development/docker.md) and

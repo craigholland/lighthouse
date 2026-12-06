@@ -1,7 +1,20 @@
 """Own a Project's permanent repository association and Lighthouse metadata."""
 
 from dataclasses import dataclass
+from enum import StrEnum
 from uuid import UUID
+
+
+class ProjectState(StrEnum):
+    """Approved lifecycle vocabulary for MVP-02 backfill and MVP-06 soft delete.
+
+    The existing Project storage contract below is deliberately unchanged by
+    MVP-01A. The state field, migrations and operations land together later;
+    declaring this vocabulary alone does not activate soft deletion.
+    """
+
+    ACTIVE = "ACTIVE"
+    INACTIVE = "INACTIVE"
 
 
 @dataclass(frozen=True, slots=True)
