@@ -138,6 +138,8 @@ class MessagingService:
         match. Assignment closure/inactive Project does not erase that fact; it
         grants no new role authority. Revoked/unverifiable keys cannot enter this
         path. Use observed Node time, never a client-claimed timestamp.
+        After reconnect use the new current Session with the original Message UID
+        and recorded correlation; acknowledgement never creates another handoff.
         """
         access = self._runtime.get_access(token)
         with self._transactions.transaction():

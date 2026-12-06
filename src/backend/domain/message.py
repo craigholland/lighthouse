@@ -95,6 +95,10 @@ class Envelope:
             raise MessageInvariantError("Use Envelope milestone methods; its Message is fixed")
         object.__setattr__(self, name, value)
 
+    def __delattr__(self, name: str) -> None:
+        """Keep ordinary deletion from removing a milestone or unfixing the Message."""
+        raise MessageInvariantError("Envelope fields cannot be deleted")
+
     def __post_init__(self) -> None:
         """Reject inconsistent reconstituted status or chronological evidence."""
         require_utc(self.accepted_datetime)

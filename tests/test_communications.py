@@ -173,16 +173,18 @@ class CommunicationTests(unittest.TestCase):
             self.messaging.acknowledge(receipt, token="b")
         self.storage.assignments[self.assignment_a.uid] = replace(self.assignment_a, released_datetime=self.now)
         self.storage.project = replace(self.storage.project, state=ProjectState.INACTIVE)
+        self.accesses["a-reconnected"] = self.accesses.pop("a")
         self.now += timedelta(seconds=2)
-        envelope = self.messaging.acknowledge(receipt, token="a")
+        envelope = self.messaging.acknowledge(receipt, token="a-reconnected")
         self.assertEqual((envelope.status, envelope.delivered_datetime, envelope.read_datetime),
                          (MessageStatus.READ, self.now, self.now))
         self.now += timedelta(seconds=2)
-        self.messaging.acknowledge(receipt.model_copy(update={"milestone":ReceiptMilestone.DELIVERED}), token="a")
+        self.messaging.acknowledge(receipt.model_copy(update={"milestone":ReceiptMilestone.DELIVERED}), token="a-reconnected")
         self.assertNotEqual(envelope.delivered_datetime, self.now)
+        self.assertEqual(len(self.journal.entries[message.uid].attempts), 1)
         self.authorities[self.runtime_a.uid] = replace(self.authorities[self.runtime_a.uid], credential=None)
         with self.assertRaises(CommunicationDeniedError):
-            self.messaging.acknowledge(receipt, token="a")
+            self.messaging.acknowledge(receipt, token="a-reconnected")
 
     def test_queue_failure_does_not_erase_acceptance_and_commit_failure_never_queues(self):
         self.queue_down = True

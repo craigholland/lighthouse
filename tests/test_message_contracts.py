@@ -47,6 +47,9 @@ class MessageContracts(unittest.TestCase):
             envelope.message = replace(self.message, content="Changed")
         with self.assertRaises(MessageInvariantError):
             envelope.status = MessageStatus.READ
+        with self.assertRaises(MessageInvariantError):
+            del envelope.message
+        self.assertIs(envelope.message, self.message)
 
     def test_monotonic_repeated_and_late_evidence(self):
         envelope = Envelope(self.message, MessageStatus.PENDING, self.at)

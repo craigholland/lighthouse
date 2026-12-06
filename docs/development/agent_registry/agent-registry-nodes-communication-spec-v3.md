@@ -533,6 +533,9 @@ Do not reset, revert or share the managed context behind the adapter. Session
 loss uses the existing restart/reauthentication procedure; start the child with
 the fresh Session environment and resume the retained context. No automatic
 host supervisor or additional local message datastore is required.
+After reconnect, historical acknowledgement uses that new current authenticated
+Session plus the original Message UID/attempt correlation; it creates no new
+handoff, role assignment or Project authority.
 
 A disposable, empty-home probe on December 6, 2026 (Pacific), using installed
 Codex 0.173.0-alpha.4.1 and official Python MCP SDK 2.3.0, created an isolated
