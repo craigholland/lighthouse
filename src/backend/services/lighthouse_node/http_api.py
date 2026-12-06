@@ -5,16 +5,21 @@ from contextlib import asynccontextmanager
 import anyio
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
+from mcp.server.auth.middleware.auth_context import get_access_token
 from mcp.server.auth.provider import AccessToken
 from mcp.server.auth.settings import AuthSettings
 from mcp.server.lowlevel import Server
 from mcp.server.transport_security import TransportSecuritySettings
 from pydantic import AnyHttpUrl
 
+from src.backend.domain.errors.messaging import CommunicationDeniedError, CommunicationNotFoundError, MessageConflictError
 from src.backend.domain.errors.persistence import PersistenceError
 from src.backend.domain.errors.registry import NodeUnavailableError
 from src.backend.domain.errors.runtime_participation import RuntimeAccessDeniedError
+from src.backend.services.api.communication_tools import install_tools
+from src.backend.services.lighthouse_node.communication_grpc import runtime_operation
 from src.backend.services.lighthouse_node.composition import NodeWorkers
+from src.backend.services.models.communications import MAX_REQUEST_BYTES
 
 
 class RuntimeTokenVerifier:
@@ -56,10 +61,29 @@ class _DependencyFailures:
 
 
 def make_http_app(workers: NodeWorkers) -> FastAPI:
-    """Mount standard stateless Streamable HTTP; do not register tools or OAuth routes."""
+    """Mount bounded official SDK tools and health without a custom OAuth flow."""
     loopback = ["127.0.0.1", "127.0.0.1:*", "localhost", "localhost:*", "[::1]", "[::1]:*"]
-    sdk = Server("Lighthouse Node").streamable_http_app(
-        stateless_http=True, json_response=True, max_request_body_size=16_384,
+    server = Server("Lighthouse Node")
+
+    async def execute(method, request):
+        """Run the same worker-local Service operation as Runtime gRPC."""
+        token = get_access_token()
+        if token is None:
+            return {"error": "Current Runtime authority is required"}
+        try:
+            return await anyio.to_thread.run_sync(
+                workers.communications_call, lambda graph: runtime_operation(graph, method, request, token.token),
+            )
+        except MessageConflictError:
+            return {"error": "Message UID identifies a different Message"}
+        except (CommunicationDeniedError, CommunicationNotFoundError, RuntimeAccessDeniedError, ValueError):
+            return {"error": "Communication request is invalid or not authorized"}
+        except (PersistenceError, NodeUnavailableError):
+            return {"error": "Communication outcome could not be confirmed", "outcome_unknown": method == "SubmitMessage"}
+
+    install_tools(server, execute)
+    sdk = server.streamable_http_app(
+        stateless_http=True, json_response=True, max_request_body_size=MAX_REQUEST_BYTES,
         transport_security=TransportSecuritySettings(
             enable_dns_rebinding_protection=True, allowed_hosts=loopback,
             allowed_origins=["https://" + host for host in loopback],
