@@ -487,6 +487,12 @@ is not a new Project operation. Sender/recipient must belong to one Project;
 Runtime conversation values omit other Runtime/assignment identities. Content
 is limited to 16,384 characters; message-capable RPC/MCP boundaries use a finite
 256 KiB request limit and ordinary finite deadlines (20 seconds initially).
+Carry a finite 16 MiB response limit through Node, Backend, native Rust and the
+Runtime client, configuring both sides of each gRPC hop. Bound MCP output too.
+If a snapshot exceeds the byte cap, return a sanitized read-size error so the
+caller can request fewer records; never silently discard attribution/history.
+These bounds are declared in services/models/communications.py. Use the existing
+prost-types Timestamp Display/FromStr for native RFC3339 conversion.
 Preserve unconfirmed commit/transport outcomes through the Backend proxy and
 native `CommunicationFailure.outcome_unknown`; the Owner retains the original
 Message and uses inspection/identical retry rather than automatic preparation.

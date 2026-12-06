@@ -9,13 +9,20 @@ from src.backend.domain.message import Envelope, Participant
 from src.backend.domain.project_role import ProjectRole
 
 
+MAX_CONTENT_CHARACTERS = 16_384
+MAX_HISTORY_MESSAGES = 100
+MAX_REQUEST_BYTES = 256 * 1024
+MAX_RESPONSE_BYTES = 16 * 1024 * 1024
+RPC_TIMEOUT_SECONDS = 20
+
+
 class MessageDraft(BaseModel):
     """Prepare stable identity/time with sender derived from authenticated authority."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
     project_uid: UUID
     recipient: Participant
-    content: str = Field(strict=True, min_length=1, max_length=16_384)
+    content: str = Field(strict=True, min_length=1, max_length=MAX_CONTENT_CHARACTERS)
     reply_to_uid: UUID | None = None
 
 

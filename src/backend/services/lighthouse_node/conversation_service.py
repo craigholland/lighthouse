@@ -13,7 +13,7 @@ from src.backend.services.contracts.runtime_participation import NodeRepository
 from src.backend.services.contracts.transaction import TransactionManager
 from src.backend.services.lighthouse_node.message_authority import current_role, project_scope
 from src.backend.services.lighthouse_node.runtime_participation_service import RuntimeParticipationService
-from src.backend.services.models.communications import ConversationView, RuntimeProjectView
+from src.backend.services.models.communications import MAX_HISTORY_MESSAGES, ConversationView, RuntimeProjectView
 
 
 class ConversationService:
@@ -34,7 +34,7 @@ class ConversationService:
 
     def owner_history(self, project_uid: UUID, *, owner: OwnerAuthority, limit: int = 50) -> tuple[JournalEntry, ...]:
         """Read retained Project history/attribution even while inactive or Node-suspended."""
-        if not 1 <= limit <= 100:
+        if not 1 <= limit <= MAX_HISTORY_MESSAGES:
             raise ValueError("History limit must be between 1 and 100")
         with self._transactions.transaction(read_only=True):
             project_scope(self._roles, project_uid, active=False)
@@ -42,7 +42,7 @@ class ConversationService:
 
     def runtime_history(self, project_uid: UUID, *, token: str, limit: int = 50) -> ConversationView:
         """Read only the current role's sent/received Messages, without attribution."""
-        if not 1 <= limit <= 100:
+        if not 1 <= limit <= MAX_HISTORY_MESSAGES:
             raise ValueError("History limit must be between 1 and 100")
         access = self._runtime.get_access(token)
         with self._transactions.transaction(read_only=True):
