@@ -71,8 +71,8 @@ class DeliveryService:
             if assignment is None:
                 return None
             role = self._roles.get_role(assignment.project_role_uid)
-            project = self._roles.get_project(role.project_uid) if role is not None else None
-            if project is None or project.state is not ProjectState.ACTIVE:
+            state = self._roles.get_project_state(role.project_uid) if role is not None else None
+            if state is not ProjectState.ACTIVE:
                 return None
             if MessagePermission.read not in role.permissions:
                 raise CommunicationDeniedError("ProjectRole does not permit reading Messages")

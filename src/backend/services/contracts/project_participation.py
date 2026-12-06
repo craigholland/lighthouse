@@ -3,7 +3,7 @@
 from typing import Protocol
 from uuid import UUID
 
-from src.backend.domain.project import Project
+from src.backend.domain.project import ProjectState
 from src.backend.domain.project_role import ProjectRole
 from src.backend.domain.registry import AgentRuntime
 from src.backend.domain.role_assignment import RoleAssignment
@@ -23,8 +23,12 @@ class ProjectParticipationRepository(Protocol):
     Node's database principal gains no administrative write/locking privilege.
     """
 
-    def get_project(self, project_uid: UUID) -> Project | None:
-        """Read current activity and permanent Project context, including INACTIVE."""
+    def get_project_state(self, project_uid: UUID) -> ProjectState | None:
+        """Read existence/activity using only projects.uid/state, including INACTIVE.
+
+        None means no matching Project. Do not reconstruct its repository/account
+        association or broaden Node column grants; failures raise PersistenceError.
+        """
         ...
 
     def get_runtime(self, runtime_uid: UUID) -> AgentRuntime | None:
