@@ -125,6 +125,14 @@ one-use proof, one current Session, heartbeat/expiry, current authority, suspend
 Node behavior, PostgreSQL failure and explicit recovery/readiness. This is not
 real Redis/cryptography/container evidence; MVP-03B supplies that demonstration.
 
+For MVP-04A also run `tests.test_message_contracts`, `tests.test_project_participation`
+and `tests.test_communications`. They cover immutable identity, the three-state
+Envelope, occupancy, durable-acceptance sequencing, correlated historical evidence
+and role privacy using explicit fakes. The shared generator now round-trips a
+PENDING Envelope through Python/Rust as well. Neither establishes actual storage,
+host delivery or Agent consumption; MVP-04B supplies those demonstrations under
+the [capability acceptance outline](https://github.com/craigholland/lighthouse/issues/86).
+
 The existing verification contract still governs changes to application and
 infrastructure surfaces. Missing disposable infrastructure is not a passed
 database or integration check.

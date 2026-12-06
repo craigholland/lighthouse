@@ -1,0 +1,50 @@
+"""Share current Project/role checks without holding resources or owning Sessions."""
+
+from uuid import UUID
+
+from src.backend.domain.errors.messaging import CommunicationDeniedError, CommunicationNotFoundError
+from src.backend.domain.project import Project, ProjectState
+from src.backend.domain.project_role import ProjectRole
+from src.backend.domain.role_assignment import RoleAssignment
+from src.backend.services.contracts.project_participation import ProjectParticipationRepository
+from src.backend.services.contracts.runtime_participation import NodeRepository
+from src.backend.services.models.runtime_participation import RuntimeAccessView
+
+
+def project_scope(roles: ProjectParticipationRepository, project_uid: UUID, *, active: bool = True) -> Project:
+    """Read Project existence/activity within the consuming Service's current scope."""
+    project = roles.get_project(project_uid)
+    if project is None:
+        raise CommunicationNotFoundError("Project does not exist")
+    if active and project.state is not ProjectState.ACTIVE:
+        raise CommunicationDeniedError("Project is inactive")
+    return project
+
+
+def current_runtime(nodes: NodeRepository, access: RuntimeAccessView) -> None:
+    """Revalidate current public authority inside the final SQL scope after Redis."""
+    configuration = nodes.get_configuration()
+    authority = nodes.get_authority(access.runtime_uid)
+    if (configuration is None or authority is None
+            or not authority.permits(configuration.node.uid, access.credential_uid)):
+        raise CommunicationDeniedError("Runtime authority changed")
+
+
+def current_role(
+    roles: ProjectParticipationRepository, nodes: NodeRepository, access: RuntimeAccessView,
+    project_uid: UUID, permission: str, *, active: bool = True,
+) -> tuple[ProjectRole, RoleAssignment]:
+    """Require exact current assignment, Project and declared permission membership.
+
+    Call after RuntimeParticipationService.get_access and within a new SQL scope.
+    This is current Project authority; historical receipt correlation uses a
+    separate narrow path and never calls this to grant a former occupant access.
+    """
+    current_runtime(nodes, access)
+    project_scope(roles, project_uid, active=active)
+    assignment = roles.get_runtime_assignment(access.runtime_uid)
+    role = roles.get_role(assignment.project_role_uid) if assignment is not None else None
+    if (assignment is None or role is None or role.project_uid != project_uid
+            or permission not in role.permissions):
+        raise CommunicationDeniedError("Current ProjectRole does not permit this operation")
+    return role, assignment

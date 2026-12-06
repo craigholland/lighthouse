@@ -1,0 +1,96 @@
+syntax = "proto3";
+
+package lighthouse.common.v1;
+
+import "google/protobuf/timestamp.proto";
+
+// Single local Owner; no independent login/session identity is introduced.
+message Owner {}
+
+message Participant {
+  oneof reference {
+    Owner owner = 1;
+    string project_role_uid = 2;
+  }
+}
+
+message ProjectRole {
+  string uid = 1;
+  string project_uid = 2;
+  string name = 3;
+  string description = 4;
+  repeated string responsibilities = 5;
+  repeated string permissions = 6;
+}
+
+message RoleAssignment {
+  string uid = 1;
+  string project_role_uid = 2;
+  string runtime_uid = 3;
+  google.protobuf.Timestamp assigned_datetime = 4;
+  google.protobuf.Timestamp released_datetime = 5;
+}
+
+message MessageDraft {
+  string project_uid = 1;
+  Participant recipient = 2;
+  string content = 3;
+  optional string reply_to_uid = 4;
+}
+
+// All seven fields are immutable and participate in duplicate equality.
+message Message {
+  string uid = 1;
+  string project_uid = 2;
+  Participant sender = 3;
+  Participant recipient = 4;
+  string content = 5;
+  google.protobuf.Timestamp created_datetime = 6;
+  optional string reply_to_uid = 7;
+}
+
+enum MessageStatus {
+  MESSAGE_STATUS_PENDING = 0;
+  MESSAGE_STATUS_DELIVERED = 1;
+  MESSAGE_STATUS_READ = 2;
+}
+
+message Envelope {
+  Message message = 1;
+  optional MessageStatus status = 2;
+  google.protobuf.Timestamp accepted_datetime = 3;
+  google.protobuf.Timestamp delivered_datetime = 4;
+  google.protobuf.Timestamp read_datetime = 5;
+}
+
+enum ReceiptMilestone {
+  RECEIPT_MILESTONE_DELIVERED = 0;
+  RECEIPT_MILESTONE_READ = 1;
+}
+
+// Internal/Owner projections only; ordinary Runtime values omit these facts.
+message SubmissionAttribution {
+  string runtime_uid = 1;
+  string role_assignment_uid = 2;
+}
+
+message DeliveryAttribution {
+  string message_uid = 1;
+  string runtime_uid = 2;
+  string role_assignment_uid = 3;
+  string correlation_uid = 4;
+  google.protobuf.Timestamp started_datetime = 5;
+  bool acknowledgement_allowed = 6;
+}
+
+message OwnerJournalEntry {
+  Envelope envelope = 1;
+  SubmissionAttribution submission = 2;
+  repeated DeliveryAttribution attempts = 3;
+  string diagnostic = 4;
+}
+
+message DeliveryOffer {
+  Message message = 1;
+  string correlation_uid = 2;
+}

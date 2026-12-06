@@ -1,0 +1,92 @@
+/** Typed native IPC boundary; Rust -> Backend -> Node owns authority and history. */
+import { invoke } from "@tauri-apps/api/core";
+
+export type Participant =
+  | { kind: "OWNER" }
+  | { kind: "PROJECT_ROLE"; project_role_uid: string };
+
+export interface MessageDraft {
+  project_uid: string;
+  recipient: Participant;
+  content: string;
+  reply_to_uid: string | null;
+}
+
+export interface Message extends MessageDraft {
+  uid: string;
+  sender: Participant;
+  created_datetime: string;
+}
+
+export interface Envelope {
+  message: Message;
+  status: "PENDING" | "DELIVERED" | "READ";
+  accepted_datetime: string;
+  delivered_datetime: string | null;
+  read_datetime: string | null;
+}
+
+export interface ProjectRole {
+  uid: string;
+  project_uid: string;
+  name: string;
+  description: string;
+  responsibilities: string[];
+  permissions: string[];
+}
+
+export interface RoleAssignment {
+  uid: string;
+  project_role_uid: string;
+  runtime_uid: string;
+  assigned_datetime: string;
+  released_datetime: string | null;
+}
+
+export interface ParticipationView {
+  project_uid: string;
+  roles: ProjectRole[];
+  assignments: RoleAssignment[];
+}
+
+export interface OwnerJournalEntry {
+  envelope: Envelope;
+  submission: { runtime_uid: string; role_assignment_uid: string } | null;
+  attempts: {
+    message_uid: string;
+    runtime_uid: string;
+    role_assignment_uid: string;
+    correlation_uid: string;
+    started_datetime: string;
+    acknowledgement_allowed: boolean;
+  }[];
+  diagnostic: string;
+}
+
+/** Rejected native mutation outcome; uncertainty must not trigger a new preparation. */
+export interface CommunicationFailure {
+  detail: string;
+  outcome_unknown: boolean;
+}
+
+export const createProjectRole = (role: Omit<ProjectRole, "uid">): Promise<ProjectRole> =>
+  invoke("create_project_role", { role });
+
+export const assignProjectRole = (roleUid: string, runtimeUid: string): Promise<RoleAssignment> =>
+  invoke("assign_project_role", { roleUid, runtimeUid });
+
+export const getProjectParticipation = (projectUid: string): Promise<ParticipationView> =>
+  invoke("get_project_participation", { projectUid });
+
+/** Retain the full prepared value through submit/retry; never prepare again on uncertainty. */
+export const prepareProjectMessage = (draft: MessageDraft): Promise<Message> =>
+  invoke("prepare_project_message", { draft });
+
+export const submitProjectMessage = (message: Message): Promise<Envelope> =>
+  invoke("submit_project_message", { message });
+
+export const getProjectConversation = (projectUid: string, limit = 50): Promise<OwnerJournalEntry[]> =>
+  invoke("get_project_conversation", { projectUid, limit });
+
+export const markProjectMessageRead = (messageUid: string): Promise<Envelope> =>
+  invoke("mark_project_message_read", { messageUid });

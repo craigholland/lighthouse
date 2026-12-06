@@ -34,6 +34,14 @@ outcome. The isolated smoke compiles it; MVP-02B supplies the actual IPC command
 serde mapping, authenticated gRPC and restrictive file save. Handles/private bytes
 never enter React. A failed/uncertain save requires explicit revoke-and-replace.
 
+MVP-04A's conversation_contracts.rs and api/communications.ts establish the typed
+Owner role/conversation IPC whitelist and command names; they are not yet wired
+to a desktop view. MVP-04B implements the Rust Backend client and minimum React
+surface. Keep complete prepared Message values for submission/explicit retry;
+unknown outcomes never automatically prepare another UID. Only explicit viewing
+marks Owner input READ. Runtime keys/tokens and direct Node access remain absent
+from React. See specification 7.6 for authority, receipt and handoff boundaries.
+
 ## Architectural Rules
 
 - Use React local state/hooks; no global state framework or router. Render plain

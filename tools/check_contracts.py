@@ -56,11 +56,24 @@ def main() -> None:
             "from lighthouse.node.administration.v1 import administration_pb2 as api",
             "from lighthouse.node.administration.v1 import administration_pb2_grpc",
             "from lighthouse.node.runtime.v1 import runtime_pb2, runtime_pb2_grpc",
+            "from lighthouse.common.v1 import communication_pb2 as comm",
+            "from lighthouse.node.messaging.v1 import messaging_pb2, messaging_pb2_grpc",
+            "from lighthouse.backend.participation.v1 import participation_pb2, participation_pb2_grpc",
+            "from lighthouse.backend.communications.v1 import communications_pb2, communications_pb2_grpc",
             "value = api.GetStatusResponse(desired_mode=api.NODE_AVAILABILITY_ENABLED, detail='contract preview')",
             "value.node.uid = '00000000-0000-4000-8000-000000000001'",
             "value.node.machine_uid = '00000000-0000-4000-8000-000000000002'",
             "assert value.HasField('desired_mode')",
             "open('status.pb', 'wb').write(value.SerializeToString())",
+            "envelope = comm.Envelope(status=comm.MESSAGE_STATUS_PENDING)",
+            "envelope.message.uid = '00000000-0000-4000-8000-000000000003'",
+            "envelope.message.project_uid = '00000000-0000-4000-8000-000000000004'",
+            "envelope.message.sender.owner.SetInParent()",
+            "envelope.message.recipient.project_role_uid = '00000000-0000-4000-8000-000000000005'",
+            "envelope.message.content = 'Synthetic contract fixture, no Agent delivery'",
+            "envelope.message.created_datetime.seconds = 1",
+            "envelope.accepted_datetime.seconds = 2",
+            "open('message.pb', 'wb').write(envelope.SerializeToString())",
         ])], cwd=output, check=True)
         environment = os.environ.copy()
         environment["LIGHTHOUSE_CONTRACT_DESCRIPTOR"] = str(descriptor)
@@ -72,11 +85,17 @@ def main() -> None:
         ], cwd=root, env=environment, check=True)
         subprocess.run([sys.executable, "-E", "-c", "\n".join([
             "from lighthouse.node.administration.v1 import administration_pb2 as api",
+            "from lighthouse.common.v1 import communication_pb2 as comm",
             "value = api.GetStatusResponse.FromString(open('roundtrip.pb', 'rb').read())",
             "assert value.HasField('desired_mode') and value.desired_mode == api.NODE_AVAILABILITY_ENABLED",
             "assert value.node.uid == '00000000-0000-4000-8000-000000000001'",
             "assert value.node.machine_uid == '00000000-0000-4000-8000-000000000002'",
             "assert not (value.ready or value.postgres_ready or value.redis_ready)",
+            "envelope = comm.Envelope.FromString(open('message-roundtrip.pb', 'rb').read())",
+            "assert envelope.HasField('status') and envelope.status == comm.MESSAGE_STATUS_PENDING",
+            "assert envelope.message.sender.WhichOneof('reference') == 'owner'",
+            "assert envelope.message.uid == '00000000-0000-4000-8000-000000000003'",
+            "assert envelope.message.recipient.project_role_uid == '00000000-0000-4000-8000-000000000005'",
             "print('Python -> Rust -> Python wire check passed; no live readiness claimed')",
         ])], cwd=output, check=True)
 
