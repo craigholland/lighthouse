@@ -4,9 +4,9 @@ package lighthouse.backend.registry.v1;
 
 import "lighthouse/common/v1/node.proto";
 
-// Initial wire concept for MVP-02. No server is mounted by MVP-01A.
+// MVP-02 registration contract. The concrete server is composed by MVP-02B.
 // Owner authority comes from authenticated transport metadata, not a request
-// Boolean. Stub mutations must return UNIMPLEMENTED, never successful enrollment.
+// Boolean. RegistryService stages registration/audit in one transaction.
 service RegistryService {
   rpc InitializeLocalInstallation(InitializeLocalInstallationRequest) returns (InitializeLocalInstallationResponse);
   rpc RegisterAgent(RegisterAgentRequest) returns (RegisterAgentResponse);

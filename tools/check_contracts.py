@@ -13,6 +13,8 @@ import subprocess
 import sys
 import tempfile
 
+import grpc_tools
+
 
 def main() -> None:
     """Compile the current schemas and verify explicit zero-enum presence.
@@ -33,6 +35,7 @@ def main() -> None:
         descriptor = output / "contracts.pb"
         subprocess.run([
             sys.executable, "-m", "grpc_tools.protoc", f"-I{root / 'proto'}",
+            f"-I{Path(grpc_tools.__file__).parent / '_proto'}",
             f"--python_out={output}", f"--grpc_python_out={output}",
             f"--descriptor_set_out={descriptor}", "--include_imports",
             *(str(path) for path in protos),
@@ -41,6 +44,7 @@ def main() -> None:
         # Production packages and sys.path are never patched for this check.
         subprocess.run([sys.executable, "-c", "\n".join([
             "from lighthouse.backend.registry.v1 import registry_pb2, registry_pb2_grpc",
+            "from lighthouse.backend.runtime_credentials.v1 import runtime_credentials_pb2, runtime_credentials_pb2_grpc",
             "from lighthouse.node.administration.v1 import administration_pb2 as api",
             "from lighthouse.node.administration.v1 import administration_pb2_grpc",
             "value = api.GetStatusResponse(desired_mode=api.NODE_AVAILABILITY_ENABLED, detail='contract preview')",

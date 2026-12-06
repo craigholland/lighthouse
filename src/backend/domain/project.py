@@ -6,12 +6,7 @@ from uuid import UUID
 
 
 class ProjectState(StrEnum):
-    """Approved lifecycle vocabulary for MVP-02 backfill and MVP-06 soft delete.
-
-    The existing Project storage contract below is deliberately unchanged by
-    MVP-01A. The state field, migrations and operations land together later;
-    declaring this vocabulary alone does not activate soft deletion.
-    """
+    """Administrative activity; MVP-02 backfills ACTIVE, MVP-06 adds transitions."""
 
     ACTIVE = "ACTIVE"
     INACTIVE = "INACTIVE"
@@ -30,8 +25,9 @@ class Project:
             Ordinary descriptive updates cannot change this metadata.
         name: User-editable, Lighthouse-owned display name.
         description: User-editable, Lighthouse-owned text, including an empty value.
+        state: Retained lifecycle value; default ACTIVE preserves existing creation.
 
-    All fields are required. Construction performs no coercion, validation or
+    Association/descriptive fields are required. Construction performs no coercion, validation or
     provider I/O. Service models validate representations and storage enforces
     relationships/uniqueness. Frozen/slotted values are replaced for edits; no
     provider synchronization or repository reassignment operation exists yet.
@@ -43,3 +39,4 @@ class Project:
     github_repository: str
     name: str
     description: str
+    state: ProjectState = ProjectState.ACTIVE

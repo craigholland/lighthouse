@@ -82,6 +82,7 @@ read protected credentials or invoke an Agent/model. From the repository root:
 ```powershell
 .\.venv\Scripts\python.exe -m pip install -r requirements-contracts.lock
 .\.venv\Scripts\python.exe -m unittest tests.test_registry_contracts tests.test_domain -v
+.\.venv\Scripts\python.exe -m unittest tests.test_runtime_credentials -v
 .\.venv\Scripts\python.exe tools/check_contracts.py
 git diff --check
 ```
@@ -97,6 +98,14 @@ Buf 1.76.0 uses the root v2 STANDARD lint/FILE compatibility configuration. Run
 `buf lint` and `buf format --diff --exit-code`; initial schemas have no previous
 wire baseline for a breaking comparison. MVP-01B completes build/runtime
 integration; do not declare it accepted merely from this language smoke check.
+
+MVP-02A adds standard Protobuf Timestamp imports and compiles the native safe-save
+result whitelist in the same isolated Rust smoke. Its synthetic credential checks
+cover one-use/expired downloads, replacement/revocation, uncertain commits and
+save-versus-proof sequencing; no real keys, filesystem ACLs or database grants are
+claimed. Those adapters/demonstrations belong to MVP-02B. On Windows, Buf formatting
+may need the existing Git usr/bin directory on the process PATH for diff.exe;
+do not install another toolchain merely to supply it.
 
 The existing verification contract below still governs changes to existing
 application/infrastructure surfaces. Scope and report checks proportionately;

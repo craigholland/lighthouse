@@ -29,14 +29,14 @@ This is separate from the currently deployed HTTP metadata application below.
 Read the [active specification](../development/agent_registry/agent-registry-nodes-communication-spec-v3.md#72-mvp-01a-source-contract-increment)
 for the consumed-symbol inventory and [contract checks](../development/__ai__.md#mvp-01a-contract-checks).
 
-Native registry identities and ProjectState vocabulary are introduced without
-changing existing Project construction/storage. Registry reads consume an
-application-owned native repository/TransactionManager. Registration mutations
-are explicitly temporary NotImplementedError stubs; Node status is an unready
-preview. The Owner approved these placeholders for concept establishment.
+Native registry identities and initial read contracts were introduced in MVP-01A.
+MVP-02A adds Project.state with an ACTIVE default and registry/credential
+orchestration through consumed ports and the existing TransactionManager.
+Dot's MVP-02B supplies actual persistence, key generation and native adapters.
+Node status remains an unready preview from the Owner-authorized concept phase.
 No preview is an HTTP/gRPC server, persistent authority or actual integration.
 
-MVP-02/03 finalize writes/credentials and real Node composition; MVP-06 completes
+MVP-02B/03 supply adapters and real Node composition; MVP-06 completes
 Project lifecycle. Backend/Node/Admin/migration PostgreSQL logins remain separate
 requirements, not provisioned accounts in this PR. No schema or runtime lock
 changes are implied. Development-only generator locks are separate from runtime.

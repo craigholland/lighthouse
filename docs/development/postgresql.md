@@ -151,3 +151,56 @@ from database readiness. Actual disposable TLS vault/PG workflow tests complemen
 fakes. Local [Compose startup](docker.md) and coordinated [backup/restore](openbao.md#coordinated-backup-and-restore)
 are implemented. Legacy source/direct tests are retired, without legacy data migration.
 Authenticated distributed deployment remains Pass 4.
+
+## MVP-02B registry persistence handoff
+
+This is the approved next adapter/migration contract, not an assertion that the
+tables/logins below already exist. Reuse the current Session/TransactionManager,
+native mappings, sanitized PersistenceError and Alembic; no new storage engine.
+
+| Table | Required facts and constraints |
+| --- | --- |
+| machines | Application UUID uid and display name; one local row for MVP. |
+| nodes | Application UUID uid, immutable machine_uid FK, desired_mode ENABLED/SUSPENDED initially ENABLED; one local row. Backend initializes identity; Node later owns desired-mode updates. |
+| agents | Application UUID uid, name, description; logical grouping only, no Agent lifecycle. |
+| agent_runtimes | Application UUID uid, immutable agent_uid/node_uid FKs, name, integration_key, lifecycle ENABLED/SUSPENDED/RETIRED, nullable credential_ref. Names/provider labels are not unique identity. |
+| runtime_credentials | Application UUID uid, runtime_uid FK, public_key BYTEA (Ed25519 SubjectPublicKeyInfo DER), created/saved/revoked UTC timestamps. Node-owned nullable last_proven_datetime. No private material or download handles. |
+| administrative_audits | Application UUID uid, action, actor, resource_uid, created_datetime UTC, safe detail. Append-only for application roles; no protected values. |
+| existing projects | Add nonnullable state ACTIVE/INACTIVE; backfill existing rows ACTIVE and default new rows ACTIVE. Preserve all UID/repository/account constraints. |
+
+Enforce the single local Machine/Node with ordinary unique constraints/indexes
+(a unique constant expression is sufficient), not a new installation entity.
+Machine+Node insert and audit commit atomically; competing initialization reports
+RegistryConflictError. Credential identity/public key/creation facts are immutable.
+Allow at most one unrevoked credential per Runtime; the current reference must
+belong to that Runtime (a composite FK over credential uid/runtime_uid is suitable,
+without using a composite primary key). Do not cascade-delete retained history.
+
+RegistryRepository implements the exact native read/write methods in its Protocol;
+get_runtime(for_update=True) locks the row in a write scope. save_runtime preserves
+UID/Agent/Node associations; save_credential changes only save/revocation facts.
+Audit uses the same Session. Reconstitute Project.state explicitly; ordinary
+Project save still changes only name/description. MVP-06 introduces activity
+filtering/soft-delete operations and removes the old internal physical-delete path.
+
+Four private PostgreSQL credentials are distinct:
+
+| Login | Concrete privilege boundary |
+| --- | --- |
+| lighthouse_backend | NOSUPERUSER/NOCREATEDB/NOCREATEROLE/NOINHERIT; CONNECT/USAGE, existing metadata CRUD during staged migration, registry administrative SELECT/INSERT and mutable-column UPDATE. No new registry DELETE, Node proof/mode UPDATE, DDL or audit UPDATE/DELETE. |
+| lighthouse_node | Same restricted role flags; CONNECT/USAGE, necessary administrative SELECT; UPDATE only nodes.desired_mode and runtime_credentials.last_proven_datetime for this increment, and append-only audit as needed. No administrative lifecycle/key/Project writes. Later messaging grants belong to their actual capability. |
+| lighthouse_admin | Craig's manual operator/bootstrap superuser, never an application login. On fresh disposable installations it may replace the existing postgres bootstrap name; retained deployments require a documented Owner-operated provisioning step, not automatic role renaming. Its password is not mounted in Backend/Node/migrate. |
+| lighthouse_migrate | Separate nonsuperuser login with schema CREATE/USAGE and ownership of Alembic-managed objects; no application membership/inheritance. The only automated DDL principal. |
+
+Keep PUBLIC database/schema privileges revoked and grant application SELECT on
+Alembic bookkeeping only. Use column grants for mixed ownership; a broad table
+UPDATE must not defeat them. Node authority reads must not require administrative
+UPDATE merely to acquire a lock. No role DDL during application startup. Bootstrap
+roles/private secrets follow the existing operator foundation; Alembic owns tables,
+constraints and their grants. No fallback to the retired shared runtime credential.
+
+Dot demonstrates the four-logins contract on disposable PostgreSQL 17 only:
+Backend registration/audit succeeds but Node proof mutation fails; Node authority
+reads/proof writes succeed but administrative/Project mutation fails; both runtime
+logins fail DDL and audit UPDATE/DELETE; Admin can administer and migrate can run
+Alembic. Do not inspect or change the Owner's live credentials/data for these checks.

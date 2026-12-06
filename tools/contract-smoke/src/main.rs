@@ -6,6 +6,14 @@ mod lighthouse {
         }
     }
     pub mod backend {
+        pub mod runtime_credentials {
+            pub mod v1 {
+                include!(concat!(
+                    env!("OUT_DIR"),
+                    "/lighthouse.backend.runtime_credentials.v1.rs"
+                ));
+            }
+        }
         pub mod registry {
             pub mod v1 {
                 include!(concat!(
@@ -29,6 +37,10 @@ mod lighthouse {
 
 use lighthouse::node::administration::v1::GetStatusResponse;
 use prost::Message;
+
+#[path = "../../../src/frontend/src-tauri/src/credential_enrollment.rs"]
+#[allow(dead_code)]
+mod credential_enrollment;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = std::env::args().collect();

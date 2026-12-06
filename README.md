@@ -15,10 +15,12 @@ GitHub/account/Project workflows. Tokens stay outside the database and frontend.
 ## Agent Registry contract increment
 
 [MVP-01A / #96](https://github.com/craigholland/lighthouse/issues/96) establishes
-native Machine/Node/Runtime identities, an injected registry snapshot read,
-explicit registration stubs and an unready Node status preview. These concepts
+native Machine/Node/Runtime identities and initial wire/build contracts. MVP-02A
+adds registry/audit orchestration and native-only credential download contracts.
+The Node status remains an explicitly unready preview. These concepts
 are not wired into the running application and do not enroll or authenticate
-Runtimes. The existing Project storage/API remains unchanged in this increment.
+Runtimes. Project now defaults to ACTIVE in the domain; MVP-02B supplies its
+database backfill and MVP-06 its lifecycle operations. HTTP wire fields are unchanged.
 
 The [updated specification](docs/development/agent_registry/agent-registry-nodes-communication-spec-v3.md)
 records the approved independent Backend/Node containers, IPC/native gRPC,
