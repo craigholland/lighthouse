@@ -6,13 +6,11 @@ from contextlib import asynccontextmanager
 import json
 from pathlib import Path
 
+from src.backend.domain.errors.messaging import AppServerUnavailable
+
 
 _TIMEOUT = 20
 _FRAME_LIMIT = 16 * 1024 * 1024
-
-
-class AppServerUnavailable(RuntimeError):
-    """The host could not establish a supported context or input outcome."""
 
 
 @asynccontextmanager

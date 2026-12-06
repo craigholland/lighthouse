@@ -8,7 +8,8 @@ from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 import sys
 
-from src.backend.infrastructure.adapters.codex_app_server import AppServer, AppServerUnavailable
+from src.backend.domain.errors.messaging import AppServerUnavailable
+from src.backend.infrastructure.adapters.codex_app_server import AppServer
 from src.backend.infrastructure.adapters.codex_runtime import _history
 from src.backend.infrastructure.adapters.runtime_node_client import HOST_TOKEN_ENV
 from tests.test_registry_enrollment_pg import _certificate
@@ -29,6 +30,14 @@ class HostEvidenceTests(unittest.TestCase):
             _history(thread, uid, altered)
         with self.assertRaises(AppServerUnavailable):
             _history({}, uid, original)
+
+    def test_partial_empty_turn_history_is_uncertain(self):
+        """A summarized or unloaded list cannot establish absence before submission."""
+        uid = "00000000-0000-4000-8000-000000000123"
+        for view in ("summary", "notLoaded"):
+            with self.subTest(view=view), self.assertRaises(AppServerUnavailable):
+                _history({"turns": [{"itemsView": view, "items": []}]}, uid, "expected")
+        self.assertFalse(_history({"turns": [{"itemsView": "full", "items": []}]}, uid, "expected"))
 
 
 class StdioCatalogTests(unittest.IsolatedAsyncioTestCase):

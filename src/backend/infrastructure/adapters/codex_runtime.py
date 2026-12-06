@@ -15,7 +15,8 @@ import grpc
 from lighthouse.node.messaging.v1 import messaging_pb2 as wire
 
 from src.backend.domain.communication import DeliveryOffer, HostReceipt, ReceiptMilestone
-from src.backend.infrastructure.adapters.codex_app_server import AppServer, AppServerUnavailable, app_server
+from src.backend.domain.errors.messaging import AppServerUnavailable
+from src.backend.infrastructure.adapters.codex_app_server import AppServer, app_server
 from src.backend.infrastructure.adapters.node_proof import read_configuration_file
 from src.backend.infrastructure.adapters.runtime_node_client import HOST_TOKEN_ENV, RuntimeNodeClient, node_channel
 from src.backend.services.api.communication_wire import identity, read_message, write_offer
@@ -79,6 +80,8 @@ def _history(thread: dict, message_uid: str, expected: str) -> bool:
         raise AppServerUnavailable("Retained Codex input history is unavailable")
     exact = False
     for turn in turns:
+        if not isinstance(turn, dict) or turn.get("itemsView", "full") != "full":
+            raise AppServerUnavailable("Retained Codex input history is incomplete")
         items = turn.get("items")
         if not isinstance(items, list):
             raise AppServerUnavailable("Retained Codex input history is incomplete")

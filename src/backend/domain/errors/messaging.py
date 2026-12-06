@@ -19,3 +19,7 @@ class CommunicationNotFoundError(LookupError):
 
 class DeliveryUnavailableError(RuntimeError):
     """A replaceable queue or supported input boundary is currently unavailable."""
+
+
+class AppServerUnavailable(RuntimeError):
+    """The host could not establish a supported context or input outcome."""
