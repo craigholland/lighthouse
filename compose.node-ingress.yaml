@@ -1,4 +1,4 @@
-# Owner-approved Node-only exception for the disposable pilot (2026-12-06).
+# Owner-approved Node-only exception for the disposable pilot (2026-12-05 Pacific).
 # With compose.node.yaml, Node retains database/node_state/node_rpc.
 services:
   node:

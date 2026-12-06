@@ -19,7 +19,7 @@ installation or dependency is not a healthy idle Node.
   path and the two narrow health GETs use TLS on 8001. Host mappings are loopback
   only; Docker Engine 29 did not publish them with the three internal networks.
 Craig approved a [separate Node-only ingress overlay](../../../compose.node-ingress.yaml)
-on December 6, 2026 for the disposable pilot. It adds a normal Docker gateway
+on December 5, 2026 (Pacific) for the disposable pilot. It adds a normal Docker gateway
 (including ordinary outbound connectivity) while retaining the three internal
 networks. Backend, Redis and Caddy do not join it. Both host ports remain
 bound only to 127.0.0.1. No permanent Owner deployment is authorized.

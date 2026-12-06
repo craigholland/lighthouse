@@ -317,7 +317,7 @@ Report actual SDK compatibility, privileges and loopback publication. A generic
 test integration proves this Node slice; it is not a live Codex/Dot/Claude delivery
 demonstration. Do not use the Owner's ordinary stack, databases or credentials.
 
-Owner exception (December 6, 2026): Engine 29 did not publish the loopback
+Owner exception (December 5, 2026, Pacific): Engine 29 did not publish the loopback
 ports with only the three internal networks. Craig approved the separate
 [Node-only ingress overlay](../../compose.node-ingress.yaml) for disposable pilot
 verification, including its normal outbound connectivity. Node retains database,
