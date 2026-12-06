@@ -70,3 +70,9 @@ Use separate feature branches, checkouts and GitHub identities. This delegation
 does not authorize promotion into `development`/`main` or work on later MVPs.
 Keep the MVP scope and three-attempt stop rule. Record unverified integration
 capabilities honestly; a merged contract is not a working Runtime demonstration.
+
+On 2026-12-06, Craig extended the same integration-branch, A/B and delegated
+review/merge arrangement to MVP-04 and MVP-05. Codex owns #102/#104; Dot owns
+#103/#105 and consumes exact merged contracts after their genuine prerequisites.
+Use the capability acceptance outlines under #82. This tranche does not release
+MVP-06 or later work, promotion to `development`/`main`, or ordinary deployment.

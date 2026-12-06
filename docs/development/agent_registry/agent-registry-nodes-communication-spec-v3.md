@@ -463,6 +463,37 @@ Consumers/implementations: NodeRepository → NodeAvailabilityService/RuntimePar
 
 The SDK's standard Streamable HTTP interface uses the same RuntimeParticipationService through supported [token-verification hooks](https://py.sdk.modelcontextprotocol.io/run/authorization/); it does not implement custom MCP frames or an Owner/OAuth subsystem. Native gRPC handles programmatic key proof/heartbeats independently of model reasoning. SDK/server composition and Python 3.15 compatibility are bounded MVP-03B checks. This does not resolve the unsupported Codex host path recorded in section 7.3 or implement messaging/observations/Settings controls. The [Docker handoff](../docker.md#mvp-03b-node-composition-handoff) defines the concrete container boundaries.
 
+### 7.6 MVP-04A contract increment in progress
+
+The initial native increment establishes `domain/message.py` (`Participant`,
+`Message`, `Envelope`, `MessageStatus`), `domain/role_assignment.py` and
+`ProjectParticipationService.create_role`, `assign` and `snapshot`. The
+application-owned `ProjectParticipationRepository` supplies current reads and
+Backend-only administrative writes; its PostgreSQL implementation and atomic
+occupancy constraints belong to MVP-04B. Role creation/assignment and their audit
+share one transaction. Disconnection does not prevent assignment; INACTIVE
+Projects and non-ENABLED Runtimes refuse new occupancy. This is not a released
+MVP-04B handoff: messaging Services, wire contracts, persistence and actual Agent
+delivery remain unfinished.
+
+**OD-01 implementation decision pending Owner approval:** the proposed Codex
+adapter is manually launched per Runtime on the host, controls its own Codex
+App Server child over supported local stdio, and connects outward to Node TLS
+RPC. It would own local key signing, the single Lighthouse Session and the
+programmatic heartbeat; an official-SDK stdio MCP bridge would share that
+authority for Agent-facing tools. No host listener, automatic helper/service,
+desktop-chat attachment or experimental WebSocket is proposed. Busy-thread and
+interrupted-handoff evidence still need bounded validation before release.
+
+A disposable, empty-home probe on December 6, 2026 (Pacific), using installed
+Codex 0.173.0-alpha.4.1 and official Python MCP SDK 2.3.0, created an isolated
+ephemeral context and discovered the SDK tool catalog over local stdio. No
+account, model turn or Runtime key was used. This narrows local protocol wiring;
+it does not establish container-to-host delivery, signing, heartbeat, receipt
+evidence or a working collaboration. The earlier evidence limits in Section 7.3
+remain applicable. Dot waits for the complete exact merged #102 handoff; #104/105
+retain the working MVP-04 prerequisite.
+
 ## 8. Bounded MVP acceptance
 
 Use the four named contexts in section 1. Register/manual-provision/authenticate each and assign distinct roles. Owner sends to Lead; Lead communicates with both Implementers and Architect; each returns an attributable reply; Lead reports to Owner. All four remain independently operating/authenticated during the demonstration.
@@ -575,6 +606,8 @@ See [7 Application architecture and persistence](#7-application-architecture-and
 Review the local functional workflow, clear ownership and real integration evidence. Contracts are established incrementally by Codex, approved/merged by Craig and consumed by Dot. Temporary prototypes authorized for MVP-01A are explicitly marked and not runtime acceptance. Outstanding OD-01 mechanisms require bounded evidence, not a global future architecture phase. Keep the three-attempt stop rule and report unresolved gaps.
 
 The paired Issues under #82 govern the handoff. For MVP-01 through MVP-03, the Owner authorized `agent_registry_development` as the integration base: Codex may merge A contracts under advance approval and Dot's B PRs after independent review. This does not authorize promotion to development/main or later MVP work. Release each sibling against exact merged contracts and report remaining implementation/evidence gaps. No production cutover or external account setup is implied.
+
+On December 6, 2026 (Pacific), Craig extended that arrangement to MVP-04/05 only (#102–#105), using #82's capability acceptance outlines. MVP-05 follows the working MVP-04 increment; subsequent capabilities and promotion to development/main remain unreleased.
 
 ## 12. Preservation map from 2.5
 
