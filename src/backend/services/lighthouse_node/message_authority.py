@@ -3,7 +3,7 @@
 from uuid import UUID
 
 from src.backend.domain.errors.messaging import CommunicationDeniedError, CommunicationNotFoundError
-from src.backend.domain.project import Project, ProjectState
+from src.backend.domain.project import ProjectState
 from src.backend.domain.project_role import ProjectRole
 from src.backend.domain.role_assignment import RoleAssignment
 from src.backend.services.contracts.project_participation import ProjectParticipationRepository
@@ -11,14 +11,13 @@ from src.backend.services.contracts.runtime_participation import NodeRepository
 from src.backend.services.models.runtime_participation import RuntimeAccessView
 
 
-def project_scope(roles: ProjectParticipationRepository, project_uid: UUID, *, active: bool = True) -> Project:
-    """Read Project existence/activity within the consuming Service's current scope."""
-    project = roles.get_project(project_uid)
-    if project is None:
+def project_scope(roles: ProjectParticipationRepository, project_uid: UUID, *, active: bool = True) -> None:
+    """Validate existence/activity without reading the Project's repository association."""
+    state = roles.get_project_state(project_uid)
+    if state is None:
         raise CommunicationNotFoundError("Project does not exist")
-    if active and project.state is not ProjectState.ACTIVE:
+    if active and state is not ProjectState.ACTIVE:
         raise CommunicationDeniedError("Project is inactive")
-    return project
 
 
 def current_runtime(nodes: NodeRepository, access: RuntimeAccessView) -> None:

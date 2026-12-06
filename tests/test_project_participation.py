@@ -40,8 +40,8 @@ class ParticipationStorage:
         finally:
             self.depth -= 1
 
-    def get_project(self, uid):
-        return self.project if self.project.uid == uid else None
+    def get_project_state(self, uid):
+        return self.project.state if self.project.uid == uid else None
 
     def get_runtime(self, uid):
         return self.runtimes.get(uid)

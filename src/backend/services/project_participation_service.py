@@ -40,10 +40,10 @@ class ProjectParticipationService:
 
     def _require_active(self, project_uid: UUID) -> None:
         """Validate current Project admission inside the caller's SQL scope."""
-        project = self._repository.get_project(project_uid)
-        if project is None:
+        state = self._repository.get_project_state(project_uid)
+        if state is None:
             raise CommunicationNotFoundError("Project does not exist")
-        if project.state is not ProjectState.ACTIVE:
+        if state is not ProjectState.ACTIVE:
             raise CommunicationDeniedError("Project is inactive")
 
     def create_role(self, request: ProjectRoleCreate, *, owner: OwnerAuthority) -> ProjectRole:
@@ -103,7 +103,7 @@ class ProjectParticipationService:
             PersistenceError: Storage cannot reliably supply the snapshot.
         """
         with self._transactions.transaction(read_only=True):
-            if self._repository.get_project(project_uid) is None:
+            if self._repository.get_project_state(project_uid) is None:
                 raise CommunicationNotFoundError("Project does not exist")
             roles = self._repository.list_roles(project_uid)
             assignments = tuple(

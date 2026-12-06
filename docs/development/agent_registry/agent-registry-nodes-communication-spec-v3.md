@@ -493,6 +493,9 @@ If a snapshot exceeds the byte cap, return a sanitized read-size error so the
 caller can request fewer records; never silently discard attribution/history.
 These bounds are declared in services/models/communications.py. Use the existing
 prost-types Timestamp Display/FromStr for native RFC3339 conversion.
+The participation port's `get_project_state(project_uid) -> ProjectState | None`
+uses the existing uid/state column grants; Node does not reconstruct a full
+Project or read its repository/account association to check activity.
 Preserve unconfirmed commit/transport outcomes through the Backend proxy and
 native `CommunicationFailure.outcome_unknown`; the Owner retains the original
 Message and uses inspection/identical retry rather than automatic preparation.
