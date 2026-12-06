@@ -128,6 +128,7 @@ class _CredentialRPC(credential_rpc.RuntimeCredentialServiceServicer):
     def IssueCredential(self, request, context):
         """Issue public authority and return one native-only redemption handle."""
         def issue(scope, owner):
+            """Map the issued summary and one-use handle into the native response."""
             result = self.services.credentials(scope).issue(_uid(request.runtime_uid), owner=owner)
             return credentials.IssueCredentialResponse(summary=_summary(result.summary),
                 download_handle=result.download_handle.get_secret_value(),
@@ -138,6 +139,7 @@ class _CredentialRPC(credential_rpc.RuntimeCredentialServiceServicer):
     def RedeemCredential(self, request, context):
         """Consume one redemption and transfer its PEM to native Rust only."""
         def redeem(scope, owner):
+            """Translate a bound redemption and return the PEM only to the native caller."""
             result = self.services.credentials(scope).redeem(CredentialRedemption(
                 runtime_uid=_uid(request.runtime_uid), credential_uid=_uid(request.credential_uid),
                 download_handle=request.download_handle,
