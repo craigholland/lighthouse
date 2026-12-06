@@ -1,7 +1,7 @@
 """Own lightweight journal attribution and host handoff values, not new entities."""
 
-from dataclasses import dataclass
-from datetime import datetime
+from dataclasses import dataclass, replace
+from datetime import datetime, timedelta
 from enum import StrEnum
 from uuid import UUID
 
@@ -13,6 +13,22 @@ class ReceiptMilestone(StrEnum):
 
     DELIVERED = "DELIVERED"
     READ = "READ"
+
+
+class HandoffOutcome(StrEnum):
+    """Host outcome metadata, never an additional MessageStatus.
+
+    UNCERTAIN includes an outstanding handoff. Only positive recipient evidence
+    advances the Envelope. Permanent non-acceptance remains PENDING for review.
+    """
+
+    UNCERTAIN = "UNCERTAIN"
+    NOT_ACCEPTED = "NOT_ACCEPTED"
+    PERMANENT_FAILURE = "PERMANENT_FAILURE"
+
+
+HANDOFF_TIMEOUT_SECONDS = 120
+AUTOMATIC_OFFER_LIMIT = 3
 
 
 @dataclass(frozen=True, slots=True)
@@ -38,6 +54,63 @@ class DeliveryAttribution:
     correlation_uid: UUID
     started_datetime: datetime
     acknowledgement_allowed: bool
+    idempotent_acceptance: bool = False
+    outcome: HandoffOutcome = HandoffOutcome.UNCERTAIN
+    offer_count: int = 1
+    last_offered_datetime: datetime | None = None
+    retry_after_datetime: datetime | None = None
+    retry_requested: bool = False
+
+    def retry_time(self) -> datetime:
+        """Return the finite outstanding-handoff deadline or reported backoff."""
+        return self.retry_after_datetime or (
+            (self.last_offered_datetime or self.started_datetime) + timedelta(seconds=HANDOFF_TIMEOUT_SECONDS)
+        )
+
+    def can_retry(
+        self, when: datetime, runtime_uid: UUID, assignment_uid: UUID,
+        *, idempotent_acceptance: bool, manual: bool = False,
+    ) -> bool:
+        """Permit elapsed safe retries; manual requests never override safety.
+
+        Known non-acceptance may follow the role. Uncertainty requires the same
+        Runtime and assignment, plus retained and current integration guarantees.
+        An Owner request grants one extra offer after the automatic budget.
+        """
+        if when < self.retry_time() or self.outcome is HandoffOutcome.PERMANENT_FAILURE:
+            return False
+        if self.offer_count >= AUTOMATIC_OFFER_LIMIT and not (manual or self.retry_requested):
+            return False
+        return self.outcome is HandoffOutcome.NOT_ACCEPTED or (
+            self.idempotent_acceptance and idempotent_acceptance
+            and self.runtime_uid == runtime_uid and self.role_assignment_uid == assignment_uid
+        )
+
+    def reported(self, outcome: HandoffOutcome, when: datetime) -> "DeliveryAttribution":
+        """Retain correlation and use small fixed delays for reported host outcomes.
+
+        Services validate authority/correlation and ignore reports after positive
+        delivery. The outcome is integration evidence, not a raw host exception.
+        """
+        if self.outcome is HandoffOutcome.PERMANENT_FAILURE:
+            return self
+        delay = (5, 15, 60)[min(max(self.offer_count - 1, 0), 2)]
+        after = when + timedelta(seconds=delay)
+        if outcome is HandoffOutcome.UNCERTAIN:
+            after = max(after, self.retry_time())
+        return replace(self, outcome=outcome, retry_after_datetime=after,
+                       retry_requested=False)
+
+    def reoffered(self, when: datetime) -> "DeliveryAttribution":
+        """Update bookkeeping without changing the exact original DeliveryOffer.
+
+        Call after can_retry and fresh authority checks. A different occupant may
+        receive new attribution only following definitive non-acceptance.
+        """
+        return replace(self, outcome=HandoffOutcome.UNCERTAIN, offer_count=self.offer_count + 1,
+                       last_offered_datetime=when,
+                       retry_after_datetime=when + timedelta(seconds=HANDOFF_TIMEOUT_SECONDS),
+                       retry_requested=False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -65,6 +138,8 @@ class DeliveryOffer:
 
     message: Message
     correlation_uid: UUID
+    # Transient integration bookkeeping, excluded from retained Agent input.
+    offer_count: int = 1
 
 
 @dataclass(frozen=True, slots=True)

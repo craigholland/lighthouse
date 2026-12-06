@@ -133,6 +133,12 @@ PENDING Envelope through Python/Rust as well. Neither establishes actual storage
 host delivery or Agent consumption; MVP-04B supplies those demonstrations under
 the [capability acceptance outline](https://github.com/craigholland/lighthouse/issues/86).
 
+For MVP-05A additionally run `tests.test_delivery_reliability_contracts` with the
+communication/role tests. These fakes prove policy and Service scope sequencing,
+not PostgreSQL locks, Redis reconstruction or recipient idempotency. The shared
+wire checker also validates the new outcome-presence and retry RPC contracts.
+MVP-05B demonstrates the [bounded reliability outline](https://github.com/craigholland/lighthouse/issues/87).
+
 The existing verification contract still governs changes to application and
 infrastructure surfaces. Missing disposable infrastructure is not a passed
 database or integration check.

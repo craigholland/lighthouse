@@ -559,6 +559,70 @@ Lighthouse keys/data and read-only demonstration workspaces. Dot consumes the
 exact merged #102 inventory and the [capability acceptance outline](https://github.com/craigholland/lighthouse/issues/86);
 #104/105 retain the working MVP-04 prerequisite.
 
+### 7.7 MVP-05A delivery reliability handoff
+
+This consumed increment follows merged MVP-04 (`f3a0167`). It preserves the
+immutable Message, mutable Envelope and exactly PENDING/DELIVERED/READ. It adds
+operational metadata and bounded recovery, not an Attempt entity or retry framework.
+
+| Source / consumer | Contract and responsibility |
+| --- | --- |
+| `domain/communication.py` | `HandoffOutcome` is UNCERTAIN, NOT_ACCEPTED or PERMANENT_FAILURE metadata. `DeliveryAttribution` retains original identity/correlation plus idempotency declaration, offer count, latest offer time, retry time and one explicit retry request. `can_retry`, `reported` and `reoffered` own deterministic policy. |
+| `lighthouse_node/delivery_service.py` | `report_outcome(HandoffReport, token=...) -> Envelope` validates current authenticated Runtime and the exact latest correlation/count; stale negative evidence cannot describe a later offer. `request_retry(UUID, owner=...) -> Envelope` durably requests one safe extra offer. `recover(limit=100) -> int` rebuilds eligible hints after its SQL scope ends. Supply the existing `MessageQueue` through keyword injection. |
+| `services/contracts/communications.py` | Existing journal adds `pending(role_uid, limit=100)`, `pending_recovery(limit=100)` and `save_delivery(JournalEntry)`. Existing queue adds `take_hints(limit=100)` and `rebuild(tuple[UUID, ...])`. SQLAlchemy and Redis adapters implement these in B; no new Protocol or entity. |
+| Protobuf / native | Runtime `TakeNextRequest.idempotent_acceptance` is a programmatic integration guarantee, default false. `DeliveryOffer.offer_count` and authenticated `ReportOutcome` correlate current negative evidence. Owner-only Node `RequestOwnerRetry` and Backend `RequestRetry` return Envelope; native `request_project_message_retry(String)` is an explicit error-only placeholder for B to wire/register. No Agent retry tool or internal worker RPC. |
+
+An outstanding handoff has a 120-second deadline. Known non-acceptance uses fixed
+5/15/60-second retry delays; uncertainty never shortens its current deadline.
+Allow three automatic offers. At that bound keep PENDING with visible review
+diagnostics; an explicit Owner request may authorize one further **safe** offer.
+Permanent failure, missing idempotency, changed uncertain occupancy, active
+handoff/deadline or current administrative ineligibility cannot be overridden.
+These are ordinary MVP defaults, not a configurable retry framework.
+
+**Exact input and attribution:** an uncertain retry retains the original Message,
+Runtime, RoleAssignment and correlation. The integration's changing `offer_count`
+is bookkeeping only: B must exclude it from the canonical `LIGHTHOUSE_INPUT`
+text so retained input comparison is stable. Its RuntimeGateway recognizes the
+exact existing input without starting another Agent turn. Negative reports echo
+the counter and are rejected if stale; valid positive late acknowledgements keep
+their original contract. Definitive non-acceptance can follow a role to a new
+occupant, adding attribution without erasing earlier history. Carry the bounded
+offer count forward when creating that new correlation.
+
+**B implementation:** change `take_next` from unattempted-only selection to a
+bounded, locked `pending` batch in acceptance/UID order. Evaluate native policy,
+bypass review-required rows, revalidate current Session/role/Project/Node authority
+and read permission, then commit attribution before returning an offer. Current
+TakeNext idempotency declaration must agree before retrying uncertainty. Keep
+different roles independent. Do not infer capability from provider/model labels.
+
+Persist the added fields inside the existing PostgreSQL journal JSONB, with
+conservative defaults for old records (UNCERTAIN, no idempotency guarantee,
+count one, deadline derived from original time). Preserve milestones and all
+previous correlations/closed assignments. No additional tables, schema ownership,
+database role or transaction manager is introduced. B replaces initial-only
+`record_handoff`/`next_unattempted` consumption as needed, preserving their callers
+until the new path is wired.
+
+Consume bounded Redis Stream UID hints outside SQL. Hint acknowledgement is
+internal observation, never delivery evidence; polling still consults PostgreSQL
+when hints are empty, duplicated, trimmed or consumed by another role. Rebuild
+bounded eligible hints at explicit startup/recovery. Keep orphans in PostgreSQL;
+newly occupied roles discover them through authenticated polling. Do not add a
+background recovery service or continually circulate unavailable work. Existing
+dependency-loss recovery remains restore dependencies, restart/reconcile Node,
+and fresh Runtime authentication.
+
+A implements native policy, report/retry/recovery orchestration and synthetic
+checks. B supplies journal mappings/conditional writes, actual eligible handoff,
+queue consumption/reconstruction, integration result reporting, safe fixed
+diagnostics and minimal native Owner retry UI. B must not change the six approved
+Agent tools or MessageStatus. Scope/expected observations are the finalized
+[MVP-05 acceptance outline](https://github.com/craigholland/lighthouse/issues/87).
+Run the existing contract checker and focused delivery/communication tests;
+actual PostgreSQL/Redis/interrupted-host demonstrations belong to B.
+
 ## 8. Bounded MVP acceptance
 
 Use the four named contexts in section 1. Register/manual-provision/authenticate each and assign distinct roles. Owner sends to Lead; Lead communicates with both Implementers and Architect; each returns an attributable reply; Lead reports to Owner. All four remain independently operating/authenticated during the demonstration.

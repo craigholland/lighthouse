@@ -1,21 +1,26 @@
 """Coordinate one durable role handoff without cross-process database Sessions."""
 
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import UTC, datetime
-from uuid import uuid4
+from uuid import UUID, uuid4
 
-from src.backend.domain.communication import DeliveryAttribution, DeliveryOffer, HostReceipt
-from src.backend.domain.errors.messaging import CommunicationDeniedError, MessageInvariantError
+from src.backend.domain.administration import OwnerAuthority
+from src.backend.domain.communication import DeliveryAttribution, DeliveryOffer, HostReceipt, JournalEntry
+from src.backend.domain.message import Envelope, MessageStatus
+from src.backend.domain.errors.messaging import CommunicationDeniedError, DeliveryUnavailableError, MessageInvariantError
 from src.backend.domain.node_status import NodeAvailability
 from src.backend.domain.permissions.message import Message as MessagePermission
 from src.backend.domain.project import ProjectState
 from src.backend.domain.runtime_participation import ConnectionState
-from src.backend.services.contracts.communications import CommunicationsJournal, RuntimeGateway
+from src.backend.domain.role_assignment import RoleAssignment
+from src.backend.services.contracts.communications import CommunicationsJournal, MessageQueue, RuntimeGateway
 from src.backend.services.contracts.project_participation import ProjectParticipationRepository
 from src.backend.services.contracts.runtime_participation import NodeRepository
 from src.backend.services.contracts.transaction import TransactionManager
 from src.backend.services.lighthouse_node.message_authority import current_runtime
 from src.backend.services.lighthouse_node.runtime_participation_service import RuntimeParticipationService
+from src.backend.services.models.communications import HandoffReport
 
 
 def deliver_to_host(offer: DeliveryOffer, gateway: RuntimeGateway) -> HostReceipt | None:
@@ -45,14 +50,105 @@ class DeliveryService:
     def __init__(
         self, journal: CommunicationsJournal, roles: ProjectParticipationRepository,
         nodes: NodeRepository, transactions: TransactionManager, runtime: RuntimeParticipationService,
-        *, clock: Callable[[], datetime] | None = None,
+        *, clock: Callable[[], datetime] | None = None, queue: MessageQueue | None = None,
     ) -> None:
         """Inject worker-local persistence and the existing Session admission Service."""
         self._journal, self._roles, self._nodes = journal, roles, nodes
         self._transactions, self._runtime = transactions, runtime
         self._clock = clock or (lambda: datetime.now(UTC))
+        self._queue = queue
 
-    def take_next(self, *, token: str) -> DeliveryOffer | None:
+    def report_outcome(self, request: HandoffReport, *, token: str) -> Envelope:
+        """Persist authenticated integration evidence without advancing milestones.
+
+        Validate current key/Session and exact Runtime/correlation/offer count.
+        A stale negative report cannot undo delivery or describe a newer offer.
+        Assignment closure does not erase attribution or grant new role authority.
+        """
+        access = self._runtime.get_access(token)
+        with self._transactions.transaction():
+            current_runtime(self._nodes, access)
+            entry = self._journal.get(request.message_uid, for_update=True)
+            attempt = entry.attempts[-1] if entry is not None and entry.attempts else None
+            if (attempt is None or attempt.runtime_uid != access.runtime_uid
+                    or attempt.correlation_uid != request.correlation_uid):
+                raise CommunicationDeniedError("Outcome does not match the Runtime's retained handoff")
+            if entry.envelope.status is not MessageStatus.PENDING:
+                return entry.envelope
+            if attempt.offer_count != request.offer_count:
+                raise CommunicationDeniedError("Outcome describes an earlier offer")
+            updated = attempt.reported(request.outcome, self._clock())
+            self._journal.save_delivery(replace(entry, attempts=(*entry.attempts[:-1], updated),
+                                                diagnostic=updated.outcome.value))
+            return entry.envelope
+
+    def _eligible_assignment(self, entry: JournalEntry, *, manual: bool = False) -> RoleAssignment | None:
+        """Check current persisted participation before scheduling pending work.
+
+        Queue recovery needs no live Session; actual delivery rechecks the fresh
+        authenticated caller and its programmatic idempotency declaration.
+        """
+        message = entry.envelope.message
+        role = self._roles.get_role(message.recipient.project_role_uid)
+        assignment = self._roles.get_role_assignment(role.uid) if role is not None else None
+        configuration = self._nodes.get_configuration()
+        authority = self._nodes.get_authority(assignment.runtime_uid) if assignment is not None else None
+        if (entry.envelope.status is not MessageStatus.PENDING or role is None or assignment is None
+                or configuration is None or configuration.desired_mode is not NodeAvailability.ENABLED
+                or self._roles.get_project_state(message.project_uid) is not ProjectState.ACTIVE
+                or MessagePermission.read not in role.permissions or authority is None
+                or not authority.permits(configuration.node.uid)):
+            return None
+        if entry.attempts and not entry.attempts[-1].can_retry(
+            self._clock(), assignment.runtime_uid, assignment.uid,
+            idempotent_acceptance=entry.attempts[-1].idempotent_acceptance, manual=manual,
+        ):
+            return None
+        return assignment
+
+    def request_retry(self, message_uid: UUID, *, owner: OwnerAuthority) -> Envelope:
+        """Grant one safe Owner-requested offer; refuse unsafe/in-flight retries.
+
+        A pending current occupant, elapsed deadline/backoff and reliable same-
+        Runtime idempotency are still required for uncertainty. Permanent failures
+        cannot be overridden. Preserve all Message/Envelope identity and history.
+        Queue I/O follows commit; queue failure does not undo the durable request.
+        MVP-05B supplies the journal adapter, queue wiring and native retry UI.
+        """
+        if self._queue is None:
+            raise NotImplementedError("MVP-05B must compose the delivery queue")
+        with self._transactions.transaction():
+            entry = self._journal.get(message_uid, for_update=True)
+            if entry is None or not entry.attempts or self._eligible_assignment(entry, manual=True) is None:
+                raise CommunicationDeniedError("Message is not eligible for a safe retry")
+            last = replace(entry.attempts[-1], retry_requested=True)
+            self._journal.save_delivery(replace(entry, attempts=(*entry.attempts[:-1], last),
+                                                diagnostic="Owner requested a safe retry"))
+            envelope = entry.envelope
+        try:
+            self._queue.offer(message_uid)
+        except DeliveryUnavailableError:
+            pass  # The committed journal request survives replaceable queue loss.
+        return envelope
+
+    def recover(self, limit: int = 100) -> int:
+        """Rebuild bounded eligible hints at explicit Node startup/recovery.
+
+        Never change durable custody, milestones or uncertain attribution. Orphans
+        stay in PostgreSQL; polling also consults the journal so bounded/trimmed
+        hints cannot strand work. No SQL scope spans Redis I/O.
+        """
+        if self._queue is None:
+            raise NotImplementedError("MVP-05B must compose the delivery queue")
+        if not 1 <= limit <= 100:
+            raise ValueError("Recovery batch must contain 1..100 records")
+        with self._transactions.transaction(read_only=True):
+            uids = tuple(entry.envelope.message.uid for entry in self._journal.pending_recovery(limit)
+                         if self._eligible_assignment(entry) is not None)
+        self._queue.rebuild(uids)
+        return len(uids)
+
+    def take_next(self, *, token: str, idempotent_acceptance: bool = False) -> DeliveryOffer | None:
         """Claim FIFO unattempted input for this current role, or report no work.
 
         Session/Redis I/O finishes before SQL. Fresh authority, Project activity,
@@ -82,6 +178,7 @@ class DeliveryService:
             attempt = DeliveryAttribution(
                 entry.envelope.message.uid, access.runtime_uid, assignment.uid, uuid4(),
                 self._clock(), MessagePermission.acknowledge in role.permissions,
+                idempotent_acceptance=idempotent_acceptance,
             )
             self._journal.record_handoff(attempt)
             offer = DeliveryOffer(entry.envelope.message, attempt.correlation_uid)

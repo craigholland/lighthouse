@@ -81,6 +81,19 @@ message DeliveryAttribution {
   string correlation_uid = 4;
   google.protobuf.Timestamp started_datetime = 5;
   bool acknowledgement_allowed = 6;
+  bool idempotent_acceptance = 7;
+  optional HandoffOutcome outcome = 8;
+  uint32 offer_count = 9;
+  google.protobuf.Timestamp last_offered_datetime = 10;
+  google.protobuf.Timestamp retry_after_datetime = 11;
+  bool retry_requested = 12;
+}
+
+// Operational journal metadata; MessageStatus is unchanged.
+enum HandoffOutcome {
+  HANDOFF_OUTCOME_UNCERTAIN = 0;
+  HANDOFF_OUTCOME_NOT_ACCEPTED = 1;
+  HANDOFF_OUTCOME_PERMANENT_FAILURE = 2;
 }
 
 message OwnerJournalEntry {
@@ -93,4 +106,7 @@ message OwnerJournalEntry {
 message DeliveryOffer {
   Message message = 1;
   string correlation_uid = 2;
+  // Integration bookkeeping only; exclude from immutable retained Agent input.
+  // A stale negative report must not describe a newer offer with the same correlation.
+  uint32 offer_count = 3;
 }

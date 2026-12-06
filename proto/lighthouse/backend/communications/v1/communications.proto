@@ -11,6 +11,7 @@ service CommunicationsService {
   rpc SubmitMessage(SubmitMessageRequest) returns (SubmitMessageResponse);
   rpc GetConversation(GetConversationRequest) returns (GetConversationResponse);
   rpc MarkRead(MarkReadRequest) returns (MarkReadResponse);
+  rpc RequestRetry(RequestRetryRequest) returns (RequestRetryResponse);
 }
 
 message PrepareMessageRequest {
@@ -37,5 +38,12 @@ message MarkReadRequest {
   string message_uid = 1;
 }
 message MarkReadResponse {
+  lighthouse.common.v1.Envelope envelope = 1;
+}
+
+message RequestRetryRequest {
+  string message_uid = 1;
+}
+message RequestRetryResponse {
   lighthouse.common.v1.Envelope envelope = 1;
 }

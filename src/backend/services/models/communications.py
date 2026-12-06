@@ -4,7 +4,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from src.backend.domain.communication import ReceiptMilestone
+from src.backend.domain.communication import HandoffOutcome, ReceiptMilestone
 from src.backend.domain.message import Envelope, Participant
 from src.backend.domain.project_role import ProjectRole
 
@@ -33,6 +33,21 @@ class ReceiptInput(BaseModel):
     message_uid: UUID
     correlation_uid: UUID
     milestone: ReceiptMilestone
+
+
+class HandoffReport(BaseModel):
+    """Integration evidence about its exact current offer, not model-written text.
+
+    The counter rejects stale negative reports after a retry with the same
+    correlation. Positive late acknowledgements retain their existing contract.
+    Node derives Runtime identity and time; no raw host exception is accepted.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+    message_uid: UUID
+    correlation_uid: UUID
+    offer_count: int = Field(ge=1)
+    outcome: HandoffOutcome
 
 
 class ConversationView(BaseModel):
