@@ -44,7 +44,7 @@ authorization freshness and safe uncertain-outcome recovery.
   are never accessed by automated tests. Public App config and protected AppRole/TLS
   files are externally configured, separately from DSN/password.
 
-## MVP-01/02 source contracts
+## MVP-01/02/03 source contracts
 
 - domain/registry.py defines stable native Machine, Node and AgentRuntime values;
   Agent remains the existing logical grouping. domain/node_status.py owns desired
@@ -57,9 +57,15 @@ authorization freshness and safe uncertain-outcome recovery.
   and optional RuntimeProofReader. Composition injects one process-local
   RuntimeCredentialDownloads buffer into worker-local Services; never share a
   database Session. Secret-bearing Service models go only to native Rust.
-- services/lighthouse_node/availability_service.py returns a clearly labelled
-  unready preview; it is not mounted, probes nothing and persists nothing.
-  The real Node process, Sessions and infrastructure belong to MVP-03/08.
+- NodeAvailabilityService coordinates actual injected readiness probes; its
+  get_status is a query, reconcile is an explicit startup/recovery command.
+  Worker-local instances share only NodeProcessState and infrastructure clients,
+  never database Sessions. Missing identity/mode stays unknown/unready.
+- RuntimeParticipationService consumes NodeRepository, RuntimePresence and
+  RuntimeSignatureVerifier for current-key proof, one-current Session, heartbeat,
+  self-access and voluntary disconnect. No Redis/crypto call occurs in a SQL scope.
+  PostgreSQL loss blocks all Runtime operations. The error-only __main__ entry
+  point is replaced by MVP-03B's actual SDK/gRPC/health composition.
 - proto/ contains wire contracts for the next registry/status consumers.
   Generated Python/Rust classes are build artifacts and never enter Domain or
   Service imports. The current HTTP application is not rewired by this increment.
@@ -68,7 +74,7 @@ authorization freshness and safe uncertain-outcome recovery.
   No transaction may span Redis/host/provider I/O.
 
 See specification 7.4 and the [PostgreSQL handoff](../../docs/development/postgresql.md#mvp-02b-registry-persistence-handoff)
-for signatures, schema constraints, four-login grants and the source/adaptor split.
+for enrollment; specification 7.5 and the Docker guide define the Node handoff.
 
 ## Allowed Dependencies
 

@@ -7,9 +7,7 @@ from unittest.mock import Mock
 
 from src.backend.domain.agent import Agent
 from src.backend.domain.errors.registry import LocalInstallationAssociationError
-from src.backend.domain.node_status import NodeAvailability
 from src.backend.domain.registry import AgentRuntime, LocalInstallation, Machine, Node
-from src.backend.services.lighthouse_node.availability_service import NodeAvailabilityService
 from src.backend.services.models.registry import AgentRegistration, LocalInstallationCreate, RuntimeRegistration
 from src.backend.services.registry_service import RegistryService
 
@@ -98,16 +96,6 @@ class RegistryContractTests(unittest.TestCase):
         service = RegistryService(Mock(), Transactions(), audit)
         with self.assertRaisesRegex(RuntimeError, "audit failed"):
             service.register_agent(AgentRegistration(name="Codex"), owner=OwnerAuthority())
-
-    def test_status_preview_never_claims_readiness(self):
-        node = Node(UUID(int=2), UUID(int=1))
-        for mode in NodeAvailability:
-            status = NodeAvailabilityService(node, mode).get_status()
-            self.assertIs(status.desired_mode, mode)
-            self.assertFalse(status.ready or status.postgres_ready or status.redis_ready)
-            self.assertIn("preview", status.detail)
-        self.assertIs(NodeAvailabilityService(node).get_status().desired_mode, NodeAvailability.ENABLED)
-
 
 if __name__ == "__main__":
     unittest.main()

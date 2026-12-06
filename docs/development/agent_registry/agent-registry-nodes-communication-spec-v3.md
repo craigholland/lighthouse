@@ -367,12 +367,12 @@ The first proposed increment is intentionally small:
 | domain/project.py: ProjectState | Initially vocabulary; MVP-02A adds ACTIVE-defaulted Project.state, MVP-02B backfills storage, MVP-06 adds lifecycle. |
 | services/registry_service.py and contracts/registry_repository.py | Initial snapshot and mutation concepts, extended to atomic registration/audit in MVP-02A. |
 | services/models/registry.py | Validated registration inputs and snapshot output for RegistryService. |
-| services/lighthouse_node/availability_service.py and models/node_status.py | Temporary unready status Service/model for MVP-03/08; not a live health probe. |
+| services/lighthouse_node/availability_service.py and models/node_status.py | Initial preview, replaced by injected readiness/recovery contracts in MVP-03A; actual probes/listeners supplied in MVP-03B. |
 | proto/lighthouse/backend/registry/v1 | Owner registration/snapshot wire boundary. |
 | proto/lighthouse/node/administration/v1 | Internal Backend status consumer. |
 | proto/lighthouse/common/v1/node.proto | Actual shared Node identity representation. |
 
-The Owner explicitly permits documented temporary stubs/faked values for this concept-establishment phase. MVP-01A introduced registration stubs; MVP-02A replaces those with application orchestration through injected ports. The Node preview still returns false readiness with an explanation. No prototype is mounted in the current application; without MVP-02B's concrete adapters these source contracts do not persist registration or enroll a Runtime.
+The Owner explicitly permits documented temporary stubs/faked values for this concept-establishment phase. MVP-01A introduced registration/status concepts, extended to injected application orchestration in MVP-02A/03A. Native save/Node entry-point stubs stop with explicit errors. Concrete adapters and real listener/file/database evidence belong to the B increments; source-contract checks alone do not enroll or authenticate an actual Runtime.
 
 MVP-02A finalizes public mutation, key/download lifecycle, authority/audit and write Protocols; MVP-02B supplies adapters. MVP-03 establishes the actual Node process/checks. Do not build unused contracts for all later Services. Eight working Service responsibilities remain Registry, RuntimeCredential, ProjectParticipation, RuntimeParticipation, Messaging, Delivery, Conversation and NodeAvailability.
 
@@ -436,6 +436,32 @@ Native gRPC authentication uses an installation-scoped bearer credential over ve
 `backend.runtime_credentials.v1` exposes the five operations to Rust. The native command contract is `enroll_runtime_credential(runtime_uid: String) -> Result<CredentialSaveResult, String>` (async), currently an explicit error-only stub. Dot implements Issue → Redeem → restrictive save → ConfirmSaved. Handles/private bytes never cross React IPC. Its result is the whitelist in `src-tauri/src/credential_enrollment.rs`: Runtime UID, credential UID, basename and `saved_awaiting_authentication`. No automatic installation or temporary key files; a cancelled/uncertain save requires explicit replacement.
 
 RegistryNotFoundError maps to NOT_FOUND; RegistryConflictError/download unavailability to FAILED_PRECONDITION; key/dependency failures to sanitized UNAVAILABLE. Preserve uncertain commits as `lighthouse-outcome-unknown: true` trailing metadata and disable automatic mutating-RPC retries. Concrete adapters, IPC serialization, effective grants and filesystem protection remain MVP-02B work. The [PostgreSQL handoff](../postgresql.md#mvp-02b-registry-persistence-handoff) defines schema/grant responsibilities. Project.state and ACTIVE backfill leave existing HTTP fields stable; soft-delete operations remain MVP-06.
+
+### 7.5 MVP-03A minimum Node handoff
+
+The Node uses the same native registry/credential definitions. `RuntimeAuthority` is a fresh PostgreSQL projection; `RuntimeChallenge` and `RuntimeSession` are transient values, not SQL entities. Node owns proof timestamps, Sessions and mode; it reads Backend administration without rewriting it.
+
+`RuntimeParticipationService(node_uid, repository, transactions, presence, verifier, availability, clock=...)` provides:
+
+| API | Semantics |
+| --- | --- |
+| `begin_authentication(runtime_uid)` | Current ENABLED Node/Runtime/key; issue a one-use 60-second Redis challenge. |
+| `authenticate(RuntimeAuthentication)` | Consume challenge once; verify Ed25519 outside SQL; revalidate and record current key possession; create one opaque 60-second Session; revalidate after Redis admission. |
+| `get_access(token)` | Check PostgreSQL readiness, resolve this Session, then check current Runtime/key authority. No other Runtime identity or Project authority is granted. |
+| `heartbeat(token)` | Programmatic 15-second client interval; atomically renew only the current token for 60 seconds. Expired/replaced/revoked tokens cannot renew. |
+| `disconnect(token)` | Mark DISCONNECTING without extending expiry; delivery later respects that state. No shutdown negotiation. |
+
+The integration signs the exact challenge payload with its manually provisioned local key. Payload binds the fixed `lighthouse.runtime-auth.v1` context, Runtime/credential/challenge UUID bytes and random nonce. Session tokens stay outside ordinary Agent text/logs. MCP connection IDs never establish Lighthouse Session authority.
+
+`NodeAvailabilityService(repository, transactions, presence, process)` provides read-only `get_status()` and `get_possession(runtime_uid, credential_uid)`, plus explicit `reconcile()` for startup/recovery. Composition shares NodeProcessState, not Sessions. Initial stored mode is ENABLED; missing configuration remains unknown. Healthy SUSPENDED permits existing Session/heartbeat work and denies new authentication. Runtime suspension/retirement/current-key changes deny access; MVP-06 adds administrative lifecycle operations and their required Session invalidation before reactivation.
+
+Startup must verify schema/local identities, clear this Node's stale Redis Sessions/challenges and start actual listeners before readiness. PostgreSQL failure closes all Runtime operations before Redis work. After dependency loss, the simple MVP recovery procedure is restore dependencies, restart Node/reconcile, and freshly authenticate Runtimes. Status queries never reset Sessions. Redis failures are unavailable, not successful empty results. Do not add a recovery daemon, protected epoch, distributed lock or authority fallback.
+
+Consumers/implementations: NodeRepository → NodeAvailabilityService/RuntimeParticipationService (MVP-03B PostgreSQL); RuntimePresence → those same Services (Node-scoped Redis expiry/atomic operations); RuntimeSignatureVerifier → RuntimeParticipationService (established cryptography). No crypto/Redis call holds a database transaction. Node proof updates are conditional on current Runtime/key eligibility, with no administrative UPDATE grant for locking reads. The existing credential proof column and Node mode suffice; no additional tables or persistence framework.
+
+`node.runtime.v1` exposes programmatic authentication/access/heartbeat/disconnect. `node.administration.v1` exposes status/current proof to the protected Backend service, supplying RuntimeProofReader's actual remote implementation. Translate RuntimeAccessDeniedError to UNAUTHENTICATED or PERMISSION_DENIED as appropriate, unavailable dependencies to UNAVAILABLE and malformed values to INVALID_ARGUMENT. Use finite RPC deadlines (five seconds initially), no payload/secret logging and no automatic authentication replay.
+
+The SDK's standard Streamable HTTP interface uses the same RuntimeParticipationService through supported [token-verification hooks](https://py.sdk.modelcontextprotocol.io/run/authorization/); it does not implement custom MCP frames or an Owner/OAuth subsystem. Native gRPC handles programmatic key proof/heartbeats independently of model reasoning. SDK/server composition and Python 3.15 compatibility are bounded MVP-03B checks. This does not resolve the unsupported Codex host path recorded in section 7.3 or implement messaging/observations/Settings controls. The [Docker handoff](../docker.md#mvp-03b-node-composition-handoff) defines the concrete container boundaries.
 
 ## 8. Bounded MVP acceptance
 

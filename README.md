@@ -17,7 +17,9 @@ GitHub/account/Project workflows. Tokens stay outside the database and frontend.
 [MVP-01A / #96](https://github.com/craigholland/lighthouse/issues/96) establishes
 native Machine/Node/Runtime identities and initial wire/build contracts. MVP-02A
 adds registry/audit orchestration and native-only credential download contracts.
-The Node status remains an explicitly unready preview. These concepts
+MVP-03A adds current-authority authentication/Session and readiness contracts.
+The Node entry point remains an explicit error-only stub until its adapters are
+composed in MVP-03B. These concepts
 are not wired into the running application and do not enroll or authenticate
 Runtimes. Project now defaults to ACTIVE in the domain; MVP-02B supplies its
 database backfill and MVP-06 its lifecycle operations. HTTP wire fields are unchanged.
