@@ -267,8 +267,8 @@ References: [Compose secrets](https://docs.docker.com/reference/compose-file/con
 
 ## MVP-03B Node composition handoff
 
-This section is the next approved deployment contract. MVP-03A's entry point
-currently stops with an explicit error; it does not launch a healthy fake Node.
+This section records the approved deployment contract. At the MVP-03A handoff, its entry point
+stopped with an explicit error rather than launching an unwired Node.
 Dot implements the adapters/listeners and demonstrates them on a disposable
 project before any ordinary Owner deployment is considered.
 
@@ -316,3 +316,6 @@ stop PostgreSQL and verify no Runtime success, then restore/restart/reauthentica
 Report actual SDK compatibility, privileges and loopback publication. A generic
 test integration proves this Node slice; it is not a live Codex/Dot/Claude delivery
 demonstration. Do not use the Owner's ordinary stack, databases or credentials.
+
+See the [disposable MVP-03B Node guide](agent_registry/mvp-03b-node-pilot.md)
+for the implementation entry point, configuration and actual verification runner.

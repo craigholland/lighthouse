@@ -1,0 +1,82 @@
+# Explicit MVP pilot overlay; never use it to modify the ordinary Owner stack.
+services:
+  backend:
+    networks: [node_rpc]
+    environment:
+      LIGHTHOUSE_NODE_PROOF_TARGET: node:50052
+      LIGHTHOUSE_NODE_PROOF_CA_FILE: /run/secrets/node_ca
+      LIGHTHOUSE_NODE_PROOF_TOKEN_FILE: /run/secrets/node_service_token
+    secrets: [node_ca, node_service_token]
+
+  node:
+    image: ${LIGHTHOUSE_IMAGE:?Set a versioned built Lighthouse image}
+    command: [python, -m, src.backend.services.lighthouse_node]
+    init: true
+    read_only: true
+    tmpfs: ["/tmp:rw,noexec,nosuid,size=32m"]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    depends_on:
+      db: { condition: service_healthy }
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+    environment:
+      LIGHTHOUSE_DATABASE_HOST: db
+      LIGHTHOUSE_DATABASE_PORT: "5432"
+      LIGHTHOUSE_DATABASE_USER: lighthouse_node
+      LIGHTHOUSE_DATABASE_PASSWORD_FILE: /run/secrets/node_password
+      LIGHTHOUSE_ENVIRONMENT: deployment
+      LIGHTHOUSE_NODE_BIND: 0.0.0.0
+      LIGHTHOUSE_NODE_REDIS_HOST: redis
+      LIGHTHOUSE_NODE_REDIS_PASSWORD_FILE: /run/secrets/redis_password
+      LIGHTHOUSE_NODE_TLS_CERT_FILE: /run/secrets/node_certificate
+      LIGHTHOUSE_NODE_TLS_KEY_FILE: /run/secrets/node_private_key
+      LIGHTHOUSE_NODE_SERVICE_TOKEN_FILE: /run/secrets/node_service_token
+    secrets: [node_password, redis_password, node_certificate, node_private_key, node_service_token]
+    networks: [database, node_state, node_rpc]
+    ports:
+      - "127.0.0.1:${LIGHTHOUSE_NODE_GRPC_HOST_PORT:-50052}:50052"
+      - "127.0.0.1:${LIGHTHOUSE_NODE_HTTP_HOST_PORT:-8001}:8001"
+    stop_grace_period: 25s
+
+  redis:
+    image: redis:8.2.12-alpine@sha256:5e9ef054b1f251c142f0a53df4e3dba564aa7add60039bade65cf7e53cb8faa0
+    user: redis
+    init: true
+    read_only: true
+    tmpfs: ["/tmp:rw,noexec,nosuid,size=16m"]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        umask 077
+        secret=$$(cat /run/secrets/redis_password)
+        test "$${#secret}" -ge 32 && test "$${#secret}" -le 256
+        case "$$secret" in *[!a-zA-Z0-9]*|'') exit 1;; esac
+        printf 'bind 0.0.0.0\nprotected-mode yes\nsave ""\nappendonly no\nrequirepass %s\n' "$$secret" > /tmp/redis.conf
+        unset secret
+        exec redis-server /tmp/redis.conf
+    healthcheck:
+      test: [CMD-SHELL, 'test "$$(REDISCLI_AUTH=$$(cat /run/secrets/redis_password) redis-cli ping)" = PONG']
+      interval: 2s
+      timeout: 2s
+      retries: 10
+    secrets: [redis_password]
+    networks: [node_state]
+
+networks:
+  node_state: { internal: true }
+  node_rpc: { internal: true }
+
+secrets:
+  redis_password:
+    file: ${LIGHTHOUSE_REDIS_PASSWORD_FILE:?Set a private Redis secret file}
+  node_certificate:
+    file: ${LIGHTHOUSE_NODE_CERTIFICATE_FILE:?Set the Node TLS certificate file}
+  node_private_key:
+    file: ${LIGHTHOUSE_NODE_PRIVATE_KEY_FILE:?Set the private Node TLS key file}
+  node_ca:
+    file: ${LIGHTHOUSE_NODE_CA_FILE:?Set the trusted Node TLS issuer file}
+  node_service_token:
+    file: ${LIGHTHOUSE_NODE_SERVICE_TOKEN_FILE:?Set the separate Backend service token file}

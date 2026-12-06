@@ -34,9 +34,9 @@ MVP-02A adds Project.state with an ACTIVE default and registry/credential
 orchestration through consumed ports and the existing TransactionManager.
 MVP-02B implements persistence, key generation and opt-in native enrollment.
 MVP-03A replaces the Node status preview with injected readiness/recovery logic
-and Runtime participation contracts. The Node entry point is explicitly unwired
-until MVP-03B supplies the actual infrastructure and listeners.
-No preview is an HTTP/gRPC server, persistent authority or actual integration.
+and Runtime participation contracts. MVP-03B composes
+the independent Node with actual PostgreSQL/Redis adapters, gRPC and official SDK listeners.
+This disposable pilot does not establish production or Agent-host acceptance.
 
 MVP-03 supplies Node composition and proof queries; MVP-06 completes
 Project lifecycle. Backend/Node/Admin/migration PostgreSQL logins are separate

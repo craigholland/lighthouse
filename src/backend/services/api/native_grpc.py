@@ -24,6 +24,7 @@ from src.backend.domain.errors.registry import (
 )
 from src.backend.infrastructure.adapters.runtime_keys import Ed25519RuntimeKeyGenerator
 from src.backend.infrastructure.database.sqlalchemy.session import Database, RepositoryScope
+from src.backend.services.contracts.runtime_credentials import RuntimeProofReader
 from src.backend.services.models.registry import AgentRegistration, LocalInstallationCreate, RegistryView, RuntimeRegistration
 from src.backend.services.models.runtime_credentials import CredentialRedemption, CredentialSummary
 from src.backend.services.registry_service import RegistryService
@@ -33,10 +34,11 @@ from src.backend.services.runtime_credential_service import RuntimeCredentialDow
 class _NativeServices:
     """Authorize the native client before opening a worker-owned session."""
 
-    def __init__(self, database: Database, bearer: bytes) -> None:
+    def __init__(self, database: Database, bearer: bytes, proof: RuntimeProofReader | None) -> None:
         """Hold process-owned download state independently of all Sessions."""
         self.database = database
         self.bearer = bearer
+        self.proof = proof
         self.downloads = RuntimeCredentialDownloads()
         self.keys = Ed25519RuntimeKeyGenerator()
 
@@ -70,7 +72,7 @@ class _NativeServices:
 
     def credentials(self, scope: RepositoryScope) -> RuntimeCredentialService:
         """Share private downloads across RPCs but never share worker Sessions."""
-        return RuntimeCredentialService(scope.registry, scope.transactions, scope.audit, self.keys, self.downloads)
+        return RuntimeCredentialService(scope.registry, scope.transactions, scope.audit, self.keys, self.downloads, proof=self.proof)
 
 
 class _RegistryRPC(registry_rpc.RegistryServiceServicer):
@@ -216,6 +218,7 @@ def _snapshot(value: RegistryView) -> registry.RegistrySnapshot:
 @contextmanager
 def enrollment_server(
     database: Database, address: str, *, certificate: bytes, private_key: bytes, token: bytes,
+    proof: RuntimeProofReader | None = None,
 ) -> Iterator[int]:
     """Start and stop only the TLS enrollment listener, with no background client.
 
@@ -224,7 +227,7 @@ def enrollment_server(
     """
     if not 32 <= len(token) <= 256 or any(not 33 <= value <= 126 for value in token):
         raise ValueError("Invalid native client credential")
-    services = _NativeServices(database, b"Bearer " + token)
+    services = _NativeServices(database, b"Bearer " + token, proof)
     with ThreadPoolExecutor(max_workers=1) as workers:
         server = grpc.server(workers, maximum_concurrent_rpcs=4, options=(
             ("grpc.max_receive_message_length", 16_384), ("grpc.enable_retries", 0),
@@ -239,6 +242,7 @@ def enrollment_server(
             server.stop(0).wait()
 
 
+@contextmanager
 def serve_from_config(database: Database, environment: Mapping[str, str]):
     """Load operator-supplied protected files only when explicitly enabled."""
     names = ("TLS_CERT_FILE", "TLS_KEY_FILE", "TOKEN_FILE")
@@ -250,8 +254,13 @@ def serve_from_config(database: Database, environment: Mapping[str, str]):
     port = int(environment.get("LIGHTHOUSE_ENROLLMENT_PORT", "8001"))
     if not 1 <= port <= 65535:
         raise ValueError("Invalid native enrollment port")
-    return enrollment_server(database, f"127.0.0.1:{port}", certificate=certificate,
-                             private_key=key, token=token.rstrip(b"\r\n"))
+    from src.backend.infrastructure.adapters.node_proof import node_proof_reader
+
+    with node_proof_reader(environment) as proof, enrollment_server(
+        database, f"127.0.0.1:{port}", certificate=certificate,
+                             private_key=key, token=token.rstrip(b"\r\n"), proof=proof,
+    ) as bound_port:
+        yield bound_port
 
 
 def _config_file(path: str, limit: int) -> bytes:

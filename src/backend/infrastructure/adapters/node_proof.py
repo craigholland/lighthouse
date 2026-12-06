@@ -1,0 +1,79 @@
+"""Read current Node proof through its separately authenticated TLS service."""
+
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
+from datetime import UTC
+from pathlib import Path
+from uuid import UUID
+
+import grpc
+from lighthouse.node.administration.v1 import administration_pb2 as wire
+from lighthouse.node.administration.v1.administration_pb2_grpc import NodeAdministrationServiceStub
+
+from src.backend.domain.errors.registry import NodeUnavailableError
+from src.backend.domain.runtime_credential import RuntimePossession
+
+
+class GrpcNodeProofReader:
+    """Read the exact Runtime/credential pair with no authentication fallback."""
+
+    def __init__(self, channel: grpc.Channel, token: str) -> None:
+        """Retain a verified TLS channel and a protected Backend service bearer."""
+        self._stub = NodeAdministrationServiceStub(channel)
+        self._metadata = (("authorization", "Bearer " + token),)
+
+    def get_possession(self, runtime_uid: UUID, credential_uid: UUID) -> RuntimePossession | None:
+        """Expose only authenticated and exactly attributable possession evidence."""
+        try:
+            value = self._stub.GetPossession(
+                wire.GetPossessionRequest(runtime_uid=str(runtime_uid), credential_uid=str(credential_uid)),
+                metadata=self._metadata, timeout=5,
+            )
+            if not value.HasField("possession"):
+                return None
+            proof = value.possession
+            if (proof.runtime_uid, proof.credential_uid) != (str(runtime_uid), str(credential_uid)):
+                raise ValueError("Mismatched proof")
+            if not proof.HasField("established_datetime"):
+                raise ValueError("Missing proof time")
+            return RuntimePossession(runtime_uid, credential_uid, proof.established_datetime.ToDatetime(tzinfo=UTC))
+        except (grpc.RpcError, ValueError, OverflowError):
+            raise NodeUnavailableError("Node proof query is unavailable") from None
+
+
+@contextmanager
+def node_proof_reader(environment: Mapping[str, str]) -> Iterator[GrpcNodeProofReader | None]:
+    """Enable the optional proof adapter with explicit protected configuration."""
+    prefix = "LIGHTHOUSE_NODE_PROOF_"
+    target, ca, token_file = (environment.get(prefix + key, "") for key in ("TARGET", "CA_FILE", "TOKEN_FILE"))
+    if not any((target, ca, token_file)):
+        yield None
+        return
+    if not all((target, ca, token_file)) or "/" in target or ":" not in target:
+        raise ValueError("Incomplete Node proof configuration")
+    trust = read_configuration_file(ca, 65_536)
+    token = read_service_token(token_file).decode("ascii")
+    with grpc.secure_channel(target, grpc.ssl_channel_credentials(trust), options=(
+        ("grpc.enable_retries", 0), ("grpc.enable_http_proxy", 0),
+    )) as channel:
+        yield GrpcNodeProofReader(channel, token)
+
+
+def read_configuration_file(path: str, limit: int) -> bytes:
+    """Load a bounded operator file without exposing its path or contents."""
+    try:
+        with Path(path).open("rb") as stream:
+            value = stream.read(limit + 1)
+    except OSError:
+        raise ValueError("Required Node configuration file is unavailable") from None
+    if not 0 < len(value) <= limit:
+        raise ValueError("Invalid Node configuration file size")
+    return value
+
+
+def read_service_token(path: str) -> bytes:
+    """Read a separately scoped ASCII bearer from a private native file."""
+    value = read_configuration_file(path, 258).rstrip(b"\r\n")
+    if not 32 <= len(value) <= 256 or any(not 33 <= byte <= 126 for byte in value):
+        raise ValueError("Invalid Node service credential")
+    return value
