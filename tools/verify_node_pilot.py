@@ -1,6 +1,7 @@
 """Exercise the independent Node in a uniquely named disposable Compose project."""
 
 import argparse
+import asyncio
 from base64 import b64decode, b64encode
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
@@ -9,18 +10,25 @@ import os
 from pathlib import Path
 import secrets
 import socket
+import ssl
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import time
 from uuid import uuid4
 
+import grpc
+import httpx2 as httpx
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec, ed25519
 from cryptography.x509.oid import NameOID
 from lighthouse.node.administration.v1 import administration_pb2 as admin
+from lighthouse.node.administration.v1.administration_pb2_grpc import NodeAdministrationServiceStub
 from lighthouse.node.runtime.v1 import runtime_pb2 as runtime
+from lighthouse.node.runtime.v1.runtime_pb2_grpc import RuntimeParticipationServiceStub
+from mcp import ClientSession
+from mcp.client.streamable_http import streamable_http_client
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -110,10 +118,15 @@ class Fixture:
             "services:\n  backend:\n    ports: !override\n"
             f"      - '127.0.0.1:{self.backend_port}:8000'\n", encoding="ascii",
         )
-        self.compose_command = [
+        self.base_compose_command = [
             *self.docker, "compose", "-p", self.project, "--env-file", self.linux_path(env_path),
             "-f", "compose.yaml", "-f", "compose.node.yaml", "-f", self.linux_path(ports_path),
         ]
+
+        self.compose_command = self.base_compose_command + (
+            ["-f", "compose.node-ingress.yaml"] if args.host_loopback_only else []
+        )
+        self.host_loopback = args.host_loopback_only
 
     def linux_path(self, path):
         """Translate only a generated disposable path for WSL Docker."""
@@ -157,8 +170,11 @@ finally:
 
 
     def check_topology(self):
-        """Prove disposable networks/volumes and render, but never apply, the proposal."""
-        resolved = json.loads(self.compose("config", "--format", "json"))
+        """Verify disposable scope and prove the approved overlay changes Node only."""
+        resolved = json.loads(subprocess.check_output(
+            [*self.base_compose_command, "config", "--format", "json"],
+            cwd=ROOT, env=self.environment, text=True, timeout=20,
+        ))
         assert resolved["name"] == self.project
         for component in ("networks", "volumes"):
             assert all(value["name"].startswith(self.project + "_") and not value.get("external")
@@ -166,7 +182,7 @@ finally:
         original = set(resolved["services"]["node"]["networks"])
         assert original == {"database", "node_rpc", "node_state"}
         proposal = subprocess.check_output(
-            [*self.compose_command, "-f", "compose.node-ingress.proposed.yaml", "config", "--format", "json"],
+            [*self.base_compose_command, "-f", "compose.node-ingress.yaml", "config", "--format", "json"],
             cwd=ROOT, env=self.environment, text=True, timeout=20,
         )
         proposed = json.loads(proposal)
@@ -175,7 +191,9 @@ finally:
         assert {port["host_ip"] for port in proposed["services"]["node"]["ports"]} == {"127.0.0.1"}
         for service in ("backend", "redis", "caddy", "db", "openbao"):
             assert resolved["services"][service] == proposed["services"][service]
-        print("Proposal renders as Node-only loopback ingress; proposal was not started", flush=True)
+        print("Approved ingress renders with Node-only attachment and loopback binds; "
+              + ("applying to this disposable host check" if self.host_loopback else "not applied for the in-network check"),
+              flush=True)
 
     def probe(self, action, **request):
         """Run a separate short-lived client through the actual Node private network."""
@@ -184,14 +202,42 @@ finally:
                               input=json.dumps(dict(request, action=action)))
         return json.loads(result)
 
-    def rpc(self, method, request, *, service="runtime", authorized=False, expected="OK", wait_seconds=0):
+    def rpc(self, method, request, *, service="runtime", authorized=False, expected="OK"):
         """Decode verified response bytes without emitting tokens or native payloads."""
-        result = self.probe("rpc", method=method, service=service, authenticate_backend=authorized, wait_seconds=wait_seconds,
+        result = self.probe("rpc", method=method, service=service, authenticate_backend=authorized,
                             request=b64encode(request.SerializeToString()).decode("ascii"))
         assert result["status"] == expected, f"{method}: expected {expected}, got {result['status']}"
         if expected == "OK":
             wire = admin if service == "admin" else runtime
             return getattr(wire, method + "Response").FromString(b64decode(result["response"], validate=True))
+
+
+
+    def check_host_bindings(self):
+        """Verify Docker's *effective* host publications and scoped memberships."""
+        expected = {
+            "node": {"database", "node_state", "node_rpc", "node_ingress"},
+            "backend": {"database", "secrets", "outbound", "proxy", "node_rpc"},
+            "redis": {"node_state"},
+        }
+        for service, networks in expected.items():
+            identity = self.compose("ps", "-q", service)
+            scoped = subprocess.check_output(
+                [*self.docker, "inspect", "--format", "{{json .NetworkSettings}}", identity],
+                cwd=ROOT, env=self.environment, text=True, timeout=20,
+            )
+            bindings = json.loads(scoped)
+            assert set(bindings["Networks"]) == {self.project + "_" + name for name in networks}
+            published = {port: entries for port, entries in bindings["Ports"].items() if entries}
+            if service == "node":
+                assert published == {
+                    "50052/tcp": [{"HostIp": "127.0.0.1", "HostPort": str(self.grpc_port)}],
+                    "8001/tcp": [{"HostIp": "127.0.0.1", "HostPort": str(self.http_port)}],
+                }
+            elif service == "redis":
+                assert not published
+            else:
+                assert published == {"8000/tcp": [{"HostIp": "127.0.0.1", "HostPort": str(self.backend_port)}]}
 
 
     def cleanup(self):
@@ -234,8 +280,8 @@ def _node_status(fixture, expected):
     raise AssertionError(f"Expected in-network Node HTTP status {expected} did not arrive")
 
 
-def _run(f):
-    """Trace proof, replacement, real-time heartbeat/expiry and fail-closed recovery."""
+def _provision(f):
+    """Start this disposable project and install only synthetic public authority."""
     machine, node, agent, uid, credential = [uuid4() for _ in range(5)]
     private = ed25519.Ed25519PrivateKey.generate()
     public = private.public_key().public_bytes(serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo)
@@ -260,6 +306,13 @@ def _run(f):
         COMMIT;
         """)
         f.compose("up", "-d", "--wait", "node", "backend")
+
+    return node, uid, credential, private
+
+
+def _run(f):
+    """Trace proof, replacement, real-time heartbeat/expiry and fail-closed recovery."""
+    node, uid, credential, private = _provision(f)
 
     def authenticate():
         """Perform the real programmatic challenge/sign/proof exchange."""
@@ -293,17 +346,15 @@ def _run(f):
         if (elapsed := time.monotonic() - started) < 15:
             time.sleep(15 - elapsed)
         beat_request = runtime.HeartbeatRequest(session_token=current.session_token)
-        result = f.rpc("Heartbeat", beat_request)
-        observed = time.monotonic() - started
-        renewed = result.access.expires_datetime.ToDatetime(tzinfo=UTC)
-        remaining = (renewed - datetime.now(UTC)).total_seconds()
-        assert 54 <= remaining <= 61, f"Unexpected renewed expiry window: {remaining}"
-        assert renewed > current.expires_datetime.ToDatetime(tzinfo=UTC)
-        print(f"Heartbeat observed after {observed:.2f}s; renewed TTL evidence {remaining:.2f}s remaining", flush=True)
-        # Keep the actual in-network client attached during the entire wait.
-        # An idle Windows-side wait can otherwise leave the WSL test unobserved.
-        wait_seconds = remaining + 0.45
-        f.rpc("Heartbeat", beat_request, expected="UNAUTHENTICATED", wait_seconds=wait_seconds)
+        dispatched = time.monotonic() - started
+        window = f.probe("heartbeat_window", service="runtime", method="Heartbeat",
+                         request=b64encode(beat_request.SerializeToString()).decode("ascii"))
+        assert window.get("before_expiry") == "OK", f"Expected renewal, got {window}"
+        assert window["after_expiry"] == "UNAUTHENTICATED"
+        assert 59 <= window["elapsed"] <= 67, f"Unexpected real expiry observation: {window['elapsed']}"
+        assert datetime.fromisoformat(window["renewed"]) > current.expires_datetime.ToDatetime(tzinfo=UTC)
+        print(f"Heartbeat dispatched after {dispatched:.2f}s; expiry denied after {window['elapsed']:.2f}s "
+              f"({window['remaining']:.2f}s remaining at renewal response)", flush=True)
         current, replay = authenticate()
 
     with _phase("Stop PostgreSQL with Redis running; deny all operations and preserve loss until explicit recovery"):
@@ -345,17 +396,60 @@ def _run(f):
 
 
 
+
+def _host_loopback(f):
+    """Verify the approved host bridge without repeating the timed proof or outages."""
+    node, uid, credential, private = _provision(f)
+    trusted_ca = (f.directory / "node-cert").read_bytes()
+    trust = ssl.create_default_context(cafile=str(f.directory / "node-cert"))
+    base = f"https://127.0.0.1:{f.http_port}"
+    with httpx.Client(verify=trust, trust_env=False, timeout=5) as http:
+        response = http.get(base + "/health/ready")
+        assert response.status_code == 200 and response.json()["ready"]
+        assert http.post(base + "/mcp", content=b"{}").status_code == 401
+    with grpc.secure_channel(
+        f"localhost:{f.grpc_port}", grpc.ssl_channel_credentials(trusted_ca),
+        options=(("grpc.enable_retries", 0), ("grpc.enable_http_proxy", 0)),
+    ) as channel:
+        authority = NodeAdministrationServiceStub(channel)
+        metadata = (("authorization", "Bearer " + f.service_token),)
+        status = authority.GetStatus(admin.GetStatusRequest(), metadata=metadata, timeout=5)
+        assert status.ready and status.node.uid == str(node)
+        participation = RuntimeParticipationServiceStub(channel)
+        challenge = participation.BeginAuthentication(runtime.BeginAuthenticationRequest(runtime_uid=str(uid)), timeout=5)
+        session = participation.Authenticate(runtime.AuthenticateRequest(
+            runtime_uid=str(uid), challenge_uid=challenge.challenge_uid, signature=private.sign(challenge.payload),
+        ), timeout=5)
+        assert session.credential_uid == str(credential)
+        asyncio.run(asyncio.wait_for(_host_initialize_mcp(base + "/mcp", trust, session.session_token), timeout=10))
+    f.check_host_bindings()
+    print("Windows loopback: verified TLS gRPC, HTTPS health, authenticated SDK MCP, exact bindings and memberships", flush=True)
+
+
+async def _host_initialize_mcp(url, trust, token):
+    """Use the official SDK over host HTTPS with the programmatic Runtime Session."""
+    async with httpx.AsyncClient(verify=trust, trust_env=False, timeout=5,
+                                 headers={"Authorization": "Bearer " + token}) as http:
+        async with streamable_http_client(url, http_client=http) as (read, write):
+            async with ClientSession(read, write) as session:
+                result = await session.initialize()
+                assert result.server_info.name == "Lighthouse Node"
+
+
+
 def main():
     """Run only the opt-in synthetic Compose acceptance and always verify teardown."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--image", required=True, help="Locally built pilot application image")
     parser.add_argument("--postgres-image", required=True, help="Locally built pilot PostgreSQL image")
     parser.add_argument("--wsl", help="Optional Windows WSL distribution hosting the Docker engine")
+    parser.add_argument("--host-loopback-only", action="store_true",
+                        help="Apply the approved Node-only overlay to verify host bindings without timing reruns")
     args = parser.parse_args()
     with TemporaryDirectory(prefix="lighthouse-node-pilot-") as temp:
         fixture = Fixture(Path(temp), args)
         try:
-            _run(fixture)
+            (_host_loopback if args.host_loopback_only else _run)(fixture)
         except subprocess.CalledProcessError as error:
             diagnostic = (error.stderr or "").strip().splitlines()
             reasons = [line.strip() for line in diagnostic

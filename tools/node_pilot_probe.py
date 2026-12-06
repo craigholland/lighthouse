@@ -2,6 +2,7 @@
 
 import asyncio
 from base64 import b64decode, b64encode
+from datetime import UTC, datetime
 import json
 from pathlib import Path
 import ssl
@@ -43,6 +44,25 @@ def _rpc(request):
         return {"status": "OK", "response": b64encode(response.SerializeToString()).decode("ascii")}
 
 
+def _heartbeat_window(request):
+    """Measure renewal and expiry in one attached client and one clock domain."""
+    sent = time.monotonic()
+    first = _rpc(request)
+    if first["status"] != "OK":
+        return {"before_expiry": first["status"]}
+    expiry = runtime.HeartbeatResponse.FromString(b64decode(first["response"], validate=True)).access.expires_datetime
+    remaining = (expiry.ToDatetime(tzinfo=UTC) - datetime.now(UTC)).total_seconds()
+    if not 58 <= remaining <= 60:
+        return {"before_expiry": "UNEXPECTED_TTL", "remaining": remaining}
+    time.sleep(remaining + 0.45)
+    second = _rpc(request)
+    return {
+        "before_expiry": "OK", "after_expiry": second["status"],
+        "remaining": remaining, "elapsed": time.monotonic() - sent,
+        "renewed": expiry.ToDatetime(tzinfo=UTC).isoformat(),
+    }
+
+
 def _http(request):
     """Check the real HTTPS health or missing/dependency-failed SDK authorization."""
     with httpx.Client(verify=ssl.create_default_context(cafile=CERTIFICATE),
@@ -67,11 +87,9 @@ def main():
     request = json.load(sys.stdin)
     action = request["action"]
     if action == "rpc":
-        wait = request.get("wait_seconds", 0)
-        if not 0 <= wait <= 62:
-            raise ValueError("Invalid test wait")
-        time.sleep(wait)
         result = _rpc(request)
+    elif action == "heartbeat_window":
+        result = _heartbeat_window(request)
     elif action == "http":
         result = _http(request)
     elif action == "mcp":

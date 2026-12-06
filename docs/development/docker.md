@@ -317,5 +317,13 @@ Report actual SDK compatibility, privileges and loopback publication. A generic
 test integration proves this Node slice; it is not a live Codex/Dot/Claude delivery
 demonstration. Do not use the Owner's ordinary stack, databases or credentials.
 
+Owner exception (December 6, 2026): Engine 29 did not publish the loopback
+ports with only the three internal networks. Craig approved the separate
+[Node-only ingress overlay](../../compose.node-ingress.yaml) for disposable pilot
+verification, including its normal outbound connectivity. Node retains database,
+node_state and node_rpc; only Node joins the added bridge. Both host mappings
+stay on 127.0.0.1. No Caddy, other service, or host configuration changes; this
+does not authorize applying the overlay to the ordinary Owner deployment.
+
 See the [disposable MVP-03B Node guide](agent_registry/mvp-03b-node-pilot.md)
 for the implementation entry point, configuration and actual verification runner.

@@ -18,10 +18,11 @@ installation or dependency is not a healthy idle Node.
 - Node gRPC uses TLS on container port 50052. Its standard SDK Streamable HTTP
   path and the two narrow health GETs use TLS on 8001. Host mappings are loopback
   only; Docker Engine 29 did not publish them with the three internal networks.
-The [separate Node-only ingress proposal](../../../compose.node-ingress.proposed.yaml)
-does not change the configured binds or existing memberships. Do not apply it
-without Craig's express approval. It would add a non-internal gateway for Node, without adding Backend or Redis to that bridge. Current verification uses a short-lived
-client in the Node container's network and does not claim host publication.
+Craig approved a [separate Node-only ingress overlay](../../../compose.node-ingress.yaml)
+on December 6, 2026 for the disposable pilot. It adds a normal Docker gateway
+(including ordinary outbound connectivity) while retaining the three internal
+networks. Backend, Redis and Caddy do not join it. Both host ports remain
+bound only to 127.0.0.1. No permanent Owner deployment is authorized.
 - Backend uses node:50052, a trusted CA and a separate file-backed service bearer
   for proof/state. Cookies, MCP session identifiers, saved credentials, and
   the Backend bearer do not serve as Runtime proof.
@@ -58,6 +59,7 @@ checkout, build two clearly named synthetic-test images:
 wsl -d Ubuntu-22.04 --cd "$PWD" --exec docker build -t lighthouse-dot-mvp03b:test -f docker/backend/Dockerfile .
 wsl -d Ubuntu-22.04 --cd "$PWD" --exec docker build -t lighthouse-dot-mvp03b-postgres:test -f docker/postgres/Dockerfile .
 python -m tools.verify_node_pilot --wsl Ubuntu-22.04 --image lighthouse-dot-mvp03b:test --postgres-image lighthouse-dot-mvp03b-postgres:test
+python -m tools.verify_node_pilot --wsl Ubuntu-22.04 --image lighthouse-dot-mvp03b:test --postgres-image lighthouse-dot-mvp03b-postgres:test --host-loopback-only
 ```
 
 The runner uses a generated project, fixtures and ports, verifies isolation before
@@ -66,6 +68,6 @@ frontend. Expected checks cover explicit startup, HTTPS and official SDK
 initialization with a programmatically issued Session, one-current Session and
 single-use proof, a real 15-second heartbeat and 60-second expiry, independent
 Backend-down operation, PostgreSQL outage with Redis alive, restore and explicit
-reconciliation, and static checks of the unapplied loopback proposal. It uses synthetic keys only.
+reconciliation, and static network isolation checks. The separate host-only command above enables the approved overlay and verifies actual loopback TLS without repeating timing or outages. It uses synthetic keys only.
 No result from this fixture establishes Codex/Dot/Claude host delivery or an
 Owner deployment acceptance.
