@@ -43,6 +43,15 @@ The local MCP child uses the current Session through the inherited environment;
 it does not read the key or authenticate another Session. No host listener or
 automatic background service is installed.
 
+For the single-context disposable verification fixture, run from the checkout
+root with the locked Python environment and generated bindings. First confirm
+that the module parses and displays help without starting a fixture:
+
+    python -m tools.verify_codex_round_trip --help
+
+For an authorized run, use the same module form with the operator-supplied
+arguments and a fresh artifact directory. Do not invoke the file as a script.
+
 ## Demonstrate in order
 
 1. Owner sends one small message to the Codex A role. Confirm the exact Message

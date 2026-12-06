@@ -1,9 +1,11 @@
 """Bounded KEVEN Codex conversation proof using disposable PG17 and Redis only."""
 
 import argparse
-from contextlib import ExitStack, contextmanager
+from contextlib import ExitStack, contextmanager, suppress
+import json
 import os
 from pathlib import Path
+import re
 import secrets
 import socket
 import ssl
@@ -229,6 +231,48 @@ def _history(client, project, metadata):
     return _rpc(client.GetConversation, comm.GetConversationRequest(project_uid=project, limit=50), metadata).entries
 
 
+@contextmanager
+def _record_operation(artifacts, root):
+    """Retain sanitized operation and child evidence before child teardown."""
+    labels = {
+        "Independent Node stopped before readiness",
+        "Independent Node readiness not confirmed",
+        "Codex A adapter stopped before corroborating the round trip",
+        "No complete attributable Owner/Codex A round trip in the bounded window",
+    }
+    outcome = "Owner/Codex A round trip confirmed"
+    try:
+        yield
+    except BaseException as error:
+        outcome = type(error).__name__
+        if isinstance(error, grpc.RpcError):
+            outcome += f": {error.code().name}"
+        elif isinstance(error, RuntimeError) and str(error) in labels:
+            outcome += f": {error}"
+        raise
+    finally:
+        (artifacts / "operation.txt").write_text(outcome + "\n", encoding="utf-8")
+        pattern = re.compile(
+            r"(?:Dedicated Codex context|Confirmed input acceptance): [0-9a-f-]{36}"
+            r"|Codex Runtime stopped at Node RPC: [A-Z_]+"
+            r"|Codex Runtime stopped: (?:check local provisioning and verified TLS"
+            r"|Codex App Server (?:could not start|request outcome is unknown|is unavailable or needs operator attention"
+            r"|rejected the request|input boundary closed)"
+            r"|Codex request exceeds the frame limit"
+            r"|Retained Lighthouse input (?:could not be established|does not match this offer)"
+            r"|Codex context identity could not be confirmed"
+            r"|Dedicated Codex context identity could not be established"
+            r"|Retained Codex input history is (?:unavailable|incomplete)"
+            r"|Host input acceptance is uncertain; the original attempt remains pending)"
+        )
+        lines = []
+        for name in ("node.log", "codex-a.log"):
+            with suppress(OSError):
+                with (root / name).open(encoding="utf-8", errors="replace") as log:
+                    lines.extend(f"{name}: {line.strip()}" for line in log if pattern.fullmatch(line.strip()))
+        (artifacts / "child-markers.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
 def _phase(args, root, pg_port, redis_port, redis_password, pg_password, *, http_port):
     """Compose real local services and ask one dedicated Codex context for a harmless reply."""
     urls, project = _provision(pg_port, pg_password)
@@ -259,7 +303,7 @@ def _phase(args, root, pg_port, redis_port, redis_password, pg_password, *, http
                          "LIGHTHOUSE_ENROLLMENT_TOKEN_FILE": str(owner_file)}
     backend = Database(urls["lighthouse_backend"])
     try:
-        with ExitStack() as processes:
+        with ExitStack() as processes, _record_operation(args.artifacts, root):
             node_channel = processes.enter_context(grpc.secure_channel("localhost:50052", transport, options=CLIENT_SIZES))
             service = NodeOwnerClient(node_channel, node_token)
             processes.enter_context(enrollment_server(
@@ -303,8 +347,6 @@ def _phase(args, root, pg_port, redis_port, redis_password, pg_password, *, http
 
             def proved():
                 """Require the original correlated READ and the exact attributable reply."""
-                if adapter.poll() is not None:
-                    raise RuntimeError("Codex A adapter stopped before corroborating the round trip")
                 history = _history(messages, project, metadata)
                 input_entry = next((entry for entry in history if entry.envelope.message.uid == uid), None)
                 reply = next((entry for entry in history if entry.envelope.message.reply_to_uid == uid and
@@ -312,6 +354,23 @@ def _phase(args, root, pg_port, redis_port, redis_password, pg_password, *, http
                               entry.submission.runtime_uid == runtime and entry.envelope.message.recipient.WhichOneof(
                                   "reference",
                               ) == "owner"), None)
+                related = [entry for entry in history if entry.envelope.message.reply_to_uid == uid]
+                snapshot = {
+                    "original_uid": uid,
+                    "status": common.MessageStatus.Name(input_entry.envelope.status) if input_entry is not None else None,
+                    "read_recorded": input_entry is not None and input_entry.envelope.HasField("read_datetime"),
+                    "attempts": [{"runtime_uid": attempt.runtime_uid, "correlation_uid": attempt.correlation_uid,
+                                  "role_assignment_uid": attempt.role_assignment_uid}
+                                 for attempt in input_entry.attempts] if input_entry is not None else [],
+                    "replies": [{"uid": entry.envelope.message.uid,
+                                 "reply_to_uid": entry.envelope.message.reply_to_uid,
+                                 "runtime_uid": entry.submission.runtime_uid,
+                                 "recipient_kind": entry.envelope.message.recipient.WhichOneof("reference"),
+                                 "exact_expected_reply": entry == reply} for entry in related],
+                }
+                (args.artifacts / "owner-journal.json").write_text(json.dumps(snapshot, indent=2), encoding="utf-8")
+                if adapter.poll() is not None:
+                    raise RuntimeError("Codex A adapter stopped before corroborating the round trip")
                 if (input_entry is not None and any(attempt.runtime_uid == runtime for attempt in input_entry.attempts)
                         and input_entry.envelope.status == common.MESSAGE_STATUS_READ and reply is not None):
                     print(f"Owner/Codex A confirmed: original {uid}, reply {reply.envelope.message.uid}", flush=True)
@@ -338,6 +397,7 @@ def main():
     print(f"Disposable Node HTTP loopback: {http_port}", flush=True)
     args.artifacts.mkdir()
     suffix = uuid4().hex[:12]
+    (args.artifacts / "fixture-suffix.txt").write_text(suffix + "\n", encoding="ascii")
     postgres = secrets.token_hex(32)
     redis_secret = secrets.token_hex(32)
     env = _environment() | {"POSTGRES_PASSWORD": postgres, "WSLENV": "POSTGRES_PASSWORD"}
