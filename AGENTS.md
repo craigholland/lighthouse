@@ -60,3 +60,13 @@ limits in the [verification contract](docs/development/__ai__.md#verification-co
   are Owner-authorized, are not mounted in the running app, and must not claim
   persisted registration, authentication or live readiness. Follow the active
   specification and paired Issues; Node/Redis deployment belongs to MVP-03.
+
+## Owner-authorized integration branch
+
+For MVP-01 through MVP-03 only, Craig authorized `agent_registry_development`
+as the shared integration base on 2026-12-05. Codex may merge its A contract PRs
+under Craig's advance approval and Dot's B PRs after independent Lead review.
+Use separate feature branches, checkouts and GitHub identities. This delegation
+does not authorize promotion into `development`/`main` or work on later MVPs.
+Keep the MVP scope and three-attempt stop rule. Record unverified integration
+capabilities honestly; a merged contract is not a working Runtime demonstration.

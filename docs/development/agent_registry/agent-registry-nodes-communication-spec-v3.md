@@ -499,7 +499,7 @@ See [7 Application architecture and persistence](#7-application-architecture-and
 
 Review the local functional workflow, clear ownership and real integration evidence. Contracts are established incrementally by Codex, approved/merged by Craig and consumed by Dot. Temporary prototypes authorized for MVP-01A are explicitly marked and not runtime acceptance. Outstanding OD-01 mechanisms require bounded evidence, not a global future architecture phase. Keep the three-attempt stop rule and report unresolved gaps.
 
-The paired Issues under #82 govern the handoff. Publishing this PR neither closes #96 nor unblocks #97; its required contract work must satisfy acceptance and be merged. No merge, production cutover, external setup or actual Agent invocation is implied.
+The paired Issues under #82 govern the handoff. For MVP-01 through MVP-03, the Owner authorized `agent_registry_development` as the integration base: Codex may merge A contracts under advance approval and Dot's B PRs after independent review. This does not authorize promotion to development/main or later MVP work. Release each sibling against exact merged contracts and report remaining implementation/evidence gaps. No production cutover or external account setup is implied.
 
 ## 12. Preservation map from 2.5
 
