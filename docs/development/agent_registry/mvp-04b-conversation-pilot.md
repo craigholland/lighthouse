@@ -220,6 +220,11 @@ synthetic Runtime credential in the source after backup so resurrection is obser
 3. Start Node, set SUSPENDED, and keep adapters stopped. Inspect fresh Owner
    history, all pending work, RoleAssignments, permissions and lifecycle states.
    Discard old conversation cursors. Check preserved UIDs/attribution/milestones.
+   Enumerate Projects with ALL-state `ListProjects`, including INACTIVE Projects.
+   For each, call Owner `GetChanges` from an empty cursor, apply entries by Message
+   UID and advance `next_cursor` until `has_more=false`, keeping the brake held.
+   Review every retained PENDING row; a bounded `GetConversation` snapshot alone
+   can omit older pending work and is insufficient for this complete review.
 4. In a private operator console, connect to the restored database as the existing
    `lighthouse_admin` maintenance principal. In one explicit transaction, append
    one `public.administrative_audits` row: application-generated UUIDv4 `uid`,
