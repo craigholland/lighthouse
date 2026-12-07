@@ -96,10 +96,123 @@ pub fn save_exclusive(path: &Path, data: &[u8]) -> io::Result<()> {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
+fn effective_uid() -> u32 {
+    unsafe extern "C" {
+        fn geteuid() -> u32;
+    }
+    // Linux uid_t is unsigned; this call has no input or side effects.
+    unsafe { geteuid() }
+}
+
+#[cfg(target_os = "linux")]
+pub fn validate_private_directory(path: &Path) -> io::Result<()> {
+    use std::os::unix::fs::MetadataExt;
+
+    if !path.is_absolute() {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    let directory = path.symlink_metadata()?;
+    if !directory.is_dir()
+        || directory.uid() != effective_uid()
+        || directory.mode() & 0o7777 != 0o700
+    {
+        return Err(io::ErrorKind::PermissionDenied.into());
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+pub fn save_exclusive(path: &Path, data: &[u8]) -> io::Result<()> {
+    use std::{
+        fs::{self, OpenOptions},
+        io::Write,
+        os::unix::fs::{MetadataExt, OpenOptionsExt},
+    };
+
+    // Repeat the pre-issue check after the RPCs and never follow an existing file.
+    validate_private_directory(path.parent().ok_or(io::ErrorKind::InvalidInput)?)?;
+    let mut file = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(path)?;
+    let result = (|| {
+        let saved = file.metadata()?;
+        if !saved.is_file() || saved.uid() != effective_uid() || saved.mode() & 0o7777 != 0o600 {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        file.write_all(data)?;
+        file.sync_all()
+    })();
+    if result.is_err() {
+        // The parent is restricted to this user; never remove a pre-existing file.
+        let _ = fs::remove_file(path);
+    }
+    result
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
 pub fn save_exclusive(_path: &Path, _data: &[u8]) -> io::Result<()> {
-    // KEVEN is the only supported verification target in this increment.
     Err(io::ErrorKind::Unsupported.into())
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod linux_tests {
+    use super::{effective_uid, save_exclusive, validate_private_directory};
+    use std::os::unix::fs::{symlink, MetadataExt, PermissionsExt};
+    use std::{fs, io};
+
+    #[test]
+    fn linux_save_sets_0600_and_never_overwrites() {
+        let directory = tempfile::tempdir().unwrap();
+        fs::set_permissions(directory.path(), fs::Permissions::from_mode(0o700)).unwrap();
+        let file = directory.path().join("fixture.pem");
+        save_exclusive(&file, b"synthetic").unwrap();
+        let metadata = file.metadata().unwrap();
+        assert_eq!(metadata.uid(), effective_uid());
+        assert_eq!(metadata.mode() & 0o7777, 0o600);
+        assert_eq!(
+            save_exclusive(&file, b"replacement").unwrap_err().kind(),
+            io::ErrorKind::AlreadyExists
+        );
+        assert_eq!(fs::read(&file).unwrap(), b"synthetic");
+    }
+
+    #[test]
+    fn linux_save_refuses_shared_directory_and_symlink() {
+        let directory = tempfile::tempdir().unwrap();
+        let shared = directory.path().join("shared");
+        fs::create_dir(&shared).unwrap();
+        fs::set_permissions(&shared, fs::Permissions::from_mode(0o750)).unwrap();
+        let destination = shared.join("key.pem");
+        assert_eq!(
+            save_exclusive(&destination, b"synthetic")
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::PermissionDenied
+        );
+        assert!(!destination.exists());
+
+        let private = directory.path().join("private");
+        fs::create_dir(&private).unwrap();
+        fs::set_permissions(&private, fs::Permissions::from_mode(0o700)).unwrap();
+        let alias = directory.path().join("alias");
+        symlink(&private, &alias).unwrap();
+        assert_eq!(
+            validate_private_directory(&alias).unwrap_err().kind(),
+            io::ErrorKind::PermissionDenied
+        );
+        let destination = private.join("key.pem");
+        symlink(private.join("absent"), &destination).unwrap();
+        assert_eq!(
+            save_exclusive(&destination, b"synthetic")
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::AlreadyExists
+        );
+        assert!(!private.join("absent").exists());
+    }
 }
 
 #[cfg(all(test, windows))]

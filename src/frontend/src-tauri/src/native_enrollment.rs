@@ -337,7 +337,7 @@ pub async fn register_registry_runtime(
 pub async fn enroll_runtime_credential(
     runtime_uid: String,
 ) -> Result<CredentialSaveResult, String> {
-    if !cfg!(windows) {
+    if !cfg!(any(windows, target_os = "linux")) {
         return Err("Protected Runtime save is not verified on this platform".into());
     }
     checked_uid(&runtime_uid)?;
@@ -353,6 +353,11 @@ async fn enroll_into_directory(
     runtime_uid: String,
     directory: &std::path::Path,
 ) -> Result<CredentialSaveResult, String> {
+    checked_uid(&runtime_uid)?;
+    #[cfg(target_os = "linux")]
+    protected_save::validate_private_directory(directory).map_err(|_| {
+        "Choose an existing Linux folder owned by this user with mode 0700; no credential was issued"
+    })?;
     let filename = format!("{runtime_uid}.pem");
     let path = directory.join(&filename);
     if path.symlink_metadata().is_ok() {
@@ -467,11 +472,12 @@ pub async fn revoke_runtime_credential(runtime_uid: String) -> Result<RegistrySn
         .await.map_err(safe_error)?.into_inner().snapshot)
 }
 
-#[cfg(all(test, windows))]
+#[cfg(all(test, any(windows, target_os = "linux")))]
 mod tests {
     /// Connect to the disposable live TLS replay path using the native client.
     #[test]
     #[ignore = "requires a disposable replay fixture and TLS listener"]
+    #[cfg(windows)]
     fn native_conversation_replay() {
         use crate::native_communications::get_project_changes;
 
@@ -488,6 +494,7 @@ mod tests {
     /// Exercise the project's native lifecycle command through the disposable TLS listener.
     #[test]
     #[ignore = "requires a disposable synthetic Project and TLS listener"]
+    #[cfg(windows)]
     fn native_project_lifecycle() {
         use crate::native_communications::{deactivate_project, get_project_lifecycle, reactivate_project};
 
