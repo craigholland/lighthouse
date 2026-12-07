@@ -18,6 +18,7 @@ from lighthouse.node.runtime.v1 import runtime_pb2 as runtime
 from lighthouse.node.runtime.v1 import runtime_pb2_grpc as runtime_rpc
 from pydantic import ValidationError
 
+from src.backend.domain.administration import OwnerAuthority
 from src.backend.domain.errors.persistence import PersistenceError
 from src.backend.domain.errors.registry import NodeUnavailableError, RegistryConflictError, RegistryNotFoundError
 from src.backend.domain.errors.runtime_participation import ObservationUnavailableError, RuntimeAccessDeniedError

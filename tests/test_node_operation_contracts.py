@@ -121,6 +121,31 @@ class NodeOperationContracts(unittest.TestCase):
         self.assertEqual(f.presence.current[f.runtime.uid], token)
         self.assertEqual(len(self.audits), 2)
 
+    def test_owner_grpc_projects_mode_and_preserves_observation_absence(self):
+        """Exercise both Owner handlers through the generated protected requests."""
+        from lighthouse.common.v1 import node_pb2 as common
+        from lighthouse.node.administration.v1 import administration_pb2 as wire
+        from src.backend.services.lighthouse_node.grpc_api import _BackendRPC
+
+        f = self.f
+        session, _ = f.authenticate()
+        self.report(OperationalState.BUSY, session.token.get_secret_value())
+        workers = SimpleNamespace(runtime_call=lambda call: call(f.service),
+                                  availability_call=lambda call: call(f.availability))
+        endpoint = _BackendRPC(workers, b"synthetic")
+        ctx = SimpleNamespace(invocation_metadata=lambda: [("authorization", "Bearer synthetic")])
+        request = wire.GetObservationsRequest(runtime_uids=[str(f.runtime.uid)])
+        snapshot = endpoint.GetObservations(request, ctx).runtimes[0]
+        self.assertEqual(snapshot.observation.state, common.OPERATIONAL_STATE_BUSY)
+        self.assertTrue(snapshot.observation.HasField("observed_datetime"))
+        self.observation_down = True
+        failed = endpoint.GetObservations(request, ctx).runtimes[0]
+        self.assertEqual(failed.operational_state, common.OPERATIONAL_STATE_UNKNOWN)
+        self.assertFalse(failed.HasField("observation"))
+        self.assertFalse(failed.HasField("connection_state"))
+        result = endpoint.SetMode(wire.SetModeRequest(desired_mode=wire.NODE_AVAILABILITY_SUSPENDED), ctx)
+        self.assertEqual(result.status.desired_mode, wire.NODE_AVAILABILITY_SUSPENDED)
+
     def test_old_session_cannot_overwrite_new_evidence_or_make_new_session_busy(self):
         f = self.f
         old, _ = f.authenticate()
