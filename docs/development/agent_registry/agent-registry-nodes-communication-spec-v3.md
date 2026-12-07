@@ -996,8 +996,8 @@ requests before admission. After admission, cancellation invalidates local displ
 or calls the existing explicit cancel operation; it cannot promise rollback or
 interrupt provider I/O. Never automatically replay mutations.
 
-B composes one process-owned GitHub workflow graph shared with any staged HTTP
-routes, retaining attempts/candidates/refresh guards; each call still creates its
+B composes one process-owned GitHub workflow graph, retaining attempts/candidates/refresh
+guards; each native call still creates its
 own worker-local repositories/Sessions and Services retain transaction boundaries.
 No SQL scope spans provider/credential-store/Node I/O. Do not hold the enrollment unary guard
 across desktop provider calls: the existing Services own attempt/refresh admission,
@@ -1028,7 +1028,7 @@ registration to this request or automatically resubmit it.
 
 A supplies these consumed wire/native definitions, compatible state query and
 discovery projection, explicit native timeout methods and generated-contract
-checks. Existing HTTP/native commands remain operational. B implements Backend
+checks. A leaves the existing routes in place until the B cutover. B implements Backend
 translation/composition, named Rust commands, React call-site/state changes and
 the loopback Compose native listener/secrets/port configuration. Container bind may
 be 0.0.0.0 internally with host publication restricted to 127.0.0.1; native remains

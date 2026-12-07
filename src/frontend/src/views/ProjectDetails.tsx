@@ -8,7 +8,7 @@ import { ProjectConversation } from './ProjectConversation';
 
 type State = { status: 'loading' } | { status: 'ready'; project: Project } | { status: 'error'; error: Error };
 
-export function ProjectDetails({ uid, viewAccount }: { uid: string; viewAccount?: (uid: string) => void }) {
+export function ProjectDetails({ uid, viewAccount, onLifecycleChange }: { uid: string; viewAccount?: (uid: string) => void; onLifecycleChange?: () => void }) {
   const [state, setState] = useState<State>({ status: 'loading' });
   const [attempt, retry] = useState(0);
   const [linkError, setLinkError] = useState(false);
@@ -32,7 +32,7 @@ export function ProjectDetails({ uid, viewAccount }: { uid: string; viewAccount?
   return <article className="project-details">
     <div className="mb-7 flex items-center gap-3 text-xs font-medium text-slate-500"><Icon name="projects" className="text-teal-400" /><span>PROJECT OVERVIEW</span></div>
     <h1 className="project-title">{project.name}</h1>
-    <p className="mt-3 text-sm text-slate-400">Project information</p>
+    <p className="mt-3 text-sm text-slate-400">Project information · {project.state === 'ACTIVE' ? 'Active' : 'Inactive'}</p>
     <section className="detail-card mt-9" aria-labelledby="description-heading">
       <h2 id="description-heading" className="field-label">DESCRIPTION</h2>
       <p className={`mt-4 whitespace-pre-wrap break-words text-sm leading-7 ${project.description ? 'text-slate-300' : 'text-slate-500'}`}>{project.description || 'No description provided.'}</p>
@@ -52,7 +52,10 @@ export function ProjectDetails({ uid, viewAccount }: { uid: string; viewAccount?
       <section className="detail-card" aria-labelledby="project-account-heading"><h2 id="project-account-heading" className="field-label">REPO ACCOUNT</h2><p className="mt-4 break-all font-mono text-xs leading-6 text-slate-300">{project.repo_account_uid}</p>{viewAccount && <button className="repository-link" onClick={() => viewAccount(project.repo_account_uid)}>View account details</button>}</section>
     </div>
     {isTauri()
-      ? <ProjectConversation key={project.uid} projectUid={project.uid} />
+      ? <ProjectConversation key={project.uid} projectUid={project.uid} onLifecycleChange={next => {
+          setState(current => current.status === 'ready' ? { status: 'ready', project: { ...current.project, state: next } } : current);
+          onLifecycleChange?.();
+        }} />
       : <div className="mt-8 flex items-center gap-2 text-xs text-slate-500"><span className="size-1.5 rounded-full bg-teal-500/70" />You’re viewing this project in read-only mode.</div>}
   </article>;
 }

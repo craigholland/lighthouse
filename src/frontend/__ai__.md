@@ -7,7 +7,7 @@ native observations and Owner-assisted live acceptance separately in the PR.
 
 ## Scope
 
-`src/frontend/`: React presentation, typed HTTP clients, Vite/Tailwind, tests and
+`src/frontend/`: React presentation, typed native IPC clients, Vite/Tailwind, tests and
 minimal Tauri shell. No direct database/provider-credential access or archived dependencies.
 
 ## Purpose
@@ -16,17 +16,16 @@ Present the Workspace accordion, read-only Project/account details, existing
 GitHub account registration and functional Add Project workflow. Transport,
 workflow state, presentation and application navigation have focused owners.
 
-## Planned native contract boundary
+## Native contract boundary
 
-The approved Agent Registry target uses React -> Tauri IPC -> native Rust gRPC
-client -> Backend. Rust mediates one-time credential saves without exposing key
-bytes to React. Current production frontend transport below remains unchanged
-for Project and account workflows; MVP-01A's isolated tools/contract-smoke
-crate checks generated bindings and is not the desktop client.
+Project and account workflows use named React -> Tauri IPC commands and the
+native Rust gRPC client over verified local TLS to Backend. Those desktop HTTP
+routes are retired. Rust handles native Owner authority and one-time credential
+saves; React never receives the bearer, handles or private key bytes. The isolated
+contract smoke checks generated bindings separately from the production client.
 
-Tauri will not manage Docker, call Node/Redis/MCP directly or authenticate as a
-Runtime. Preserve current behavior/security during staged migration. No new
-frontend capability or runtime dependency is installed by the contract preview.
+Tauri does not manage Docker, call Node/Redis/MCP directly or authenticate as a
+Runtime. No new frontend capability or runtime dependency is needed.
 
 MVP-02A's `src-tauri/src/credential_enrollment.rs` defines the native result
 whitelist: Runtime UID, credential UID, basename and saved-awaiting-authentication
@@ -45,8 +44,7 @@ from React. See specification 7.6 for authority, receipt and handoff boundaries.
 ## Architectural Rules
 
 MVP-11A's `desktop_contracts.rs` and `api/desktopContracts.ts` define the next
-consumed native desktop projections/commands in specification 7.13. B wires them;
-existing HTTP call sites remain unchanged until then. NativeClient supports
+consumed native desktop projections/commands in specification 7.13. B wires them and removes desktop HTTP fallback. NativeClient supports
 explicit Endpoint and Request budgets; existing enrollment still uses 20 seconds.
 Provider-backed desktop calls use 75 seconds without automatic mutation replay.
 Use ALL-state exact-ID readback for an uncertain Save, even when workspace defaults
@@ -90,13 +88,10 @@ native transport authority never enter React. Wire builds are not GUI acceptance
   from its authorizer. Preserve labels/login fallback, exact external ID display,
   cached navigation and fresh details. Existing device flow retains explicit owner
   selection/Save, expiry/cancel and lost-response recovery without broad restructuring.
-- `api/localSession.ts` owns the existing protected loopback transport and one
-  in-memory CSRF cache. No browser storage/provider secrets. Session rejection
-  clears cache for the next explicit action, never automatic POST replay.
-- Metadata GETs stay read-only. Preserve Origin/CSRF, bounded JSON, no-store and
-  cancellation. Safe external links retain encoded HTTPS GitHub prefixes, browser
-  noopener/noreferrer and native scoped opener; no arbitrary URL opening.
-- Tauri owns only the window/scoped opener. No Python startup, filesystem/database
+- Metadata uses read-only IPC. Keep named commands, bounded requests, exact IDs
+  and explicit mutation uncertainty. No provider secrets/browser storage or replay.
+  External links use the scoped HTTPS GitHub opener.
+- Tauri owns the window, named IPC transport and scoped opener. No Python startup, filesystem/database
   or shell capability. Preserve CSP, hosts, native permissions and explicit origins.
 
 ## Allowed Dependencies
@@ -114,15 +109,13 @@ MSVC and WebView2. No dependency, packaging or permission expansion.
   owner. `AddProject` renders state; `RepositoryChoices` owns search/radios/status.
 - `Workspace`/`RepoAccountNavigation`: persistent accessible navigation, optionally
   disabled during Project Save, reconciliation and confirmed Workspace refresh.
-- `ProjectDetails`: fresh GET, safe link, uid and associated account link; no
+- `ProjectDetails`: fresh native read, safe link, uid and associated account link; no
   association editing. `RepoAccountDetails`/`AuthorizationPanel` retain fresh
   metadata, default not-checked wording and explicit check/reconnect.
 - `RepoAccountForm`: existing setup/device poll/cancel/candidate Save/recovery.
-- `api/projects.ts`: six-field parsing and bounded list/get. `api/repoAccounts.ts`
-  preserves the numeric-token account-ID parser; unsafe IDs are never rounded.
-- `api/projectRegistration.ts`: protected discovery/Save, exact wire/association
-  validation and curated errors. `api/github.ts` keeps device-flow translation
-  using the shared session; it is not another CSRF/credential mechanism.
+- The Projects, Repo Accounts, device flow and registration clients use named
+  Tauri commands and preserve exact decimal external IDs, retained Project state
+  and curated errors, including uncertain outcomes.
 - `Placeholder`: browser Agents and Settings overview only; Add Project is functional.
 
 ## File Index
@@ -134,7 +127,7 @@ MSVC and WebView2. No dependency, packaging or permission expansion.
 | `src/views/AddProject.tsx` | Add Project screen presentation. |
 | `src/components/RepositoryChoices.tsx` | Search, scrollable exact-ID radios/status. |
 | `src/components/`, `src/views/` | Navigation, existing account/Project views and placeholders. |
-| `src/api/localSession.ts` | Shared bounded protected transport/CSRF cache. |
+| `src/api/desktopNative.ts` | Typed IPC failure projection. |
 | `src/api/externalIdentity.ts` | Exact decimal and canonical UUID wire shapes. |
 | `src/api/projectRegistration.ts` | Protected Project workflow transport. |
 | `src/api/projects.ts`, `src/api/repoAccounts.ts`, `src/api/github.ts` | Existing metadata/device clients. |
@@ -146,25 +139,20 @@ MSVC and WebView2. No dependency, packaging or permission expansion.
 
 Live acceptance is separately Owner-assisted and recorded in the PR. Synthetic
 evidence is not live proof. Request bounds/cancellation do not stop admitted server
-work. Recovery/CSRF/attempts are process-local, not durable idempotency or agent
-authentication. Registry enrollment is opt-in and native-only. Editing/deletion/reassignment, messaging,
-orchestration, tray, installers, sidecars and auto-update remain absent. Native
-evidence is Windows-specific. Start the API separately (native Python or the local Compose backend); ports
-remain 8000/1420. Protected GitHub operations fail safely when the encrypted store is unavailable;
-metadata/Add Project navigation retain their existing transport and security.
-Alternate ports require matching proxy/built URL, CORS/Origin and CSP.
-The Caddy LAN candidate is health-only and is not a frontend transport. Tauri
-continues to use 127.0.0.1:8000 without machine certificates or CSP/Origin changes;
-no remote desktop administration or Agent identity is introduced.
+work. Recovery and attempts are process-local, not durable idempotency. Start
+Backend separately (native Python or Compose with the desktop overlay). Vite
+serves development assets on 1420; Rust uses the configured loopback native port
+(default 50051 with the Compose overlay) and protected local Owner bearer.
+Backend HTTP 8000 is health-only, and Caddy is not a frontend transport.
+Protected GitHub operations fail safely if the encrypted store is unavailable.
 
 ## Cross-Folder Contracts
 
 The [backend](../backend/__ai__.md) owns authorization, eligibility, UUID generation
-and storage. The [Project workflow API](../../docs/development/repository-registration.md#protected-http-contract)
-defines POST payload/status contracts. Project JSON includes uid, repo_account_uid,
-github_repository_id, github_repository, name and description. New external IDs are
-positive signed-64-bit decimal strings in JSON, Python integers/PostgreSQL BIGINT internally.
-Account github_id retains its exact numeric-token parser. UUIDs stay distinct,
+and storage. The [Project workflow API](../../docs/development/repository-registration.md#native-desktop-contract)
+defines native requests and outcomes. Projects include retained lifecycle state.
+Rust exposes external IDs as positive signed-64-bit decimal strings for React;
+Python and PostgreSQL retain integers. UUIDs stay distinct,
 without legacy aliases. The [Add Project guide](../../docs/development/add-project.md)
 owns draft/Save/Cancel/recovery details. Schema is provisioned/evolved explicitly through
 [Alembic](../../docs/development/postgresql.md#provisioning), never startup DDL.

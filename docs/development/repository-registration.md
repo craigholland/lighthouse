@@ -68,50 +68,26 @@ check Projects after storage recovers before deliberately retrying.
 
 
 
-## Protected HTTP contract
+## Native desktop contract
 
-| Method/path | Request | Success |
-| --- | --- | --- |
-| POST `/api/repo-accounts/{repo_account_uid}/repositories` | `{}` | 200, `{"repositories": [...]}` |
-| POST `/api/projects` | account UUID, repository decimal string, required name/description | 201, persisted six-field ProjectModel |
+DiscoverRepositories takes the Repo Account UUID. RegisterProject takes the
+Repo Account UUID, exact repository ID, name and description. Discovery remains a
+protected operation because it may rotate credentials. Rust maps native signed
+64-bit provider IDs to canonical decimal strings in React, never JavaScript
+numbers. Project state is included in discovery and metadata. Inactive Projects
+retain their association and UID; they are not eligible for a duplicate Save.
 
-Discovery is POST because it may rotate protected credentials. Both routes reuse
-the existing method-aware `GithubRequestBoundary`, trusted host allowlist, exact
-Origin, process-session CSRF header, JSON media type, streamed 4096-byte body
-bound and sanitized validation. Responses, including handled failures, are
-`Cache-Control: no-store` with the existing security headers. Bootstrap CSRF comes
-from GET `/api/github/configuration`; no second security mechanism is introduced.
-Browser protections are not autonomous-agent authentication.
+The native Owner listener authenticates requests, bounds them to 4 KiB, and
+returns curated errors. Distinguish missing account/repository (NOT_FOUND),
+duplicate repository (ALREADY_EXISTS), invalid input (INVALID_ARGUMENT),
+unusable authorization (FAILED_PRECONDITION), and provider/storage failure
+(UNAVAILABLE). The fixed outcome-unknown flag and optional retry-after hint
+survive the Rust bridge. An unknown Save triggers readback across ALL Project
+states and never automatically resubmits. See [specification 7.13](agent_registry/agent-registry-nodes-communication-spec-v3.md#713-mvp-11a-desktop-migration-handoff).
 
-```json
-{"repo_account_uid":"00000000-0000-4000-8000-000000000001","github_repository_id":"9223372036854775807","name":"My Project","description":""}
-```
-
-New repository/owner IDs in selection JSON and repository IDs in **all** Project
-JSON are canonical decimal strings in the inclusive range 1–9223372036854775807.
-Registration rejects JSON numbers, floats, booleans, signs, spaces, leading zeros,
-exponents and overflow. Native Python/domain models and PostgreSQL retain integers.
-Internal uids/FKs are UUID strings in JSON and native UUIDs in Python. The existing
-Repo Account `github_id` numeric wire contract retains its exact-token frontend
-parser; it is not silently converted through an unsafe JavaScript number.
-
-| HTTP/code | Meaning |
-| --- | --- |
-| 403 | Untrusted/missing Origin or missing/invalid process CSRF; no operation runs. |
-| 400 / 413 / 415 / 422 | Untrusted host / oversized body / non-JSON / invalid input. Protected validation never echoes input. |
-| 404 `account_not_found` / `repository_inaccessible` | Missing local account / repository absent from current authorized scope. |
-| 409 `authorization_missing` / `reconnect` / `authorization_unusable` / `unconfigured` | Connect, reconnect or correct App setup before proceeding. |
-| 409 `repository_archived` / `duplicate_repository` | Repository is archived / already registered globally. |
-| 503 `provider_rate_limited` | Wait for the bounded `Retry-After` hint before retrying. |
-| 503 `provider_unavailable` / `provider_invalid_response` | No successful observation; outage, elapsed budget or invalid/incomplete evidence. |
-| 503 `credential_store` / `credential_storage_unavailable` | Protected storage is unavailable/failed; no plaintext fallback. |
-| 503 `storage_unavailable` | Database/output acknowledgement could not be confirmed; creation may have committed. |
-
-Existing Project/account metadata GETs remain unprotected read-only operations,
-with their existing absence/storage semantics. No arbitrary Project mutation,
-metadata update or delete HTTP endpoint is added. Outer composition injects the
-device, account-Save, current-verifier and discovery graph explicitly together;
-the fresh Project-registration service is assembled from those inward owners.
+HTTP exposes health only. Native metadata operations do not contact the provider
+or claim live authorization. Worker-local SQL and the existing Services retain
+transaction ownership.
 
 ## Delivery boundary
 
@@ -125,7 +101,7 @@ Run the [verification contract](__ai__.md#verification-contract). Deterministic
 provider/store fixtures exercise successful empty results, public/private/archive
 policy, names and stable identities, pagination/caps, malformed or scoped evidence,
 refresh, generation changes, failures and late final results. Actual temporary
-PostgreSQL/API tests verify fresh registration, exact wire IDs, protected endpoints,
-simultaneous duplicate requests, transactional trigger-failure rollback and lost acknowledgements.
+PostgreSQL and TLS native tests verify exact IDs, protected entry points, durable
+registration and lost acknowledgements. Repository tests verify competing writes.
 Frontend fixtures retain IDs above 2**53 through the signed-64-bit maximum without
 rounding. They are synthetic evidence, not live GitHub integration proof.

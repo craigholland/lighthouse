@@ -27,7 +27,7 @@ class RepositorySelection(BaseModel):
     private: bool = Field(strict=True)
     already_registered: bool
     project_uid: UUID | None
-    # Native discovery offers reactivation; the staged HTTP contract stays unchanged.
+    # Native discovery offers same-UID reactivation for an inactive Project.
     project_state: ProjectState | None = Field(default=None, exclude=True)
 
     @field_serializer("github_repository_id", "github_owner_id", when_used="json")

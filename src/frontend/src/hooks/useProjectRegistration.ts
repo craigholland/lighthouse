@@ -132,7 +132,7 @@ export function useProjectRegistration(active: boolean, onSaved: (project: Proje
     transition({ status: 'reconciling', input: pending.input, error: pending.error });
     const controller = new AbortController(); saveRequest.current = controller;
     try {
-      const projects = await listProjects(controller.signal);
+      const projects = await listProjects(controller.signal, 'ALL');
       if (!mounted.current || controller.signal.aborted) return;
       const found = projects.find(row => row.github_repository_id === pending.input.github_repository_id);
       if (found) await finish(found, 'existing'); // Do not attribute a competing write to this request.
