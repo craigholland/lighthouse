@@ -23,6 +23,10 @@ class GrpcNodeProofReader:
         self._stub = NodeAdministrationServiceStub(channel)
         self._metadata = (("authorization", "Bearer " + token),)
 
+    def call_administration(self, method: str, request, *, timeout: float):
+        """Send a bounded native operation through the existing verified Node channel."""
+        return getattr(self._stub, method)(request, metadata=self._metadata, timeout=timeout)
+
     def get_possession(self, runtime_uid: UUID, credential_uid: UUID) -> RuntimePossession | None:
         """Expose only authenticated and exactly attributable possession evidence."""
         try:

@@ -5,11 +5,13 @@ from contextlib import asynccontextmanager
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 import grpc
+from lighthouse.common.v1 import node_pb2 as observation_wire
 from lighthouse.node.messaging.v1 import messaging_pb2 as messaging
 from lighthouse.node.messaging.v1.messaging_pb2_grpc import RuntimeMessagingServiceStub
 from lighthouse.node.runtime.v1 import runtime_pb2 as runtime
 from lighthouse.node.runtime.v1.runtime_pb2_grpc import RuntimeParticipationServiceStub
 
+from src.backend.domain.runtime_observation import ObservationSource, OperationalState
 from src.backend.services.api.communication_wire import CLIENT_SIZES
 from src.backend.services.models.communications import RPC_TIMEOUT_SECONDS
 
@@ -57,6 +59,13 @@ class RuntimeNodeClient:
     async def heartbeat(self, token: str) -> None:
         """Renew exactly the current Session; no signing or model involvement."""
         await self._participation.Heartbeat(runtime.HeartbeatRequest(session_token=token), timeout=RPC_TIMEOUT_SECONDS)
+
+    async def report_observation(self, token: str, state: OperationalState, source: ObservationSource) -> None:
+        """Submit native state without feeding report outcomes to model or heartbeat."""
+        await self._participation.ReportObservation(runtime.ReportObservationRequest(session_token=token,
+            state=observation_wire.OperationalState.Value("OPERATIONAL_STATE_" + state.value),
+            source=observation_wire.ObservationSource.Value("OBSERVATION_SOURCE_" + source.value),
+        ), timeout=2)
 
     async def disconnect(self, token: str) -> None:
         """Report voluntary disconnection without creating a new Session."""

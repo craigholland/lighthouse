@@ -1,5 +1,6 @@
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { getRuntimeObservations, type RuntimeOperationalView } from '../api/nodeAdministration';
 import { Placeholder } from './Placeholder';
 
 type Snapshot = {
@@ -21,6 +22,7 @@ export function AgentRegistry() {
 
 function NativeRegistry() {
   const [registry, setRegistry] = useState<Snapshot>();
+  const [observations, setObservations] = useState<RuntimeOperationalView[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -33,6 +35,25 @@ function NativeRegistry() {
       .catch(() => { if (!disposed) setError('Native registry unavailable. Check your local enrollment configuration.'); });
     return () => { disposed = true; };
   }, []);
+
+  useEffect(() => {
+    let current = true;
+    setObservations([]);
+    const ids = registry?.runtimes.map(runtime => runtime.uid) ?? [];
+    async function refreshObservations() {
+      for (let index = 0; current && index < ids.length; index += 100) {
+        try {
+          const batch = await getRuntimeObservations(ids.slice(index, index + 100));
+          if (!Array.isArray(batch)) return;
+          if (current) setObservations(values => [...values, ...batch]);
+        } catch {
+          return; // Missing observations never disable registry controls.
+        }
+      }
+    }
+    void refreshObservations();
+    return () => { current = false; };
+  }, [registry]);
 
   async function run<T>(operation: () => Promise<T>, accept: (value: T) => void, mutation = false) {
     if (active.current) return;
@@ -110,9 +131,14 @@ function NativeRegistry() {
           </select></label>
           <button type="submit">Register Runtime</button>
         </form>}
-      {registry.runtimes.length > 0 && <ul>{registry.runtimes.map(runtime =>
-        <li key={runtime.uid} className="my-2">
+      {registry.runtimes.length > 0 && <ul>{registry.runtimes.map(runtime => {
+        const observed = observations.find(value => value.runtime_uid === runtime.uid);
+        return <li key={runtime.uid} className="my-2">
           <span>{runtime.name} ({runtime.lifecycle}) · {runtime.has_credential ? 'Awaiting authentication' : 'No key issued'}</span>{' '}
+          <p>Connection: {observed?.connection_state ?? 'Unavailable'}. Work state: {observed?.operational_state ?? 'UNKNOWN'}.</p>
+          {observed?.observation && <p>Reported evidence: {observed.observation.source === 'HOST_OBSERVED'
+            ? 'Host-reported' : 'Runtime-reported'} at <time dateTime={observed.observation.observed_datetime}>{observed.observation.observed_datetime}</time>
+            {observed.stale ? ' (not current)' : ''}.</p>}
           <button type="button" onClick={() => save(runtime)} disabled={runtime.lifecycle === 'RETIRED'}>
             {runtime.has_credential ? 'Replace and save key' : 'Issue and save key'}
           </button>{' '}
@@ -126,7 +152,8 @@ function NativeRegistry() {
           {(runtime.lifecycle === 'ENABLED' || runtime.lifecycle === 'SUSPENDED') &&
             <button type="button" onClick={() => changeRuntime('retire_runtime', runtime.uid,
               'Retire this Runtime permanently? Its key will be revoked and its role released.')}>Retire Runtime</button>}
-        </li>)}</ul>}
+        </li>;
+      })}</ul>}
     </fieldset>}
   </section>;
 }

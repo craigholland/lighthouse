@@ -1,3 +1,5 @@
+import { isTauri } from '@tauri-apps/api/core';
+import { NodeSettings } from './views/NodeSettings';
 import { useEffect, useRef, useState } from 'react';
 import { listProjects, type Project } from './api/projects';
 import { Workspace, sectionFor, type Section, type View } from './components/Workspace';
@@ -137,6 +139,7 @@ export default function App() {
           view.kind === 'repo-account' ? <RepoAccountOverview state={accounts} retry={reloadAccounts} /> :
           view.kind === 'add-repo-account' ? <RepoAccountForm cancel={cancelRepoAccount} saved={registered} viewAccount={uid => navigate({ kind: 'account', uid })} /> :
           view.kind === 'agents' ? <AgentRegistry /> :
+          view.kind === 'settings' && isTauri() ? <><Placeholder kind="settings" /><NodeSettings /></> :
           view.kind !== 'projects' ? <Placeholder kind={view.kind} /> :
           list.status === 'loading' ? <StatePanel title="Loading workspace…">Retrieving your projects.</StatePanel> :
           list.status === 'error' ? <StatePanel title="Unable to load projects" action={() => retry(value => value + 1)}>{list.error.message}</StatePanel> :

@@ -11,6 +11,9 @@ from uuid import UUID
 
 import grpc
 from google.protobuf.timestamp_pb2 import Timestamp
+from lighthouse.backend.node_administration.v1 import node_administration_pb2 as node_owner_wire
+from lighthouse.backend.node_administration.v1 import node_administration_pb2_grpc as node_owner_rpc
+from lighthouse.node.administration.v1 import administration_pb2 as node_wire
 from lighthouse.backend.registry.v1 import registry_pb2 as registry
 from lighthouse.backend.registry.v1 import registry_pb2_grpc as registry_rpc
 from lighthouse.backend.runtime_credentials.v1 import runtime_credentials_pb2 as credentials
@@ -306,6 +309,60 @@ class _ParticipationRPC(roles_rpc.ProjectParticipationServiceServicer):
         return self.services.call(context, reactivate)
 
 
+class _NodeAdministrationRPC(node_owner_rpc.NodeAdministrationServiceServicer):
+    """Proxy Owner Node operations over verified TLS without administrative SQL."""
+
+    def __init__(self, services: _NativeServices, node) -> None:
+        """Reuse the native Owner gate and the serialized unary admission path."""
+        self.services, self.node = services, node
+
+    def _call(self, context, method, request, *, mutation=False):
+        """Forward finite protected calls and keep unconfirmed mutations uncertain."""
+        self.services.authorize(context)
+        if self.node is None:
+            context.abort(grpc.StatusCode.UNAVAILABLE, "Node administration is not configured")
+        remaining = context.time_remaining()
+        timeout = min(5, remaining) if remaining is not None else 5
+        if timeout <= 0:
+            context.abort(grpc.StatusCode.DEADLINE_EXCEEDED, "Node administration deadline elapsed")
+        try:
+            with self.services.unary_guard:
+                return self.node.call_administration(method, request, timeout=timeout)
+        except grpc.RpcError as error:
+            status = error.code()
+            safe = {
+                grpc.StatusCode.INVALID_ARGUMENT: "Invalid Node administration input",
+                grpc.StatusCode.NOT_FOUND: "Registered local identity not found",
+                grpc.StatusCode.FAILED_PRECONDITION: "Refresh Node status before changing mode",
+            }
+            if status in safe:
+                context.abort(status, safe[status])
+            if mutation:
+                context.set_trailing_metadata((("lighthouse-outcome-unknown", "true"),))
+            context.abort(grpc.StatusCode.UNAVAILABLE, "Node administration outcome is unconfirmed")
+
+    def GetStatus(self, request, context):
+        """Read the persisted mode and separately measured dependency readiness."""
+        value = self._call(context, "GetStatus", node_wire.GetStatusRequest())
+        return node_owner_wire.GetStatusResponse(status=value)
+
+    def SetMode(self, request, context):
+        """Delegate operational intent; never start or stop a Node process."""
+        value = node_wire.SetModeRequest()
+        if request.HasField("desired_mode"):
+            value.desired_mode = request.desired_mode
+        result = self._call(context, "SetMode", value, mutation=True)
+        response = node_owner_wire.SetModeResponse()
+        if result.HasField("status"):
+            response.status.CopyFrom(result.status)
+        return response
+
+    def GetObservations(self, request, context):
+        """Forward only the bounded Owner Runtime observation projection."""
+        result = self._call(context, "GetObservations", node_wire.GetObservationsRequest(runtime_uids=request.runtime_uids))
+        return node_owner_wire.GetObservationsResponse(runtimes=result.runtimes)
+
+
 def _uid(value: str) -> UUID:
     """Reject noncanonical wire identities."""
     uid = UUID(value)
@@ -360,7 +417,7 @@ def _snapshot(value: RegistryView) -> registry.RegistrySnapshot:
 def enrollment_server(
     database: Database, address: str, *, certificate: bytes, private_key: bytes, token: bytes,
     proof: RuntimeProofReader | None = None, node_owner: NodeOwnerClient | None = None,
-    sessions: RuntimeSessionControl | None = None,
+    sessions: RuntimeSessionControl | None = None, node_admin=None,
 ) -> Iterator[int]:
     """Start and stop only the TLS enrollment listener, with no background client.
 
@@ -377,6 +434,7 @@ def enrollment_server(
         registry_rpc.add_RegistryServiceServicer_to_server(_RegistryRPC(services), server)
         credential_rpc.add_RuntimeCredentialServiceServicer_to_server(_CredentialRPC(services), server)
         roles_rpc.add_ProjectParticipationServiceServicer_to_server(_ParticipationRPC(services), server)
+        node_owner_rpc.add_NodeAdministrationServiceServicer_to_server(_NodeAdministrationRPC(services, node_admin), server)
         communication_rpc.add_CommunicationsServiceServicer_to_server(
             NativeCommunicationsRPC(services.authorize, node_owner, services.unary_guard), server,
         )
@@ -404,7 +462,7 @@ def serve_from_config(database: Database, environment: Mapping[str, str]):
 
     with node_proof_reader(environment) as proof, node_owner_client(environment) as node_owner, enrollment_server(
         database, f"127.0.0.1:{port}", certificate=certificate,
-                             private_key=key, token=token.rstrip(b"\r\n"), proof=proof, node_owner=node_owner, sessions=proof,
+                             private_key=key, token=token.rstrip(b"\r\n"), proof=proof, node_owner=node_owner, sessions=proof, node_admin=proof,
     ) as bound_port:
         yield bound_port
 

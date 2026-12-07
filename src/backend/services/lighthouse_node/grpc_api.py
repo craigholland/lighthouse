@@ -10,6 +10,7 @@ from uuid import UUID
 
 import grpc
 from google.protobuf.timestamp_pb2 import Timestamp
+from lighthouse.common.v1 import node_pb2 as node_wire
 from lighthouse.node.administration.v1 import administration_pb2 as admin
 from lighthouse.node.administration.v1 import administration_pb2_grpc as admin_rpc
 from lighthouse.node.messaging.v1 import messaging_pb2_grpc as communication_rpc
@@ -17,12 +18,15 @@ from lighthouse.node.runtime.v1 import runtime_pb2 as runtime
 from lighthouse.node.runtime.v1 import runtime_pb2_grpc as runtime_rpc
 from pydantic import ValidationError
 
+from src.backend.domain.administration import OwnerAuthority
 from src.backend.domain.errors.persistence import PersistenceError
-from src.backend.domain.errors.registry import NodeUnavailableError, RegistryConflictError
-from src.backend.domain.errors.runtime_participation import RuntimeAccessDeniedError
+from src.backend.domain.errors.registry import NodeUnavailableError, RegistryConflictError, RegistryNotFoundError
+from src.backend.domain.errors.runtime_participation import ObservationUnavailableError, RuntimeAccessDeniedError
+from src.backend.domain.node_status import NodeAvailability
+from src.backend.domain.runtime_observation import ObservationSource, OperationalState, RuntimeObservation
 from src.backend.services.api.communication_wire import SERVER_SIZES
 from src.backend.services.lighthouse_node.communication_grpc import OwnerCommunicationsRPC, RuntimeCommunicationsRPC
-from src.backend.services.models.runtime_participation import RuntimeAuthentication
+from src.backend.services.models.runtime_participation import RuntimeAuthentication, RuntimeObservationReport
 
 if TYPE_CHECKING:
     from src.backend.services.lighthouse_node.composition import NodeWorkers
@@ -59,7 +63,7 @@ def _access(value) -> runtime.RuntimeAccess:
     )
 
 
-def _call(context, operation: Callable):
+def _call(context, operation: Callable, *, mutation: bool = False):
     """Translate authorized service outcomes without disclosing raw exceptions."""
     try:
         return operation()
@@ -69,8 +73,35 @@ def _call(context, operation: Callable):
         context.abort(grpc.StatusCode.UNAUTHENTICATED, "Current Runtime authority could not be established")
     except RegistryConflictError:
         context.abort(grpc.StatusCode.FAILED_PRECONDITION, "Runtime suspended transition changed")
-    except (PersistenceError, NodeUnavailableError):
+    except RegistryNotFoundError:
+        context.abort(grpc.StatusCode.NOT_FOUND, "Registered local identity not found")
+    except ObservationUnavailableError:
+        context.abort(grpc.StatusCode.UNAVAILABLE, "Runtime observation is unavailable")
+    except PersistenceError as error:
+        if mutation and error.outcome_unknown:
+            context.set_trailing_metadata((("lighthouse-outcome-unknown", "true"),))
         context.abort(grpc.StatusCode.UNAVAILABLE, "Node authority is unavailable")
+    except NodeUnavailableError:
+        context.abort(grpc.StatusCode.UNAVAILABLE, "Node authority is unavailable")
+
+
+def _status(value) -> admin.GetStatusResponse:
+    """Project stored intent separately from observed dependency readiness."""
+    result = admin.GetStatusResponse(ready=value.ready, postgres_ready=value.postgres_ready,
+        redis_ready=value.redis_ready, interfaces_ready=value.interfaces_ready, detail=value.detail)
+    if value.node is not None:
+        result.node.uid, result.node.machine_uid = str(value.node.uid), str(value.node.machine_uid)
+    if value.desired_mode is not None:
+        result.desired_mode = admin.NodeAvailability.Value("NODE_AVAILABILITY_" + value.desired_mode.value)
+    return result
+
+
+def _observation(value: RuntimeObservation) -> node_wire.RuntimeObservation:
+    """Expose only the stamped Runtime observation, never native Session material."""
+    return node_wire.RuntimeObservation(runtime_uid=str(value.runtime_uid),
+        state=node_wire.OperationalState.Value("OPERATIONAL_STATE_" + value.state.value),
+        source=node_wire.ObservationSource.Value("OBSERVATION_SOURCE_" + value.source.value),
+        observed_datetime=_stamp(value.observed_datetime))
 
 
 class _RuntimeRPC(runtime_rpc.RuntimeParticipationServiceServicer):
@@ -121,6 +152,21 @@ class _RuntimeRPC(runtime_rpc.RuntimeParticipationServiceServicer):
             self.workers.runtime_call(lambda service: service.heartbeat(_token(request.session_token))),
         )))
 
+    def ReportObservation(self, request, context):
+        """Accept an integration-declared report only from its exact current Session."""
+        def report():
+            """Resolve Node-stamped values; the caller supplies only state and source."""
+            if not request.HasField("state") or not request.HasField("source"):
+                raise ValueError("Observation state/source are required")
+            state = OperationalState(node_wire.OperationalState.Name(request.state).removeprefix("OPERATIONAL_STATE_"))
+            source = ObservationSource(node_wire.ObservationSource.Name(request.source).removeprefix("OBSERVATION_SOURCE_"))
+            value = self.workers.runtime_call(lambda service: service.report_observation(
+                RuntimeObservationReport(state=state, source=source), token=_token(request.session_token),
+            ))
+            return runtime.ReportObservationResponse(observation=_observation(value))
+
+        return _call(context, report)
+
     def Disconnect(self, request, context):
         """Mark voluntary disconnect without creating a new Session."""
         return _call(context, lambda: runtime.DisconnectResponse(access=_access(
@@ -145,14 +191,44 @@ class _BackendRPC(admin_rpc.NodeAdministrationServiceServicer):
     def GetStatus(self, request, context):
         """Return read-only availability diagnostics to the Backend service."""
         self._authorize(context)
-        value = self.workers.status()
-        result = admin.GetStatusResponse(ready=value.ready, postgres_ready=value.postgres_ready,
-            redis_ready=value.redis_ready, interfaces_ready=value.interfaces_ready, detail=value.detail)
-        if value.node is not None:
-            result.node.uid, result.node.machine_uid = str(value.node.uid), str(value.node.machine_uid)
-        if value.desired_mode is not None:
-            result.desired_mode = admin.NodeAvailability.Value("NODE_AVAILABILITY_" + value.desired_mode.value)
-        return result
+        return _status(self.workers.status())
+
+    def SetMode(self, request, context):
+        """Persist desired operation mode without using or resetting a Runtime Session."""
+        self._authorize(context)
+
+        def set_mode():
+            """Apply the authorized intent and project the independent readiness result."""
+            if not request.HasField("desired_mode"):
+                raise ValueError("Desired mode is required")
+            mode = NodeAvailability(admin.NodeAvailability.Name(request.desired_mode).removeprefix("NODE_AVAILABILITY_"))
+            result = self.workers.availability_call(lambda service: service.set_mode(mode, owner=OwnerAuthority()))
+            return admin.SetModeResponse(status=_status(result))
+
+        return _call(context, set_mode, mutation=True)
+
+    def GetObservations(self, request, context):
+        """Return only bounded, local Owner diagnostics from the trusted Backend."""
+        self._authorize(context)
+
+        def read():
+            """Convert optional connection and evidence without filling missing values."""
+            if len(request.runtime_uids) > 100:
+                raise ValueError("Too many Runtime identities")
+            values = self.workers.runtime_call(lambda service: service.observations(
+                tuple(_uid(uid) for uid in request.runtime_uids), owner=OwnerAuthority(),
+            ))
+            response = admin.GetObservationsResponse()
+            for value in values:
+                row = response.runtimes.add(runtime_uid=str(value.runtime_uid), stale=value.stale,
+                    operational_state=node_wire.OperationalState.Value("OPERATIONAL_STATE_" + value.operational_state.value))
+                if value.connection_state is not None:
+                    row.connection_state = runtime.ConnectionState.Value("CONNECTION_STATE_" + value.connection_state.value)
+                if value.observation is not None:
+                    row.observation.CopyFrom(_observation(value.observation))
+            return response
+
+        return _call(context, read)
 
     def GetPossession(self, request, context):
         """Return current stored proof only to the authenticated Backend service."""
