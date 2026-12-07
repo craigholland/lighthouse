@@ -214,7 +214,8 @@ READ Message and one never-attempted PENDING Message in that backup; revoke a
 synthetic Runtime credential in the source after backup so resurrection is observable.
 
 1. Stop Runtime adapters, Backend and Node. Restore PostgreSQL into the isolated
-   replacement, verify the exact schema and use fresh/cleared Redis. Do not rewind
+   replacement, verify the exact schema and effective Backend/Node grants before
+   either writer starts, and use fresh/cleared Redis. Do not rewind
    rotating GitHub tokens or restore a vault. Use the current protected local
    store where its bindings remain usable; otherwise reconnect GitHub explicitly.
 2. Start Backend alone. Revoke **every** restored current Runtime credential
@@ -241,8 +242,10 @@ synthetic Runtime credential in the source after backup so resurrection is obser
 5. Keep unresolved Projects INACTIVE, or Node SUSPENDED. Before enabling delivery,
    the Owner must review the entire restored pending set, including never-attempted
    work. No fabricated attempt, extra Message status or per-row hold is required.
-6. Verify the old key/Session cannot participate. Enable only after review, start
-   authorized adapters and authenticate fresh Sessions for the same Runtime UIDs.
+6. Enable only after review, start authorized adapters and authenticate fresh
+   Sessions for the same Runtime UIDs. With Node ENABLED and the Runtime otherwise
+   eligible, verify its revoked old key and old Session are refused while its fresh
+   key authenticates the same UID. Rejection while SUSPENDED proves only the brake.
    Show the pending row remains undelivered under the chosen brake and proceeds
    only after explicit review/reactivation; completed evidence remains retained.
 
