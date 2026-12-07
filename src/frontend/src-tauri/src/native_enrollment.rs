@@ -23,6 +23,30 @@ pub(super) mod lighthouse {
         }
     }
     pub mod backend {
+        pub mod desktop {
+            pub mod v1 { tonic::include_proto!("lighthouse.backend.desktop.v1"); }
+        }
+        pub mod projects {
+            pub mod v1 { tonic::include_proto!("lighthouse.backend.projects.v1"); }
+        }
+        pub mod repo_accounts {
+            pub mod v1 { tonic::include_proto!("lighthouse.backend.repo_accounts.v1"); }
+        }
+        pub mod github_authorization {
+            pub mod v1 { tonic::include_proto!("lighthouse.backend.github_authorization.v1"); }
+        }
+        pub mod repo_account_registration {
+            pub mod v1 { tonic::include_proto!("lighthouse.backend.repo_account_registration.v1"); }
+        }
+        pub mod account_authorization {
+            pub mod v1 { tonic::include_proto!("lighthouse.backend.account_authorization.v1"); }
+        }
+        pub mod repository_discovery {
+            pub mod v1 { tonic::include_proto!("lighthouse.backend.repository_discovery.v1"); }
+        }
+        pub mod project_registration {
+            pub mod v1 { tonic::include_proto!("lighthouse.backend.project_registration.v1"); }
+        }
         pub mod node_administration {
             pub mod v1 {
                 tonic::include_proto!("lighthouse.backend.node_administration.v1");
@@ -71,6 +95,11 @@ pub(super) struct NativeClient {
 
 impl NativeClient {
     pub(super) async fn connect() -> Result<Self, String> {
+        Self::connect_with_timeout(Duration::from_secs(20)).await
+    }
+
+    /// Keep provider-backed desktop calls bounded without inheriting enrollment's short budget.
+    pub(super) async fn connect_with_timeout(timeout: Duration) -> Result<Self, String> {
         let port = env::var("LIGHTHOUSE_ENROLLMENT_PORT")
             .unwrap_or_else(|_| "8001".into())
             .parse::<u16>()
@@ -91,7 +120,7 @@ impl NativeClient {
         let endpoint = Endpoint::from_shared(format!("https://127.0.0.1:{port}"))
             .map_err(|_| "Invalid native enrollment endpoint")?
             .connect_timeout(Duration::from_secs(5))
-            .timeout(Duration::from_secs(20))
+            .timeout(timeout)
             .tls_config(
                 ClientTlsConfig::new()
                     .domain_name("localhost")
@@ -106,8 +135,13 @@ impl NativeClient {
     }
 
     pub(super) fn request<T>(&self, message: T) -> Request<T> {
+        self.request_with_timeout(message, Duration::from_secs(20))
+    }
+
+    /// Apply the same deliberate operation budget to the RPC as its channel endpoint.
+    pub(super) fn request_with_timeout<T>(&self, message: T, timeout: Duration) -> Request<T> {
         let mut request = Request::new(message);
-        request.set_timeout(Duration::from_secs(20));
+        request.set_timeout(timeout);
         request
             .metadata_mut()
             .insert("authorization", self.bearer.clone());

@@ -61,6 +61,8 @@ def main() -> None:
             "from lighthouse.backend.communications.v1 import communications_pb2",
             "from lighthouse.backend.node_administration.v1 import node_administration_pb2",
             "from lighthouse.common.v1 import node_pb2",
+            "from lighthouse.backend.desktop.v1 import desktop_pb2",
+            "from lighthouse.backend.projects.v1 import projects_pb2, projects_pb2_grpc",
             "from lighthouse.backend.participation.v1 import participation_pb2, participation_pb2_grpc",
             "from lighthouse.backend.communications.v1 import communications_pb2, communications_pb2_grpc",
             "report = messaging_pb2.ReportOutcomeRequest(offer_count=1, outcome=comm.HANDOFF_OUTCOME_UNCERTAIN)",
@@ -78,6 +80,12 @@ def main() -> None:
             "assert 'ReactivateProject' in participation_pb2.DESCRIPTOR.services_by_name['ProjectParticipationService'].methods_by_name",
             "state = participation_pb2.GetProjectLifecycleResponse(state=participation_pb2.PROJECT_STATE_ACTIVE)",
             "assert state.HasField('state') and state.state == 0",
+            "query = projects_pb2.ListProjectsRequest()",
+            "assert not query.HasField('state')",
+            "query.state = participation_pb2.PROJECT_STATE_ACTIVE",
+            "assert query.HasField('state') and query.state == 0",
+            "project = desktop_pb2.Project(uid='00000000-0000-4000-8000-000000000003', repo_account_uid='00000000-0000-4000-8000-000000000004', github_repository_id=9007199254740993, state=participation_pb2.PROJECT_STATE_ACTIVE)",
+            "open('project.pb', 'wb').write(project.SerializeToString())",
             "assert len(comm.MessageStatus.DESCRIPTOR.values) == 3",
             "assert 'SetMode' in node_administration_pb2.DESCRIPTOR.services_by_name['NodeAdministrationService'].methods_by_name",
             "mode = api.SetModeRequest(desired_mode=api.NODE_AVAILABILITY_ENABLED)",
@@ -113,6 +121,7 @@ def main() -> None:
         subprocess.run([sys.executable, "-E", "-c", "\n".join([
             "from lighthouse.node.administration.v1 import administration_pb2 as api",
             "from lighthouse.common.v1 import communication_pb2 as comm",
+            "from lighthouse.backend.desktop.v1 import desktop_pb2",
             "value = api.GetStatusResponse.FromString(open('roundtrip.pb', 'rb').read())",
             "assert value.HasField('desired_mode') and value.desired_mode == api.NODE_AVAILABILITY_ENABLED",
             "assert value.node.uid == '00000000-0000-4000-8000-000000000001'",
@@ -123,6 +132,8 @@ def main() -> None:
             "assert envelope.message.sender.WhichOneof('reference') == 'owner'",
             "assert envelope.message.uid == '00000000-0000-4000-8000-000000000003'",
             "assert envelope.message.recipient.project_role_uid == '00000000-0000-4000-8000-000000000005'",
+            "project = desktop_pb2.Project.FromString(open('project-roundtrip.pb', 'rb').read())",
+            "assert project.github_repository_id == 9007199254740993 and project.HasField('state') and project.state == 0",
             "print('Python -> Rust -> Python wire check passed; no live readiness claimed')",
         ])], cwd=output, check=True)
 

@@ -925,6 +925,100 @@ No new Domain entity, Service Protocol, database mapping, gRPC or IPC operation
 is required. B supplies only the native adapter, bounded callback I/O, launcher
 configuration and operating evidence against these existing contracts.
 
+### 7.13 MVP-11A desktop migration handoff
+
+Consume accepted MVP-01–10 at `5b42f69cdf32747218583828a3833537443aa375`.
+Reuse existing native Domain values/errors, application-owned ports, PostgreSQL
+repositories, CredentialStore/OpenBao and business Services. No new Domain entity,
+Service, Protocol, schema, dependency or alternate execution path is required.
+
+| Existing Service / versioned Backend package | RPCs → named IPC commands |
+| --- | --- |
+| ProjectService / `projects.v1` | ListProjects → `list_projects(state)`; GetProject → `get_project(projectUid)` |
+| RepoAccountService / `repo_accounts.v1` | ListRepoAccounts → `list_repo_accounts`; GetRepoAccount → `get_repo_account(repoAccountUid)` |
+| GithubAuthorizationService / `github_authorization.v1` | GetConfiguration → `get_github_configuration`; StartAuthorization → `start_github_authorization`; GetAuthorization → `get_github_authorization(attemptId)`; PollAuthorization → `poll_github_authorization(attemptId)`; CancelAuthorization → `cancel_github_authorization(attemptId)`; GetCandidates → `get_github_candidates(attemptId)`; RefreshCandidates → `refresh_github_candidates(attemptId)` |
+| RepoAccountRegistrationService / `repo_account_registration.v1` | RegisterAccount → `register_repo_account(attemptId, candidateId, label)` |
+| AccountAuthorizationService / `account_authorization.v1` | CheckAuthorization → `check_repo_account_authorization(repoAccountUid)` |
+| RepositoryDiscoveryService / `repository_discovery.v1` | DiscoverRepositories → `discover_repositories(repoAccountUid)` |
+| ProjectRegistrationService / `project_registration.v1` | RegisterProject → `register_project(input)` |
+
+`backend/desktop/v1/desktop.proto` owns shared public projections, reusing the
+existing participation wire ProjectState. Rust `desktop_contracts.rs` and
+TypeScript `api/desktopContracts.ts` define the next actual consumer's values.
+No arbitrary-RPC bridge is introduced. External IDs use positive signed-64-bit
+wire integers, translated directly to/from canonical decimal strings in Rust/JS;
+never pass through JS Number. Public configuration excludes browser CSRF, provider
+credentials and native bearers. Attempt/candidate identities and current-provider
+checks retain their existing semantics. Account type/state strings retain the
+existing finite vocabulary; unsupported responses are invalid, not invented data.
+
+`ProjectService.list(*, state: ProjectState | None = None)` returns a tuple of
+ProjectModel in a short read-only scope. None means ALL; ACTIVE/INACTIVE explicitly
+filter, and get(uid) returns either state or None. The repository contract and
+default all-state behavior are unchanged. Wire omission means ALL; named IPC takes
+ACTIVE/INACTIVE/ALL and the ordinary workspace explicitly defaults ACTIVE.
+Reconciliation must request ALL and compare the exact repository ID. An INACTIVE
+match is an existing Project to inspect/reactivate, never a new Save; failed reads
+are not absence. Discovery's native RepositorySelection now includes project_state
+beside project_uid, including inactive registrations. Legacy HTTP serialization
+remains unchanged during staging. State changes refresh workspace projections;
+inactive history remains navigable. Owner Message details show submission
+attribution separately from delivery attempts, including replies with no attempt.
+
+Reuse NativeClient's verified loopback TLS/CA/localhost and private bearer gate.
+Only the authenticated native Backend boundary constructs OwnerAuthority; React
+never obtains credentials. Ordinary metadata, attempt status and cancel use 20s;
+other GitHub configuration/provider/discovery/registration calls use 75s on BOTH
+the channel Endpoint and RPC Request, with the existing 5s connection bound.
+NativeClient.connect_with_timeout/request_with_timeout implement the explicit
+budget choice without changing current enrollment calls. Reject expired/cancelled
+requests before admission. After admission, cancellation invalidates local display
+or calls the existing explicit cancel operation; it cannot promise rollback or
+interrupt provider I/O. Never automatically replay mutations.
+
+B composes one process-owned GitHub workflow graph shared with any staged HTTP
+routes, retaining attempts/candidates/refresh guards; each call still creates its
+own worker-local repositories/Sessions and Services retain transaction boundaries.
+No SQL scope spans provider/vault/Node I/O. Do not hold the enrollment unary guard
+across desktop provider calls: the existing Services own attempt/refresh admission,
+and status/cancel must remain usable while a provider operation or conversation
+watch waits. A small bounded native pool (four threads/eight admitted RPCs) is
+sufficient; no worker framework or additional Backend process. Bound desktop
+requests to 4KiB and retain the existing bounded responses and sanitized failures.
+
+Desktop RPC failures carry curated `lighthouse-code`, explicit
+`lighthouse-outcome-unknown` true/false and optional bounded integer
+`lighthouse-retry-after` trailing metadata. Map invalid input to INVALID_ARGUMENT,
+missing records to NOT_FOUND, duplicate repository to ALREADY_EXISTS, rejected
+current workflow/attempt state to FAILED_PRECONDITION, rejected native identity to
+UNAUTHENTICATED, and unavailable provider/store/storage to UNAVAILABLE. Preserve
+existing useful FlowError codes, provider rate-limit delay and PersistenceError's
+uncertain outcome. Use `registration_uncertain` with unknown=true where applicable.
+Rust returns only DesktopFailure(code, detail, outcome_unknown, retry_after), never
+raw provider/status/exception details. Without an explicit classified server
+outcome, transport UNAVAILABLE/DEADLINE_EXCEEDED/CANCELLED/UNKNOWN during a mutation
+is uncertain; no response proves rollback. Definite pre-admission failures stay
+definite. Reuse existing UI recovery owners; readback must not attribute a competing
+registration to this request or automatically resubmit it.
+
+A supplies these consumed wire/native definitions, compatible state query and
+discovery projection, explicit native timeout methods and generated-contract
+checks. Existing HTTP/native commands remain operational. B implements Backend
+translation/composition, named Rust commands, React call-site/state changes and
+the loopback Compose native listener/secrets/port configuration. Container bind may
+be 0.0.0.0 internally with host publication restricted to 127.0.0.1; native remains
+loopback. Preserve Node separation, private networks and Caddy's two health GETs.
+Retire the 15 replaced metadata/GitHub/discovery/registration HTTP routes after
+native replacement works; keep narrow health and actual ingress boundaries.
+No retained desktop HTTP fallback or new webhook deployment is required.
+
+The [MVP-11 outline](https://github.com/craigholland/lighthouse/issues/93) requires
+actual Tauri-to-Compose native metadata and protected workflow evidence, exact
+large IDs, inactive re-entry, a lost-result readback and responsive cancellation.
+Synthetic GitHub/vault fixtures establish wiring only; live authorization/Save
+remain explicit Owner actions. B supplies the operational proof; wire compilation
+and source contracts alone do not establish it.
+
 ## 8. Bounded MVP acceptance
 
 Use the four named contexts in section 1. Register/manual-provision/authenticate each and assign distinct roles. Owner sends to Lead; Lead communicates with both Implementers and Architect; each returns an attributable reply; Lead reports to Owner. All four remain independently operating/authenticated during the demonstration.

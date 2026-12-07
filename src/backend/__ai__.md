@@ -115,6 +115,13 @@ controls use authenticated Backend RPCs. No physical Project removal or Agent ca
 
 ## Allowed Dependencies
 
+MVP-11A adds the consumed desktop wire/native projections in specification 7.13.
+ProjectService.list defaults ALL and optionally filters an explicit ProjectState;
+native discovery retains Project state while staged HTTP serialization is stable.
+Existing Services/ports, authority and transaction ownership remain. B supplies
+native desktop adapters and retires replaced HTTP routes after actual acceptance.
+Provider calls must not hold the enrollment unary guard or SQL across external I/O.
+
 Python >=3.15, Pydantic 2.14.4, FastAPI 0.165.0, Uvicorn 0.55.0,
 SQLAlchemy 2.1.9, Alembic 1.20.1, Psycopg/binary 3.3.9; HTTPX2 2.16.2 for tests.
 Root pyproject/locks own the resolution. requirements-runtime.lock is the exact

@@ -1,0 +1,18 @@
+syntax = "proto3";
+
+package lighthouse.backend.project_registration.v1;
+
+import "lighthouse/backend/desktop/v1/desktop.proto";
+
+service ProjectRegistrationService {
+  rpc RegisterProject(RegisterProjectRequest) returns (RegisterProjectResponse);
+}
+message RegisterProjectRequest {
+  string repo_account_uid = 1;
+  int64 github_repository_id = 2;
+  string name = 3;
+  string description = 4;
+}
+message RegisterProjectResponse {
+  lighthouse.backend.desktop.v1.Project project = 1;
+}

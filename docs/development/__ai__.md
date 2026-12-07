@@ -151,6 +151,13 @@ database or integration check.
 
 ## Verification Contract
 
+MVP-11A additionally checks Project state filtering and native inactive discovery
+with `tests.test_project_service`, `tests.test_repository_discovery` and the
+existing `tests.test_project_registration` behavior. The wire checker round-trips
+an exact external ID above 2^53 and explicit zero-valued Project state through
+Python/Rust and compiles the consumed desktop DTOs. Native/TypeScript builds do
+not establish the actual Tauri-to-Compose/provider behavior required by #93.
+
 From repository root, using an isolated environment:
 
 ```powershell

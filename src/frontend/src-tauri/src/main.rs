@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod conversation_contracts;
+mod desktop_contracts;
 mod node_contracts;
 mod native_node_administration;
 mod native_communications;

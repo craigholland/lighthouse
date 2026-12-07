@@ -44,6 +44,15 @@ from React. See specification 7.6 for authority, receipt and handoff boundaries.
 
 ## Architectural Rules
 
+MVP-11A's `desktop_contracts.rs` and `api/desktopContracts.ts` define the next
+consumed native desktop projections/commands in specification 7.13. B wires them;
+existing HTTP call sites remain unchanged until then. NativeClient supports
+explicit Endpoint and Request budgets; existing enrollment still uses 20 seconds.
+Provider-backed desktop calls use 75 seconds without automatic mutation replay.
+Use ALL-state exact-ID readback for an uncertain Save, even when workspace defaults
+ACTIVE. Inactive records offer same-UID inspection/reactivation. Credentials and
+native transport authority never enter React. Wire builds are not GUI acceptance.
+
 - Use React local state/hooks; no global state framework or router. Render plain
   text, never untrusted HTML. Never duplicate backend eligibility/authorization,
   generate persistent identities, contact GitHub directly or fabricate account data.
