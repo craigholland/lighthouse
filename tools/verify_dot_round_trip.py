@@ -76,13 +76,19 @@ def _observe_child(args):
             raise SystemExit("Disposable Dot adapter could not continue") from None
 
 
+def _dot_markers(path):
+    """Keep only exact predeclared evidence lines, once and in observed order."""
+    with suppress(OSError):
+        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+        return list(dict.fromkeys(line for line in lines if line in _MARKERS))
+    return []
+
+
 def _has_marker(path, marker):
     """Read only the allowlisted fixed marker or existing Codex context evidence."""
-    with suppress(OSError):
-        if marker == "Dedicated Codex context":
-            return any(line.startswith(marker + ": ") for line in evidence._markers(path))
-        return marker in _MARKERS and marker in path.read_text(encoding="utf-8", errors="replace").splitlines()
-    return False
+    if marker == "Dedicated Codex context":
+        return any(line.startswith(marker + ": ") for line in evidence._markers(path))
+    return marker in _dot_markers(path)
 
 
 def _wait_marker(child, path, marker, timeout=120):
@@ -149,6 +155,21 @@ def _view(args, root, phase, messages, project, md):
     return evidence._snapshot(args.artifacts, root, phase, messages, project, md)
 
 
+def _dot_attempt(entry, dot, context_ref):
+    """Check and project actual journal attribution, not configured intent."""
+    if entry is None or len(entry.attempts) != 1:
+        raise RuntimeError("Disposable Dot input did not retain exactly one attempt")
+    attempt = entry.attempts[0]
+    if (attempt.runtime_uid != dot[0] or attempt.role_assignment_uid != dot[2]
+            or attempt.host_context_ref != context_ref or attempt.idempotent_acceptance
+            or attempt.offer_count != 1 or not attempt.correlation_uid):
+        raise RuntimeError("Disposable Dot attempt context or authority did not match")
+    return {"message_uid": entry.envelope.message.uid, "runtime_uid": attempt.runtime_uid,
+            "role_assignment_uid": attempt.role_assignment_uid, "correlation_uid": attempt.correlation_uid,
+            "host_context_ref": attempt.host_context_ref, "idempotent_acceptance": attempt.idempotent_acceptance,
+            "offer_count": attempt.offer_count}
+
+
 def _restart(args, root, project, messages, md, dot, completed, held, pending, before):
     """Verify completed and uncertain records stay fixed while fresh authenticated READ advances pending."""
     if (not evidence._read(before.get(completed), dot)
@@ -166,13 +187,15 @@ def _restart(args, root, project, messages, md, dot, completed, held, pending, b
             raise RuntimeError("Disposable completed input reply count changed across restart")
         if any(e.envelope.message.reply_to_uid == pending for e in entries.values()):
             raise RuntimeError("Disposable READ-only restart input received a reply")
-        return evidence._read(entries.get(pending), dot)
-    f._wait(after, 95, "Disposable post-restart pending READ not confirmed")
-    evidence._write(args.artifacts, "acceptance.json", {
-        "runtime_uid": dot[0], "context_uid": args.context_uid, "completed_uid": completed,
-        "uncertain_uid": held, "unattempted_before_restart_uid": pending, "fresh_authentication": True,
-        "fresh_subscription": True, "uncertain_fixture_cut": "after claim, before callback I/O",
-    })
+        return entries[pending] if evidence._read(entries.get(pending), dot) else None
+    resumed = f._wait(after, 95, "Disposable post-restart pending READ not confirmed")
+    context_ref = adapter.context_reference(adapter.identity(args.context_uid))
+    return {"runtime_uid": dot[0], "context_uid": args.context_uid, "completed_uid": completed,
+            "uncertain_uid": held, "unattempted_before_restart_uid": pending,
+            "uncertain_fixture_cut": "after claim, before callback I/O",
+            "attempts": {"completed": _dot_attempt(before[completed], dot, context_ref),
+                         "held": _dot_attempt(before[held], dot, context_ref),
+                         "resumed_pending": _dot_attempt(resumed, dot, context_ref)}}
 
 
 def _phase(args, root, pg, redis, pg_password, redis_password, http):
@@ -259,9 +282,11 @@ def _phase(args, root, pg, redis, pg_password, redis_password, http):
                 })
                 _wait_marker(resumed, resumed_log, "Dot subscription verified")
                 _wait_marker(resumed, resumed_log, "Dot heartbeat renewed", 20)
-                _restart(args, root, project, messages, md, dot, completed, held, pending, before)
+                acceptance = _restart(args, root, project, messages, md, dot, completed, held, pending, before)
                 evidence._write(args.artifacts, "unsubscribe-final.json", {"pending_uid": pending})
                 _wait_marker(resumed, resumed_log, "Dot subscription ended")
+                acceptance["dot_markers"] = {"initial": _dot_markers(initial_log), "resumed": _dot_markers(resumed_log)}
+                evidence._write(args.artifacts, "acceptance.json", acceptance)
     finally:
         backend.dispose()
 
