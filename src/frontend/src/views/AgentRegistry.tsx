@@ -3,6 +3,9 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { getRuntimeObservations, type RuntimeOperationalView } from '../api/nodeAdministration';
 import { Placeholder } from './Placeholder';
 
+// Presentation only: match the Node's 60-second observation window.
+const OBSERVATION_WINDOW_MS = 60_000;
+
 type Snapshot = {
   machine_name: string | null;
   agents: { uid: string; name: string }[];
@@ -23,6 +26,14 @@ export function AgentRegistry() {
 function NativeRegistry() {
   const [registry, setRegistry] = useState<Snapshot>();
   const [observations, setObservations] = useState<RuntimeOperationalView[]>([]);
+  const [now, setNow] = useState(Date.now);
+  const hasEvidence = observations.some(value => value.observation);
+  useEffect(() => {
+    if (!hasEvidence) return;
+    setNow(Date.now());
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [hasEvidence]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -105,6 +116,7 @@ function NativeRegistry() {
     <h1>Agent Registry</h1>
     <p>Register local identities and save keys for manual provisioning. A saved key does not prove a Runtime authenticated.</p>
     <button type="button" onClick={() => void refresh()} disabled={busy}>Refresh registry</button>
+    <p>Connection and work state are snapshots. Refresh registry to check again.</p>
     {error && <p role="alert">{error}</p>}
     {notice && <p role="status">{notice}</p>}
     {needsRefresh && <p>Refresh stored state before making another change.</p>}
@@ -133,12 +145,17 @@ function NativeRegistry() {
         </form>}
       {registry.runtimes.length > 0 && <ul>{registry.runtimes.map(runtime => {
         const observed = observations.find(value => value.runtime_uid === runtime.uid);
+        const observedAt = observed?.observation?.observed_datetime;
+        const elapsed = observedAt ? now - Date.parse(observedAt) : NaN;
+        const ageSeconds = Number.isFinite(elapsed) && elapsed >= 0 ? Math.floor(elapsed / 1000) : null;
+        const stale = observed?.stale || elapsed > OBSERVATION_WINDOW_MS;
         return <li key={runtime.uid} className="my-2">
-          <span>{runtime.name} ({runtime.lifecycle}) · {runtime.has_credential ? 'Awaiting authentication' : 'No key issued'}</span>{' '}
-          <p>Connection: {observed?.connection_state ?? 'Unavailable'}. Work state: {observed?.operational_state ?? 'UNKNOWN'}.</p>
-          {observed?.observation && <p>Reported evidence: {observed.observation.source === 'HOST_OBSERVED'
+          <span>{runtime.name} ({runtime.lifecycle}) · {runtime.has_credential ? 'Key issued' : 'No key issued'}</span>{' '}
+          <p>Connection: {observed?.connection_state ?? 'Unavailable'}. Work state: {stale ? 'UNKNOWN' : (observed?.operational_state ?? 'UNKNOWN')}.</p>
+          {observed?.observation && <p>Observation snapshot: {observed.observation.source === 'HOST_OBSERVED'
             ? 'Host-reported' : 'Runtime-reported'} at <time dateTime={observed.observation.observed_datetime}>{observed.observation.observed_datetime}</time>
-            {observed.stale ? ' (not current)' : ''}.</p>}
+            {ageSeconds !== null ? ` (${ageSeconds}s ago)` : ''}
+            {stale ? ' (not current)' : ''}.</p>}
           <button type="button" onClick={() => save(runtime)} disabled={runtime.lifecycle === 'RETIRED'}>
             {runtime.has_credential ? 'Replace and save key' : 'Issue and save key'}
           </button>{' '}
