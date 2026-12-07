@@ -385,9 +385,9 @@ operator, inspect both streams with synthetic canaries, and include retention/
 permissions in backup review. Rotation bounds storage, not an audit guarantee.
 
 `unless-stopped` restarts Caddy when the Engine is available; it does not start
-Windows/WSL or unseal Bao. `restart caddy` reloads its retained identity/allowlist;
-backend restart does not require Caddy or alter desktop transport. PostgreSQL,
-Raft, audit and Caddy log volumes persist. Never use `down -v`, volume pruning,
+Windows/WSL. `restart caddy` reloads its retained identity/allowlist; Backend
+restart does not require Caddy or alter desktop transport. PostgreSQL, encrypted
+credential and Caddy log volumes persist. Never use `down -v`, volume pruning,
 database reset or credential-store reinitialization as recovery. Use the current
 [PostgreSQL backup and restore](postgresql.md#backup-and-restore) and separate
 [credential custody](credential-storage.md).
@@ -395,10 +395,10 @@ Back up protected CA custody/keys and public enrollment inventory separately.
 
 After host/WSL restart: start the approved Engine/WSL environment, run the reviewed
 normal Compose up, inspect actual mappings/Host/firewall, confirm process/DB
-readiness and metadata, manually unseal Bao under retained custody, confirm
-credential readiness and native desktop recovery, then repeat valid/revoked-client
-and route/direct-access checks from the second machine. Do not infer this from
-container-only restarts. No autostart task or automatic unseal is introduced.
+readiness and metadata, and confirm the Backend can read the retained key and use
+the encrypted credential volume. Check native desktop recovery, then repeat
+valid/revoked-client and route/direct-access checks from the second machine. Do not
+infer host recovery from a container-only restart. No autostart task is introduced.
 
 ## Verification boundaries
 

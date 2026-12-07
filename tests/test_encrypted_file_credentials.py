@@ -104,4 +104,3 @@ class EncryptedCredentialTests(unittest.TestCase):
         with self.assertRaises(FileExistsError):
             provision(self.key)
         self.assertEqual(self.key.read_bytes(), before)
-
