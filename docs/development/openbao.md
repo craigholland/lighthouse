@@ -228,6 +228,12 @@ files 0600, protected encryption/off-host custody. Record UTC window, exact imag
 commit/Alembic revision, artifact sizes/SHA256 and role configuration. Shares and
 recovery password are stored separately; no secret values in manifests.
 
+For the Agent Registry MVP, both Backend and Node are writers: stop both with
+the same explicit Compose overlays used at startup, and stop the manually started
+Runtime adapters. Use the [assembled recovery procedure](agent_registry/mvp-04b-conversation-pilot.md#historical-restoration-is-a-separate-manual-rehearsal)
+before resuming restored Runtime participation. Redis is replaceable and is not
+part of the coordinated persistent backup.
+
 Run the following backup block in a controlled **root operator shell** (for example,
 `sudo -i`). Reselect absolute configuration and backup path variables in that shell;
 do not rely on inherited environment. Root-owned0700 backup redirection requires
@@ -237,7 +243,7 @@ that authority. Do not broaden directory permissions.
 docker compose --env-file "$LIGHTHOUSE_COMPOSE_ENV" stop backend
 umask 077
 docker compose --env-file "$LIGHTHOUSE_COMPOSE_ENV" exec -T db \
-  pg_dump -U postgres -d lighthousedb --format=custom --no-owner --no-acl \
+  sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" --format=custom --no-owner --no-acl' \
   > "$LIGHTHOUSE_BACKUP_DIRECTORY/lighthousedb.dump"
 ```
 
@@ -254,8 +260,13 @@ Restore to a **separate project/new PG/Raft/audit volumes** and controlled inter
 alias `openbao-restore`. TLS leaf must include that SAN, never bypass hostname checks.
 Provision PG roles first using fresh protected role files. Restore empty lighthousedb
 with `pg_restore --exit-on-error --no-owner --no-acl --role=lighthouse_migrate`.
-Reapply reviewed runtime grants because dump ACLs were excluded (CRUD three tables,
-SELECT Alembic only); verify head/no extra tables. No role-password globals dump.
+Reapply current reviewed Backend/Node grants from the Alembic revisions because
+dump ACLs were excluded, including column/sequence privileges and Project DELETE
+revocation. Preserve separate Admin/migration principals; verify the exact restored
+head and schema. Do not use the retired three-table runtime grant set or a
+role-password globals dump. If the restored schema is older, explicitly apply the
+reviewed Alembic upgrades as the migration principal before starting Backend/Node.
+Startup does not migrate or repair restored schemas.
 
 Initialize/unseal a disposable replacement vault with temporary material, then use
 the operator console at `https://openbao-restore:8200`. `restore-snapshot PATH`

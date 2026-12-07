@@ -157,3 +157,83 @@ same chat at `subscribe-after-restart.json`, then pause at
 and before callback I/O; Node retains one uncertain attempt. It is not a claim
 about provider delivery during an outage. Inspect both journal snapshots, one
 Owner reply, the role exchange, fresh authenticated READ and scoped teardown.
+
+## Assembled MVP acceptance (MVP-12)
+
+Run after the actual MVP-11 desktop migration is accepted, using one clearly
+labeled disposable Compose installation and the built Tauri application. Use
+the same documented TLS/native/Node configuration throughout; confirm the actual
+consumer's readiness before starting the timed collaboration. Follow [#94](https://github.com/craigholland/lighthouse/issues/94)
+and reuse unchanged upstream evidence rather than repeat every component test.
+Keep ordinary Owner data, deployment, credentials and unrelated processes untouched.
+
+Enroll four distinct Runtimes through the native Owner flow, manually provision
+each saved key, and assign the four ProjectRoles in #94. Codex A and B may share
+an Agent grouping but require distinct Runtime UIDs, keys, current Sessions,
+retained contexts and assignments. Start each adapter manually using the existing
+commands above; Dot's intended chat establishes a fresh verified subscription.
+Use the existing protected Claude credential/budget and private tunnel; no new
+account, plugin, credential scope or public ingress is introduced.
+
+One small exchange is sufficient: Owner sends a bounded request to Codex A/Lead;
+Lead sends one request to Dot, Codex B and Claude; each peer replies once to its
+received Message UID; Lead acknowledges all three replies and reports once to the
+original Owner Message. Each Runtime input explicitly acknowledges READ. Give
+each receiving role one clear action and delimit downstream instructions as quoted
+data. Keep exact prepared Messages on uncertain submission; never prepare another
+UID to make an unknown result appear successful.
+
+Use a fresh dedicated Project for this bounded exchange, capture its eight-Message
+result first, then perform the additional lifecycle/recovery operations. Do not
+purge retained history or filter extra Messages to fit the expected count.
+
+Capture fresh existing Owner GetConversation/GetObservations RPC responses while
+all four adapters are still operating. Call `tools.check_mvp_collaboration.check_collaboration`
+with those values and the actual Runtime/role/assignment/context map. It checks
+the eight-Message exchange and honest milestones/attribution; no extra Messages
+are filtered away. Record actual process liveness, capture times and platforms
+separately. Helper tests, registrations, transport receipt or sequential single-host
+runs cannot replace the actual four-Runtime demonstration. The Owner inspects the
+retained conversation and submission/delivery details in the real native UI.
+
+Use a few additional representative operations: stop Backend/frontend while
+already authorized Runtimes continue a role exchange; restore Backend and read
+history; suspend/enable Node and deactivate/reactivate a Project while pending
+work/history/identity remain intact; restart and reauthenticate the same Runtimes
+with their retained contexts. Use the existing PostgreSQL/Redis outage procedures
+and verify safe explicit recovery. Preserve uncertain-attempt policy; no forced
+resend, performance test, automatic orchestration or general model-obedience claim.
+
+### Historical restoration is a separate manual rehearsal
+
+Follow the existing [PostgreSQL/OpenBao restore procedure](../openbao.md#coordinated-backup-and-restore)
+using separate fresh volumes, current reviewed grants and disposable credentials.
+Stop both writers (Backend and Node) before the coordinated backup. Retain one
+READ Message and one never-attempted PENDING Message in that backup; revoke a
+synthetic Runtime credential in the source after backup so resurrection is observable.
+
+1. Stop Runtime adapters, Backend and Node. Restore PostgreSQL/OpenBao into the
+   isolated replacement, verify the exact schema and use fresh/cleared Redis.
+2. Start Backend alone. Revoke **every** restored current Runtime credential
+   through existing Owner administration; RuntimeCredentialService.revoke does
+   not require Node availability. Confirm completion before starting Node.
+3. Start Node, set SUSPENDED, and keep adapters stopped. Inspect fresh Owner
+   history, all pending work, RoleAssignments, permissions and lifecycle states.
+   Discard old conversation cursors. Check preserved UIDs/attribution/milestones.
+4. Record restoration/recovery in the existing administrative audit via the
+   Owner-operated maintenance procedure, without protected credentials. Generate
+   and provision new keys only for the Runtimes explicitly authorized to return.
+5. Keep unresolved Projects INACTIVE, or Node SUSPENDED. Before enabling delivery,
+   the Owner must review the entire restored pending set, including never-attempted
+   work. No fabricated attempt, extra Message status or per-row hold is required.
+6. Verify the old key/Session cannot participate. Enable only after review, start
+   authorized adapters and authenticate fresh Sessions for the same Runtime UIDs.
+   Show the pending row remains undelivered under the chosen brake and proceeds
+   only after explicit review/reactivation; completed evidence remains retained.
+
+Ordinary restart does not invalidate credentials or authorize this restore path.
+This rehearsal proves documented manual recovery under trusted operation; it
+does not detect out-of-band restoration or recover lost post-backup history.
+Record source/backup/restore boundaries and teardown. Unavailable native Mac/Linux
+targets stay explicitly unverified for Craig's disposition, and Craig retains
+final assembled acceptance. MVP-13 remains deferred.
