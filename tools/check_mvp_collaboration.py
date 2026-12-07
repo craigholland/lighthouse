@@ -66,7 +66,8 @@ def check_collaboration(
         _require(len({participants[key][position] for key in keys}) == 4
                  and all(participants[key][position] for key in keys),
                  "Runtime, role, assignment and retained context identities must be distinct")
-    for key, prefix in (("codex_a", "codex:"), ("dot", "dot:"), ("codex_b", "codex:"), ("claude", "claude:")):
+    # Codex retains its raw app-server thread UID; Dot/Claude use adapter prefixes.
+    for key, prefix in (("dot", "dot:"), ("claude", "claude:")):
         _require(participants[key][3].startswith(prefix), "Participant does not retain its expected host context")
     connected = {row.runtime_uid for row in observations
                  if row.HasField("connection_state") and row.connection_state == runtime.CONNECTION_STATE_CONNECTED}

@@ -220,9 +220,16 @@ synthetic Runtime credential in the source after backup so resurrection is obser
 3. Start Node, set SUSPENDED, and keep adapters stopped. Inspect fresh Owner
    history, all pending work, RoleAssignments, permissions and lifecycle states.
    Discard old conversation cursors. Check preserved UIDs/attribution/milestones.
-4. Record restoration/recovery in the existing administrative audit via the
-   Owner-operated maintenance procedure, without protected credentials. Generate
-   and provision new keys only for the Runtimes explicitly authorized to return.
+4. In a private operator console, connect to the restored database as the existing
+   `lighthouse_admin` maintenance principal. In one explicit transaction, append
+   one `public.administrative_audits` row: application-generated UUIDv4 `uid`,
+   action `historical_restore`, actor `Owner`, restored Node UID as `resource_uid`,
+   timezone-aware UTC `created_datetime`, and safe `detail` identifying the backup
+   boundary, restored schema/source revision, completed credential invalidation
+   and pending-review disposition. Commit and read back by that audit UID; never
+   update/delete older audits or include secrets, DSNs or protected file paths.
+   This is a manual maintenance append, not an application RPC or extra role.
+   Generate and provision fresh keys only for Runtimes explicitly authorized to return.
 5. Keep unresolved Projects INACTIVE, or Node SUSPENDED. Before enabling delivery,
    the Owner must review the entire restored pending set, including never-attempted
    work. No fabricated attempt, extra Message status or per-row hold is required.
@@ -234,7 +241,9 @@ synthetic Runtime credential in the source after backup so resurrection is obser
 Ordinary restart does not invalidate credentials or authorize this restore path.
 This rehearsal proves documented manual recovery under trusted operation; it
 does not detect out-of-band restoration or recover lost post-backup history.
-Record source/backup/restore boundaries and teardown. Craig retained native
-macOS/Linux host acceptance as required on 2026-12-07. Unavailable targets keep
-MVP-12 open; Windows/container evidence does not substitute for native host proof.
+Record source/backup/restore boundaries and teardown. Craig deferred macOS host
+acceptance on 2026-12-07 and retained Linux/Ubuntu host acceptance. Exercise the
+actual Ubuntu host enrollment/Runtime paths; Linux-container checks alone do not
+establish host acceptance. Record the Ubuntu/WSL environment and its limits.
+macOS remains deferred and unverified.
 Craig retains final assembled acceptance. MVP-13 remains deferred.

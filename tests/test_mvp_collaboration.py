@@ -14,8 +14,8 @@ class CollaborationEvidenceTests(unittest.TestCase):
     def setUp(self):
         self.project, self.seed = str(uuid4()), str(uuid4())
         self.participants = {key: (str(uuid4()), str(uuid4()), str(uuid4()), prefix + str(uuid4()))
-                             for key, prefix in (("codex_a", "codex:"), ("dot", "dot:"),
-                                                 ("codex_b", "codex:"), ("claude", "claude:"))}
+                             for key, prefix in (("codex_a", ""), ("dot", "dot:"),
+                                                 ("codex_b", ""), ("claude", "claude:"))}
         self.observations = [node.RuntimeOperationalView(runtime_uid=row[0], connection_state=runtime.CONNECTION_STATE_CONNECTED)
                              for row in self.participants.values()]
         self.entries = []
