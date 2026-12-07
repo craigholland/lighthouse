@@ -58,8 +58,9 @@ limits in the [verification contract](docs/development/__ai__.md#verification-co
   not Agent authentication. Earlier permanent-vault/native GitHub evidence is
   historical and does not establish the replacement store. Craig retains final operational acceptance.
   Runtime authentication and role-based messaging are implemented on the integration
-  branch described below; this does not establish ordinary Owner deployment or
-  assembled four-Runtime acceptance. Automatic orchestration remains unimplemented.
+  branch described below. The disposable four-Runtime engineering evidence does
+  not establish Craig's final assembled acceptance or ordinary Owner deployment.
+  Automatic orchestration remains unimplemented.
   Stop at the authorized milestone.
 
 - Agent Registry MVP-01 through MVP-08 implement enrollment, Node/Redis operation,
@@ -67,15 +68,16 @@ limits in the [verification contract](docs/development/__ai__.md#verification-co
   conversation updates and operational observations. Follow the active
   specification, paired Issues and their checked-source acceptance limits.
   Saving a credential is not authentication; desired Node mode is not readiness.
-  Claude Code/Dot integration work is complete. MVP-11/12 below release desktop
-  migration and assembled four-Runtime acceptance; completed pilots retain their
-  checked-source evidence limits.
+  Claude Code/Dot integration work and the MVP-11 desktop migration are complete
+  within their checked-source evidence limits. MVP-12 engineering evidence is
+  under final review; Craig retains assembled and deployment acceptance.
 
 ## Owner-authorized integration branch
 
 Craig authorized `agent_registry_development` as the shared integration base for
 MVP-01–03 on 2026-12-05 and extended the same arrangement through MVP-12 on
-2026-12-07. MVP-01–10 are complete; MVP-11/12 are the current released tranche.
+2026-12-07. MVP-01-11 engineering work is complete and MVP-12 is in final review.
+Authorization remains integration-only through MVP-12.
 The scoped arrangement permits Codex
 to merge its A contract PRs under Craig's advance approval and Dot's B PRs after
 independent Lead review; it does not release later MVPs or deployment/promotion.
