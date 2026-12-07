@@ -206,14 +206,17 @@ resend, performance test, automatic orchestration or general model-obedience cla
 
 ### Historical restoration is a separate manual rehearsal
 
-Follow the existing [PostgreSQL/OpenBao restore procedure](../openbao.md#coordinated-backup-and-restore)
+Follow the [PostgreSQL backup/restore procedure](../postgresql.md#backup-and-restore)
+and [local credential recovery boundary](../credential-storage.md#restart-recovery-and-acceptance)
 using separate fresh volumes, current reviewed grants and disposable credentials.
-Stop both writers (Backend and Node) before the coordinated backup. Retain one
+Stop both writers (Backend and Node) before the backup. Retain one
 READ Message and one never-attempted PENDING Message in that backup; revoke a
 synthetic Runtime credential in the source after backup so resurrection is observable.
 
-1. Stop Runtime adapters, Backend and Node. Restore PostgreSQL/OpenBao into the
-   isolated replacement, verify the exact schema and use fresh/cleared Redis.
+1. Stop Runtime adapters, Backend and Node. Restore PostgreSQL into the isolated
+   replacement, verify the exact schema and use fresh/cleared Redis. Do not rewind
+   rotating GitHub tokens or restore a vault. Use the current protected local
+   store where its bindings remain usable; otherwise reconnect GitHub explicitly.
 2. Start Backend alone. Revoke **every** restored current Runtime credential
    through existing Owner administration; RuntimeCredentialService.revoke does
    not require Node availability. Confirm completion before starting Node.
