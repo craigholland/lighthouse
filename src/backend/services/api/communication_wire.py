@@ -127,14 +127,22 @@ def write_entry(value: JournalEntry) -> wire.OwnerJournalEntry:
         result.submission.runtime_uid = str(value.submission.runtime_uid)
         result.submission.role_assignment_uid = str(value.submission.role_assignment_uid)
     for attempt in value.attempts:
-        result.attempts.add(
+        projected = result.attempts.add(
             message_uid=str(attempt.message_uid), runtime_uid=str(attempt.runtime_uid),
             role_assignment_uid=str(attempt.role_assignment_uid), correlation_uid=str(attempt.correlation_uid),
             started_datetime=stamp(attempt.started_datetime), acknowledgement_allowed=attempt.acknowledgement_allowed,
+            idempotent_acceptance=attempt.idempotent_acceptance,
+            outcome=wire.HandoffOutcome.Value("HANDOFF_OUTCOME_" + attempt.outcome.value),
+            offer_count=attempt.offer_count, retry_requested=attempt.retry_requested,
+            host_context_ref=attempt.host_context_ref,
         )
+        if attempt.last_offered_datetime is not None:
+            projected.last_offered_datetime.CopyFrom(stamp(attempt.last_offered_datetime))
+        projected.retry_after_datetime.CopyFrom(stamp(attempt.retry_time()))
     return result
 
 
 def write_offer(value: DeliveryOffer) -> wire.DeliveryOffer:
     """Expose one role-addressed handoff and its opaque correlation only."""
-    return wire.DeliveryOffer(message=write_message(value.message), correlation_uid=str(value.correlation_uid))
+    return wire.DeliveryOffer(message=write_message(value.message), correlation_uid=str(value.correlation_uid),
+                              offer_count=value.offer_count)

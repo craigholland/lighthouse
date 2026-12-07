@@ -97,6 +97,10 @@ pub struct DeliveryAttribution {
     pub correlation_uid: String,
     pub started_datetime: String,
     pub acknowledgement_allowed: bool,
+    pub offer_count: u32,
+    pub outcome: Option<String>,
+    pub retry_after_datetime: Option<String>,
+    pub retry_requested: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]

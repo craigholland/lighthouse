@@ -132,3 +132,34 @@ it('keeps the pending draft and retries the same prepared Message after Refresh'
     ['submit_project_message', { message: prepared }],
   ]);
 });
+
+it('requests delivery retry for the retained UID without preparing or resubmitting', async () => {
+  let requested = false;
+  const envelope = {
+    status: 'PENDING',
+    message: { uid: 'retained-message', sender: { kind: 'OWNER' },
+      recipient: { kind: 'PROJECT_ROLE', project_role_uid: 'fixture-role' }, content: 'Existing message' },
+  };
+  call.mockImplementation(async command => {
+    if (command === 'get_project_participation') return participation;
+    if (command === 'registry_snapshot') return registry;
+    if (command === 'get_project_conversation') return [{
+      envelope, diagnostic: '', attempts: [{ correlation_uid: 'original-correlation',
+        outcome: 'UNCERTAIN', offer_count: 3, retry_requested: requested, retry_after_datetime: null }],
+    }];
+    if (command === 'request_project_message_retry') {
+      requested = true;
+      return envelope;
+    }
+    throw new Error(command);
+  });
+  render(conversation);
+  await screen.findByText('Existing message');
+  fireEvent.click(screen.getByText('Message details'));
+  fireEvent.click(screen.getByRole('button', { name: 'Request delivery retry' }));
+  expect(await screen.findByText('Owner retry requested.')).toBeVisible();
+  expect(call).toHaveBeenCalledWith('request_project_message_retry', { messageUid: 'retained-message' });
+  expect(call.mock.calls.filter(([command]) => command === 'get_project_conversation')).toHaveLength(2);
+  expect(call.mock.calls.some(([command]) => command === 'prepare_project_message'
+    || command === 'submit_project_message')).toBe(false);
+});

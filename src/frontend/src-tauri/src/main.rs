@@ -22,6 +22,7 @@ fn main() {
             native_communications::submit_project_message,
             native_communications::get_project_conversation,
             native_communications::mark_project_message_read,
+            native_communications::request_project_message_retry,
         ])
         .run(tauri::generate_context!())
         .expect("Lighthouse desktop shell failed");

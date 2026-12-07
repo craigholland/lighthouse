@@ -62,9 +62,11 @@ class RuntimeNodeClient:
         """Report voluntary disconnection without creating a new Session."""
         await self._participation.Disconnect(runtime.DisconnectRequest(session_token=token), timeout=3)
 
-    async def take_next(self, token: str):
-        """Claim an offer once without inferring acceptance from transport."""
-        response = await self.call("TakeNext", messaging.TakeNextRequest(), token)
+    async def take_next(self, token: str, *, host_context_ref: str = "", idempotent_acceptance: bool = False):
+        """Claim once using the actual managed context and native integration guarantee."""
+        response = await self.call("TakeNext", messaging.TakeNextRequest(
+            host_context_ref=host_context_ref, idempotent_acceptance=idempotent_acceptance,
+        ), token)
         return response.offer if response.HasField("offer") else None
 
     async def call(self, method: str, request, token: str):

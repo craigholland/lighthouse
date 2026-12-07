@@ -59,6 +59,10 @@ export interface OwnerJournalEntry {
     correlation_uid: string;
     started_datetime: string;
     acknowledgement_allowed: boolean;
+    offer_count: number;
+    outcome: 'UNCERTAIN' | 'NOT_ACCEPTED' | 'PERMANENT_FAILURE' | null;
+    retry_after_datetime: string | null;
+    retry_requested: boolean;
   }[];
   diagnostic: string;
 }
@@ -90,3 +94,7 @@ export const getProjectConversation = (projectUid: string, limit = 50): Promise<
 
 export const markProjectMessageRead = (messageUid: string): Promise<Envelope> =>
   invoke("mark_project_message_read", { messageUid });
+
+/** Request one safe delivery offer without changing the Message or its UID. */
+export const requestProjectMessageRetry = (messageUid: string): Promise<Envelope> =>
+  invoke("request_project_message_retry", { messageUid });

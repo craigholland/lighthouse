@@ -3,11 +3,11 @@
 from datetime import UTC, datetime
 from uuid import UUID
 
-from sqlalchemy import or_, select
+from sqlalchemy import or_, select, tuple_
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from src.backend.domain.communication import DeliveryAttribution, JournalEntry, SubmissionAttribution
+from src.backend.domain.communication import DeliveryAttribution, HandoffOutcome, JournalEntry, SubmissionAttribution
 from src.backend.domain.errors.messaging import CommunicationDeniedError, MessageConflictError
 from src.backend.domain.errors.persistence import PersistenceError
 from src.backend.domain.message import Envelope, Message, MessageStatus, Participant, ParticipantKind
@@ -20,12 +20,24 @@ def _participant(role_uid: UUID | None) -> Participant:
     return Participant(ParticipantKind.OWNER) if role_uid is None else Participant(ParticipantKind.PROJECT_ROLE, role_uid)
 
 
+def _optional_time(value: str | None) -> datetime | None:
+    """Read optional UTC retry timestamps from journal metadata."""
+    return datetime.fromisoformat(value).astimezone(UTC) if value else None
+
+
 def _attempt(row: dict) -> DeliveryAttribution:
     """Reconstitute immutable internal evidence from its JSONB representation."""
     return DeliveryAttribution(
         UUID(row["message_uid"]), UUID(row["runtime_uid"]), UUID(row["role_assignment_uid"]),
         UUID(row["correlation_uid"]), datetime.fromisoformat(row["started_datetime"]).astimezone(UTC),
         row["acknowledgement_allowed"],
+        idempotent_acceptance=row.get("idempotent_acceptance", False),
+        outcome=HandoffOutcome(row.get("outcome", HandoffOutcome.UNCERTAIN)),
+        offer_count=row.get("offer_count", 1),
+        last_offered_datetime=_optional_time(row.get("last_offered_datetime")),
+        retry_after_datetime=_optional_time(row.get("retry_after_datetime")),
+        retry_requested=row.get("retry_requested", False),
+        host_context_ref=row.get("host_context_ref", ""),
     )
 
 
@@ -55,7 +67,42 @@ def _encoded_attempt(attribution: DeliveryAttribution) -> dict[str, object]:
         "correlation_uid": str(attribution.correlation_uid),
         "started_datetime": attribution.started_datetime.isoformat(),
         "acknowledgement_allowed": attribution.acknowledgement_allowed,
+        "idempotent_acceptance": attribution.idempotent_acceptance,
+        "outcome": attribution.outcome.value,
+        "offer_count": attribution.offer_count,
+        "last_offered_datetime": (attribution.last_offered_datetime.isoformat()
+                                  if attribution.last_offered_datetime else None),
+        "retry_after_datetime": (attribution.retry_after_datetime.isoformat()
+                                 if attribution.retry_after_datetime else None),
+        "retry_requested": attribution.retry_requested,
+        "host_context_ref": attribution.host_context_ref,
     }
+
+
+def _preserves_attempts(
+    old: tuple[DeliveryAttribution, ...], new: tuple[DeliveryAttribution, ...], uid: UUID,
+) -> bool:
+    """Check claim/count progression without changing the original attribution."""
+    last = new[-1]
+    if last.message_uid != uid:
+        return False
+    if len(new) == len(old) + 1:
+        return new[:-1] == old and (
+            (not old and last.offer_count == 1)
+            or (bool(old) and old[-1].outcome is HandoffOutcome.NOT_ACCEPTED
+                and last.offer_count == old[-1].offer_count + 1
+                and all(item.correlation_uid != last.correlation_uid for item in old))
+        )
+    if len(new) != len(old) or new[:-1] != old[:-1]:
+        return False
+    prior = old[-1]
+    return (
+        (last.runtime_uid, last.role_assignment_uid, last.correlation_uid, last.started_datetime,
+         last.acknowledgement_allowed, last.idempotent_acceptance, last.host_context_ref)
+        == (prior.runtime_uid, prior.role_assignment_uid, prior.correlation_uid, prior.started_datetime,
+            prior.acknowledgement_allowed, prior.idempotent_acceptance, prior.host_context_ref)
+        and last.offer_count in (prior.offer_count, prior.offer_count + 1)
+    )
 
 
 class CommunicationsRepository:
@@ -121,6 +168,42 @@ class CommunicationsRepository:
             if row is None or row.status != MessageStatus.PENDING.value or row.attempts:
                 raise CommunicationDeniedError("Message is no longer eligible for an initial handoff")
             row.attempts = [_encoded_attempt(attribution)]
+            self._session.flush()
+
+    def pending(
+        self, role_uid: UUID, limit: int = 100, *, after: tuple[datetime, UUID] | None = None,
+    ) -> tuple[JournalEntry, ...]:
+        """Lock one role's next page by the exclusive acceptance key."""
+        with operation(self._session):
+            stmt = select(MessageRecord).where(MessageRecord.recipient_role_uid == role_uid,
+                                                MessageRecord.status == MessageStatus.PENDING.value)
+            if after is not None:
+                stmt = stmt.where(tuple_(MessageRecord.accepted_datetime, MessageRecord.uid) > after)
+            stmt = (stmt.order_by(MessageRecord.accepted_datetime, MessageRecord.uid).limit(limit)
+                    .with_for_update().execution_options(populate_existing=True))
+            return tuple(_entry(row) for row in self._session.scalars(stmt))
+
+    def pending_recovery(self, limit: int = 100) -> tuple[JournalEntry, ...]:
+        """Read a bounded recovery page without changing durable responsibility."""
+        with operation(self._session):
+            stmt = (select(MessageRecord).where(MessageRecord.status == MessageStatus.PENDING.value,
+                                                MessageRecord.recipient_role_uid.is_not(None))
+                    .order_by(MessageRecord.accepted_datetime, MessageRecord.uid).limit(limit))
+            return tuple(_entry(row) for row in self._session.scalars(stmt))
+
+    def save_delivery(self, entry: JournalEntry) -> None:
+        """Stage operational metadata only on a matching locked pending record."""
+        with operation(self._session):
+            row = self._row(entry.envelope.message.uid, lock=True)
+            if row is None:
+                raise CommunicationDeniedError("Pending Message is no longer available")
+            stored = _entry(row)
+            if (stored.envelope.status is not MessageStatus.PENDING or stored.envelope != entry.envelope
+                    or stored.submission != entry.submission or not entry.attempts
+                    or not _preserves_attempts(stored.attempts, entry.attempts, entry.envelope.message.uid)):
+                raise CommunicationDeniedError("Delivery metadata does not preserve the pending Message")
+            row.attempts = [_encoded_attempt(attempt) for attempt in entry.attempts]
+            row.diagnostic = entry.diagnostic
             self._session.flush()
 
     def save_envelope(self, envelope: Envelope) -> None:

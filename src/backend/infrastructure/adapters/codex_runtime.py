@@ -12,10 +12,11 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import load_pem_private_key
 from google.protobuf.json_format import MessageToDict
 import grpc
+from lighthouse.common.v1 import communication_pb2 as common_wire
 from lighthouse.node.messaging.v1 import messaging_pb2 as wire
 
 from src.backend.domain.communication import DeliveryOffer, HostReceipt, ReceiptMilestone
-from src.backend.domain.errors.messaging import AppServerUnavailable
+from src.backend.domain.errors.messaging import AppServerUnavailable, DeliveryUnavailableError
 from src.backend.infrastructure.adapters.codex_app_server import AppServer, app_server
 from src.backend.infrastructure.adapters.node_proof import read_configuration_file
 from src.backend.infrastructure.adapters.runtime_node_client import HOST_TOKEN_ENV, RuntimeNodeClient, node_channel
@@ -75,7 +76,8 @@ def _configuration(config: Configuration) -> tuple[str, ...]:
 
 def _text(offer) -> str:
     """Include the original immutable Message and correlation without secrets."""
-    return _PREFIX + json.dumps(MessageToDict(offer, preserving_proto_field_name=True),
+    canonical = common_wire.DeliveryOffer(message=offer.message, correlation_uid=offer.correlation_uid)
+    return _PREFIX + json.dumps(MessageToDict(canonical, preserving_proto_field_name=True),
                                 sort_keys=True, ensure_ascii=False, separators=(",", ":"))
 
 
@@ -125,7 +127,9 @@ async def _deliver(app: AppServer, thread_uid: str, workspace: Path, offer, *, f
     if not fresh and _history(prior, offer.message.uid, exact):
         return True
     if prior.get("status", {}).get("type") != "idle":
-        return False
+        if offer.offer_count <= 1:
+            raise DeliveryUnavailableError("Host busy before accepting its first offer")
+        return False  # A busy context does not resolve an earlier uncertain offer.
     app.watch_input(thread_uid, exact)
     try:
         await app.call("turn/start", {
@@ -200,16 +204,30 @@ async def _serve(client: RuntimeNodeClient, token: str, config: Configuration) -
             if thread.get("status", {}).get("type") != "idle":
                 await asyncio.sleep(1)
                 continue
-            offer = await client.take_next(token)
+            offer = await client.take_next(token, host_context_ref=thread_uid, idempotent_acceptance=True)
             if offer is None:
                 await asyncio.sleep(1)
                 continue
-            native_offer = DeliveryOffer(read_message(offer.message), identity(offer.correlation_uid))
-            receipt = await asyncio.to_thread(deliver_to_host, native_offer,
-                                              CodexGateway(app, thread_uid, config.workspace, loop, fresh))
+            native_offer = DeliveryOffer(read_message(offer.message), identity(offer.correlation_uid), offer.offer_count)
+            outcome = common_wire.HANDOFF_OUTCOME_UNCERTAIN
+            try:
+                receipt = await asyncio.to_thread(deliver_to_host, native_offer,
+                                                  CodexGateway(app, thread_uid, config.workspace, loop,
+                                                               fresh and offer.offer_count == 1))
+            except DeliveryUnavailableError:
+                outcome = common_wire.HANDOFF_OUTCOME_NOT_ACCEPTED
+                receipt = None
+            except AppServerUnavailable:
+                receipt = None  # Unsupported or incomplete host evidence stays uncertain.
             fresh = False
             if receipt is None:
-                raise AppServerUnavailable("Host input acceptance is uncertain; the original attempt remains pending")
+                await client.call("ReportOutcome", wire.ReportOutcomeRequest(
+                    message_uid=offer.message.uid, correlation_uid=offer.correlation_uid,
+                    offer_count=offer.offer_count, outcome=outcome,
+                ), token)
+                if outcome == common_wire.HANDOFF_OUTCOME_UNCERTAIN:
+                    raise AppServerUnavailable("Host input acceptance is uncertain; the original attempt remains pending")
+                continue
             await client.call("Acknowledge", wire.AcknowledgeRequest(
                 message_uid=str(receipt.message_uid), correlation_uid=str(receipt.correlation_uid), milestone=0,
             ), token)

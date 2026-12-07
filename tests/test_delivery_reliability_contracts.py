@@ -20,7 +20,7 @@ class DeliveryReliabilityContracts(unittest.TestCase):
         self.f.setUp()
         f = self.f
         self.delivery = f.delivery
-        self.delivery._queue = SimpleNamespace(offer=f.messaging._queue.offer, rebuild=self.rebuild)
+        self.delivery._queue = SimpleNamespace(offer=f.messaging._queue.offer, rebuild=self.rebuild, take_hints=lambda: ())
         self.rebuilt = None
         f.journal.pending_recovery = lambda limit: tuple(f.journal.entries.values())[:limit]
         f.journal.save_delivery = self.save
@@ -103,6 +103,40 @@ class DeliveryReliabilityContracts(unittest.TestCase):
         result.mark_delivered(f.now)
         late = self.delivery.report_outcome(report, token="a")
         self.assertEqual(late.status, MessageStatus.DELIVERED)
+
+    def test_held_page_bypassed_but_safe_head_wait_preserves_fifo(self):
+        """An unsafe page cannot strand work; an in-flight safe head still waits."""
+        f = self.f
+        for _ in range(101):
+            message, _, _ = self.pending(idempotent=False)
+            f.now += timedelta(microseconds=1)
+        first, second = f.prepare(), f.prepare()
+        f.messaging.submit_message(first, owner=f.owner)
+        f.now += timedelta(microseconds=1)
+        f.messaging.submit_message(second, owner=f.owner)
+        settings = dict(token="a", idempotent_acceptance=True, host_context_ref=self.context)
+        self.assertEqual(self.delivery.take_next(**settings).message, first)
+        self.assertIsNone(self.delivery.take_next(**settings))
+        self.assertEqual(self.delivery.take_next(**(settings | {"host_context_ref": "different"})).message, second)
+
+    def test_same_context_retry_preserves_wire_identity_and_consumes_owner_grant(self):
+        """Show actual service claims, not just policy, consume a grant once."""
+        f = self.f
+        message, first, _ = self.pending()
+        settings = dict(token="a", idempotent_acceptance=True, host_context_ref=self.context)
+        f.now += timedelta(seconds=120)
+        self.assertIsNone(self.delivery.take_next(**(settings | {"host_context_ref": "different"})))
+        for count in (2, 3):
+            retry = self.delivery.take_next(**settings)
+            self.assertEqual((retry.message, retry.correlation_uid, retry.offer_count),
+                             (message, first.correlation_uid, count))
+            f.now += timedelta(seconds=120)
+        self.assertIsNone(self.delivery.take_next(**settings))
+        self.delivery.request_retry(message.uid, owner=f.owner)
+        self.assertEqual(self.delivery.take_next(**settings).offer_count, 4)
+        self.assertFalse(f.journal.entries[message.uid].attempts[-1].retry_requested)
+        f.now += timedelta(seconds=120)
+        self.assertIsNone(self.delivery.take_next(**settings))
 
     def save_in_scope(self, entry):
         with self.delivery._transactions.transaction():

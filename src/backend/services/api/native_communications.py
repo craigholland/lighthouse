@@ -57,6 +57,8 @@ class NodeOwnerClient:
                 grpc.StatusCode.ALREADY_EXISTS: "Message UID identifies a different Message",
                 grpc.StatusCode.RESOURCE_EXHAUSTED: "Response exceeds the limit; request fewer records",
             }
+            if method == "RequestOwnerRetry" and code == grpc.StatusCode.FAILED_PRECONDITION:
+                context.abort(code, "Message is not eligible for a safe retry")
             if code in known:
                 context.abort(code, known[code])
             if mutation:
@@ -105,3 +107,10 @@ class NativeCommunicationsRPC(owner_rpc.CommunicationsServiceServicer):
         result = self._call(context, "MarkOwnerRead", node_wire.MarkOwnerReadRequest(message_uid=request.message_uid),
                             mutation=True)
         return owner_wire.MarkReadResponse(envelope=result.envelope)
+
+    def RequestRetry(self, request, context):
+        """Forward one explicit Owner retry under native and service authority."""
+        result = self._call(context, "RequestOwnerRetry", node_wire.RequestOwnerRetryRequest(
+            message_uid=request.message_uid,
+        ), mutation=True)
+        return owner_wire.RequestRetryResponse(envelope=result.envelope)

@@ -145,6 +145,16 @@ fn attempt(value: wire::DeliveryAttribution) -> Result<ipc::DeliveryAttribution>
         role_assignment_uid: uid(value.role_assignment_uid)?, correlation_uid: uid(value.correlation_uid)?,
         started_datetime: value.started_datetime.ok_or_else(invalid)?.to_string(),
         acknowledgement_allowed: value.acknowledgement_allowed,
+        offer_count: value.offer_count.max(1),
+        outcome: value.outcome.and_then(|v| wire::HandoffOutcome::try_from(v).ok()).map(|v| {
+            match v {
+                wire::HandoffOutcome::Uncertain => "UNCERTAIN",
+                wire::HandoffOutcome::NotAccepted => "NOT_ACCEPTED",
+                wire::HandoffOutcome::PermanentFailure => "PERMANENT_FAILURE",
+            }.to_owned()
+        }),
+        retry_after_datetime: value.retry_after_datetime.map(|value| value.to_string()),
+        retry_requested: value.retry_requested,
     })
 }
 
@@ -245,8 +255,22 @@ pub async fn mark_project_message_read(message_uid: String) -> Result<ipc::Envel
 /// command with Tauri; no browser/Runtime authority or automatic retry is added.
 #[tauri::command]
 pub async fn request_project_message_retry(message_uid: String) -> Result<ipc::Envelope> {
-    let _ = message_uid;
-    Err(failure("Delivery retry wiring is not implemented yet.", false))
+    let conn = connect().await?;
+    let response = communication_client(&conn).request_retry(conn.request(communication::RequestRetryRequest {
+        message_uid: uid(message_uid)?,
+    })).await.map_err(|error| {
+        if error.code() == Code::FailedPrecondition {
+            failure("This Message is not eligible for a safe retry. Refresh history for the current state.", false)
+        } else {
+            let result = rpc_failure(error, true);
+            if result.outcome_unknown {
+                failure("Delivery retry could not be confirmed. Refresh history before requesting it again.", true)
+            } else {
+                result
+            }
+        }
+    })?.into_inner();
+    envelope(response.envelope)
 }
 
 // Do not infer size or disclose an unrecognized upstream message from a status code alone.

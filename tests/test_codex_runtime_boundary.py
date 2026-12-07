@@ -4,6 +4,8 @@ import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import AsyncMock, Mock
+from lighthouse.common.v1 import communication_pb2 as wire
 
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
@@ -11,7 +13,7 @@ import sys
 
 from src.backend.domain.errors.messaging import AppServerUnavailable
 from src.backend.infrastructure.adapters.codex_app_server import AppServer
-from src.backend.infrastructure.adapters.codex_runtime import Configuration, _configuration, _history
+from src.backend.infrastructure.adapters.codex_runtime import Configuration, _configuration, _deliver, _history, _text
 from src.backend.infrastructure.adapters.runtime_node_client import HOST_TOKEN_ENV
 from tests.test_registry_enrollment_pg import _certificate
 
@@ -58,6 +60,25 @@ class HostEvidenceTests(unittest.TestCase):
             with self.subTest(view=view), self.assertRaises(AppServerUnavailable):
                 _history({"turns": [{"itemsView": view, "items": []}]}, uid, "expected")
         self.assertFalse(_history({"turns": [{"itemsView": "full", "items": []}]}, uid, "expected"))
+
+
+class RetriedHostEvidenceTests(unittest.IsolatedAsyncioTestCase):
+    async def test_interrupted_same_context_reuses_exact_input_without_second_turn(self):
+        """A retained exact input after interruption cannot start a duplicate turn."""
+        uid = "00000000-0000-4000-8000-000000000123"
+        first = wire.DeliveryOffer(message=wire.Message(uid=uid, content="fixture"),
+                                   correlation_uid="same-correlation", offer_count=1)
+        retry = wire.DeliveryOffer()
+        retry.CopyFrom(first)
+        retry.offer_count = 2
+        self.assertEqual(_text(first), _text(retry))
+        self.assertNotIn("offer_count", _text(retry))
+        item = {"type": "userMessage", "content": [{"type": "text", "text": _text(first)}]}
+        app = Mock()
+        app.call = AsyncMock(return_value={"thread": {"id": "same-thread", "turns": [{"items": [item]}]}})
+        self.assertTrue(await _deliver(app, "same-thread", Path("unused"), retry, fresh=False))
+        app.call.assert_awaited_once_with("thread/read", {"threadId": "same-thread", "includeTurns": True})
+        app.watch_input.assert_not_called()
 
 
 class StdioCatalogTests(unittest.IsolatedAsyncioTestCase):
