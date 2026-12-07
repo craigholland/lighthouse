@@ -117,3 +117,43 @@ Owner READ/reply, an attributed Claude/Codex exchange, and a controlled receipt
 cut followed by same-context reoffer with no query. Heartbeat overlap is
 observed during a fixture-delayed real READ tool call, not claimed during an
 uncontrolled long reasoning turn. No GUI or ordinary deployment is exercised.
+
+## MVP-10B: manually operated Dot adapter
+
+Use Python 3.15 and the optional `requirements-dot.lock` in the isolated host
+installation. The Node and Backend installations remain unchanged. Enroll and
+assign one Dot Runtime using the existing native flow. Use a private operator
+context UUID for this approved chat; it is not provider identity or a credential.
+
+```powershell
+python -m src.backend.infrastructure.adapters.dot_runtime --help
+python -m src.backend.infrastructure.adapters.dot_runtime --target localhost:50052 --runtime-uid <runtime-uuid> --context-uid <context-uuid> --key-file <saved-runtime-key> --ca-file <node-ca> --port 18743 --transport-token-file <private-local-bearer-file>
+```
+
+Point the approved existing tunnel at `http://127.0.0.1:18743/mcp` and let its
+launcher inject `Authorization: Bearer` with the same local transport credential.
+The token file is an operator-protected, out-of-checkout ASCII file (32-256
+printable non-space bytes; a terminal newline is allowed). It is distinct from
+the Runtime signing key, Node Session and Platform tunnel key. The adapter never
+reads the Platform key. Keep callback destination/signing metadata in memory.
+Do not print either credential or the callback body. Subscribe from the approved
+existing Dot chat to `lighthouse.message_available`, matching `context_uid`.
+Confirm the selected event schema is current if the plugin had previously seen
+the synthetic feasibility schema. Callback 2xx is transport only. Explicit
+correlated READ goes to Node; adapter heartbeats do not report Dot reasoning.
+No ambiguous callback is sent again. Pause/unsubscribe before restart and establish
+a fresh subscription from the same chat to resume ordinary pending work.
+
+For the Lead-operated disposable acceptance, first run
+`python -m tools.verify_dot_round_trip --help` from the checkout root. Supply
+`--artifacts`, the existing native enrollment executable and approved Codex
+executable/home, the private token file, a disposable `--context-uid` and
+`--mcp-port 18743`. Do not start it before coordinating the private tunnel
+window. The driver uses the existing WSL, PG17, Redis, TLS and native enrollment
+helpers, and never loads a provider key. Wait for `subscribe-initial.json`,
+pause the task at `unsubscribe-before-restart.json`, re-subscribe from this
+same chat at `subscribe-after-restart.json`, then pause at
+`unsubscribe-final.json`. The designated fixture cut raises after Node claim
+and before callback I/O; Node retains one uncertain attempt. It is not a claim
+about provider delivery during an outage. Inspect both journal snapshots, one
+Owner reply, the role exchange, fresh authenticated READ and scoped teardown.

@@ -1,0 +1,167 @@
+"""Exercise Dot event, callback and polling boundaries with only synthetic I/O."""
+
+import asyncio
+import base64
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta
+from importlib.util import find_spec
+import socket
+import unittest
+from unittest.mock import AsyncMock, patch
+from uuid import uuid4
+
+import httpx2
+from mcp.client import Client
+from mcp.client.streamable_http import streamable_http_client
+from mcp.shared.exceptions import MCPError
+from mcp.types import Request, Result
+
+from src.backend.domain.communication import DeliveryOffer
+from src.backend.domain.message import Message, Participant, ParticipantKind
+from src.backend.infrastructure.adapters import dot_runtime as dot, dot_webhook as webhook
+
+
+class DotRuntimeTests(unittest.IsolatedAsyncioTestCase):
+    """Prove only an exact, verified and unexpired subscription receives a first offer."""
+
+    def setUp(self):
+        super().setUp()
+        self.state = dot.DotEvents(uuid4())
+        self.params = {"name": dot.EVENT_NAME, "arguments": {"context_uid": str(self.state.context_uid)},
+            "delivery": {"mode": "webhook", "url": "https://callbacks.example.com/mcp",
+                         "secret": "whsec_" + base64.b64encode(bytes(32)).decode()}, "ttlMs": 15000}
+        self.input = DeliveryOffer(Message(uuid4(), uuid4(), Participant(ParticipantKind.OWNER),
+            Participant(ParticipantKind.PROJECT_ROLE, uuid4()), "Synthetic input", datetime.now(UTC)), uuid4())
+
+    async def test_verified_subscribe_expiry_and_exact_unsubscribe(self):
+        async def echo(_url, _secret, _sub, _id, payload, **_options):
+            return {"challenge": payload["challenge"]}
+
+        params = dot._EventParams.model_validate(self.params)
+        with patch.object(dot, "post_signed", new_callable=AsyncMock) as post:
+            post.return_value = {"challenge": "not-original"}
+            with self.assertRaises(MCPError):
+                await self.state.subscribe(None, params)
+            self.assertIsNone(self.state.current())
+            post.side_effect = echo
+            result = await self.state.subscribe(None, params)
+            active = self.state.current()
+            self.assertEqual(active.uid, result["id"])
+            self.assertLessEqual(active.expires, datetime.now(UTC) + timedelta(seconds=15))
+            other = dot._EventParams.model_validate(self.params | {"delivery": self.params["delivery"] | {
+                "url": "https://other.example.com/mcp"}})
+            with self.assertRaises(MCPError):
+                await self.state.subscribe(None, other)
+            self.assertIs(self.state.current(), active)
+            await self.state.unsubscribe(None, other)
+            self.assertIs(self.state.current(), active)
+            await self.state.unsubscribe(None, params)
+            self.assertIsNone(self.state.current())
+
+    async def test_no_reoffer_or_destination_switch_and_no_transport_receipt(self):
+        params = dot._EventParams.model_validate(self.params)
+        active = dot._Subscription("first", self.params["delivery"]["url"], self.params["delivery"]["secret"],
+                                   datetime.now(UTC) + timedelta(seconds=60))
+        self.state._selected = active
+        client = AsyncMock()
+
+        async def claim(_token, **kwargs):
+            self.assertFalse(kwargs["idempotent_acceptance"])
+            self.assertEqual(kwargs["host_context_ref"], dot.context_reference(self.state.context_uid))
+            await self.state.unsubscribe(None, params)
+            self.state._selected = replace(active, uid="replacement")
+            return dot_offer
+
+        from src.backend.services.api.communication_wire import write_offer
+        dot_offer = write_offer(self.input)
+        client.take_next.side_effect = claim
+        with patch.object(dot, "post_signed", new_callable=AsyncMock) as post, patch.object(
+            dot.asyncio, "sleep", side_effect=asyncio.CancelledError,
+        ):
+            with self.assertRaises(asyncio.CancelledError):
+                await dot._poll(client, "synthetic", self.state)
+            post.assert_not_awaited()
+            current = self.state.current()
+            await self.state.send_first(current, replace(self.input, offer_count=2))
+            post.assert_not_awaited()
+            self.assertIsNone(await self.state.send_first(current, self.input))
+            post.assert_awaited_once()
+            self.assertEqual(post.await_args.args[3], str(self.input.message.uid))
+            self.state._selected = replace(current, expires=datetime.now(UTC))
+            await self.state.send_first(current, self.input)
+            post.assert_awaited_once()
+
+    async def test_no_subscription_means_no_claim(self):
+        client = AsyncMock()
+        with patch.object(dot.asyncio, "sleep", side_effect=asyncio.CancelledError):
+            with self.assertRaises(asyncio.CancelledError):
+                await dot._poll(client, "synthetic", self.state)
+        client.take_next.assert_not_awaited()
+
+    async def test_dot_mcp_app_requires_one_transport_bearer(self):
+        class ASGI:
+            async def __call__(self, _scope, _receive, send):
+                await send({"type": "http.response.start", "status": 204, "headers": []})
+                await send({"type": "http.response.body", "body": b""})
+        app = dot._PrivateAccess(ASGI(), b"synthetic")
+        for values, expected in (([], 401), ([b"Bearer wrong"], 401),
+                ([b"Bearer synthetic", b"Bearer synthetic"], 401), ([b"Bearer synthetic"], 204)):
+            send = AsyncMock()
+            await app({"type": "http", "headers": [(b"authorization", v) for v in values]}, AsyncMock(), send)
+            self.assertEqual(send.await_args_list[0].args[0]["status"], expected)
+
+    @unittest.skipUnless(find_spec('standardwebhooks'), 'optional Dot signer not installed')
+    async def test_webhook_rejects_mixed_dns_and_signs_exact_body_to_pinned_address(self):
+        url = self.params["delivery"]["url"]
+        secret = self.params["delivery"]["secret"]
+        event = {"eventId": "same", "data": {"content": "Synthetic"}}
+        public = (socket.AF_INET, socket.SOCK_STREAM, socket.IPPROTO_TCP, "", ("93.184.216.34", 443))
+        private = (socket.AF_INET, socket.SOCK_STREAM, socket.IPPROTO_TCP, "", ("127.0.0.1", 443))
+        with patch.object(asyncio.get_running_loop(), "getaddrinfo", new_callable=AsyncMock) as dns, patch.object(
+                webhook, "_post", return_value=None) as send:
+            dns.return_value = [public, private]
+            with self.assertRaises(ValueError):
+                await webhook.post_signed(url, secret, "sub", "same", event)
+            send.assert_not_called()
+            dns.return_value = [public]
+            await webhook.post_signed(url, secret, "sub", "same", event)
+            host, path, family, address, _, body, headers, verification = send.call_args.args
+            self.assertEqual((host, path, family, address), ("callbacks.example.com", "/mcp", socket.AF_INET, public[4]))
+            self.assertEqual((headers["webhook-id"], headers["X-MCP-Subscription-Id"]), ("same", "sub"))
+            self.assertIn("webhook-signature", headers)
+            self.assertEqual(body, b'{"eventId":"same","data":{"content":"Synthetic"}}')
+            self.assertFalse(verification)
+
+    async def test_sdk_discovers_modern_events_and_six_tools_over_the_asgi_boundary(self):
+        app = dot._app(self.state, AsyncMock(), "unused", b"synthetic")
+        discovery = []
+
+        async def observe(response):
+            data = await response.aread()
+            if b'"supportedVersions"' in data:
+                discovery.append(response.json()["result"])
+
+        class EventCatalog(Result):
+            events: list[dict]
+
+        async with app.app.router.lifespan_context(app.app):
+            async with httpx2.AsyncClient(transport=httpx2.ASGITransport(app=app),
+                    headers={"Authorization": "Bearer synthetic"},
+                    event_hooks={"response": [observe]}) as http:
+                connection = streamable_http_client("http://127.0.0.1:18743/mcp", http_client=http)
+                async with Client(connection, mode="auto") as client:
+                    self.assertEqual(client.protocol_version, "2026-07-28")
+                    self.assertEqual(len((await client.list_tools()).tools), 6)
+                    catalog = await client.session.send_request(
+                        Request(method="events/list", params=dot._EventParams()), EventCatalog,
+                    )
+                    self.assertEqual([e["name"] for e in catalog.events], [dot.EVENT_NAME])
+        self.assertEqual(len(discovery), 1)
+        self.assertIn("events", discovery[0]["capabilities"])
+
+    def test_callback_refuses_unsafe_url_forms(self):
+        for url in ("http://callbacks.example.com/path", "https://a@callbacks.example.com/path",
+                    "https://127.0.0.1/path", "https://callbacks.example.com:444/path",
+                    "https://callbacks.example.com/path#fragment"):
+            with self.subTest(url=url), self.assertRaises(ValueError):
+                webhook._destination(url)
