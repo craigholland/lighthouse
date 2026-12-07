@@ -29,9 +29,14 @@ limits in the [verification contract](docs/development/__ai__.md#verification-co
   permanent Project repository/owner association. Ordinary Project updates change
   only name/description. No extra entity tables without approved requirements.
 - Keep credentials, URLs with passwords and machine configuration outside Git,
-  logs, examples and fixtures. OpenBao retains GitHub pairs behind the
-  unchanged CredentialStore Protocol. Manual Shamir unseal and least-privilege
-  AppRole/TLS are mandatory; no plaintext or platform-store fallback. Never inspect real protected credentials
+  logs, examples and fixtures. Craig selected encrypted local GitHub token files
+  for the trusted MVP on 2026-12-07, behind the unchanged CredentialStore Protocol.
+  Use existing cryptography.Fernet, a private Backend-only persistent directory,
+  and one separately provisioned protected key mounted read-only only to Backend.
+  No plaintext fallback, automatic startup key generation or provider switch.
+  OpenBao is deferred beyond MVP; leave the existing Owner vault/data untouched.
+  Follow the [credential storage contract](docs/development/credential-storage.md).
+  Never inspect real protected credentials
   in automated tests. Keep the Lighthouse integration App separate from agent Apps.
 - Preserve Host/Origin/session-CSRF, bounded JSON, no-store, finite attempts,
   refresh claims and exact external IDs. Metadata GETs stay read-only; protected
@@ -39,10 +44,10 @@ limits in the [verification contract](docs/development/__ai__.md#verification-co
   connection health. Each live authorization/installation change and Project Save
   requires Owner authority; synthetic results are not live proof.
 - One backend process/worker and loopback UI/API remain the current deployment
-  limit. The base Compose stack uses db/migrate/backend/openbao; the Agent Registry
+  limit. The MVP base Compose target uses db/migrate/backend; the Agent Registry
   pilot adds an independent Node and transient Redis. Preserve private file secrets,
-  separate database/secrets/outbound networks and loopback-only API publication. Follow the
-  [Docker guide](docs/development/docker.md) and [vault guide](docs/development/openbao.md).
+  separate private database/Node networks, outbound scope and loopback-only API publication. Follow the
+  [Docker guide](docs/development/docker.md) and [credential guide](docs/development/credential-storage.md).
   The [Caddy candidate](docs/development/caddy.md) exposes only two bare health
   GETs after client-CA and explicit-leaf verification. It retains the mandated
   internal proxy network plus the Owner-approved separate Caddy ingress bridge.
@@ -50,8 +55,8 @@ limits in the [verification contract](docs/development/__ai__.md#verification-co
   the approved private binding has physical-client and permanent-stack recovery
   evidence. Follow the [evidence and limits](docs/development/caddy-pass4-verification.md).
   Native Tauri remains loopback, without client certificates. Machine mTLS is
-  not Agent authentication. The permanent vault and native GitHub workflow have
-  passed restart verification; Craig retains final operational acceptance.
+  not Agent authentication. Earlier permanent-vault/native GitHub evidence is
+  historical and does not establish the replacement store. Craig retains final operational acceptance.
   Runtime authentication and role-based messaging are implemented on the integration
   branch described below; this does not establish ordinary Owner deployment or
   assembled four-Runtime acceptance. Automatic orchestration remains unimplemented.

@@ -49,20 +49,22 @@ GitHub/account/Project workflow and PostgreSQL operator/verification steps.
 - [Repository registration](repository-registration.md): discovery/fresh Save and HTTP.
 - [Add Project](add-project.md): frontend admission/drafts/recovery/live acceptance.
 - [Clean provisioning](database-upgrade.md): no legacy migration.
-- [OpenBao](openbao.md): TLS, restricted authentication, manual custody and coordinated recovery.
+- [Credential storage](credential-storage.md): selected encrypted local GitHub store, private installation key and restart/recovery boundary.
+- [Prior OpenBao deployment](openbao.md): existing Owner vault only; deferred from the MVP.
 - [Caddy](caddy.md): health-only mTLS candidate, manual leaf custody/revocation and gated host ingress.
 - [Pass 4 evidence](caddy-pass4-verification.md): isolated, physical-client and permanent-deployment results and limits.
 
 ## Known Gaps / Future-State Notes
 
 One backend process/worker and loopback operation; process-local attempts/recovery.
-No hard provider cancellation or database/vault atomicity. Local Compose is
-implemented, including GitHub-specific OpenBao retention. Sealed/unavailable vaults
-leave metadata usable. The health-only mTLS Caddy candidate is implemented for
+No hard provider cancellation or database/credential-store atomicity. Local Compose
+is implemented; the approved encrypted local-store handoff replaces OpenBao for
+MVP. Missing/unusable protected storage
+leaves metadata usable. The health-only mTLS Caddy candidate is implemented for
 internal/loopback and Owner-approved physical-client testing. The Owner approved a
 separate ingress bridge because Engine 29 cannot publish an internal-only container.
 Private host configuration, physical health/route/direct-port/revocation and restart
-evidence are recorded. The permanent PostgreSQL/OpenBao deployment and native
+evidence are recorded. The prior permanent PostgreSQL/OpenBao deployment and native
 GitHub/account/Project workflow passed restart verification. Final operational
 acceptance remains Craig's. Machine certificates do not establish Agent identity
 or messaging, and these results do not prove future functional capabilities.
@@ -183,12 +185,14 @@ enforcement, resource cleanup, concurrency, refresh/reconnect, ambiguous commit,
 Alembic fresh provisioning/downgrade/failure and API/security/wire regression.
 Provider/store probes verify zero checked-out database connections during I/O.
 Direct legacy tests are retired; meaningful storage/workflow coverage uses PG.
-Configure `LIGHTHOUSE_TEST_OPENBAO_ADDRESS`, `LIGHTHOUSE_TEST_OPENBAO_CA_FILE`,
-`LIGHTHOUSE_TEST_OPENBAO_ROLE_ID_FILE`, `LIGHTHOUSE_TEST_OPENBAO_SECRET_ID_FILE`
-only for a disposable initialized/unsealed TLS vault with the reviewed policy.
-Actual vault tests cover conformance, permissions, renewal, auth failure and
-real-vault/PG workflows, asserting zero checked-out connections during HTTPS.
-Missing vault config skips tests and does not satisfy complete verification.
+For the selected MVP store, use a disposable protected installation-key file and
+private ciphertext directory with the actual adapter. Verify retention/readback,
+replacement/delete, missing entry versus unusable setup, wrong-key/corrupt-record
+failure and Backend restart using the same key/volume through the existing account
+authorization check. Store I/O must have zero checked-out database connections.
+No real protected credentials are used in automated checks. Prior OpenBao-specific
+tests/evidence are retired from MVP acceptance by the B replacement; an unavailable
+vault is no longer an MVP prerequisite or reason to skip the new store checks.
 
 For actual Linux, build [tests/linux.Dockerfile](../../tests/linux.Dockerfile) with
 a clean context containing requirements-runtime.lock, requirements-dev.lock, pyproject.toml, alembic.ini,
@@ -223,7 +227,7 @@ Native Windows: start the PostgreSQL API (native or Compose) and Tauri separatel
 8000/1420 configuration. Use an explicitly labeled isolated database with fake
 provider/store data. Verify account and Project views, navigation, Add Project loading and visible
 backend failure handling. Container credential operations must fail safely in
-a sealed/unavailable vault; synthetic provider fixtures never establish live authorization. Do not inspect real protected credentials,
+unavailable protected storage; synthetic provider fixtures never establish live authorization. Do not inspect real protected credentials,
 seed the Owner database or change App permissions. Restore any paused ordinary
 runtime and verify its data was not modified. Record actual screenshots/observations
 and limitations. Synthetic connectivity is not live GitHub acceptance.
