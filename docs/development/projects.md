@@ -89,15 +89,13 @@ Owner's existing data/credentials for automated verification.
 
 ## Read-only API compatibility and verification
 
-GET `/api/projects` and `/api/projects/{UUID}` retain paths/methods, 404 absence,
-422 invalid UUID, sanitized 503 storage failure, no-store responses and same-worker
-read-only ownership. Output includes owner UUID and repository ID with the existing
-fields. All Project JSON serializes the external repository ID as a canonical
-decimal string, including 9007199254740993 and the signed-64-bit maximum; Python
-and PostgreSQL retain integers. The existing frontend validates/retains all six fields
-without rounding while preserving its visible exploration behavior. The protected
-creation/discovery routes and status codes are documented
-[separately](repository-registration.md#protected-http-contract).
+The desktop uses native ListProjects/GetProject over the verified local Owner
+listener. Workspace reads default to ACTIVE; Inactive is an explicit filter, and
+omitting the native filter reads ALL for reconciliation. Detail reads retain the
+same UID in both states. Missing Projects and invalid UUIDs are distinct from
+sanitized storage failures. Rust projects exact decimal repository IDs into
+React, including 9007199254740993 and the signed-64-bit maximum. See the
+[registration contract](repository-registration.md#native-desktop-contract).
 
 Run the full [verification contract](__ai__.md#verification-contract). Focused
 actual PostgreSQL tests cover UUID/BIGINT, strict identities, immutable association,

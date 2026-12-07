@@ -39,7 +39,7 @@ authorization freshness and safe uncertain-outcome recovery.
   Import/construction/startup/access do no DDL. No SQLite switch/fallback.
 - UUID keys are application-generated and immutable. Project owner/repository
   association is permanent; normal updates only replace name/description.
-- Preserve local Host/Origin/session-CSRF, bounded JSON, no-store and curated errors.
+- Preserve the native Owner gate, bounded requests, curated errors and local health Host/no-store.
   Tokens never enter SQL/public models/frontend/logs. Real protected credentials
   are never accessed by automated tests. Public App config and protected
   installation-key files are externally configured, separately from DSN/password.
@@ -50,7 +50,7 @@ authorization freshness and safe uncertain-outcome recovery.
   Agent remains the existing logical grouping. domain/node_status.py owns desired
   availability; models/node_status.py separates it from observed readiness.
   Project.state is backfilled and reconstituted as ACTIVE for existing Projects;
-  MVP-06 supplies lifecycle operations. Existing HTTP output fields stay stable.
+  MVP-06 supplies lifecycle operations. The native desktop exposes retained state.
 - RegistryService uses RegistryRepository, AdministrativeAuditRepository and the
   existing TransactionManager for atomic administrative registration.
 - RuntimeCredentialService uses those same worker-local ports, RuntimeKeyGenerator
@@ -68,7 +68,7 @@ authorization freshness and safe uncertain-outcome recovery.
   point composes real SDK/gRPC/health interfaces with worker-local SQL scopes.
 - proto/ contains wire contracts for the next registry/status consumers.
   Generated Python/Rust classes are build artifacts and never enter Domain or
-  Service imports. The current HTTP application is unchanged. The opt-in native TLS listener
+  Service imports. HTTP serves health; the configured native TLS listener
   translates the published contracts and serves one authenticated RPC at a time.
 - Keep administrative writes Backend-owned and communication/operational writes
   Node-owned. PostgreSQL remains persistent authority; approved Redis is transient.
@@ -117,9 +117,9 @@ controls use authenticated Backend RPCs. No physical Project removal or Agent ca
 
 MVP-11A adds the consumed desktop wire/native projections in specification 7.13.
 ProjectService.list defaults ALL and optionally filters an explicit ProjectState;
-native discovery retains Project state while staged HTTP serialization is stable.
+native discovery retains Project state for same-UID reactivation.
 Existing Services/ports, authority and transaction ownership remain. B supplies
-native desktop adapters and retires replaced HTTP routes after actual acceptance.
+native adapters and retires the replaced HTTP routes.
 Provider calls must not hold the enrollment unary guard or SQL across external I/O.
 
 Python >=3.15, Pydantic 2.14.4, FastAPI 0.165.0, Uvicorn 0.55.0,
@@ -160,15 +160,14 @@ its staged source/configuration is retired by the B replacement, not a provider 
 - `api.project_api.create_app(database_url=None, *, settings=None, ...)`
   creates lazy database configuration and explicit workflow wiring. Sync requests
   create/use/close Sessions on their worker; lifespan disposes the engine.
-- GET `/api/projects`, `/api/projects/{uid}`, `/api/repo-accounts`,
-  `/api/repo-accounts/{uid}` remain readonly, with 404 absence, 422 invalid UUID,
-  503 unavailable/invalid storage, no-store. Valid empty data is not failed storage.
-- Existing protected GitHub/discovery/Project POST contracts remain in the
-  [authorization](../../docs/development/github-authorization.md#local-api-and-state-ownership)
-  and [registration](../../docs/development/repository-registration.md#protected-http-contract) guides.
-  No general update/delete HTTP API, manual identity bypass or new permission scopes.
-- GET `/health/credentials` is separately probed, sanitized authenticated-store readiness,
-  not GitHub authorization. Probes run after admitted synchronous route validation
+- Native desktop methods use verified local TLS/Owner authority and worker-local
+  read-only metadata scopes. See the [authorization](../../docs/development/github-authorization.md#local-api-and-state-ownership)
+  and [registration](../../docs/development/repository-registration.md#native-desktop-contract)
+  contracts for bounded input, exact IDs and curated failures. Backend HTTP is
+  health-only; there is no fallback desktop transport.
+
+- GET `/health/credentials` is separately probed, sanitized protected-store readiness hint,
+  not GitHub authorization. Probes run after admitted native request validation
   and before database access; status/cancel/metadata remain local.
 - GET `/health/live` is process-only; `/health/ready` checks PostgreSQL 17/exact
   Alembic head in a readonly scope. Both are no-store and expose no internal errors;
@@ -178,7 +177,7 @@ its staged source/configuration is retired by the B replacement, not a provider 
   Compose publishes backend only on 127.0.0.1. One Uvicorn worker, no access/SQL
   parameter logs. Proxy-header processing is explicitly disabled regardless of
   ambient forwarding settings. Caddy strips caller headers, sets local Host and
-  admits only the two safe health GETs; local Host/Origin/CSRF rules are unchanged.
+  admits only the two safe health GETs; the local HTTP Host guard remains.
   `--database` file selection is removed; no database is discovered or provisioned.
 
 ## File Index
@@ -188,7 +187,7 @@ its staged source/configuration is retired by the B replacement, not a provider 
 | `domain/`, `domain/github/`, `domain/errors/` | Native values/identities/permissions and application failure vocabulary. |
 | `services/contracts/`, `services/models/` | Inward-owned capabilities and validated application representations. |
 | `services/*service.py`, authorization/registration/discovery modules | CRUD and short multi-phase use-case sequencing. |
-| `services/api/` | HTTP translation, protected boundary and explicit graph wiring. |
+| `services/api/` | Health HTTP, protected native translation and explicit graph wiring. |
 | `infrastructure/configuration.py`, `container_health.py` | Outer settings/secret-file bootstrap and bounded local readiness probe. |
 | `infrastructure/database/models/` | Infrastructure-only declarative records. |
 | `infrastructure/database/repositories/` | PostgreSQL SQL/mapping/constraint translation, no autonomous commits. |
@@ -199,7 +198,7 @@ its staged source/configuration is retired by the B replacement, not a provider 
 ## Known Gaps / Future-State Notes
 
 Single owner, one backend process/worker, loopback API. Process-local attempts,
-CSRF/recovery and soft provider timing bounds remain. No joint database/store
+recovery and soft provider timing bounds remain. No joint database/store
 transaction or distributed idempotency. Runtime authentication and messaging are
 implemented on the authorized integration branch; automatic orchestration remains
 deferred. Local Docker/Compose is implemented; missing credential protection leaves

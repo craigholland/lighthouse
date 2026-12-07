@@ -38,7 +38,7 @@ limits in the [verification contract](docs/development/__ai__.md#verification-co
   Follow the [credential storage contract](docs/development/credential-storage.md).
   Never inspect real protected credentials
   in automated tests. Keep the Lighthouse integration App separate from agent Apps.
-- Preserve Host/Origin/session-CSRF, bounded JSON, no-store, finite attempts,
+- Preserve the native Owner gate, bounded requests, health Host/no-store, finite attempts,
   refresh claims and exact external IDs. Metadata GETs stay read-only; protected
   workflows require verified current provider evidence. Stored metadata is not
   connection health. Each live authorization/installation change and Project Save

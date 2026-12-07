@@ -99,6 +99,16 @@ class DesktopWireTests(unittest.TestCase):
                                          metadata=metadata, timeout=2)
             self.assertEqual(inactive.project.state, 1)
             self.assertEqual(UUID(inactive.project.uid), database.rows[1].uid)
+            for value, status, code in (
+                ("not-a-uuid", grpc.StatusCode.INVALID_ARGUMENT, "invalid_input"),
+                ("x" * 4096, grpc.StatusCode.INVALID_ARGUMENT, "invalid_input"),
+                (str(uuid4()), grpc.StatusCode.NOT_FOUND, "project_not_found"),
+            ):
+                with self.subTest(code=code), self.assertRaises(grpc.RpcError) as failure:
+                    client.GetProject(projects.GetProjectRequest(project_uid=value), metadata=metadata, timeout=2)
+                self.assertEqual(failure.exception.code(), status)
+                trailing = dict(failure.exception.trailing_metadata())
+                self.assertEqual((trailing["lighthouse-code"], trailing["lighthouse-outcome-unknown"]), (code, "false"))
 
     def test_two_admitted_slow_calls_do_not_block_status_or_cancel_with_watch_open(self):
         watch, release = _IdleWatch(), Event()

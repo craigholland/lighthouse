@@ -74,7 +74,7 @@ canonical create path. No database transaction spans provider or protected-store
 
 Lighthouse has one human owner and globally scoped Agent definitions. This does
 not imply multi-tenancy or implemented Agent registration/assignments/messaging.
-Use one backend process/worker; process-local device/CSRF/recovery state is not
+Use one backend process/worker; process-local device/recovery state is not
 distributed idempotency. Multiple workers remain deferred.
 
 Craig selected a GitHub-specific encrypted local store for MVP on 2026-12-07.
@@ -111,7 +111,7 @@ outbound networks and receives no application credentials. It requires both
 client-CA validation and full-leaf enrollment, then admits only bare exact
 GET /health/live and GET /health/ready, stripping caller headers. Uvicorn does not
 trust forwarding headers. Machine transport certificates confer no Agent or Role
-identity. Native UI/CSRF/CSP and loopback backend publication remain unchanged.
+identity. Native UI uses scoped IPC and the verified loopback listener. Backend HTTP remains loopback health-only.
 On Engine 29, internal-only Caddy cannot publish a host listener. The Owner
 approved a separate Caddy-only ingress bridge. The approved private host/client
 binding has physical Windows-client health, route, direct-port, revocation and

@@ -195,6 +195,10 @@ Owner deployment.
 
 ### Native desktop transport (MVP-11)
 
+Backend HTTP now serves only health. Vite has no desktop API proxy. A plain
+browser cannot run native desktop commands. Caddy still allows only its two
+health GETs, never native RPCs or protected storage readiness.
+
 For the native desktop, include `-f compose.desktop.yaml` after the existing
 Compose files. This adds a TLS listener to the existing Backend process; it
 does not give Caddy, Node or the WebView the native Owner credential. The
@@ -212,6 +216,14 @@ the native desktop process to the published port, issuing CA and corresponding
 private bearer file. No global trust-store change or TLS bypass is required.
 Confirm an actual native Projects read before starting a timed GitHub workflow;
 the HTTP container health check is not evidence of native TLS readiness.
+
+For native Python (without Compose), set `LIGHTHOUSE_ENROLLMENT_PORT` to the
+same unused loopback port in Backend and Tauri. In Backend set
+`LIGHTHOUSE_ENROLLMENT_TLS_CERT_FILE`, `LIGHTHOUSE_ENROLLMENT_TLS_KEY_FILE`,
+and `LIGHTHOUSE_ENROLLMENT_TOKEN_FILE`. In Tauri set
+`LIGHTHOUSE_ENROLLMENT_CA_FILE` and the matching `LIGHTHOUSE_ENROLLMENT_TOKEN_FILE`.
+Keep server private-key material out of Tauri. By default the native Python
+listener stays on loopback; HTTP `--port` does not configure native gRPC.
 
 Use the Active/Inactive filter in Projects to revisit retained history. An
 inactive repository remains registered; inspect the existing Project and

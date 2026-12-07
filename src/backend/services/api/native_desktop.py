@@ -90,13 +90,13 @@ class NativeDesktopRPC:
     """One adapter for seven narrow services, sharing only process-owned workflow state."""
 
     def __init__(self, services, workflow):
-        """Reuse native authorization and the staged HTTP workflow instances."""
+        """Reuse native authorization and the process-owned desktop workflow instances."""
         self.services = services
         self.workflow = workflow
         self.slow_calls = BoundedSemaphore(2)
 
     def _call(self, request, context, operation, *, slow=False, mutation=False):
-        """Authenticate and admit before touching provider, vault, or worker-local SQL."""
+        """Authenticate and admit before touching provider, credential store, or worker-local SQL."""
         self.services.authorize(context, desktop=True)
         if request.ByteSize() > 4096:
             _abort(context, grpc.StatusCode.INVALID_ARGUMENT, "invalid_input")
@@ -163,7 +163,7 @@ class NativeDesktopRPC:
         self._storage(inspect)
 
     def _probe(self):
-        """Refresh credential readiness only for the same operations as staged HTTP."""
+        """Refresh protected-storage readiness only for operations that consume it."""
         if self.workflow.credential_probe:
             self.workflow.credential_probe()
 
@@ -207,9 +207,9 @@ class NativeDesktopRPC:
         return self._call(request, context, run)
 
     def GetConfiguration(self, request, context):
-        """Project readiness without exposing a browser CSRF token."""
+        """Project configured prerequisites without claiming live GitHub access."""
         def run():
-            """Read matching staged HTTP prerequisites under slow admission."""
+            """Read the existing prerequisites under slow admission."""
             self._probe()
             configured = self.workflow.authorization.configured
             try:
@@ -220,7 +220,7 @@ class NativeDesktopRPC:
             ready = configured and storage and self.workflow.authorization.protected_storage_available
             return github.GetConfigurationResponse(configuration=public.GithubConfiguration(
                 configured=configured, can_start=ready, message="Ready to connect GitHub." if ready
-                else "Configure the GitHub App, provision PostgreSQL, and unseal protected credential storage."))
+                else "Configure the GitHub App, provision PostgreSQL, and configure protected credential storage."))
         return self._call(request, context, run, slow=True)
 
     def StartAuthorization(self, request, context):
