@@ -4,7 +4,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from src.backend.domain.communication import HandoffOutcome, ReceiptMilestone
+from src.backend.domain.communication import HandoffOutcome, JournalEntry, ReceiptMilestone
 from src.backend.domain.message import Envelope, Participant
 from src.backend.domain.project_role import ProjectRole
 
@@ -65,3 +65,23 @@ class RuntimeProjectView(BaseModel):
     project_uid: UUID
     own_role_uid: UUID
     roles: tuple[ProjectRole, ...]
+
+
+class OwnerConversationChanges(BaseModel):
+    """Owner-only latest-record upserts with internal attribution and resume state."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+    project_uid: UUID
+    entries: tuple[JournalEntry, ...]
+    next_cursor: str
+    has_more: bool
+
+
+class RuntimeConversationChanges(BaseModel):
+    """Current-role upserts; the opaque query cursor conveys no authority."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+    project_uid: UUID
+    messages: tuple[Envelope, ...]
+    next_cursor: str
+    has_more: bool

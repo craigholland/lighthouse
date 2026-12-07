@@ -14,7 +14,7 @@ from src.backend.domain.permissions.message import Message as MessagePermission
 from src.backend.domain.project import ProjectState
 from src.backend.domain.runtime_participation import ConnectionState
 from src.backend.domain.role_assignment import RoleAssignment
-from src.backend.services.contracts.communications import CommunicationsJournal, MessageQueue, RuntimeGateway
+from src.backend.services.contracts.communications import CommunicationsJournal, ConversationWakeups, MessageQueue, RuntimeGateway
 from src.backend.services.contracts.project_participation import ProjectParticipationRepository
 from src.backend.services.contracts.runtime_participation import NodeRepository
 from src.backend.services.contracts.transaction import TransactionManager
@@ -50,12 +50,22 @@ class DeliveryService:
         self, journal: CommunicationsJournal, roles: ProjectParticipationRepository,
         nodes: NodeRepository, transactions: TransactionManager, runtime: RuntimeParticipationService,
         *, clock: Callable[[], datetime] | None = None, queue: MessageQueue | None = None,
+        wakeups: ConversationWakeups | None = None,
     ) -> None:
         """Inject worker-local persistence and the existing Session admission Service."""
         self._journal, self._roles, self._nodes = journal, roles, nodes
         self._transactions, self._runtime = transactions, runtime
         self._clock = clock or (lambda: datetime.now(UTC))
         self._queue = queue
+        self._wakeups = wakeups
+
+    def _notify(self, project_uid: UUID) -> None:
+        """Publish only a post-commit hint; replay is authoritative on Redis loss."""
+        if self._wakeups is not None:
+            try:
+                self._wakeups.publish(project_uid)
+            except DeliveryUnavailableError:
+                pass
 
     def report_outcome(self, request: HandoffReport, *, token: str) -> Envelope:
         """Persist authenticated integration evidence without advancing milestones.
@@ -66,6 +76,7 @@ class DeliveryService:
         """
         access = self._runtime.get_access(token)
         with self._transactions.transaction():
+            self._journal.serialize_changes()
             current_runtime(self._nodes, access)
             entry = self._journal.get(request.message_uid, for_update=True)
             attempt = entry.attempts[-1] if entry is not None and entry.attempts else None
@@ -79,7 +90,8 @@ class DeliveryService:
             updated = attempt.reported(request.outcome, self._clock())
             self._journal.save_delivery(replace(entry, attempts=(*entry.attempts[:-1], updated),
                                                 diagnostic=updated.outcome.value))
-            return entry.envelope
+        self._notify(entry.envelope.message.project_uid)
+        return entry.envelope
 
     def _eligible_assignment(self, entry: JournalEntry, *, manual: bool = False) -> RoleAssignment | None:
         """Check current persisted participation before scheduling pending work.
@@ -118,6 +130,7 @@ class DeliveryService:
         if self._queue is None:
             raise NotImplementedError("MVP-05B must compose the delivery queue")
         with self._transactions.transaction():
+            self._journal.serialize_changes()
             entry = self._journal.get(message_uid, for_update=True)
             if entry is None or not entry.attempts or self._eligible_assignment(entry, manual=True) is None:
                 raise CommunicationDeniedError("Message is not eligible for a safe retry")
@@ -129,6 +142,7 @@ class DeliveryService:
             self._queue.offer(message_uid)
         except DeliveryUnavailableError:
             pass  # The committed journal request survives replaceable queue loss.
+        self._notify(envelope.message.project_uid)
         return envelope
 
     def recover(self, limit: int = 100) -> int:
@@ -151,6 +165,16 @@ class DeliveryService:
     def take_next(
         self, *, token: str, idempotent_acceptance: bool = False, host_context_ref: str = "",
     ) -> DeliveryOffer | None:
+        """Commit one safe handoff before notifying readers of its metadata."""
+        offer = self._take_next(token=token, idempotent_acceptance=idempotent_acceptance,
+                                host_context_ref=host_context_ref)
+        if offer is not None:
+            self._notify(offer.message.project_uid)
+        return offer
+
+    def _take_next(
+        self, *, token: str, idempotent_acceptance: bool, host_context_ref: str,
+    ) -> DeliveryOffer | None:
         """Claim FIFO eligible input for this current role, or report no work.
 
         Session/Redis I/O finishes before SQL. Fresh authority, Project activity,
@@ -166,6 +190,7 @@ class DeliveryService:
             except DeliveryUnavailableError:
                 pass  # These are wake-up hints, never the source of work.
         with self._transactions.transaction():
+            self._journal.serialize_changes()
             current_runtime(self._nodes, access)
             configuration = self._nodes.get_configuration()
             if configuration.desired_mode is not NodeAvailability.ENABLED:

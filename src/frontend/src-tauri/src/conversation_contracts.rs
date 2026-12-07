@@ -125,3 +125,12 @@ pub struct CommunicationFailure {
     /// Preserve the complete prepared Message for inspection/identical retry.
     pub outcome_unknown: bool,
 }
+
+/// Owner latest-record upserts; apply all entries before advancing the cursor.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct ConversationChanges {
+    pub project_uid: String,
+    pub entries: Vec<OwnerJournalEntry>,
+    pub next_cursor: String,
+    pub has_more: bool,
+}
