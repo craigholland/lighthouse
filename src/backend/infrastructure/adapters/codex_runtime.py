@@ -192,7 +192,9 @@ def observed_host_state(thread: dict) -> OperationalState:
         return OperationalState.IDLE
     if status.get("type") == "active":
         flags = status.get("activeFlags")
-        if isinstance(flags, list) and "waitingOnUserInput" in flags:
+        if isinstance(flags, list) and (
+            "waitingOnApproval" in flags or "waitingOnUserInput" in flags
+        ):
             return OperationalState.AWAITING_INPUT
         return OperationalState.BUSY
     return OperationalState.UNKNOWN

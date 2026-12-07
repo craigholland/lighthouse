@@ -115,6 +115,10 @@ class CodexObservedStateTests(unittest.TestCase):
             ({"type": "idle"}, OperationalState.IDLE),
             ({"type": "active", "activeFlags": []}, OperationalState.BUSY),
             ({"type": "active", "activeFlags": ["waitingOnUserInput"]}, OperationalState.AWAITING_INPUT),
+            (
+                {"type": "active", "activeFlags": ["waitingOnApproval"]},
+                OperationalState.AWAITING_INPUT,
+            ),
             ({"type": "notLoaded"}, OperationalState.UNKNOWN),
             (None, OperationalState.UNKNOWN),
         ):
