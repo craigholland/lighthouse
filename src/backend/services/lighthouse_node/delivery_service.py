@@ -125,7 +125,8 @@ class DeliveryService:
         Runtime idempotency are still required for uncertainty. Permanent failures
         cannot be overridden. Preserve all Message/Envelope identity and history.
         Queue I/O follows commit; queue failure does not undo the durable request.
-        MVP-05B supplies the journal adapter, queue wiring and native retry UI.
+        Node composition supplies the journal adapter and queue; native UI exposes
+        this existing safe-retry operation.
         """
         if self._queue is None:
             raise NotImplementedError("MVP-05B must compose the delivery queue")

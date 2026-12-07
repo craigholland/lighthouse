@@ -61,11 +61,11 @@ class RepoAccountRegistrationService:
             FlowError: Selection/conflicting metadata or uncertain persistence needs attention.
             CredentialError: Protected retention cannot be confirmed.
 
-        A new vault reference is written/read back before the atomic account/binding
+        A new protected-store reference is written/read back before the atomic account/binding
         transaction. Failed writes roll back both records. Ambiguous commit is read
         back in a fresh transaction, or freezes the attempt while retaining a possibly
         active credential. Reconnect commits before old protected-entry cleanup.
-        Vault and database remain separate; crashes can leave unused protected entries.
+        CredentialStore and database remain separate; crashes can leave unused protected entries.
         """
         saved = self._authorization.saved_result(attempt_id, candidate_id)
         if saved is not None:

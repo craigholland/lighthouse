@@ -16,16 +16,16 @@ paths and current implementation below are project-specific.
 | Persistent identities | Independent immutable `uid: UUID`, application `uuid4()`, PostgreSQL native UUID; `<entity>_uid` FKs. External provider IDs remain signed-64-bit native integers/BIGINT. |
 | Runtime persistence | PostgreSQL 17, database `lighthousedb`, schema `public`, SQLAlchemy 2.x hybrid ORM/Core and Psycopg 3 only. No database selection or SQLite fallback. |
 | Schema ownership | Version-controlled Alembic revisions, explicitly invoked. Application import/startup/construction/access never creates schema. |
-| ORM records | `infrastructure/database/models/`; Project, Repo Account/binding and MVP-02B registry/public credential/audit mappings. No ORM output across the infrastructure boundary. |
+| ORM records | `infrastructure/database/models/`; Project, Repo Account/binding, registry/public credential/audit, ProjectRole/RoleAssignment and Message journal mappings. No ORM output across the infrastructure boundary. |
 | Concrete repositories | `infrastructure/database/repositories/`, sharing an explicitly injected Session. SQL/constraint translation/domain mapping, no independent commits. |
 | Engine/lifecycle | `infrastructure/database/sqlalchemy/`, lazy engine, finite pool/connect/query/lock waits, health checks, request-worker Session and shutdown disposal. |
 | Transactions | Application `TransactionManager.transaction(read_only=False)` Protocol. Services own boundaries; infrastructure owns mechanics. Nested scopes join; caught inner failures make the outer scope rollback-only. |
 
-## MVP-01A contract increment
+## Agent Registry implementation boundary
 
-The approved Agent Registry target is independent Backend/Node containers with
+The integration branch implements independent Backend/Node containers with
 gRPC, native Rust IPC, persistent PostgreSQL authority and transient Redis.
-This is separate from the currently deployed HTTP metadata application below.
+Desktop business operations use IPC/native gRPC; HTTP exposes health routes only.
 Read the [active specification](../development/agent_registry/agent-registry-nodes-communication-spec-v3.md#72-mvp-01a-source-contract-increment)
 for the consumed-symbol inventory and [contract checks](../development/__ai__.md#mvp-01a-contract-checks).
 
@@ -36,7 +36,11 @@ MVP-02B implements persistence, key generation and opt-in native enrollment.
 MVP-03A replaces the Node status preview with injected readiness/recovery logic
 and Runtime participation contracts. MVP-03B composes
 the independent Node with actual PostgreSQL/Redis adapters, gRPC and official SDK listeners.
-This disposable pilot does not establish production or Agent-host acceptance.
+Later increments add role-addressed messaging, delivery recovery, Runtime and
+Project lifecycle, conversation changes, observations and manually started
+Codex/Claude Code/Dot adapters. The [assembled pilot](../development/agent_registry/mvp-04b-conversation-pilot.md#assembled-mvp-acceptance-mvp-12)
+records disposable four-Runtime and recovery evidence with its limits. Craig's
+final assembled acceptance and ordinary Owner deployment remain separate.
 
 MVP-03 supplies Node composition and proof queries; MVP-06 completes
 Project lifecycle. Backend/Node/Admin/migration PostgreSQL logins are separate
@@ -50,8 +54,10 @@ constraint names, errors, provisioning and transaction behavior. Initial revisio
 `20261130_01` creates `public.repo_accounts`, `public.repo_account_authorizations`
 and `public.projects`. `public.alembic_version` is Alembic bookkeeping, not a
 domain entity. Metadata uses the default schema with the connection search path
-pinned to `public`; migrations explicitly target `public`. No Agent/Role/Message
-tables, composite keys, auto-increment keys or database-generated UUIDs.
+pinned to `public`; migrations explicitly target `public`. Subsequent revisions
+add registry, credential/audit, ProjectRole/RoleAssignment and Message journal
+tables, lifecycle and journal revisions. There are no composite primary keys,
+auto-increment identity keys or database-generated UUIDs.
 
 One workflow/request owns a Session on one worker. Autobegin is disabled. A
 short preflight verifies PostgreSQL major 17 and the exact current revision.
@@ -72,8 +78,9 @@ canonical create path. No database transaction spans provider or protected-store
 
 ## Platform and pass boundaries
 
-Lighthouse has one human owner and globally scoped Agent definitions. This does
-not imply multi-tenancy or implemented Agent registration/assignments/messaging.
+Lighthouse has one human owner and globally scoped logical Agent definitions.
+Runtime registration, role assignments and messaging are implemented within the
+single-Machine integration boundary; multi-tenancy remains outside that scope.
 Use one backend process/worker; process-local device/recovery state is not
 distributed idempotency. Multiple workers remain deferred.
 
@@ -116,9 +123,10 @@ On Engine 29, internal-only Caddy cannot publish a host listener. The Owner
 approved a separate Caddy-only ingress bridge. The approved private host/client
 binding has physical Windows-client health, route, direct-port, revocation and
 restart evidence. The earlier permanent Owner vault and native GitHub/account/
-Project workflow have also passed restart verification; see the
+Project workflow passed restart verification with the former vault; see the
 [evidence and limits](../development/caddy-pass4-verification.md). Craig retains
-final operational acceptance.
+final operational acceptance. That historical result does not establish the
+replacement encrypted store or its ordinary Owner deployment.
 Machine settings and PKI remain outside tracked files. Disposable Linux/PG/store
 tests and the Owner's ordinary desktop preview remain distinct environments.
 

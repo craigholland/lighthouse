@@ -14,7 +14,7 @@ class CommunicationsJournal(Protocol):
     """Node-owned PostgreSQL writes, sharing the injected TransactionManager.
 
     MessagingService owns acceptance/evidence; DeliveryService owns handoff;
-    ConversationService owns visibility. MVP-04B supplies SQLAlchemy/Alembic and
+    ConversationService owns visibility. Infrastructure supplies SQLAlchemy/Alembic and
     narrow grants. No autonomous commit, external I/O or new outbox/Attempt table.
     Genuine absence returns None; failures raise PersistenceError, preserving an
     uncertain commit rather than claiming non-acceptance.
@@ -62,9 +62,9 @@ class CommunicationsJournal(Protocol):
     def next_unattempted(self, role_uid: UUID) -> JournalEntry | None:
         """Lock the oldest eligible PENDING row for this role by acceptance order.
 
-        Exclude records with any handoff metadata in this initial slice; uncertainty
-        is never blindly repeated or redirected. An unavailable role does not hold
-        a global queue lock. MVP-05 extends ordinary retry/recovery eligibility.
+        This retained initial-handoff capability is exercised by repository tests;
+        production delivery uses pending/save_delivery with retry eligibility.
+        Exclude records with any handoff metadata; never blindly repeat uncertainty.
         """
         ...
 
@@ -83,8 +83,9 @@ class CommunicationsJournal(Protocol):
         """Lock a role-specific PENDING batch in acceptance/UID order.
 
         DeliveryService evaluates native eligibility and bypasses review-required
-        records. Lock only this role's rows; do not filter away uncertainty or
-        use a global delivery lock. MVP-05B replaces next_unattempted consumption.
+        records. Select only this role's rows without filtering away uncertainty.
+        The caller first serializes its short journal-write scope for commit-safe
+        revisions; no lock spans host I/O or notification waits.
         The optional exclusive (accepted_datetime, uid) boundary lets the caller
         advance past a review-only page without stranding the next eligible row.
         This is internal keyset selection, not a public conversation cursor API.
@@ -122,8 +123,8 @@ class CommunicationsJournal(Protocol):
         """Read newest accepted records deterministically, returning them oldest first.
 
         None selects Owner inspection; otherwise include only Messages sent by or
-        addressed to the exact role. Bound to limit; no streaming/catch-up contract
-        is claimed before MVP-07. Include inactive Project history for the Owner.
+        addressed to the exact role. Bound to limit; changes supplies incremental
+        catch-up separately. Include inactive Project history for the Owner.
         """
         ...
 
@@ -131,9 +132,9 @@ class CommunicationsJournal(Protocol):
 class MessageQueue(Protocol):
     """Transient Redis Stream hints consumed after MessagingService commits.
 
-    MVP-04B enqueues only UID references. Delivery takes current authority and
+    Enqueue only UID references. Delivery takes current authority and
     responsibility from PostgreSQL; Redis loss never deletes accepted history.
-    MVP-05 completes reconstruction/consumption. No duplicate persistent payload.
+    Reconstruction/consumption retains no duplicate persistent payload.
     """
 
     def offer(self, message_uid: UUID) -> None:

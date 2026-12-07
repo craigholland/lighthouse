@@ -69,14 +69,14 @@ limits in the [verification contract](docs/development/__ai__.md#verification-co
   specification, paired Issues and their checked-source acceptance limits.
   Saving a credential is not authentication; desired Node mode is not readiness.
   Claude Code/Dot integration work and the MVP-11 desktop migration are complete
-  within their checked-source evidence limits. MVP-12 engineering evidence is
-  under final review; Craig retains assembled and deployment acceptance.
+  within their checked-source evidence limits. MVP-12 engineering review is
+  complete; Craig retains assembled and deployment acceptance.
 
 ## Owner-authorized integration branch
 
 Craig authorized `agent_registry_development` as the shared integration base for
 MVP-01–03 on 2026-12-05 and extended the same arrangement through MVP-12 on
-2026-12-07. MVP-01-11 engineering work is complete and MVP-12 is in final review.
+2026-12-07. MVP-01-12 engineering work and independent review are complete.
 Authorization remains integration-only through MVP-12.
 The scoped arrangement permits Codex
 to merge its A contract PRs under Craig's advance approval and Dot's B PRs after

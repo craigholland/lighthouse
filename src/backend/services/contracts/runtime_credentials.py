@@ -10,7 +10,7 @@ from src.backend.domain.runtime_credential import GeneratedRuntimeKey, RuntimePo
 class RuntimeKeyGenerator(Protocol):
     """Generate Ed25519 with an established library, outside database transactions.
 
-    RuntimeCredentialService consumes this port; MVP-02B supplies the cryptography
+    RuntimeCredentialService consumes this port; infrastructure supplies the cryptography
     adapter. Return public SubjectPublicKeyInfo DER and private unencrypted PKCS8
     PEM for protected manual provisioning. Raise RuntimeKeyGenerationError with
     no key material on failure. No file, vault, log or network custody is implied.
