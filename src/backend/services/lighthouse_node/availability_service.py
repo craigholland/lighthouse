@@ -4,6 +4,7 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
+from src.backend.domain.errors import messages as error_messages
 from src.backend.domain.administration import AdministrativeAudit, OwnerAuthority
 from src.backend.domain.errors.persistence import PersistenceError
 from src.backend.domain.errors.registry import NodeUnavailableError, RegistryConflictError
@@ -44,12 +45,12 @@ class NodeAvailabilityService:
         PersistenceError, including unknown commit, propagates for inspection.
         """
         if self._audit is None:
-            raise RegistryConflictError("Node mode audit is not configured")
+            raise RegistryConflictError(error_messages.NODE_MODE_AUDIT_IS_NOT_CONFIGURED)
         with self._process.authentication_lock:
             with self._transactions.transaction():
                 configuration = self._repository.get_configuration(for_update=True)
                 if configuration is None:
-                    raise NodeUnavailableError("Local Node initialization is required")
+                    raise NodeUnavailableError(error_messages.LOCAL_NODE_INITIALIZATION_IS_REQUIRED)
                 if configuration.desired_mode is not mode:
                     self._repository.save_mode(configuration.node.uid, mode)
                     self._audit.append(AdministrativeAudit(uuid4(), "node.suspend" if mode is NodeAvailability.SUSPENDED
@@ -103,7 +104,7 @@ class NodeAvailabilityService:
                 with self._transactions.transaction(read_only=True):
                     current = self._repository.get_configuration()
                 if current is None or current.node != configuration.node:
-                    raise NodeUnavailableError("local Node identity changed; reconcile startup")
+                    raise NodeUnavailableError(error_messages.LOCAL_NODE_IDENTITY_CHANGED_RECONCILE_STARTUP)
             except (NodeUnavailableError, PersistenceError) as error:
                 self._process.reconciliation_required = True
                 pg_ready = not isinstance(error, PersistenceError)
@@ -125,5 +126,5 @@ class NodeAvailabilityService:
                 evidence = self._repository.get_possession(runtime_uid, credential_uid)
         except PersistenceError:
             self.invalidate()
-            raise NodeUnavailableError("PostgreSQL proof evidence is unavailable") from None
+            raise NodeUnavailableError(error_messages.POSTGRESQL_PROOF_EVIDENCE_IS_UNAVAILABLE) from None
         return None if evidence is None else RuntimePossessionView.model_validate(evidence)

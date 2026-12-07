@@ -5,6 +5,7 @@ from datetime import datetime, timedelta
 from enum import StrEnum
 from uuid import UUID
 
+from src.backend.domain.errors import messages as error_messages
 from src.backend.domain.errors.runtime_participation import ObservationInvariantError
 from src.backend.domain.runtime_participation import ConnectionState
 
@@ -38,7 +39,7 @@ class RuntimeObservation:
         """Require Node-stamped timezone-aware UTC evidence."""
         when = self.observed_datetime
         if when.tzinfo is None or when.utcoffset() != timedelta(0):
-            raise ObservationInvariantError("Observation requires timezone-aware UTC")
+            raise ObservationInvariantError(error_messages.OBSERVATION_REQUIRES_TIMEZONE_AWARE_UTC)
 
     def fresh_at(self, now: datetime) -> bool:
         """Require evidence no older than 60 seconds; impose no BUSY duration cap."""

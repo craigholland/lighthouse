@@ -10,7 +10,7 @@ paths and current implementation below are project-specific.
 | --- | --- |
 | Python | 3.15+, absolute `src.backend` imports, meaningful Google-style production docstrings; no installation/PYTHONPATH workaround. |
 | Native application values | Cohesive modules in `src/backend/domain/`; no persistence, Pydantic or transport dependencies. |
-| Application errors | `domain/errors/`; `PersistenceError` is the single sanitized operational storage error, with an uncertain-outcome flag. |
+| Application errors | `domain/errors/`; human-readable Python failure text is in `domain/errors/messages.py`. Preserve exception types and machine-readable codes. `PersistenceError` is the single sanitized operational storage error, with an uncertain-outcome flag. |
 | Application Protocols | `services/contracts/`, documenting behavior and failures. Explicit constructor/function injection. |
 | Service input/output | Frozen validated Pydantic models in `services/models/`, translated explicitly to/from native values. |
 | Persistent identities | Independent immutable `uid: UUID`, application `uuid4()`, PostgreSQL native UUID; `<entity>_uid` FKs. External provider IDs remain signed-64-bit native integers/BIGINT. |

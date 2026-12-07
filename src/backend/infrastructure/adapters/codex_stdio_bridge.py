@@ -8,6 +8,7 @@ import grpc
 from mcp.server.lowlevel import Server
 from mcp.server.stdio import stdio_server
 
+from src.backend.domain.errors import messages as error_messages
 from src.backend.infrastructure.adapters.node_proof import read_configuration_file
 from src.backend.infrastructure.adapters.runtime_node_client import HOST_TOKEN_ENV, RuntimeNodeClient, node_channel
 from src.backend.services.api.communication_tools import install_tools
@@ -17,7 +18,7 @@ async def _run(target: str, ca_file: str) -> None:
     """Share the adapter's Session without initiating a second authentication."""
     token = os.environ.get(HOST_TOKEN_ENV, "")
     if not token:
-        raise ValueError("Current Runtime Session is required")
+        raise ValueError(error_messages.CURRENT_RUNTIME_SESSION_IS_REQUIRED)
     trust = read_configuration_file(ca_file, 65_536)
     async with node_channel(target, trust) as channel:
         runtime = RuntimeNodeClient(channel)
@@ -29,14 +30,14 @@ async def _run(target: str, ca_file: str) -> None:
             except grpc.RpcError as error:
                 code = error.code()
                 if code == grpc.StatusCode.RESOURCE_EXHAUSTED:
-                    return {"error": "History exceeds the response limit; request fewer records"}
+                    return {"error": error_messages.HISTORY_EXCEEDS_THE_RESPONSE_LIMIT_REQUEST_FEWER_RECORDS}
                 if code == grpc.StatusCode.ALREADY_EXISTS:
-                    return {"error": "Message UID identifies a different Message"}
+                    return {"error": error_messages.MESSAGE_UID_IDENTIFIES_A_DIFFERENT_MESSAGE}
                 uncertain = method == "SubmitMessage" and code in (
                     grpc.StatusCode.UNAVAILABLE, grpc.StatusCode.DEADLINE_EXCEEDED, grpc.StatusCode.CANCELLED,
                     grpc.StatusCode.UNKNOWN,
                 )
-                return {"error": "Communication could not be confirmed", "outcome_unknown": uncertain}
+                return {"error": error_messages.COMMUNICATION_COULD_NOT_BE_CONFIRMED, "outcome_unknown": uncertain}
 
         server = Server("Lighthouse Runtime")
         install_tools(server, execute)
@@ -53,7 +54,7 @@ def main() -> None:
     try:
         asyncio.run(_run(args.target, args.ca_file))
     except (OSError, ValueError, grpc.RpcError):
-        raise SystemExit("Lighthouse stdio bridge could not establish Runtime authority") from None
+        raise SystemExit(error_messages.LIGHTHOUSE_STDIO_BRIDGE_COULD_NOT_ESTABLISH_RUNTIME_AUTHORITY) from None
 
 
 if __name__ == "__main__":

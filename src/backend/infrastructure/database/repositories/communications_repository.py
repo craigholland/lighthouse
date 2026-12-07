@@ -7,6 +7,7 @@ from sqlalchemy import func, or_, select, text, tuple_
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
+from src.backend.domain.errors import messages as error_messages
 from src.backend.domain.communication import DeliveryAttribution, JournalChange, JournalPage, HandoffOutcome, JournalEntry, SubmissionAttribution
 from src.backend.domain.errors.messaging import CommunicationDeniedError, ConversationResetRequiredError, MessageConflictError
 from src.backend.domain.errors.persistence import PersistenceError
@@ -156,7 +157,7 @@ class CommunicationsRepository:
                 raise PersistenceError()
             existing = _entry(row).envelope
             if existing.message != message:
-                raise MessageConflictError("Message UID already identifies a different Message")
+                raise MessageConflictError(error_messages.MESSAGE_UID_ALREADY_IDENTIFIES_A_DIFFERENT_MESSAGE)
             return existing
 
     def next_unattempted(self, role_uid: UUID) -> JournalEntry | None:
@@ -176,7 +177,7 @@ class CommunicationsRepository:
         with operation(self._session):
             row = self._row(attribution.message_uid, lock=True)
             if row is None or row.status != MessageStatus.PENDING.value or row.attempts:
-                raise CommunicationDeniedError("Message is no longer eligible for an initial handoff")
+                raise CommunicationDeniedError(error_messages.MESSAGE_IS_NO_LONGER_ELIGIBLE_FOR_AN_INITIAL_HANDOFF)
             row.attempts = [_encoded_attempt(attribution)]
             row.change_revision = self._next_revision()
             self._session.flush()
@@ -207,12 +208,12 @@ class CommunicationsRepository:
         with operation(self._session):
             row = self._row(entry.envelope.message.uid, lock=True)
             if row is None:
-                raise CommunicationDeniedError("Pending Message is no longer available")
+                raise CommunicationDeniedError(error_messages.PENDING_MESSAGE_IS_NO_LONGER_AVAILABLE)
             stored = _entry(row)
             if (stored.envelope.status is not MessageStatus.PENDING or stored.envelope != entry.envelope
                     or stored.submission != entry.submission or not entry.attempts
                     or not _preserves_attempts(stored.attempts, entry.attempts, entry.envelope.message.uid)):
-                raise CommunicationDeniedError("Delivery metadata does not preserve the pending Message")
+                raise CommunicationDeniedError(error_messages.DELIVERY_METADATA_DOES_NOT_PRESERVE_THE_PENDING_MESSAGE)
             if (stored.attempts, stored.diagnostic) == (entry.attempts, entry.diagnostic):
                 return
             row.change_revision = self._next_revision()
@@ -225,12 +226,12 @@ class CommunicationsRepository:
         with operation(self._session):
             row = self._row(envelope.message.uid, lock=True)
             if row is None:
-                raise CommunicationDeniedError("Message evidence is no longer available")
+                raise CommunicationDeniedError(error_messages.MESSAGE_EVIDENCE_IS_NO_LONGER_AVAILABLE)
             stored = _entry(row).envelope
             if (stored.message != envelope.message or stored.accepted_datetime != envelope.accepted_datetime
                     or stored.delivered_datetime not in (None, envelope.delivered_datetime)
                     or stored.read_datetime not in (None, envelope.read_datetime)):
-                raise CommunicationDeniedError("New evidence does not preserve the retained Message milestones")
+                raise CommunicationDeniedError(error_messages.NEW_EVIDENCE_DOES_NOT_PRESERVE_THE_RETAINED_MESSAGE_MILESTONES)
             if stored == envelope:
                 return
             row.change_revision = self._next_revision()
@@ -264,7 +265,7 @@ class CommunicationsRepository:
             high = self._session.scalar(select(func.coalesce(func.max(record.change_revision), 0))
                                         .where(record.project_uid == project_uid))
             if after_revision > high:
-                raise ConversationResetRequiredError("Conversation revision is beyond retained history")
+                raise ConversationResetRequiredError(error_messages.CONVERSATION_REVISION_IS_BEYOND_RETAINED_HISTORY)
             query = select(record).where(record.project_uid == project_uid,
                                          record.change_revision > after_revision, record.change_revision <= high)
             if participant is not None:

@@ -5,6 +5,7 @@ from uuid import UUID
 from redis import Redis
 from redis.exceptions import RedisError
 
+from src.backend.domain.errors import messages as error_messages
 from src.backend.domain.errors.messaging import DeliveryUnavailableError
 
 
@@ -21,7 +22,7 @@ class RedisMessageHints:
         try:
             self._client.xadd(self._stream, {"message_uid": str(message_uid)}, maxlen=1024)
         except RedisError:
-            raise DeliveryUnavailableError("Message hint queue is unavailable") from None
+            raise DeliveryUnavailableError(error_messages.MESSAGE_HINT_QUEUE_IS_UNAVAILABLE) from None
 
     def take_hints(self, limit: int = 100) -> tuple[UUID, ...]:
         """Remove only observed IDs; concurrent observations cannot affect custody."""
@@ -30,7 +31,7 @@ class RedisMessageHints:
             if rows:
                 self._client.xdel(self._stream, *(entry_id for entry_id, _ in rows))
         except RedisError:
-            raise DeliveryUnavailableError("Message hint queue is unavailable") from None
+            raise DeliveryUnavailableError(error_messages.MESSAGE_HINT_QUEUE_IS_UNAVAILABLE) from None
         hints = []
         for _, fields in rows:
             value = fields.get(b"message_uid", fields.get("message_uid"))
@@ -49,4 +50,4 @@ class RedisMessageHints:
                     pipe.xadd(self._stream, {"message_uid": str(uid)}, maxlen=1024)
                 pipe.execute()
         except RedisError:
-            raise DeliveryUnavailableError("Message hint queue is unavailable") from None
+            raise DeliveryUnavailableError(error_messages.MESSAGE_HINT_QUEUE_IS_UNAVAILABLE) from None

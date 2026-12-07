@@ -4,6 +4,7 @@ from cryptography.exceptions import InvalidSignature, UnsupportedAlgorithm
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from cryptography.hazmat.primitives.serialization import load_der_public_key
 
+from src.backend.domain.errors import messages as error_messages
 from src.backend.domain.errors.registry import NodeUnavailableError
 
 
@@ -15,10 +16,10 @@ class Ed25519RuntimeSignatureVerifier:
         try:
             key = load_der_public_key(public_key)
             if not isinstance(key, Ed25519PublicKey):
-                raise ValueError("Unexpected public key type")
+                raise ValueError(error_messages.UNEXPECTED_PUBLIC_KEY_TYPE)
             key.verify(signature, payload)
         except InvalidSignature:
             return False
         except (ValueError, TypeError, UnsupportedAlgorithm):
-            raise NodeUnavailableError("Runtime signature verification is unavailable") from None
+            raise NodeUnavailableError(error_messages.RUNTIME_SIGNATURE_VERIFICATION_IS_UNAVAILABLE) from None
         return True

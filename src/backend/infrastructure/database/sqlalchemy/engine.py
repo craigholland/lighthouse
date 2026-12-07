@@ -3,6 +3,8 @@
 from sqlalchemy import create_engine
 from sqlalchemy.engine import Engine, URL, make_url
 
+from src.backend.domain.errors import messages as error_messages
+
 
 def build_engine(database_url: str | URL, *, pool_size: int = 5, max_overflow: int = 5) -> Engine:
     """Configure the sole runtime database with bounded connection acquisition.
@@ -26,7 +28,7 @@ def build_engine(database_url: str | URL, *, pool_size: int = 5, max_overflow: i
         if url.drivername != "postgresql+psycopg" or not url.database:
             raise ValueError
     except Exception:
-        raise ValueError("Configure a PostgreSQL URL using the Psycopg 3 driver") from None
+        raise ValueError(error_messages.CONFIGURE_A_POSTGRESQL_URL_USING_THE_PSYCOPG_3_DRIVER) from None
     return create_engine(url, pool_pre_ping=True, pool_size=pool_size, max_overflow=max_overflow,
                          pool_timeout=10, hide_parameters=True, echo=False,
                          connect_args={"connect_timeout": 5, "application_name": "Lighthouse",

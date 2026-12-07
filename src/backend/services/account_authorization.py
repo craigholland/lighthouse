@@ -8,6 +8,7 @@ import threading
 import time
 from uuid import UUID
 
+from src.backend.domain.errors import messages as error_messages
 from src.backend.domain.errors.github import CredentialError, FlowError, ProviderError
 from src.backend.domain.github.authorization import VerifiedAccountAccess
 from src.backend.services.contracts.authorization_binding_repository import AuthorizationBindingRepository
@@ -87,7 +88,7 @@ class AccountAuthorizationService:
                     rotated = provider.refresh(current_tokens.refresh_token)
                     store.put(binding.credential_key, rotated)
                     if store.get(binding.credential_key) != rotated:
-                        raise CredentialError("Rotated credential retention failed")
+                        raise CredentialError(error_messages.CREDENTIAL_ROTATION_RETENTION_FAILED)
                 else:
                     rotated = current_tokens
                 with transactions.transaction():

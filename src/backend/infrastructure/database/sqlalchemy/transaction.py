@@ -7,6 +7,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from src.backend.domain.errors import messages as error_messages
 from src.backend.domain.errors.persistence import PersistenceError
 
 
@@ -38,11 +39,11 @@ class SessionTransactions:
         automatic retry occurs. Session closure returns its connection to the pool.
         """
         if threading.get_ident() != self._thread:
-            raise RuntimeError("Transaction capability cannot cross workers")
+            raise RuntimeError(error_messages.TRANSACTION_CAPABILITY_CANNOT_CROSS_WORKERS)
         if self._depth:
             if self._read_only and not read_only:
                 self._failed = True
-                raise RuntimeError("A write scope cannot join a read-only transaction")
+                raise RuntimeError(error_messages.A_WRITE_SCOPE_CANNOT_JOIN_A_READ_ONLY_TRANSACTION)
             self._depth += 1
             try:
                 yield
@@ -53,7 +54,7 @@ class SessionTransactions:
                 self._depth -= 1
             return
         if self._session.in_transaction():
-            raise RuntimeError("An unmanaged database transaction already exists")
+            raise RuntimeError(error_messages.AN_UNMANAGED_DATABASE_TRANSACTION_ALREADY_EXISTS)
         self._depth = 1
         self._failed = False
         self._read_only = read_only
@@ -64,7 +65,7 @@ class SessionTransactions:
                 self._session.execute(text("SET TRANSACTION READ ONLY"))
             yield
             if self._failed:
-                raise RuntimeError("A nested failure requires transaction rollback")
+                raise RuntimeError(error_messages.A_NESTED_FAILURE_REQUIRES_TRANSACTION_ROLLBACK)
             committing = True
             self._session.commit()
         except BaseException as error:

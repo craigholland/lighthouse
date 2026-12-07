@@ -11,6 +11,7 @@ from types import SimpleNamespace
 from fastapi import FastAPI, HTTPException, Response
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from src.backend.domain.errors import messages as error_messages
 from src.backend.domain.errors.persistence import PersistenceError
 from src.backend.infrastructure.configuration import RuntimeSettings
 from src.backend.infrastructure.database.sqlalchemy.session import Database
@@ -43,7 +44,7 @@ def create_app(database_url: str | None = None, *, settings: RuntimeSettings | N
     fail visibly; requests never provision, seed or select another database.
     """
     if settings is not None and database_url is not None:
-        raise ValueError("Supply settings or a database URL, not both")
+        raise ValueError(error_messages.SUPPLY_SETTINGS_OR_A_DATABASE_URL_NOT_BOTH)
     settings = settings or RuntimeSettings.from_environment(database_url=database_url)
     database = Database(settings.database_url)
     credential_probe = None
@@ -62,7 +63,7 @@ def create_app(database_url: str | None = None, *, settings: RuntimeSettings | N
         account_authorization = AccountAuthorizationService(provider, credentials)
         discovery = RepositoryDiscoveryService(account_authorization, provider)
     elif authorization is None or registration is None or account_authorization is None or discovery is None:
-        raise ValueError("Supply the complete explicit authorization workflow graph")
+        raise ValueError(error_messages.SUPPLY_THE_COMPLETE_EXPLICIT_AUTHORIZATION_WORKFLOW_GRAPH)
     @asynccontextmanager
     async def lifespan(app):
         """Dispose this application's engine on shutdown; startup never migrates."""
@@ -93,7 +94,7 @@ def create_app(database_url: str | None = None, *, settings: RuntimeSettings | N
         if credential_probe:
             credential_probe()
         if not authorization.protected_storage_available:
-            raise HTTPException(503, "Protected credential capability is unavailable",
+            raise HTTPException(503, error_messages.PROTECTED_CREDENTIAL_CAPABILITY_IS_UNAVAILABLE,
                                 headers={"Cache-Control": "no-store"})
         return {"status": "available"}
 
@@ -115,7 +116,7 @@ def create_app(database_url: str | None = None, *, settings: RuntimeSettings | N
             with database.open():
                 pass
         except (PersistenceError, ValueError, OSError):
-            raise HTTPException(503, "Backend database is not ready", headers={"Cache-Control": "no-store"}) from None
+            raise HTTPException(503, error_messages.BACKEND_DATABASE_IS_NOT_READY, headers={"Cache-Control": "no-store"}) from None
         return {"status": "ready"}
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
     return app

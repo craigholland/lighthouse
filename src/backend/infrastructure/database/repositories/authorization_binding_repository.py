@@ -8,6 +8,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from src.backend.domain.errors import messages as error_messages
 from src.backend.domain.errors.persistence import PersistenceError
 from src.backend.domain.github.authorization import AuthorizationBinding
 from src.backend.infrastructure.database.models.authorization_binding_record import AuthorizationBindingRecord as Record
@@ -54,10 +55,10 @@ class AuthorizationBindingRepository:
             except IntegrityError as error:
                 constraint = getattr(getattr(error.orig, "diag", None), "constraint_name", None)
                 if constraint == "fk_repo_account_authorizations_repo_account_uid_repo_accounts":
-                    raise LookupError("Repo Account does not exist") from None
+                    raise LookupError(error_messages.REPO_ACCOUNT_DOES_NOT_EXIST) from None
                 raise
             if identity is None:
-                raise ValueError("Authorization binding identity cannot change")
+                raise ValueError(error_messages.AUTHORIZATION_BINDING_IDENTITY_CANNOT_CHANGE)
 
     def claim_refresh(self, repo_account_uid: UUID, credential_key: str) -> bool:
         """Compare and claim ready state; the application commits before external I/O."""

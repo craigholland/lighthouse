@@ -10,6 +10,7 @@ import grpc
 from lighthouse.node.messaging.v1 import messaging_pb2 as wire
 from lighthouse.node.messaging.v1 import messaging_pb2_grpc as rpc
 
+from src.backend.domain.errors import messages as error_messages
 from src.backend.domain.administration import OwnerAuthority
 from src.backend.domain.communication import HandoffOutcome, ReceiptMilestone
 from src.backend.domain.errors.messaging import (
@@ -28,10 +29,10 @@ def _bearer(context) -> str:
     """Read exactly one Runtime or service token, never a request authority flag."""
     values = [value for key, value in context.invocation_metadata() if key == "authorization"]
     if len(values) != 1 or not values[0].startswith("Bearer "):
-        context.abort(grpc.StatusCode.UNAUTHENTICATED, "Current communication authority is required")
+        context.abort(grpc.StatusCode.UNAUTHENTICATED, error_messages.CURRENT_COMMUNICATION_AUTHORITY_IS_REQUIRED)
     token = values[0][7:]
     if not 1 <= len(token) <= 256 or not token.isascii() or any(char.isspace() for char in token):
-        context.abort(grpc.StatusCode.UNAUTHENTICATED, "Current communication authority is required")
+        context.abort(grpc.StatusCode.UNAUTHENTICATED, error_messages.CURRENT_COMMUNICATION_AUTHORITY_IS_REQUIRED)
     return token
 
 
@@ -40,21 +41,21 @@ def _result(context, operation: Callable):
     try:
         response = operation()
     except MessageConflictError:
-        context.abort(grpc.StatusCode.ALREADY_EXISTS, "Message UID identifies a different Message")
+        context.abort(grpc.StatusCode.ALREADY_EXISTS, error_messages.MESSAGE_UID_IDENTIFIES_A_DIFFERENT_MESSAGE)
     except CommunicationDeniedError:
-        context.abort(grpc.StatusCode.PERMISSION_DENIED, "Current participation does not authorize this operation")
+        context.abort(grpc.StatusCode.PERMISSION_DENIED, error_messages.CURRENT_PARTICIPATION_DOES_NOT_AUTHORIZE_THIS_OPERATION)
     except CommunicationNotFoundError:
-        context.abort(grpc.StatusCode.NOT_FOUND, "Requested communication is not available")
+        context.abort(grpc.StatusCode.NOT_FOUND, error_messages.REQUESTED_COMMUNICATION_IS_NOT_AVAILABLE)
     except RuntimeAccessDeniedError:
-        context.abort(grpc.StatusCode.UNAUTHENTICATED, "Current Runtime authority could not be established")
+        context.abort(grpc.StatusCode.UNAUTHENTICATED, error_messages.CURRENT_RUNTIME_AUTHORITY_COULD_NOT_BE_ESTABLISHED)
     except (PersistenceError, NodeUnavailableError):
-        context.abort(grpc.StatusCode.UNAVAILABLE, "Communication outcome could not be confirmed")
+        context.abort(grpc.StatusCode.UNAVAILABLE, error_messages.COMMUNICATION_OUTCOME_COULD_NOT_BE_CONFIRMED)
     except ConversationResetRequiredError:
-        context.abort(grpc.StatusCode.FAILED_PRECONDITION, "Conversation view changed; replay from an empty cursor")
+        context.abort(grpc.StatusCode.FAILED_PRECONDITION, error_messages.CONVERSATION_VIEW_CHANGED_REPLAY_FROM_AN_EMPTY_CURSOR)
     except ValueError:
-        context.abort(grpc.StatusCode.INVALID_ARGUMENT, "Invalid communication request")
+        context.abort(grpc.StatusCode.INVALID_ARGUMENT, error_messages.INVALID_COMMUNICATION_REQUEST)
     if response.ByteSize() > MAX_RESPONSE_BYTES:
-        context.abort(grpc.StatusCode.RESOURCE_EXHAUSTED, "History exceeds the response limit; request fewer records")
+        context.abort(grpc.StatusCode.RESOURCE_EXHAUSTED, error_messages.HISTORY_EXCEEDS_THE_RESPONSE_LIMIT_REQUEST_FEWER_RECORDS)
     return response
 
 
@@ -73,14 +74,14 @@ def runtime_operation(graph, method: str, request, token: str):
             # hardening this boundary for production.
             ref = request.host_context_ref
             if len(ref) > 256 or not ref.isascii() or (ref and not ref.isprintable()):
-                raise ValueError("Invalid host context reference")
+                raise ValueError(error_messages.INVALID_HOST_CONTEXT_REFERENCE)
             offer = graph.delivery.take_next(token=token, idempotent_acceptance=request.idempotent_acceptance,
                                               host_context_ref=ref)
             return wire.TakeNextResponse() if offer is None else wire.TakeNextResponse(offer=write_offer(offer))
         case "ReportOutcome":
             outcomes = (HandoffOutcome.UNCERTAIN, HandoffOutcome.NOT_ACCEPTED, HandoffOutcome.PERMANENT_FAILURE)
             if not request.HasField("outcome") or request.outcome not in range(len(outcomes)):
-                raise ValueError("Handoff outcome is required")
+                raise ValueError(error_messages.HANDOFF_OUTCOME_IS_REQUIRED)
             value = graph.delivery.report_outcome(HandoffReport(
                 message_uid=identity(request.message_uid), correlation_uid=identity(request.correlation_uid),
                 offer_count=request.offer_count, outcome=outcomes[request.outcome],
@@ -88,7 +89,7 @@ def runtime_operation(graph, method: str, request, token: str):
             return wire.ReportOutcomeResponse(envelope=write_envelope(value))
         case "Acknowledge":
             if not request.HasField("milestone") or request.milestone not in (0, 1):
-                raise ValueError("Receipt milestone is required")
+                raise ValueError(error_messages.RECEIPT_MILESTONE_IS_REQUIRED)
             milestone = ReceiptMilestone.READ if request.milestone == 1 else ReceiptMilestone.DELIVERED
             value = graph.messaging.acknowledge(ReceiptInput(
                 message_uid=identity(request.message_uid), correlation_uid=identity(request.correlation_uid), milestone=milestone,
@@ -113,7 +114,7 @@ def runtime_operation(graph, method: str, request, token: str):
                 roles=[write_role(role) for role in value.roles],
             )
         case _:
-            raise ValueError("Unsupported Runtime operation")
+            raise ValueError(error_messages.UNSUPPORTED_RUNTIME_OPERATION)
 
 
 class RuntimeCommunicationsRPC(rpc.RuntimeMessagingServiceServicer):
@@ -178,7 +179,7 @@ class OwnerCommunicationsRPC(rpc.OwnerCommunicationsServiceServicer):
     def _owner(self, context) -> OwnerAuthority:
         """Construct Owner only after Backend service authentication."""
         if not compare_digest(_bearer(context).encode("ascii"), self._service_token):
-            context.abort(grpc.StatusCode.UNAUTHENTICATED, "Current Backend authority is required")
+            context.abort(grpc.StatusCode.UNAUTHENTICATED, error_messages.CURRENT_BACKEND_AUTHORITY_IS_REQUIRED)
         return OwnerAuthority()
 
     def PrepareOwnerMessage(self, request, context):
@@ -263,5 +264,5 @@ class OwnerCommunicationsRPC(rpc.OwnerCommunicationsServiceServicer):
                     graph.delivery.request_retry(identity(request.message_uid), owner=owner),
                 ))
             except CommunicationDeniedError:
-                context.abort(grpc.StatusCode.FAILED_PRECONDITION, "Message is not eligible for a safe retry")
+                context.abort(grpc.StatusCode.FAILED_PRECONDITION, error_messages.MESSAGE_IS_NOT_ELIGIBLE_FOR_A_SAFE_RETRY)
         return _result(context, lambda: self._workers.communications_call(request_retry))

@@ -6,6 +6,7 @@ from uuid import UUID
 from google.protobuf.timestamp_pb2 import Timestamp
 from lighthouse.common.v1 import communication_pb2 as wire
 
+from src.backend.domain.errors import messages as error_messages
 from src.backend.domain.communication import DeliveryOffer, JournalEntry
 from src.backend.domain.message import Envelope, Message, Participant, ParticipantKind
 from src.backend.domain.project_role import ProjectRole
@@ -23,7 +24,7 @@ def identity(value: str) -> UUID:
     """Parse one canonical UUID from external wire text."""
     result = UUID(value)
     if str(result) != value:
-        raise ValueError("Identity is not canonical")
+        raise ValueError(error_messages.IDENTITY_IS_NOT_CANONICAL)
     return result
 
 
@@ -37,7 +38,7 @@ def stamp(value: datetime) -> Timestamp:
 def _when(value: Timestamp) -> datetime:
     """Reject unrepresentable sub-microsecond input instead of aliasing retries."""
     if value.nanos % 1000:
-        raise ValueError("Timestamp exceeds native precision")
+        raise ValueError(error_messages.TIMESTAMP_EXCEEDS_NATIVE_PRECISION)
     return value.ToDatetime(tzinfo=UTC)
 
 
@@ -48,7 +49,7 @@ def _native_participant(value: wire.Participant) -> Participant:
         return Participant(ParticipantKind.OWNER)
     if kind == "project_role_uid":
         return Participant(ParticipantKind.PROJECT_ROLE, identity(value.project_role_uid))
-    raise ValueError("Missing communication Participant")
+    raise ValueError(error_messages.MISSING_COMMUNICATION_PARTICIPANT)
 
 
 def _wire_participant(value: Participant) -> wire.Participant:
@@ -69,7 +70,7 @@ def read_draft(value: wire.MessageDraft) -> MessageDraft:
 def read_message(value: wire.Message) -> Message:
     """Preserve all immutable fields for confirmed acceptance and exact retry."""
     if not value.HasField("created_datetime"):
-        raise ValueError("Message creation timestamp is required")
+        raise ValueError(error_messages.MESSAGE_CREATION_TIMESTAMP_IS_REQUIRED)
     return Message(
         identity(value.uid), identity(value.project_uid), _native_participant(value.sender),
         _native_participant(value.recipient), value.content, _when(value.created_datetime),

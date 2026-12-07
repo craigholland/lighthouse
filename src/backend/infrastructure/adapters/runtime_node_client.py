@@ -11,6 +11,7 @@ from lighthouse.node.messaging.v1.messaging_pb2_grpc import RuntimeMessagingServ
 from lighthouse.node.runtime.v1 import runtime_pb2 as runtime
 from lighthouse.node.runtime.v1.runtime_pb2_grpc import RuntimeParticipationServiceStub
 
+from src.backend.domain.errors import messages as error_messages
 from src.backend.domain.runtime_observation import ObservationSource, OperationalState
 from src.backend.services.api.communication_wire import CLIENT_SIZES
 from src.backend.services.models.communications import RPC_TIMEOUT_SECONDS
@@ -24,7 +25,7 @@ async def node_channel(target: str, ca: bytes) -> AsyncIterator[grpc.aio.Channel
     """Open a verified local Node connection without proxy or automatic retry."""
     host, colon, port = target.rpartition(":")
     if host not in ("localhost", "127.0.0.1", "[::1]") or not colon or not port.isdecimal() or not 1 <= int(port) <= 65_535:
-        raise ValueError("Codex pilot Node address must be a loopback host and port")
+        raise ValueError(error_messages.CODEX_PILOT_NODE_ADDRESS_MUST_BE_A_LOOPBACK_HOST_AND_PORT)
     async with grpc.aio.secure_channel(target, grpc.ssl_channel_credentials(ca), options=(
         *CLIENT_SIZES, ("grpc.enable_retries", 0), ("grpc.enable_http_proxy", 0),
     )) as channel:
@@ -45,7 +46,7 @@ class RuntimeNodeClient:
             runtime.BeginAuthenticationRequest(runtime_uid=runtime_uid), timeout=RPC_TIMEOUT_SECONDS,
         )
         if challenge.runtime_uid != runtime_uid or not challenge.payload:
-            raise ValueError("Node did not provide the selected Runtime challenge")
+            raise ValueError(error_messages.NODE_DID_NOT_PROVIDE_THE_SELECTED_RUNTIME_CHALLENGE)
         authenticated = await self._participation.Authenticate(
             runtime.AuthenticateRequest(
                 runtime_uid=runtime_uid, challenge_uid=challenge.challenge_uid, signature=key.sign(challenge.payload),
@@ -53,7 +54,7 @@ class RuntimeNodeClient:
         )
         if (authenticated.runtime_uid != runtime_uid or authenticated.credential_uid != challenge.credential_uid
                 or authenticated.heartbeat_interval_seconds != 15 or not authenticated.session_token):
-            raise ValueError("Node did not establish the expected Runtime Session")
+            raise ValueError(error_messages.NODE_DID_NOT_ESTABLISH_THE_EXPECTED_RUNTIME_SESSION)
         return authenticated.session_token
 
     async def heartbeat(self, token: str) -> None:
@@ -81,7 +82,7 @@ class RuntimeNodeClient:
     async def call(self, method: str, request, token: str):
         """Translate only the approved Runtime RPCs with the inherited bearer."""
         if not 1 <= len(token) <= 256 or not token.isascii() or any(char.isspace() for char in token):
-            raise ValueError("Current Runtime Session unavailable")
+            raise ValueError(error_messages.CURRENT_RUNTIME_SESSION_UNAVAILABLE)
         return await getattr(self._messages, method)(
             request, timeout=RPC_TIMEOUT_SECONDS, metadata=(("authorization", "Bearer " + token),),
         )

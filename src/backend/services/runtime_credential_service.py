@@ -7,6 +7,7 @@ from secrets import token_urlsafe
 from threading import Lock
 from uuid import UUID, uuid4
 
+from src.backend.domain.errors import messages as error_messages
 from src.backend.domain.administration import AdministrativeAudit, OwnerAuthority
 from src.backend.domain.errors.registry import (
     CredentialDownloadUnavailableError, NodeUnavailableError,
@@ -63,7 +64,7 @@ class RuntimeCredentialDownloads:
                 if item.expires > now and item.runtime_uid != runtime_uid
             }
             if len(self._items) >= 16:
-                raise CredentialDownloadUnavailableError("pending native downloads are full; replace when a slot is free")
+                raise CredentialDownloadUnavailableError(error_messages.PENDING_NATIVE_DOWNLOADS_ARE_FULL_REPLACE_WHEN_A_SLOT_IS_FREE)
             handle, expires = token_urlsafe(32), now + timedelta(minutes=5)
             self._items[handle] = _PendingDownload(runtime_uid, credential_uid, expires, pem)
             return handle, expires
@@ -73,7 +74,7 @@ class RuntimeCredentialDownloads:
         with self._lock:
             item = self._items.pop(request.download_handle.get_secret_value(), None)
         if item is None or item.expires <= now or (item.runtime_uid, item.credential_uid) != (request.runtime_uid, request.credential_uid):
-            raise CredentialDownloadUnavailableError("native download is unavailable; replace the credential")
+            raise CredentialDownloadUnavailableError(error_messages.NATIVE_DOWNLOAD_IS_UNAVAILABLE_REPLACE_THE_CREDENTIAL)
         return item.pem
 
     def discard(self, runtime_uid: UUID) -> None:
@@ -105,7 +106,7 @@ class RuntimeCredentialService:
         """Read in an existing scope; retired Runtimes cannot receive new credentials."""
         runtime = self._repository.get_runtime(runtime_uid, for_update=lock)
         if runtime is None:
-            raise RegistryNotFoundError("Runtime does not exist")
+            raise RegistryNotFoundError(error_messages.RUNTIME_DOES_NOT_EXIST)
         return runtime
 
     def _credential(self, runtime: AgentRuntime) -> RuntimeCredential | None:
@@ -114,7 +115,7 @@ class RuntimeCredentialService:
             return None
         credential = self._repository.get_credential(runtime.credential_ref)
         if credential is None or credential.runtime_uid != runtime.uid or credential.revoked_datetime is not None:
-            raise RegistryConflictError("current credential cannot establish authority")
+            raise RegistryConflictError(error_messages.CURRENT_CREDENTIAL_CANNOT_ESTABLISH_AUTHORITY)
         return credential
 
     def _summary(self, runtime: AgentRuntime, credential: RuntimeCredential | None, state: PossessionState) -> CredentialSummary:
@@ -134,14 +135,14 @@ class RuntimeCredentialService:
         """
         with self._transactions.transaction(read_only=True):
             if self._runtime(runtime_uid).lifecycle is RuntimeLifecycle.RETIRED:
-                raise RegistryConflictError("retired Runtime cannot receive credentials")
+                raise RegistryConflictError(error_messages.RETIRED_RUNTIME_CANNOT_RECEIVE_CREDENTIALS)
         generated = self._keys.generate()
         now = self._clock()
         credential = RuntimeCredential(uuid4(), runtime_uid, generated.public_key, now)
         with self._transactions.transaction():
             runtime = self._runtime(runtime_uid, lock=True)
             if runtime.lifecycle is RuntimeLifecycle.RETIRED:
-                raise RegistryConflictError("retired Runtime cannot receive credentials")
+                raise RegistryConflictError(error_messages.RETIRED_RUNTIME_CANNOT_RECEIVE_CREDENTIALS)
             previous = self._credential(runtime)
             if previous is not None:
                 self._repository.save_credential(replace(previous, revoked_datetime=now))
@@ -169,7 +170,7 @@ class RuntimeCredentialService:
             runtime = self._runtime(request.runtime_uid)
             credential = self._credential(runtime)
             if runtime.lifecycle is RuntimeLifecycle.RETIRED or credential is None or credential.uid != request.credential_uid:
-                raise CredentialDownloadUnavailableError("credential is no longer current")
+                raise CredentialDownloadUnavailableError(error_messages.CREDENTIAL_IS_NO_LONGER_CURRENT)
         return CredentialDownload(
             runtime_uid=runtime.uid, credential_uid=credential.uid,
             filename=f"{runtime.uid}.pem", private_key_pem=pem,
@@ -181,7 +182,7 @@ class RuntimeCredentialService:
             runtime = self._runtime(runtime_uid, lock=True)
             credential = self._credential(runtime)
             if credential is None or credential.uid != credential_uid:
-                raise RegistryConflictError("saved credential is no longer current")
+                raise RegistryConflictError(error_messages.SAVED_CREDENTIAL_IS_NO_LONGER_CURRENT)
             if credential.saved_datetime is None:
                 credential = replace(credential, saved_datetime=self._clock())
                 self._repository.save_credential(credential)
@@ -215,10 +216,10 @@ class RuntimeCredentialService:
                 evidence = self._proof.get_possession(runtime_uid, credential.uid)
                 state = PossessionState.AWAITING_PROOF if evidence is None else PossessionState.PROVEN
                 if evidence is not None and (evidence.runtime_uid, evidence.credential_uid) != (runtime_uid, credential.uid):
-                    raise NodeUnavailableError("Node returned mismatched evidence")
+                    raise NodeUnavailableError(error_messages.NODE_RETURNED_MISMATCHED_EVIDENCE)
             except NodeUnavailableError:
                 state = PossessionState.UNKNOWN
             with self._transactions.transaction(read_only=True):
                 if self._runtime(runtime_uid).credential_ref != credential.uid:
-                    raise RegistryConflictError("credential changed; refresh the summary")
+                    raise RegistryConflictError(error_messages.CREDENTIAL_CHANGED_REFRESH_THE_SUMMARY)
         return self._summary(runtime, credential, state)

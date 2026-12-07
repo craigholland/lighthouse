@@ -25,6 +25,10 @@ associations, exact provider IDs, authorization freshness and safe recovery.
 - Domain values/errors have no framework or infrastructure dependencies. Service
   Protocols live in contracts; Pydantic models in models. Use absolute imports and
   meaningful Google-style docstrings for modules/classes/all explicit callables.
+- Keep human-readable Python exception and sanitized failure-response text in
+  `domain/errors/messages.py`, grouped by failure area/type. Preserve existing
+  wording and machine-readable codes. Use named placeholders for safe context;
+  never interpolate credentials or raw provider/storage diagnostics.
 - Services receive repositories and the transaction capability explicitly. The
   API is the outer wiring boundary; no concrete storage dependencies in services.
 - Services own transaction boundaries. Infrastructure shares one injected Session

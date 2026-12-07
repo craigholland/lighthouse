@@ -2,6 +2,7 @@
 
 from uuid import UUID
 
+from src.backend.domain.errors import messages as error_messages
 from src.backend.domain.errors.messaging import CommunicationDeniedError, CommunicationNotFoundError
 from src.backend.domain.project import ProjectState
 from src.backend.domain.project_role import ProjectRole
@@ -15,9 +16,9 @@ def project_scope(roles: ProjectParticipationRepository, project_uid: UUID, *, a
     """Validate existence/activity without reading the Project's repository association."""
     state = roles.get_project_state(project_uid)
     if state is None:
-        raise CommunicationNotFoundError("Project does not exist")
+        raise CommunicationNotFoundError(error_messages.PROJECT_DOES_NOT_EXIST)
     if active and state is not ProjectState.ACTIVE:
-        raise CommunicationDeniedError("Project is inactive")
+        raise CommunicationDeniedError(error_messages.PROJECT_IS_INACTIVE)
 
 
 def current_runtime(nodes: NodeRepository, access: RuntimeAccessView) -> None:
@@ -26,7 +27,7 @@ def current_runtime(nodes: NodeRepository, access: RuntimeAccessView) -> None:
     authority = nodes.get_authority(access.runtime_uid)
     if (configuration is None or authority is None
             or not authority.permits(configuration.node.uid, access.credential_uid)):
-        raise CommunicationDeniedError("Runtime authority changed")
+        raise CommunicationDeniedError(error_messages.RUNTIME_AUTHORITY_CHANGED)
 
 
 def current_role(
@@ -45,5 +46,5 @@ def current_role(
     role = roles.get_role(assignment.project_role_uid) if assignment is not None else None
     if (assignment is None or role is None or role.project_uid != project_uid
             or permission not in role.permissions):
-        raise CommunicationDeniedError("Current ProjectRole does not permit this operation")
+        raise CommunicationDeniedError(error_messages.CURRENT_PROJECTROLE_DOES_NOT_PERMIT_THIS_OPERATION)
     return role, assignment

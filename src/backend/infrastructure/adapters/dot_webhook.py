@@ -12,6 +12,8 @@ from threading import Timer
 from time import monotonic
 from urllib.parse import urlsplit
 
+from src.backend.domain.errors import messages as error_messages
+
 _TIMEOUT = 8
 _MAX_EVENT = 256 * 1024
 _MAX_CHALLENGE = 4096
@@ -21,32 +23,32 @@ def _destination(url: str):
     """Require HTTPS, an ordinary DNS name and the default TLS port."""
     if (not isinstance(url, str) or not url.isascii() or len(url) > 2048
             or any(ord(c) <= 32 or ord(c) == 127 for c in url) or "\\" in url):
-        raise ValueError("Invalid callback URL")
+        raise ValueError(error_messages.INVALID_CALLBACK_URL)
     parts = urlsplit(url)
     host = parts.hostname
     if (parts.scheme != "https" or not host or not host.isascii() or "." not in host
             or parts.port not in (None, 443) or parts.username is not None or parts.fragment
             or any(not (c.isalnum() or c in ".-") for c in host)
             or not parts.path.startswith("/")):
-        raise ValueError("Invalid callback URL")
+        raise ValueError(error_messages.INVALID_CALLBACK_URL)
     try:
         ip_address(host)
     except ValueError:
         return host, parts.path + ("?" + parts.query if parts.query else "")
-    raise ValueError("Callback requires a DNS name")
+    raise ValueError(error_messages.CALLBACK_REQUIRES_A_DNS_NAME)
 
 
 def _public_address(records):
     """Reject any nonpublic answer and select one exact numeric socket address."""
     if not records:
-        raise ValueError("Callback address unavailable")
+        raise ValueError(error_messages.CALLBACK_ADDRESS_UNAVAILABLE)
     for family, _, _, _, address in records:
         ip = ip_address(address[0])
         if (family not in (socket.AF_INET, socket.AF_INET6) or not ip.is_global
                 or ip.is_multicast or ip.is_reserved or ip.is_link_local
                 or (ip.version == 6 and (ip.ipv4_mapped or ip.sixtofour or ip.teredo
                                          or address[3] or ip in _NAT64))):
-            raise ValueError("Callback DNS returned an unsupported address")
+            raise ValueError(error_messages.CALLBACK_DNS_RETURNED_AN_UNSUPPORTED_ADDRESS)
     return records[0][0], records[0][4]
 
 
@@ -67,7 +69,7 @@ class _PinnedHTTPS(HTTPSConnection):
         """Refuse work past the callback or subscription deadline."""
         remaining = self.deadline - monotonic()
         if remaining <= 0:
-            raise TimeoutError("Callback deadline elapsed")
+            raise TimeoutError(error_messages.CALLBACK_DEADLINE_ELAPSED)
         return remaining
 
     def connect(self):
@@ -105,7 +107,7 @@ def _post(host, path, family, address, deadline, body, headers, read_challenge):
         conn.sock.settimeout(conn.remaining())
         with conn.getresponse() as response:
             if not 200 <= response.status < 300:
-                raise ValueError("Callback did not accept request")
+                raise ValueError(error_messages.CALLBACK_DID_NOT_ACCEPT_REQUEST)
             if not read_challenge:
                 return None
             data = bytearray()
@@ -115,7 +117,7 @@ def _post(host, path, family, address, deadline, body, headers, read_challenge):
                 if not block:
                     return json.loads(data)
                 data.extend(block)
-            raise ValueError("Callback challenge response exceeds limit")
+            raise ValueError(error_messages.CALLBACK_CHALLENGE_RESPONSE_EXCEEDS_LIMIT)
     finally:
         cutoff.cancel()
         conn.close()
@@ -128,7 +130,7 @@ async def post_signed(url, secret, subscription_id, event_id, payload, *, expire
     host, path = _destination(url)
     body = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode()
     if len(body) > _MAX_EVENT:
-        raise ValueError("Callback request exceeds limit")
+        raise ValueError(error_messages.CALLBACK_REQUEST_EXCEEDS_LIMIT)
     stamp = datetime.now(UTC)
     deadline = monotonic() + _TIMEOUT
     if expires is not None:

@@ -7,6 +7,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_serializer, field_validator
 
+from src.backend.domain.errors import messages as error_messages
 from src.backend.domain.project import ProjectState
 
 
@@ -37,7 +38,7 @@ class ProjectUpdate(BaseModel):
         """
         value = value.strip()
         if not value:
-            raise ValueError("name must contain non-whitespace text")
+            raise ValueError(error_messages.NAME_MUST_CONTAIN_NON_WHITESPACE_TEXT)
         return value
 
 
@@ -68,7 +69,7 @@ class ProjectCreate(ProjectUpdate):
         value = value.strip()
         parts = value.split("/")
         if len(parts) != 2 or not all(parts) or any(char.isspace() for char in value):
-            raise ValueError("github_repository must use owner/repository format")
+            raise ValueError(error_messages.GITHUB_REPOSITORY_MUST_USE_OWNER_REPOSITORY_FORMAT)
         return value
 
 

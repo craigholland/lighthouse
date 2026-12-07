@@ -6,6 +6,7 @@ from google.protobuf.json_format import MessageToDict, ParseDict, ParseError
 from lighthouse.node.messaging.v1 import messaging_pb2 as wire
 from mcp.types import CallToolRequestParams, CallToolResult, ListToolsResult, PaginatedRequestParams, TextContent, Tool
 
+from src.backend.domain.errors import messages as error_messages
 from src.backend.services.models.communications import MAX_REQUEST_BYTES, MAX_RESPONSE_BYTES
 
 
@@ -83,7 +84,7 @@ def install_tools(server, execute) -> None:
         )
         if len(response.model_dump_json().encode()) > MAX_RESPONSE_BYTES - 1024:
             return CallToolResult(content=[TextContent(type="text", text=json.dumps({
-                "error": "History exceeds the response limit; request fewer records",
+                "error": error_messages.HISTORY_EXCEEDS_THE_RESPONSE_LIMIT_REQUEST_FEWER_RECORDS,
             }))], is_error=True)
         return response
 
@@ -92,21 +93,21 @@ def install_tools(server, execute) -> None:
         item = _TOOLS.get(params.name)
         arguments = params.arguments or {}
         if item is None or len(json.dumps(arguments).encode()) > MAX_REQUEST_BYTES:
-            return result({"error": "Communication tool request is invalid or too large"}, error=True)
+            return result({"error": error_messages.COMMUNICATION_TOOL_REQUEST_IS_INVALID_OR_TOO_LARGE}, error=True)
         tool, method, request = item
         if arguments.keys() - tool.input_schema["properties"].keys():
-            return result({"error": "Invalid communication arguments"}, error=True)
+            return result({"error": error_messages.INVALID_COMMUNICATION_ARGUMENTS}, error=True)
         try:
             value = ParseDict(arguments, request())
         except (ParseError, ValueError, TypeError):
-            return result({"error": "Invalid communication arguments"}, error=True)
+            return result({"error": error_messages.INVALID_COMMUNICATION_ARGUMENTS}, error=True)
         if params.name == "lighthouse_acknowledge_read":
             value.milestone = 1
         response = await execute(method, value)
         if isinstance(response, dict):
             return result(response, error=True)
         if response.ByteSize() > MAX_RESPONSE_BYTES:
-            return result({"error": "History exceeds the response limit; request fewer records"}, error=True)
+            return result({"error": error_messages.HISTORY_EXCEEDS_THE_RESPONSE_LIMIT_REQUEST_FEWER_RECORDS}, error=True)
         return result(MessageToDict(response, preserving_proto_field_name=True))
 
     server.add_request_handler("tools/list", PaginatedRequestParams, list_tools)

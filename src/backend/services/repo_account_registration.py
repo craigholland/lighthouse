@@ -7,6 +7,7 @@ there is deliberately no distributed transaction or hidden infrastructure lookup
 import time
 from uuid import uuid4
 
+from src.backend.domain.errors import messages as error_messages
 from src.backend.domain.errors.github import CredentialError, FlowError, ProviderError
 from src.backend.domain.github.authorization import AuthorizationBinding
 from src.backend.services.contracts.authorization_binding_repository import AuthorizationBindingRepository
@@ -77,7 +78,7 @@ class RepoAccountRegistrationService:
             try:
                 store.put(key, evidence.tokens)
                 if store.get(key) != evidence.tokens:
-                    raise CredentialError("Protected credential retention could not be confirmed")
+                    raise CredentialError(error_messages.PROTECTED_CREDENTIAL_RETENTION_COULD_NOT_BE_CONFIRMED)
                 for admission in range(2):
                     binding = None
                     adding_account = False
