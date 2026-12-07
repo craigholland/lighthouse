@@ -1,6 +1,7 @@
 """Exercise Dot event, callback and polling boundaries with only synthetic I/O."""
 
 import asyncio
+import json
 import base64
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
@@ -10,6 +11,7 @@ import unittest
 from unittest.mock import AsyncMock, patch
 from uuid import uuid4
 
+import grpc
 import httpx2
 from mcp.client import Client
 from mcp.client.streamable_http import streamable_http_client
@@ -158,6 +160,43 @@ class DotRuntimeTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual([e["name"] for e in catalog.events], [dot.EVENT_NAME])
         self.assertEqual(len(discovery), 1)
         self.assertIn("events", discovery[0]["capabilities"])
+
+    async def test_installed_submit_tool_distinguishes_uncertainty_from_conflict(self):
+        class NodeFailure(grpc.RpcError):
+            def __init__(self, status):
+                super().__init__("Private Node details must not be returned")
+                self.status = status
+
+            def code(self):
+                return self.status
+
+        self.state._selected = dot._Subscription("sub", self.params["delivery"]["url"],
+            self.params["delivery"]["secret"], datetime.now(UTC) + timedelta(seconds=60))
+        node = AsyncMock()
+        app = dot._app(self.state, node, "synthetic-session", b"synthetic")
+        prepared = dot.delivery_event(self.input, self.state.context_uid)["data"]["message"]
+        async with app.app.router.lifespan_context(app.app):
+            async with httpx2.AsyncClient(transport=httpx2.ASGITransport(app=app),
+                    headers={"Authorization": "Bearer synthetic"}) as http:
+                connection = streamable_http_client("http://127.0.0.1:18743/mcp", http_client=http)
+                async with Client(connection, mode="auto") as client:
+                    for code in (grpc.StatusCode.UNAVAILABLE, grpc.StatusCode.DEADLINE_EXCEEDED,
+                                 grpc.StatusCode.CANCELLED, grpc.StatusCode.UNKNOWN,
+                                 grpc.StatusCode.ALREADY_EXISTS, grpc.StatusCode.PERMISSION_DENIED):
+                        with self.subTest(code=code):
+                            node.call.side_effect = NodeFailure(code)
+                            result = await client.call_tool("lighthouse_submit_message", {"message": prepared})
+                            self.assertTrue(result.is_error)
+                            error = json.loads(result.content[0].text)
+                            if code == grpc.StatusCode.ALREADY_EXISTS:
+                                self.assertEqual(error, {"error": "Message UID identifies a different Message"})
+                            else:
+                                self.assertEqual(error, {"error": "Communication could not be confirmed",
+                                    "outcome_unknown": code != grpc.StatusCode.PERMISSION_DENIED})
+                            method, sent, token = node.call.await_args.args
+                            self.assertEqual((method, sent.message.uid, token),
+                                             ("SubmitMessage", prepared["uid"], "synthetic-session"))
+
 
     def test_callback_refuses_unsafe_url_forms(self):
         for url in ("http://callbacks.example.com/path", "https://a@callbacks.example.com/path",

@@ -208,7 +208,14 @@ def _app(events, client, token, transport_token):
         try:
             return await client.call(method, request, token)
         except grpc.RpcError as error:
-            return {"error": "Node communication failed: " + error.code().name}
+            code = error.code()
+            if code == grpc.StatusCode.ALREADY_EXISTS:
+                return {"error": "Message UID identifies a different Message"}
+            uncertain = method == "SubmitMessage" and code in (
+                grpc.StatusCode.UNAVAILABLE, grpc.StatusCode.DEADLINE_EXCEEDED,
+                grpc.StatusCode.CANCELLED, grpc.StatusCode.UNKNOWN,
+            )
+            return {"error": "Communication could not be confirmed", "outcome_unknown": uncertain}
 
     install_tools(server, execute)
     for name, handler in (("events/list", events.list_events), ("events/subscribe", events.subscribe),
