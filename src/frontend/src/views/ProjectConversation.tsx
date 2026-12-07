@@ -14,8 +14,14 @@ const permissions = ['message.send', 'message.read', 'message.acknowledge'];
 // Keep the original value available across project navigation in this window; no persistent client datastore.
 const pending = new Map<string, Message>();
 
+function confirmedRejection(error: unknown): error is CommunicationFailure {
+  return !!error && typeof error === 'object' && 'detail' in error &&
+    typeof error.detail === 'string' && error.detail.trim() !== '' &&
+    'outcome_unknown' in error && error.outcome_unknown === false;
+}
+
 function errorDetail(error: unknown): string {
-  if (error && typeof error === 'object' && 'detail' in error && typeof error.detail === 'string') {
+  if (error && typeof error === 'object' && 'detail' in error && typeof error.detail === 'string' && error.detail.trim() !== '') {
     return (error as CommunicationFailure).detail;
   }
   return 'Communication unavailable. Verify the disposable native Backend and Node.';
@@ -188,13 +194,26 @@ export function ProjectConversation({ projectUid, onLifecycleChange }: { project
   function send(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     void run(async () => {
-      const message = pending.get(projectUid) ?? await prepareProjectMessage({
+      const retained = pending.get(projectUid);
+      const message = retained ?? await prepareProjectMessage({
         project_uid: projectUid, recipient: { kind: 'PROJECT_ROLE', project_role_uid: recipient },
         content, reply_to_uid: null,
       });
       pending.set(projectUid, message);
       setPrepared(message);
-      await submitProjectMessage(message);
+      try {
+        const receipt = await submitProjectMessage(message);
+        if (receipt?.message?.uid !== message.uid) {
+          throw new Error('Submission not confirmed. Refresh history or retry the original Message.');
+        }
+      } catch (cause) {
+        // A rejection of a retry cannot rule out acceptance of the earlier attempt.
+        if (!retained && confirmedRejection(cause)) {
+          pending.delete(projectUid);
+          setPrepared(undefined);
+        }
+        throw cause;
+      }
       pending.delete(projectUid);
       setPrepared(undefined);
       setContent('');

@@ -379,13 +379,33 @@ pub async fn prepare_project_message(draft: ipc::MessageDraft) -> Result<ipc::Me
     native_message(response.message.ok_or_else(invalid)?)
 }
 
+fn unconfirmed_submission() -> ipc::CommunicationFailure {
+    failure("Outcome unknown. Refresh history or retry the original Message.", true)
+}
+
+fn submit_failure(status: Status) -> ipc::CommunicationFailure {
+    // Only a known rejection establishes that this Submit was not accepted.
+    let rejected = matches!(status.code(), Code::AlreadyExists | Code::InvalidArgument |
+        Code::PermissionDenied | Code::Unauthenticated | Code::NotFound)
+        || (status.code() == Code::ResourceExhausted && status.message() == "Concurrent RPC limit exceeded!");
+    if rejected { rpc_failure(status, true) } else { unconfirmed_submission() }
+}
+
+fn submitted_envelope(value: Option<wire::Envelope>, submitted: &wire::Message) -> Result<ipc::Envelope> {
+    if value.as_ref().and_then(|receipt| receipt.message.as_ref()) != Some(submitted) {
+        return Err(unconfirmed_submission());
+    }
+    envelope(value).map_err(|_| unconfirmed_submission())
+}
+
 #[tauri::command]
 pub async fn submit_project_message(message: ipc::Message) -> Result<ipc::Envelope> {
     let conn = connect().await?;
+    let submitted = wire_message(message)?;
     let response = communication_client(&conn).submit_message(conn.request(communication::SubmitMessageRequest {
-        message: Some(wire_message(message)?),
-    })).await.map_err(|error| rpc_failure(error, true))?.into_inner();
-    envelope(response.envelope)
+        message: Some(submitted.clone()),
+    })).await.map_err(submit_failure)?.into_inner();
+    submitted_envelope(response.envelope, &submitted)
 }
 
 #[tauri::command]
@@ -434,7 +454,7 @@ pub async fn request_project_message_retry(message_uid: String) -> Result<ipc::E
 // Do not infer size or disclose an unrecognized upstream message from a status code alone.
 #[cfg(test)]
 mod tests {
-    use super::{history_failure, rpc_failure};
+    use super::{history_failure, rpc_failure, submit_failure, submitted_envelope, wire};
     use tonic::Status;
 
     #[test]
@@ -455,6 +475,25 @@ mod tests {
         let unknown = history_failure(Status::resource_exhausted("unrecognized upstream detail"));
         assert_eq!(unknown.detail, "The native Backend or Node reached a request limit. Try again.");
         assert!(!unknown.outcome_unknown);
+    }
+
+    #[test]
+    fn submit_only_allows_new_preparation_after_definite_rejection() {
+        assert!(!submit_failure(Status::already_exists("different Message")).outcome_unknown);
+        for status in [
+            Status::internal("response could not be decoded"),
+            Status::resource_exhausted("unexpected response limit"),
+            Status::unavailable("acknowledgement lost"),
+        ] {
+            assert!(submit_failure(status).outcome_unknown);
+        }
+
+        let message = wire::Message { uid: "original".into(), ..Default::default() };
+        for response in [None, Some(wire::Envelope::default()), Some(wire::Envelope {
+            message: Some(message.clone()), ..Default::default()
+        })] {
+            assert!(submitted_envelope(response, &message).unwrap_err().outcome_unknown);
+        }
     }
 
     #[test]
