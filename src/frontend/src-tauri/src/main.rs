@@ -9,6 +9,7 @@ mod protected_save;
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .manage(native_communications::ConversationWatch::default())
         .invoke_handler(tauri::generate_handler![
             native_enrollment::registry_snapshot,
             native_enrollment::initialize_local_installation,
@@ -27,6 +28,9 @@ fn main() {
             native_communications::create_project_role,
             native_communications::assign_project_role,
             native_communications::get_project_participation,
+            native_communications::get_project_changes,
+            native_communications::watch_project_conversation,
+            native_communications::stop_project_conversation_watch,
             native_communications::prepare_project_message,
             native_communications::submit_project_message,
             native_communications::get_project_conversation,

@@ -6,6 +6,7 @@ from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 from secrets import compare_digest
+from threading import Lock
 from uuid import UUID
 
 import grpc
@@ -51,6 +52,7 @@ class _NativeServices:
         self.bearer = bearer
         self.proof = proof
         self.sessions = sessions
+        self.unary_guard = Lock()
         self.downloads = RuntimeCredentialDownloads()
         self.keys = Ed25519RuntimeKeyGenerator()
 
@@ -65,7 +67,7 @@ class _NativeServices:
         """Run an authenticated RPC and map failures without diagnostic secrets."""
         self.authorize(context)
         try:
-            with self.database.open() as scope:
+            with self.unary_guard, self.database.open() as scope:
                 return operation(scope, OwnerAuthority())
         except (ValidationError, ValueError):
             context.abort(grpc.StatusCode.INVALID_ARGUMENT, "Invalid enrollment input")
@@ -362,13 +364,13 @@ def enrollment_server(
 ) -> Iterator[int]:
     """Start and stop only the TLS enrollment listener, with no background client.
 
-    One worker ensures database/one-use buffer changes retain call order, without
-    sharing a Session. No credential values are logged; no retries are configured.
+    A unary guard keeps enrollment changes serialized. A second serving thread
+    allows one independent watch without sharing any database Session.
     """
     if not 32 <= len(token) <= 256 or any(not 33 <= value <= 126 for value in token):
         raise ValueError("Invalid native client credential")
     services = _NativeServices(database, b"Bearer " + token, proof, sessions)
-    with ThreadPoolExecutor(max_workers=1) as workers:
+    with ThreadPoolExecutor(max_workers=2) as workers:
         server = grpc.server(workers, maximum_concurrent_rpcs=4, options=(
             *SERVER_SIZES, ("grpc.enable_retries", 0),
         ))
@@ -376,7 +378,7 @@ def enrollment_server(
         credential_rpc.add_RuntimeCredentialServiceServicer_to_server(_CredentialRPC(services), server)
         roles_rpc.add_ProjectParticipationServiceServicer_to_server(_ParticipationRPC(services), server)
         communication_rpc.add_CommunicationsServiceServicer_to_server(
-            NativeCommunicationsRPC(services.authorize, node_owner), server,
+            NativeCommunicationsRPC(services.authorize, node_owner, services.unary_guard), server,
         )
         port = server.add_secure_port(address, grpc.ssl_server_credentials(((private_key, certificate),)))
         server.start()

@@ -3,7 +3,7 @@
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, Text, text
+from sqlalchemy import BigInteger, CheckConstraint, DateTime, ForeignKey, Index, Text, text
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -58,6 +58,7 @@ class MessageRecord(Base):
         CheckConstraint("delivered_datetime >= accepted_datetime AND read_datetime >= delivered_datetime",
                         name="milestone_order"),
         CheckConstraint("jsonb_typeof(attempts) = 'array'", name="attempts_array"),
+        Index("ix_messages_project_revision", "project_uid", "change_revision"),
         Index("ix_messages_project_history", "project_uid", "accepted_datetime", "uid"),
         Index("ix_messages_pending_role", "recipient_role_uid", "accepted_datetime", "uid",
               postgresql_where=text("status = 'PENDING' AND attempts = '[]'::jsonb")),
@@ -78,3 +79,4 @@ class MessageRecord(Base):
     submission_role_assignment_uid: Mapped[UUID | None] = mapped_column(ForeignKey("role_assignments.uid"))
     attempts: Mapped[list[dict[str, object]]] = mapped_column(JSONB)
     diagnostic: Mapped[str] = mapped_column(Text)
+    change_revision: Mapped[int] = mapped_column(BigInteger, server_default=text("nextval('public.message_change_revision_seq'::regclass)"))

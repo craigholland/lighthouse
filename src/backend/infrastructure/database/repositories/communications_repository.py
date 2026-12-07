@@ -3,12 +3,12 @@
 from datetime import UTC, datetime
 from uuid import UUID
 
-from sqlalchemy import or_, select, text, tuple_
+from sqlalchemy import func, or_, select, text, tuple_
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from src.backend.domain.communication import DeliveryAttribution, HandoffOutcome, JournalEntry, SubmissionAttribution
-from src.backend.domain.errors.messaging import CommunicationDeniedError, MessageConflictError
+from src.backend.domain.communication import DeliveryAttribution, JournalChange, JournalPage, HandoffOutcome, JournalEntry, SubmissionAttribution
+from src.backend.domain.errors.messaging import CommunicationDeniedError, ConversationResetRequiredError, MessageConflictError
 from src.backend.domain.errors.persistence import PersistenceError
 from src.backend.domain.message import Envelope, Message, MessageStatus, Participant, ParticipantKind
 from src.backend.infrastructure.database.models.communication_records import MessageRecord
@@ -118,7 +118,6 @@ class CommunicationsRepository:
         The fixed key is local to lighthousedb and one installed Node. PostgreSQL
         releases this native transaction lock only on commit/rollback; no Python
         worker, external delivery or notification wait owns it beyond that scope.
-        MVP-07B adds the sequence/revision mapping before exposing replay.
         """
         with operation(self._session):
             self._session.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": 0x4C484A4E4C})
@@ -179,6 +178,7 @@ class CommunicationsRepository:
             if row is None or row.status != MessageStatus.PENDING.value or row.attempts:
                 raise CommunicationDeniedError("Message is no longer eligible for an initial handoff")
             row.attempts = [_encoded_attempt(attribution)]
+            row.change_revision = self._next_revision()
             self._session.flush()
 
     def pending(
@@ -213,6 +213,9 @@ class CommunicationsRepository:
                     or stored.submission != entry.submission or not entry.attempts
                     or not _preserves_attempts(stored.attempts, entry.attempts, entry.envelope.message.uid)):
                 raise CommunicationDeniedError("Delivery metadata does not preserve the pending Message")
+            if (stored.attempts, stored.diagnostic) == (entry.attempts, entry.diagnostic):
+                return
+            row.change_revision = self._next_revision()
             row.attempts = [_encoded_attempt(attempt) for attempt in entry.attempts]
             row.diagnostic = entry.diagnostic
             self._session.flush()
@@ -228,6 +231,9 @@ class CommunicationsRepository:
                     or stored.delivered_datetime not in (None, envelope.delivered_datetime)
                     or stored.read_datetime not in (None, envelope.read_datetime)):
                 raise CommunicationDeniedError("New evidence does not preserve the retained Message milestones")
+            if stored == envelope:
+                return
+            row.change_revision = self._next_revision()
             row.status = envelope.status.value
             row.delivered_datetime = envelope.delivered_datetime
             row.read_datetime = envelope.read_datetime
@@ -244,3 +250,28 @@ class CommunicationsRepository:
                 stmt.order_by(MessageRecord.accepted_datetime.desc(), MessageRecord.uid.desc()).limit(limit),
             ))
             return tuple(_entry(row) for row in reversed(rows))
+
+    def _next_revision(self) -> int:
+        """Assign one revision inside the admission scope's native journal lock."""
+        return self._session.execute(text("SELECT nextval('public.message_change_revision_seq')")).scalar_one()
+
+    def changes(
+        self, project_uid: UUID, participant: Participant | None, after_revision: int, limit: int,
+    ) -> JournalPage:
+        """Replay bounded current rows through a committed Project high-water."""
+        record = MessageRecord
+        with operation(self._session):
+            high = self._session.scalar(select(func.coalesce(func.max(record.change_revision), 0))
+                                        .where(record.project_uid == project_uid))
+            if after_revision > high:
+                raise ConversationResetRequiredError("Conversation revision is beyond retained history")
+            query = select(record).where(record.project_uid == project_uid,
+                                         record.change_revision > after_revision, record.change_revision <= high)
+            if participant is not None:
+                role = participant.project_role_uid
+                query = query.where(or_(record.sender_role_uid == role, record.recipient_role_uid == role))
+            rows = tuple(self._session.scalars(query.order_by(record.change_revision).limit(limit + 1)
+                                               .execution_options(populate_existing=True)))
+            more = len(rows) > limit
+            changes = tuple(JournalChange(row.change_revision, _entry(row)) for row in rows[:limit])
+            return JournalPage(changes, changes[-1].revision if more else high, more)

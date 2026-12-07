@@ -210,7 +210,7 @@ own schema, not UI reads or service construction.
 
 ## Verification Contract
 
-MVP-07A establishes scoped latest-record replay and finite conversation waits in
+MVP-07 serves scoped latest-record replay and finite conversation waits in
 [specification7.9](../../docs/development/agent_registry/agent-registry-nodes-communication-spec-v3.md#79-mvp-07a-conversation-replay-handoff).
 Journal writes take the native PostgreSQL transaction lock before row locks;
 external notifications/waits occur after SQL. PostgreSQL remains authoritative;

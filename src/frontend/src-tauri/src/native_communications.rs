@@ -1,6 +1,8 @@
 //! Keep communication RPCs on the verified native Backend connection.
 
 use prost_types::Timestamp;
+use std::sync::Mutex;
+use tauri::{ipc::Channel as IpcChannel, State};
 use tonic::{transport::Channel, Code, Status};
 use uuid::Uuid;
 
@@ -264,6 +266,92 @@ pub async fn reactivate_project(project_uid: String) -> Result<ipc::ProjectLifec
         project_uid: expected.clone(),
     })).await.map_err(|error| lifecycle_failure(error, true))?.into_inner();
     project_lifecycle(response.project_uid, response.state, expected)
+}
+
+fn changes_page(value: Option<wire::OwnerConversationChanges>, expected: &str) -> Result<ipc::ConversationChanges> {
+    let page = value.ok_or_else(invalid)?;
+    if page.project_uid != expected || page.next_cursor.is_empty() || page.next_cursor.len() > 100 {
+        return Err(invalid());
+    }
+    Ok(ipc::ConversationChanges {
+        project_uid: page.project_uid,
+        entries: page.entries.into_iter().map(entry).collect::<Result<_>>()?,
+        next_cursor: page.next_cursor, has_more: page.has_more,
+    })
+}
+
+fn changes_failure(status: Status) -> ipc::CommunicationFailure {
+    if status.code() == Code::FailedPrecondition {
+        return failure("Conversation view changed; replay from an empty cursor.", false);
+    }
+    history_failure(status)
+}
+
+#[tauri::command]
+pub async fn get_project_changes(project_uid: String, cursor: String, limit: u32) -> Result<ipc::ConversationChanges> {
+    let conn = connect().await?;
+    let project_uid = uid(project_uid)?;
+    let response = communication_client(&conn).get_changes(conn.request(communication::GetChangesRequest {
+        project_uid: project_uid.clone(), cursor, limit,
+    })).await.map_err(changes_failure)?.into_inner();
+    changes_page(response.page, &project_uid)
+}
+
+#[derive(Default)]
+pub struct ConversationWatch(Mutex<WatchSlot>);
+
+#[derive(Default)]
+struct WatchSlot {
+    generation: u64,
+    cancel: Option<Box<dyn FnOnce() + Send>>,
+}
+
+async fn watch_one_page(
+    project_uid: String, cursor: String, on_changes: IpcChannel<ipc::ConversationChanges>,
+) -> Result<()> {
+    let conn = connect().await?;
+    let project_uid = uid(project_uid)?;
+    let mut stream = communication_client(&conn).watch_changes(conn.request(communication::WatchChangesRequest {
+        project_uid: project_uid.clone(), cursor, limit: 50,
+    })).await.map_err(changes_failure)?.into_inner();
+    let response = stream.message().await.map_err(changes_failure)?
+        .ok_or_else(|| failure("Conversation watch closed; reconnect from the last applied cursor.", false))?;
+    let page = changes_page(response.page, &project_uid)?;
+    drop(stream);
+    on_changes.send(page).map_err(|_| failure("Conversation page could not reach the selected view.", false))
+}
+
+#[tauri::command]
+pub async fn watch_project_conversation(
+    project_uid: String, cursor: String, on_changes: IpcChannel<ipc::ConversationChanges>,
+    watch: State<'_, ConversationWatch>,
+) -> Result<()> {
+    let (generation, task) = {
+        let mut slot = watch.0.lock().map_err(|_| invalid())?;
+        if let Some(cancel) = slot.cancel.take() {
+            cancel();
+        }
+        slot.generation = slot.generation.wrapping_add(1);
+        let task = tauri::async_runtime::spawn(watch_one_page(project_uid, cursor, on_changes));
+        let abort = task.inner().abort_handle();
+        slot.cancel = Some(Box::new(move || abort.abort()));
+        (slot.generation, task)
+    };
+    let result = task.await;
+    let mut slot = watch.0.lock().map_err(|_| invalid())?;
+    if slot.generation == generation {
+        slot.cancel = None;
+    }
+    result.map_err(|_| failure("Conversation watch stopped.", false))?
+}
+
+#[tauri::command]
+pub fn stop_project_conversation_watch(watch: State<'_, ConversationWatch>) -> Result<()> {
+    let mut slot = watch.0.lock().map_err(|_| invalid())?;
+    if let Some(cancel) = slot.cancel.take() {
+        cancel();
+    }
+    Ok(())
 }
 
 #[tauri::command]
