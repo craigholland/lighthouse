@@ -418,6 +418,22 @@ pub async fn revoke_runtime_credential(runtime_uid: String) -> Result<RegistrySn
 
 #[cfg(all(test, windows))]
 mod tests {
+    /// Connect to the disposable live TLS replay path using the native client.
+    #[test]
+    #[ignore = "requires a disposable replay fixture and TLS listener"]
+    fn native_conversation_replay() {
+        use crate::native_communications::get_project_changes;
+
+        let uid = std::env::var("LIGHTHOUSE_TEST_NATIVE_PROJECT_UID").unwrap();
+        tauri::async_runtime::block_on(async {
+            let first = get_project_changes(uid.clone(), String::new(), 1).await.unwrap();
+            assert!(first.has_more && first.entries.len() == 1);
+            let next = get_project_changes(uid, first.next_cursor, 1).await.unwrap();
+            assert!(!next.has_more && next.entries.len() == 1);
+            assert_ne!(first.entries[0].envelope.message.uid, next.entries[0].envelope.message.uid);
+        });
+    }
+
     /// Exercise the project's native lifecycle command through the disposable TLS listener.
     #[test]
     #[ignore = "requires a disposable synthetic Project and TLS listener"]

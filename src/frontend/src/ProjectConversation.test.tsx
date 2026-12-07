@@ -4,7 +4,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { beforeEach, expect, it, vi } from 'vitest';
 import { ProjectConversation } from './views/ProjectConversation';
 
-vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }));
+vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(), Channel: class {} }));
 
 const call = vi.mocked(invoke);
 const projectUid = 'fixture-project';
@@ -13,6 +13,12 @@ const participation = {
   assignments: [{ project_role_uid: 'fixture-role', runtime_uid: 'fixture-runtime' }],
 };
 const lifecycle = { project_uid: projectUid, state: 'ACTIVE' };
+const feed = (entries: unknown[] = [], cursor = 'fixture-cursor') => ({
+  project_uid: projectUid, entries, next_cursor: cursor, has_more: false,
+});
+const parked = new Promise(() => {});
+const snapshotCalls = () => call.mock.calls.filter(([command]) =>
+  !['get_project_changes', 'watch_project_conversation', 'stop_project_conversation_watch'].includes(command));
 const registry = { runtimes: [{ uid: 'fixture-runtime', name: 'Fixture Runtime', lifecycle: 'ENABLED' }] };
 
 function deferred() {
@@ -54,7 +60,7 @@ it('sequences delayed native reads on first open and reopen without continuing a
     await act(async () => { history.resolve([]); });
     if (reopening) await act(async () => { abandoned.resolve({ roles: [], assignments: [] }); });
 
-    expect(call).toHaveBeenCalledTimes(5);
+    expect(snapshotCalls()).toHaveLength(5);
     expect(call).toHaveBeenNthCalledWith(5, 'get_project_lifecycle', { projectUid });
     expect(screen.getByRole('button', { name: 'Refresh history' })).toBeEnabled();
     expect(within(screen.getByLabelText('To')).getByRole('option', { name: 'Codex' })).toBeVisible();
@@ -72,8 +78,12 @@ it.each(['get_project_participation', 'registry_snapshot'])(
       if (failing && command === failed) throw { detail: 'Native Backend is busy.' };
       if (command === 'get_project_participation') return participation;
       if (command === 'get_project_lifecycle') return lifecycle;
+    if (command === 'get_project_changes') return feed();
+    if (command === 'watch_project_conversation') return parked;
     if (command === 'registry_snapshot') return registry;
       if (command === 'get_project_conversation') return [];
+      if (command === 'get_project_changes') return feed();
+      if (command === 'watch_project_conversation') return parked;
       throw new Error(command);
     });
     render(conversation);
@@ -88,7 +98,7 @@ it.each(['get_project_participation', 'registry_snapshot'])(
     await screen.findByText('Codex: Fixture Runtime');
     expect(screen.getByRole('button', { name: 'Send' })).toBeVisible();
     expect(screen.queryByRole('alert')).toBeNull();
-    expect(call.mock.calls).toEqual([
+    expect(snapshotCalls()).toEqual([
       ['get_project_participation', { projectUid }],
       ['registry_snapshot'],
       ['get_project_conversation', { projectUid, limit: 37 }],
@@ -108,6 +118,8 @@ it('keeps the pending draft and retries the same prepared Message after Refresh'
   call.mockImplementation(async command => {
     if (command === 'get_project_participation') return participation;
     if (command === 'get_project_lifecycle') return lifecycle;
+    if (command === 'get_project_changes') return feed();
+    if (command === 'watch_project_conversation') return parked;
     if (command === 'registry_snapshot') return registry;
     if (command === 'get_project_conversation') return [];
     if (command === 'prepare_project_message') return prepared;
@@ -138,36 +150,56 @@ it('keeps the pending draft and retries the same prepared Message after Refresh'
   ]);
 });
 
-it('requests delivery retry for the retained UID without preparing or resubmitting', async () => {
-  let requested = false;
+it('applies the original retained UID retry update before rearming its cursor', async () => {
   const envelope = {
-    status: 'PENDING',
+    accepted_datetime: '2026-12-07T00:00:00Z', status: 'PENDING',
     message: { uid: 'retained-message', sender: { kind: 'OWNER' },
       recipient: { kind: 'PROJECT_ROLE', project_role_uid: 'fixture-role' }, content: 'Existing message' },
   };
-  call.mockImplementation(async command => {
+  const entry = (requested: boolean) => ({
+    envelope, diagnostic: '', attempts: [{ correlation_uid: 'original-correlation',
+      outcome: 'UNCERTAIN', offer_count: 3, retry_requested: requested, retry_after_datetime: null }],
+  });
+  const first = deferred();
+  let deliver: ((page: ReturnType<typeof feed>) => void) | undefined;
+  let appliedBeforeRearm = false;
+  call.mockImplementation(async (command, args) => {
     if (command === 'get_project_participation') return participation;
     if (command === 'get_project_lifecycle') return lifecycle;
     if (command === 'registry_snapshot') return registry;
-    if (command === 'get_project_conversation') return [{
-      envelope, diagnostic: '', attempts: [{ correlation_uid: 'original-correlation',
-        outcome: 'UNCERTAIN', offer_count: 3, retry_requested: requested, retry_after_datetime: null }],
-    }];
-    if (command === 'request_project_message_retry') {
-      requested = true;
-      return envelope;
+    if (command === 'get_project_conversation') return [entry(false)];
+    if (command === 'get_project_changes') return feed([entry(false)]);
+    if (command === 'watch_project_conversation') {
+      const watchArgs = args as { cursor: string; onChanges: { onmessage: typeof deliver } };
+      if (watchArgs.cursor === 'fixture-cursor') {
+        deliver = watchArgs.onChanges.onmessage;
+        return first.promise;
+      }
+      appliedBeforeRearm = Boolean(screen.queryByText('Owner retry requested.'));
+      return parked;
     }
+    if (command === 'stop_project_conversation_watch') return;
+    if (command === 'request_project_message_retry') return envelope;
     throw new Error(command);
   });
-  render(conversation);
-  await screen.findByText('Existing message');
+  const view = render(conversation);
+  await waitFor(() => expect(deliver).toBeTypeOf('function'));
   fireEvent.click(screen.getByText('Message details'));
   fireEvent.click(screen.getByRole('button', { name: 'Request delivery retry' }));
-  expect(await screen.findByText('Owner retry requested.')).toBeVisible();
-  expect(call).toHaveBeenCalledWith('request_project_message_retry', { messageUid: 'retained-message' });
-  expect(call.mock.calls.filter(([command]) => command === 'get_project_conversation')).toHaveLength(2);
+  await waitFor(() => expect(call).toHaveBeenCalledWith('request_project_message_retry', { messageUid: 'retained-message' }));
+
+  // A native completion alone cannot move the applied cursor.
+  await act(async () => { first.resolve(undefined); });
+  expect(call.mock.calls.filter(([command]) => command === 'watch_project_conversation')).toHaveLength(1);
+  await act(async () => { deliver?.(feed([entry(true)], 'advanced-cursor')); });
+  expect(screen.getByText('Owner retry requested.')).toBeVisible();
+  expect(appliedBeforeRearm).toBe(true);
+  expect(screen.getAllByText('Existing message')).toHaveLength(1);
+  expect(call).toHaveBeenCalledWith('watch_project_conversation', expect.objectContaining({ cursor: 'advanced-cursor' }));
   expect(call.mock.calls.some(([command]) => command === 'prepare_project_message'
     || command === 'submit_project_message')).toBe(false);
+  view.unmount();
+  expect(call).toHaveBeenCalledWith('stop_project_conversation_watch');
 });
 
 it('pauses new work in an inactive Project but retains history and explicit release', async () => {
@@ -180,6 +212,8 @@ it('pauses new work in an inactive Project but retains history and explicit rele
       if (command === 'get_project_participation') return released ? { ...occupied, assignments: [] } : occupied;
       if (command === 'registry_snapshot') return registry;
       if (command === 'get_project_conversation') return [];
+      if (command === 'get_project_changes') return feed();
+      if (command === 'watch_project_conversation') return parked;
       if (command === 'deactivate_project') active = false;
       if (command === 'reactivate_project') active = true;
       if (command === 'release_project_role') released = true;

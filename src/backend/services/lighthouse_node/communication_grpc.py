@@ -2,6 +2,9 @@
 
 from collections.abc import Callable
 from secrets import compare_digest
+from time import monotonic
+
+from lighthouse.common.v1 import communication_pb2 as common
 
 import grpc
 from lighthouse.node.messaging.v1 import messaging_pb2 as wire
@@ -10,7 +13,7 @@ from lighthouse.node.messaging.v1 import messaging_pb2_grpc as rpc
 from src.backend.domain.administration import OwnerAuthority
 from src.backend.domain.communication import HandoffOutcome, ReceiptMilestone
 from src.backend.domain.errors.messaging import (
-    CommunicationDeniedError, CommunicationNotFoundError, MessageConflictError,
+    CommunicationDeniedError, CommunicationNotFoundError, ConversationResetRequiredError, MessageConflictError,
 )
 from src.backend.domain.errors.persistence import PersistenceError
 from src.backend.domain.errors.registry import NodeUnavailableError
@@ -46,6 +49,8 @@ def _result(context, operation: Callable):
         context.abort(grpc.StatusCode.UNAUTHENTICATED, "Current Runtime authority could not be established")
     except (PersistenceError, NodeUnavailableError):
         context.abort(grpc.StatusCode.UNAVAILABLE, "Communication outcome could not be confirmed")
+    except ConversationResetRequiredError:
+        context.abort(grpc.StatusCode.FAILED_PRECONDITION, "Conversation view changed; replay from an empty cursor")
     except ValueError:
         context.abort(grpc.StatusCode.INVALID_ARGUMENT, "Invalid communication request")
     if response.ByteSize() > MAX_RESPONSE_BYTES:
@@ -92,6 +97,12 @@ def runtime_operation(graph, method: str, request, token: str):
         case "GetConversation":
             value = graph.conversation.runtime_history(identity(request.project_uid), token=token, limit=request.limit or 50)
             return wire.GetConversationResponse(messages=[write_envelope(item) for item in value.messages])
+        case "GetChanges":
+            value = graph.conversation.runtime_changes(identity(request.project_uid), token=token,
+                                                        cursor=request.cursor, limit=request.limit or 50)
+            return wire.GetChangesResponse(project_uid=str(value.project_uid),
+                messages=[write_envelope(item) for item in value.messages],
+                next_cursor=value.next_cursor, has_more=value.has_more)
         case "GetSentStatus":
             value = graph.conversation.sent_status(identity(request.message_uid), token=token)
             return wire.GetSentStatusResponse(envelope=write_envelope(value))
@@ -143,6 +154,10 @@ class RuntimeCommunicationsRPC(rpc.RuntimeMessagingServiceServicer):
         """Return only current-role history."""
         return self._call(context, "GetConversation", request)
 
+    def GetChanges(self, request, context):
+        """Return bounded replay within this Runtime's freshly authorized role."""
+        return self._call(context, "GetChanges", request)
+
     def GetSentStatus(self, request, context):
         """Return status for a Message sent by the current role."""
         return self._call(context, "GetSentStatus", request)
@@ -188,6 +203,53 @@ class OwnerCommunicationsRPC(rpc.OwnerCommunicationsServiceServicer):
                 identity(request.project_uid), owner=owner, limit=request.limit or 50,
             )],
         )))
+
+    def _changes(self, request, cursor, context, owner):
+        """Read an authorized page in a fresh repository scope and size-check it."""
+        def read(graph):
+            """Project only attributed Owner entries, never Session secrets."""
+            value = graph.conversation.owner_changes(identity(request.project_uid), owner=owner,
+                                                      cursor=cursor, limit=request.limit or 50)
+            return common.OwnerConversationChanges(project_uid=str(value.project_uid),
+                entries=[write_entry(item) for item in value.entries],
+                next_cursor=value.next_cursor, has_more=value.has_more)
+
+        return _result(context, lambda: self._workers.communications_call(read))
+
+    def GetOwnerChanges(self, request, context):
+        """Replay current retained records for the authenticated Backend."""
+        owner = self._owner(context)
+        response = wire.GetOwnerChangesResponse(page=self._changes(request, request.cursor, context, owner))
+        return _result(context, lambda: response)
+
+    def WatchOwnerChanges(self, request, context):
+        """Poll with one bounded page and no held SQL while waiting for a hint."""
+        owner = self._owner(context)
+        cursor = request.cursor
+        remaining = context.time_remaining()
+        # Complete just before the upstream deadline so an idle watch can return
+        # its final (possibly empty) cursor without an artificial timeout.
+        finish = monotonic() + min(55, max(0, remaining - 0.25)) if remaining is not None else monotonic() + 55
+        page = self._changes(request, cursor, context, owner)
+        context.send_initial_metadata(())
+        while context.is_active():
+            final = monotonic() >= finish
+            if page.entries or page.next_cursor != cursor or final:
+                response = wire.WatchOwnerChangesResponse(page=page)
+                yield _result(context, lambda: response)
+                cursor = page.next_cursor
+                if final:
+                    return
+            if page.has_more:
+                page = self._changes(request, cursor, context, owner)
+                continue
+            left = finish - monotonic()
+            if left > 0:
+                self._workers.communications_call(lambda graph: graph.conversation.wait_for_changes(
+                    identity(request.project_uid), timeout_seconds=min(1.0, left),
+                ))
+            if context.is_active():
+                page = self._changes(request, cursor, context, owner)
 
     def MarkOwnerRead(self, request, context):
         """Record explicit Owner viewing of a retained Owner-addressed Message."""

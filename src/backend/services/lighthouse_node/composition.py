@@ -10,6 +10,8 @@ from redis import Redis
 from src.backend.domain.errors.messaging import DeliveryUnavailableError
 from src.backend.domain.errors.persistence import PersistenceError
 from src.backend.domain.errors.registry import NodeUnavailableError
+from src.backend.services.contracts.communications import ConversationWakeups
+from src.backend.infrastructure.adapters.redis_conversation_wakeups import RedisConversationWakeups
 from src.backend.infrastructure.adapters.redis_message_hints import RedisMessageHints
 from src.backend.infrastructure.adapters.redis_presence import RedisRuntimePresence
 from src.backend.infrastructure.adapters.runtime_signatures import Ed25519RuntimeSignatureVerifier
@@ -41,6 +43,7 @@ class NodeWorkers:
     node_uid: UUID
     queue: RedisMessageHints
     process: NodeProcessState = field(default_factory=NodeProcessState)
+    wakeups: ConversationWakeups | None = None
 
     @classmethod
     def discover(cls, database: Database, client: Redis) -> "NodeWorkers":
@@ -50,7 +53,8 @@ class NodeWorkers:
         if configured is None:
             raise NodeUnavailableError("Local Node must be initialized before startup")
         uid = configured.node.uid
-        return cls(database, RedisRuntimePresence(client, uid), uid, RedisMessageHints(client, uid))
+        return cls(database, RedisRuntimePresence(client, uid), uid, RedisMessageHints(client, uid),
+                   wakeups=RedisConversationWakeups(client, uid))
 
     @contextmanager
     def _scope(self):
@@ -87,9 +91,9 @@ class NodeWorkers:
         with self._scope() as scope:
             dependencies = (scope.communications, scope.participation, scope.node, scope.transactions, self._runtime(scope))
             return operation(CommunicationsServices(
-                MessagingService(*dependencies, self.queue),
-                DeliveryService(*dependencies, queue=self.queue),
-                ConversationService(*dependencies),
+                MessagingService(*dependencies, self.queue, wakeups=self.wakeups),
+                DeliveryService(*dependencies, queue=self.queue, wakeups=self.wakeups),
+                ConversationService(*dependencies, wakeups=self.wakeups),
             ))
 
     def status(self) -> NodeStatus:

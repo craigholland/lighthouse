@@ -2,6 +2,7 @@
 
 from collections.abc import Mapping
 from contextlib import contextmanager
+from threading import Lock
 
 import grpc
 from lighthouse.backend.communications.v1 import communications_pb2 as owner_wire
@@ -59,6 +60,8 @@ class NodeOwnerClient:
             }
             if method == "RequestOwnerRetry" and code == grpc.StatusCode.FAILED_PRECONDITION:
                 context.abort(code, "Message is not eligible for a safe retry")
+            if method == "GetOwnerChanges" and code == grpc.StatusCode.FAILED_PRECONDITION:
+                context.abort(code, "Conversation view changed; replay from an empty cursor")
             if code in known:
                 context.abort(code, known[code])
             if mutation:
@@ -66,20 +69,60 @@ class NodeOwnerClient:
             context.abort(grpc.StatusCode.UNAVAILABLE, "Node communication outcome could not be confirmed")
 
 
+    def watch(self, context, request):
+        """Proxy one protected finite stream and cancel upstream on downstream exit."""
+        remaining = context.time_remaining()
+        timeout = min(60, remaining) if remaining is not None else 60
+        if timeout <= 0:
+            context.abort(grpc.StatusCode.DEADLINE_EXCEEDED, "Watch deadline elapsed")
+        upstream = self.stub.WatchOwnerChanges(request, metadata=self._metadata, timeout=timeout)
+        if not context.add_callback(upstream.cancel):
+            upstream.cancel()
+            return
+        try:
+            upstream.initial_metadata()
+            if context.is_active():
+                context.send_initial_metadata(())
+            for item in upstream:
+                if not context.is_active():
+                    return
+                response = owner_wire.WatchChangesResponse(page=item.page)
+                if response.ByteSize() > MAX_RESPONSE_BYTES:
+                    context.abort(grpc.StatusCode.RESOURCE_EXHAUSTED, "Response exceeds the limit; request fewer records")
+                yield response
+        except grpc.RpcError as error:
+            if context.is_active():
+                known = {
+                    grpc.StatusCode.FAILED_PRECONDITION: "Conversation view changed; replay from an empty cursor",
+                    grpc.StatusCode.INVALID_ARGUMENT: "Invalid communication request",
+                    grpc.StatusCode.NOT_FOUND: "Requested communication is not available",
+                    grpc.StatusCode.RESOURCE_EXHAUSTED: "Response exceeds the limit; request fewer records",
+                    grpc.StatusCode.DEADLINE_EXCEEDED: "Watch deadline elapsed",
+                }
+                code = error.code()
+                context.abort(code if code in known else grpc.StatusCode.UNAVAILABLE,
+                              known.get(code, "Node conversation watch is unavailable"))
+        finally:
+            upstream.cancel()
+
+
 class NativeCommunicationsRPC(owner_rpc.CommunicationsServiceServicer):
     """Gate Node proxy operations at the same verified native Owner boundary."""
 
-    def __init__(self, authorize, node: NodeOwnerClient | None) -> None:
+    def __init__(self, authorize, node: NodeOwnerClient | None, unary_guard=None) -> None:
         """Inject only the native gate and Node transport, not a repository."""
         self._authorize = authorize
         self._node = node
+        self._unary = unary_guard if unary_guard is not None else Lock()
+        self._watch = Lock()
 
     def _call(self, context, method, request, *, mutation=False):
         """Authenticate before Network I/O and fail closed if no Node is wired."""
         self._authorize(context)
         if self._node is None:
             context.abort(grpc.StatusCode.UNAVAILABLE, "Node communications are not configured")
-        return self._node.call(context, method, request, mutation=mutation)
+        with self._unary:
+            return self._node.call(context, method, request, mutation=mutation)
 
     def PrepareMessage(self, request, context):
         """Forward a draft without an acceptance write."""
@@ -101,6 +144,30 @@ class NativeCommunicationsRPC(owner_rpc.CommunicationsServiceServicer):
         if response.ByteSize() > MAX_RESPONSE_BYTES:
             context.abort(grpc.StatusCode.RESOURCE_EXHAUSTED, "Response exceeds the limit; request fewer records")
         return response
+
+    def GetChanges(self, request, context):
+        """Read one authorized replay page without launching a watch."""
+        result = self._call(context, "GetOwnerChanges", node_wire.GetOwnerChangesRequest(
+            project_uid=request.project_uid, cursor=request.cursor, limit=request.limit,
+        ))
+        response = owner_wire.GetChangesResponse(page=result.page)
+        if response.ByteSize() > MAX_RESPONSE_BYTES:
+            context.abort(grpc.StatusCode.RESOURCE_EXHAUSTED, "Response exceeds the limit; request fewer records")
+        return response
+
+    def WatchChanges(self, request, context):
+        """Keep one watch independent from serialized native unary operations."""
+        self._authorize(context)
+        if self._node is None:
+            context.abort(grpc.StatusCode.UNAVAILABLE, "Node communications are not configured")
+        if not self._watch.acquire(blocking=False):
+            context.abort(grpc.StatusCode.RESOURCE_EXHAUSTED, "Another conversation watch is already active")
+        try:
+            yield from self._node.watch(context, node_wire.WatchOwnerChangesRequest(
+                project_uid=request.project_uid, cursor=request.cursor, limit=request.limit,
+            ))
+        finally:
+            self._watch.release()
 
     def MarkRead(self, request, context):
         """Forward explicit Owner viewing with no guessed receipt."""
