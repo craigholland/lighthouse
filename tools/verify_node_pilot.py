@@ -30,6 +30,8 @@ from lighthouse.node.runtime.v1.runtime_pb2_grpc import RuntimeParticipationServ
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 
+from tools.provision_credential_key import provision
+
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -88,26 +90,24 @@ class Fixture:
         for name in ("admin", "migrate", "backend", "node", "redis"):
             (directory / name).write_text(secrets.token_hex(32), encoding="ascii")
         (directory / "token").write_text(self.service_token, encoding="ascii")
-        # Other stack services remain stopped; required interpolation gets unused inert file paths.
+        # The synthetic key belongs only to this fixture; Compose never uses an Owner path.
+        provision(directory / "credential-key")
         names = {
             "DB_ADMIN_PASSWORD_FILE": "admin", "DB_MIGRATE_PASSWORD_FILE": "migrate",
             "DB_BACKEND_PASSWORD_FILE": "backend", "DB_NODE_PASSWORD_FILE": "node",
             "REDIS_PASSWORD_FILE": "redis", "NODE_CERTIFICATE_FILE": "node-cert",
             "NODE_PRIVATE_KEY_FILE": "node-key", "NODE_CA_FILE": "node-cert",
-            "NODE_SERVICE_TOKEN_FILE": "token", "OPENBAO_CA_FILE": "node-cert",
-            "OPENBAO_CERTIFICATE_FILE": "node-cert", "OPENBAO_PRIVATE_KEY_FILE": "node-key",
-            "OPENBAO_ROLE_ID_FILE": "unused", "OPENBAO_SECRET_ID_FILE": "unused",
+            "NODE_SERVICE_TOKEN_FILE": "token", "CREDENTIAL_KEY_FILE": "credential-key",
             "LAN_CERTIFICATE_FILE": "node-cert", "LAN_PRIVATE_KEY_FILE": "node-key",
             "CLIENT_CA_FILE": "node-cert",
         }
-        (directory / "unused").touch()
         (directory / "allowed").mkdir()
         environment = {f"LIGHTHOUSE_{key}": self.linux_path(directory / name) for key, name in names.items()}
         environment.update(
             LIGHTHOUSE_ALLOWED_CLIENTS_DIRECTORY=self.linux_path(directory / "allowed"),
             LIGHTHOUSE_COMPOSE_PROJECT=self.project,
             LIGHTHOUSE_IMAGE=args.image, LIGHTHOUSE_POSTGRES_IMAGE=args.postgres_image,
-            LIGHTHOUSE_OPENBAO_IMAGE="unused", LIGHTHOUSE_CADDY_IMAGE="unused",
+            LIGHTHOUSE_CADDY_IMAGE="unused",
             LIGHTHOUSE_LAN_HOST="lighthouse.example.test", LIGHTHOUSE_LAN_BIND_ADDRESS="192.0.2.2",
             LIGHTHOUSE_NODE_GRPC_HOST_PORT=str(self.grpc_port), LIGHTHOUSE_NODE_HTTP_HOST_PORT=str(self.http_port),
         )
@@ -186,6 +186,10 @@ finally:
             cwd=ROOT, env=self.environment, text=True, timeout=20,
         )
         proposed = json.loads(proposal)
+        for rendered in (resolved, proposed):
+            assert rendered["secrets"]["credential_key"]["file"] == self.linux_path(self.directory / "credential-key")
+            assert [name for name, service in rendered["services"].items()
+                    if any(secret["source"] == "credential_key" for secret in service.get("secrets", []))] == ["backend"]
         assert set(proposed["services"]["node"]["networks"]) == original | {"node_ingress"}
         assert proposed["services"]["node"]["ports"] == resolved["services"]["node"]["ports"]
         assert {port["host_ip"] for port in proposed["services"]["node"]["ports"]} == {"127.0.0.1"}
@@ -452,10 +456,15 @@ def main():
     parser.add_argument("--wsl", help="Optional Windows WSL distribution hosting the Docker engine")
     parser.add_argument("--host-loopback-only", action="store_true",
                         help="Apply the approved Node-only overlay to verify host bindings without timing reruns")
+    parser.add_argument("--render-only", action="store_true",
+                        help="Validate both Compose modes without starting or cleaning up containers")
     args = parser.parse_args()
     with TemporaryDirectory(prefix="lighthouse-node-pilot-") as temp:
         fixture = Fixture(Path(temp), args)
         try:
+            if args.render_only:
+                fixture.check_topology()
+                return
             (_host_loopback if args.host_loopback_only else _run)(fixture)
         except subprocess.CalledProcessError as error:
             diagnostic = (error.stderr or "").strip().splitlines()
@@ -465,7 +474,8 @@ def main():
                   file=sys.stderr, flush=True)
             raise SystemExit(1) from None
         finally:
-            fixture.cleanup()
+            if not args.render_only:
+                fixture.cleanup()
 
 
 if __name__ == "__main__":
