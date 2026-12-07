@@ -39,8 +39,9 @@ limits in the [verification contract](docs/development/__ai__.md#verification-co
   connection health. Each live authorization/installation change and Project Save
   requires Owner authority; synthetic results are not live proof.
 - One backend process/worker and loopback UI/API remain the current deployment
-  limit. Local Compose uses db/migrate/backend/openbao with private file secrets, separate
-  database/secrets/outbound networks and loopback-only API publication. Follow the
+  limit. The base Compose stack uses db/migrate/backend/openbao; the Agent Registry
+  pilot adds an independent Node and transient Redis. Preserve private file secrets,
+  separate database/secrets/outbound networks and loopback-only API publication. Follow the
   [Docker guide](docs/development/docker.md) and [vault guide](docs/development/openbao.md).
   The [Caddy candidate](docs/development/caddy.md) exposes only two bare health
   GETs after client-CA and explicit-leaf verification. It retains the mandated
@@ -51,36 +52,29 @@ limits in the [verification contract](docs/development/__ai__.md#verification-co
   Native Tauri remains loopback, without client certificates. Machine mTLS is
   not Agent authentication. The permanent vault and native GitHub workflow have
   passed restart verification; Craig retains final operational acceptance.
-  Agent authentication, messaging and automatic orchestration remain unimplemented.
+  Runtime authentication and role-based messaging are implemented on the integration
+  branch described below; this does not establish ordinary Owner deployment or
+  assembled four-Runtime acceptance. Automatic orchestration remains unimplemented.
   Stop at the authorized milestone.
 
-- Agent Registry 3.0's approved target adds an independent containerized Node and
-  transient Redis infrastructure, IPC/native gRPC and Project soft deletion.
-  MVP-01A only establishes source contracts: documented temporary stubs/previews
-  are Owner-authorized, are not mounted in the running app, and must not claim
-  persisted registration, authentication or live readiness. Follow the active
-  specification and paired Issues; Node/Redis deployment belongs to MVP-03.
+- Agent Registry MVP-01 through MVP-08 implement enrollment, Node/Redis operation,
+  IPC/native gRPC, a manually started Codex adapter, delivery recovery, lifecycle,
+  conversation updates and operational observations. Follow the active
+  specification, paired Issues and their checked-source acceptance limits.
+  Saving a credential is not authentication; desired Node mode is not readiness.
+  Claude Code/Dot integrations and assembled MVP acceptance remain future work.
 
 ## Owner-authorized integration branch
 
-For MVP-01 through MVP-03 only, Craig authorized `agent_registry_development`
-as the shared integration base on 2026-12-05. Codex may merge its A contract PRs
-under Craig's advance approval and Dot's B PRs after independent Lead review.
-Use separate feature branches, checkouts and GitHub identities. This delegation
-does not authorize promotion into `development`/`main` or work on later MVPs.
-Keep the MVP scope and three-attempt stop rule. Record unverified integration
-capabilities honestly; a merged contract is not a working Runtime demonstration.
-
-On 2026-12-06, Craig extended the same integration-branch, A/B and delegated
-review/merge arrangement to MVP-04 and MVP-05. Codex owns #102/#104; Dot owns
-#103/#105 and consumes exact merged contracts after their genuine prerequisites.
-Use the capability acceptance outlines under #82. This tranche does not release
-MVP-06 or later work, promotion to `development`/`main`, or ordinary deployment.
-
-On 2026-12-06, Craig extended that same arrangement through MVP-06–08.
-Codex owns #106/#108/#110; Dot owns #107/#109/#111. Work incrementally on
-`agent_registry_development`, consuming merged contracts and genuine prerequisites.
-Apply #82's existing working conventions and the three-unsuccessful-attempt rule.
+Craig authorized `agent_registry_development` as the shared integration base for
+MVP-01–03 on 2026-12-05 and extended the same arrangement through MVP-08 on
+2026-12-06. These tranches are complete. The scoped arrangement permits Codex
+to merge its A contract PRs under Craig's advance approval and Dot's B PRs after
+independent Lead review; it does not release later MVPs or deployment/promotion.
+Use separate feature branches, checkouts and GitHub identities, consuming exact
+merged contracts and genuine prerequisites. Apply #82's acceptance outlines,
+existing working conventions and three-unsuccessful-attempt rule. Record
+unverified capabilities honestly; a merged contract is not a Runtime demonstration.
 For a blocker needing Craig, post in chat first; after 15 minutes without a reply,
 Codex may ask Dot to text Craig's configured phone. No MVP-09+, promotion or
 ordinary Owner deployment is authorized by this tranche.
