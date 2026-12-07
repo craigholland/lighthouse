@@ -10,10 +10,6 @@ services:
       dockerfile: docker/caddy/Dockerfile
     volumes:
       - ./docker/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
-  openbao:
-    build:
-      context: .
-      dockerfile: docker/openbao/Dockerfile
   db:
     build:
       context: .

@@ -29,6 +29,39 @@ mount the protected key read-only only into Backend. Node, migrate, frontend and
 Caddy receive neither the key nor credential directory. A fixture has its own key
 and directory; it never shares the ordinary installation's store.
 
+### Provision a fresh installation
+
+Run the [one-time provisioning helper](../../tools/provision_credential_key.py)
+with the existing locked Python environment in the checkout. It writes exclusively
+to an existing protected directory; it does not print or replace a key.
+
+On a Linux/WSL Engine host, use its private Linux filesystem. For example, for a
+new isolated installation:
+
+```sh
+umask 077
+install -d -m 0700 "$LIGHTHOUSE_PRIVATE"
+python -m tools.provision_credential_key "$LIGHTHOUSE_PRIVATE/github-store.key"
+sudo chown 10001:10001 "$LIGHTHOUSE_PRIVATE/github-store.key"
+sudo chmod 0400 "$LIGHTHOUSE_PRIVATE/github-store.key"
+```
+
+Set `LIGHTHOUSE_CREDENTIAL_KEY_FILE` in the private Compose environment file to
+that absolute host path. Compose maps it to `/run/secrets/credential_key` without
+remapping file ownership. A fresh project-scoped `github_credentials` volume
+inherits the image directory's `10001:10001` ownership and mode `0700`. Only
+Backend mounts it as writable; the key is read-only. Prove read and write access
+as the nonroot Backend before starting a timed protected workflow. Do not loosen
+the key or volume permissions to solve a mount problem.
+
+For native operation, prepare separate private directory and key paths. On Unix
+both should be owned by the account that runs Backend, with mode `0700` for the
+directory and `0600` for the key. On Windows use an operator-prepared ACL granting
+the Backend account only, with private inheritance for new files. Run the helper
+as that account in the preprotected key folder; set `LIGHTHOUSE_CREDENTIAL_DIRECTORY`
+to the ciphertext directory and `LIGHTHOUSE_CREDENTIAL_KEY_FILE` to the key file
+outside it. Do not share the store with a second Backend or the prior deployment.
+
 ## Small adapter behavior
 
 Construction performs no I/O. `available` is a cheap readiness hint;

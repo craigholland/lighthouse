@@ -55,6 +55,53 @@ repairs schema or seeds records. Explicit `alembic downgrade base` drops these
 tables and is appropriate only for disposable tests or separately authorized
 destructive teardown. Take operator backups before evolving real data.
 
+## Backup and restore
+
+Use a protected destination outside Git (owner-only directory/files). Quiesce the
+source first: stop the Runtime adapters and both writers, Backend and Node, and
+stop any other maintenance writer. Keep them stopped until the dump is complete.
+Verify the current Alembic head before backing up. With the approved source
+Compose project and environment selected:
+
+```sh
+docker compose --env-file "$LIGHTHOUSE_COMPOSE_ENV" stop backend node
+umask 077
+(set -C; docker compose --env-file "$LIGHTHOUSE_COMPOSE_ENV" exec -T db \
+  sh -c 'exec pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc --no-owner' \
+  > "$LIGHTHOUSE_BACKUP_DIRECTORY/lighthousedb.dump")
+```
+
+For a deployment without the Node overlay, stop just Backend. Include the same
+Compose file list used for that deployment. Verify command success and inspect the
+archive with `pg_restore --list`; isolate partial output. Use the database archive
+only, not a globals dump containing role or password data.
+
+Restore to a separately named, fresh isolated Compose project/PG volume with
+Backend, Node and adapters stopped. Start **only** its database so the init hook
+provisions the current principals and schema permissions; do not run Alembic
+into the empty database before loading this full schema-and-data archive. Use a
+trusted dump at the current reviewed Alembic revision: its schema, constraints
+and per-object ACLs come from that revision, not from historical role definitions.
+Select the restore project's private settings before running:
+
+```sh
+docker compose --env-file "$LIGHTHOUSE_RESTORE_ENV" up -d --wait db
+docker compose --env-file "$LIGHTHOUSE_RESTORE_ENV" exec -T db \
+  sh -c 'exec pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --no-owner \
+    --role=lighthouse_migrate --exit-on-error --single-transaction' \
+  < "$LIGHTHOUSE_BACKUP_DIRECTORY/lighthousedb.dump"
+```
+
+Before starting writers, verify the restored revision, schema and current
+Backend/Node grants. Do not reuse an incomplete restore or restore over live data.
+An archive at a different revision needs a separately reviewed migration path.
+Historical recovery additionally requires fresh Redis, restored Runtime-key
+revocation and complete pending-message review before resuming delivery; follow
+the [historical recovery procedure](agent_registry/agent-registry-nodes-communication-spec-v3.md#65-ordinary-restart-versus-historical-restoration).
+Keep [encrypted credential backups and their key](credential-storage.md) separate.
+Do not automatically rewind rotating GitHub tokens after restoring PostgreSQL;
+reconnect through the existing account flow when required.
+
 ## Schema and mapping
 
 All columns below are non-null. UUIDs have no database defaults: services generate
@@ -102,7 +149,7 @@ transactions are rejected. There are no savepoints or generic/implicit transacti
 retries. The explicit bounded registration admission retry is described below.
 
 Authorization/discovery/registration follows short read → external I/O → fresh
-final transaction/revalidation. Provider/vault calls run with no database
+final transaction/revalidation. Provider/credential-store calls run with no database
 connection checked out by the workflow. New account and binding save atomically.
 Protected retention precedes that scope; old-key cleanup follows confirmed commit.
 Refresh claims commit before token rotation; finish is conditional on the same
@@ -130,13 +177,13 @@ Binding reads lock existing rows until the short scope ends; absence claims no
 gap lock. Refresh claim/finish are conditional compare-and-set operations. A late
 refresh cannot overwrite reconnect. A concurrent first owner registration may
 perform one database-only admission retry after a known identity conflict and
-confirmed owner readback; no provider/vault work is repeated by that retry.
+confirmed owner readback; no provider/credential-store work is repeated by that retry.
 
 Account Save recovery reads the exact committed binding/reference in a fresh
 scope before declaring success or deleting a new key. If unreadable/unknown,
 retain the protected entry and freeze the attempt. Project Save with a lost
 acknowledgement remains unconfirmed; inspect Projects before deliberately retrying.
-No atomic database/vault commit or durable cross-process idempotency is promised.
+No atomic database/store commit or durable cross-process idempotency is promised.
 
 ## Verification and remaining passes
 
@@ -148,10 +195,9 @@ Native synthetic verification proves desktop/backend connectivity without a real
 GitHub grant or real protected credential access. Existing live acceptance is not
 automatically acceptance of the new deployment.
 
-Native and container credential composition uses [OpenBao](openbao.md), independently
-from database readiness. Actual disposable TLS vault/PG workflow tests complement
-fakes. Local [Compose startup](docker.md) and coordinated [backup/restore](openbao.md#coordinated-backup-and-restore)
-are implemented. Legacy source/direct tests are retired, without legacy data migration.
+Native and container credential composition uses [the encrypted file store](credential-storage.md),
+independently from database readiness. Use actual encrypted records with disposable PG
+and synthetic GitHub, not ordinary protected credentials. Legacy source/direct tests are retired, without legacy data migration.
 Authenticated distributed deployment remains Pass 4.
 
 ## MVP-02B registry persistence handoff

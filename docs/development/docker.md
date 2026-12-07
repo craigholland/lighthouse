@@ -1,17 +1,17 @@
 # Local Docker deployment
 
-Lighthouse runs PostgreSQL 17, OpenBao, a one-shot Alembic migrator and one backend worker
+Lighthouse runs PostgreSQL 17, a one-shot Alembic migrator and one Backend worker
 through the authoritative root `compose.yaml`. Tauri remains native Windows.
 `compose.dev.yaml` adds development builds/read-only source mounts. Base deployment
 uses versioned built images, with no source bind mounts. GitHub credential operations
-use restricted OpenBao; sealed/unavailable vaults leave metadata/DB readiness usable.
+use the private encrypted file store; unavailable storage leaves metadata/DB readiness usable.
 
-The [Pass 4 Caddy candidate](caddy.md) adds a fifth service with a health-only
+The [Pass 4 Caddy candidate](caddy.md) adds a gated service with a health-only
 mTLS listener, private file-based PKI and public leaf allowlist. **Read that guide
 before running the full stack:** Craig approved a separate ingress bridge after
 the internal-only Caddy shape could not publish ingress on Engine 29. The approved
 private binding now has physical Windows-client health/route/direct-port,
-revocation and restart evidence. The permanent Owner vault and native GitHub/
+revocation and restart evidence. The prior Owner vault and native GitHub/
 account/Project workflow passed restart verification; see the
 [acceptance evidence and limits](caddy-pass4-verification.md). Final operational
 acceptance remains Craig's.
@@ -41,7 +41,7 @@ the Owner's ordinary data for tests. Compose project defaults to `lighthouse`,
 with volume `lighthouse_pgdata`; an explicit LIGHTHOUSE_COMPOSE_PROJECT changes
 both. PostgreSQL data is a named volume, never a checkout-directory bind.
 
-Create three different database password files outside Git/build contexts. For
+Create four different database password files outside Git/build contexts. For
 example, in a Linux shell with existing OpenSSL and sudo available:
 
 ```sh
@@ -75,9 +75,9 @@ The protected owner-only parent directory plus physical 999:10001/0440 files let
 the required containers read them without world readability or host group changes.
 Verify ownership/readability on the chosen Linux host. Never place files under a
 Windows checkout or print their contents. Keep their backups protected separately
-from database backups. These bootstrap files remain operator-managed; OpenBao stores GitHub token pairs.
+from database backups. These bootstrap files remain operator-managed.
 
-The database gets all three files for initialization. Migrate receives only its
+The database gets all four files for initialization. Migrate receives only its
 password; backend only the runtime password. Backend/migrate have no admin secret.
 The settings boundary builds a structured SQLAlchemy URL in memory, without shell
 concatenation. A native LIGHTHOUSE_DATABASE_URL remains supported, but cannot be
@@ -88,13 +88,12 @@ Malformed/oversized/unreadable configuration fails without echoing secret/path i
 
 ## Images and start
 
-Build the four tags selected in the private configuration. Example tags below match
+Build the three tags selected in the private configuration. Example tags below match
 the illustrative env file; choose immutable version tags for actual deployment:
 
 ```sh
-docker build -f docker/backend/Dockerfile -t lighthouse-backend:0.1.0-openbao-pass3 .
+docker build -f docker/backend/Dockerfile -t lighthouse-backend:local-mvp .
 docker build -f docker/postgres/Dockerfile -t lighthouse-postgres:17.12-pass3 .
-docker build -f docker/openbao/Dockerfile -t lighthouse-openbao:2.7.3-pass3 .
 docker build -f docker/caddy/Dockerfile -t lighthouse-caddy:2.11.9-pass4 .
 # Full-stack start waits for the Caddy topology/host gates in caddy.md.
 docker compose --env-file "$LIGHTHOUSE_COMPOSE_ENV" up -d --wait
@@ -170,9 +169,9 @@ and provider egress. The separate Caddy candidate uses one explicit private
 LAN HTTPS publication through its approved ingress bridge and external Owner
 binding. [Operational gates](caddy.md#deployment-status-and-owner-gates) still apply.
 The desktop uses application interfaces, never direct database connections.
-Agent interfaces remain unimplemented.
+Agent interfaces are composed by the separate Node overlay.
 
-GET `/health/live` reports process responsiveness without database/provider/vault
+GET `/health/live` reports process responsiveness without database/provider/credential-store
 access. GET `/health/ready` checks PostgreSQL 17 plus exact Alembic head in a short
 readonly scope, with sanitized/no-store results. It does not claim GitHub readiness.
 The internal health probe has a 3s HTTP bound (Docker timeout 5s), every 10s,
@@ -181,19 +180,18 @@ HTTP cancellation is not hard server-work cancellation. Graceful shutdown dispos
 the engine; stop grace is 30s. There is one Uvicorn worker.
 
 Public App ID/slug, environment and log level are public inputs; password files
-are private. Database bootstrap configuration stays outside the application vault.
-OpenBao 2.7.3 now supplies the same GitHub CredentialStore for native/container code.
-Follow the [vault operator guide](openbao.md) for TLS files, manual custody/unseal,
-AppRole, independent audit storage, rotation and coordinated backup/restore.
+and the Fernet key are private. The [credential storage guide](credential-storage.md)
+describes explicit key provisioning on the selected Linux Engine host. Compose
+mounts `LIGHTHOUSE_CREDENTIAL_KEY_FILE` read-only into Backend only. The image
+initializes permissions for the fresh project-scoped `github_credentials` volume;
+only Backend mounts it. No Node/migrate/Caddy access. Do not change host permissions
+or existing volumes automatically if setup is unusable.
 
-OpenBao's dedicated internal secrets network is separate from DB/outbound; no
-vault/DB port is published. Backend has both internal networks, migrate only DB.
-Backend startup/readiness never waits for unseal. `/health/credentials` is separate
-from process/DB readiness and never claims current GitHub access. Include the
-versioned OpenBao build (`docker build -f docker/openbao/Dockerfile -t "$LIGHTHOUSE_OPENBAO_IMAGE" .`)
-with the existing DB/backend builds. compose.dev.yaml builds all four images.
-`up` never initializes/unseals the vault. `down` retains PG, Raft, audit and Caddy log volumes;
-volume deletion remains destructive. No source mount exists in base deployment.
+`/health/credentials` is independent of process/DB readiness and reports a key-format
+and directory-usability hint, not retained decryption or GitHub access. Ordinary
+restart uses the same key file and volume. `down` preserves volumes; volume deletion
+is destructive. There is no OpenBao service or automatic migration from the prior
+Owner deployment.
 
 ## Development
 
@@ -201,7 +199,7 @@ volume deletion remains destructive. No source mount exists in base deployment.
 docker compose --env-file "$LIGHTHOUSE_COMPOSE_ENV" -f compose.yaml -f compose.dev.yaml up -d --build --wait
 ```
 
-The overlay builds all four images, sets development environment and mounts backend
+The overlay builds all three images, sets development environment and mounts backend
 source/migrations/config readonly. It reuses the base graph, roles and PostgreSQL.
 It also mounts the reviewed Caddyfile readonly. It installs no debugger/reloader
 dependency; restart backend after source edits.
@@ -225,7 +223,7 @@ docker compose --env-file "$LIGHTHOUSE_COMPOSE_ENV" down
 docker compose --env-file "$LIGHTHOUSE_COMPOSE_ENV" up -d --wait
 ```
 
-`down` preserves the named PG, Raft and audit volumes. Container restart/recreation, backend
+`down` preserves the named PostgreSQL, encrypted credential and Caddy log volumes. Container restart/recreation, backend
 rebuild/replacement and ordinary down/up preserve its data. Inspect selected
 configuration with `config --quiet` / `config --services` and `ps -a`; inspect image
 IDs and mounts without printing secrets. After an image update, build its new tags
@@ -234,18 +232,18 @@ Use `docker inspect` State.Health for actual readiness, not just running state.
 
 Database unavailability makes readiness/metadata fail safely. Migration failure
 requires inspection and a reviewed fix before another normal up; do not skip it.
-Backend startup failure is visible in status/logs. unless-stopped restarts db/backend/openbao
+Backend startup failure is visible in status/logs. unless-stopped restarts db/backend
 when the Engine is running; it does not repair schema or rerun migrations on every
 Engine restart. Compose dependency ordering applies to Compose up, not Docker's
 restart-policy recovery. Preflight/head checks remain authoritative. After host/WSL
 restart, start the existing Engine environment and run normal up/health verification.
 
 **Destructive action:** `docker compose --env-file "$LIGHTHOUSE_COMPOSE_ENV" down -v`
-deletes Compose-managed named volumes and their database/vault/audit contents. It is never
+deletes Compose-managed named volumes and their database/ciphertext/log contents. It is never
 ordinary cleanup. Use only for explicitly authorized disposal of a clearly identified
 test deployment or separately approved data destruction, with appropriate backups.
 
-After any vault restart, manually unseal; Compose never supplies shares.
+Do not use this MVP stack to remove, migrate, or repair the prior Owner vault.
 
 ## Verification limits
 
@@ -281,7 +279,7 @@ project before any ordinary Owner deployment is considered.
   database network, a private `node_state` network shared only with Redis, and
   private `node_rpc` shared with Backend. Backend gains only that RPC membership.
   Node receives its own PostgreSQL credential and Node TLS/service/Redis secrets,
-  never Backend/Admin/migration credentials, OpenBao access or Runtime private keys.
+  never Backend/Admin/migration credentials, the GitHub store/key or Runtime private keys.
 - Native Node gRPC uses port 50052; MCP/health HTTP uses 8001 with the SDK's
   standard `/mcp` route. Host publication, where needed, is exclusively
   127.0.0.1. Internal Backend calls use `node:50052` with verified TLS and the
