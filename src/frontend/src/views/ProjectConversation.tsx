@@ -1,9 +1,10 @@
 import { invoke } from '@tauri-apps/api/core';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import {
-  assignProjectRole, createProjectRole, getProjectConversation, getProjectParticipation,
+  assignProjectRole, createProjectRole, deactivateProject, getProjectConversation, getProjectLifecycle, getProjectParticipation,
+  reactivateProject, releaseProjectRole, replaceProjectRole,
   markProjectMessageRead, prepareProjectMessage, requestProjectMessageRetry, submitProjectMessage,
-  type CommunicationFailure, type Message, type OwnerJournalEntry, type Participant, type ParticipationView,
+  type CommunicationFailure, type Message, type OwnerJournalEntry, type Participant, type ParticipationView, type ProjectLifecycle,
 } from '../api/communications';
 
 type RuntimeOption = { uid: string; name: string; lifecycle: string };
@@ -21,6 +22,7 @@ function errorDetail(error: unknown): string {
 export function ProjectConversation({ projectUid }: { projectUid: string }) {
   const [roles, setRoles] = useState<ParticipationView>();
   const [runtimeOptions, setRuntimeOptions] = useState<RuntimeOption[]>([]);
+  const [lifecycle, setLifecycle] = useState<ProjectLifecycle>();
   const [history, setHistory] = useState<OwnerJournalEntry[]>([]);
   const [limit, setLimit] = useState(50);
   const [prepared, setPrepared] = useState(() => pending.get(projectUid));
@@ -38,6 +40,7 @@ export function ProjectConversation({ projectUid }: { projectUid: string }) {
     let firstError = '';
     setLoading(true);
     setError('');
+    setLifecycle(undefined);
 
     async function read<T>(request: () => Promise<T>, apply: (value: T) => void) {
       if (!current) return;
@@ -52,9 +55,10 @@ export function ProjectConversation({ projectUid }: { projectUid: string }) {
     async function load() {
       await read(() => getProjectParticipation(projectUid), setRoles);
       await read(() => invoke<{ runtimes: RuntimeOption[] }>('registry_snapshot'), registry => {
-        setRuntimeOptions(registry.runtimes.filter(runtime => runtime.lifecycle === 'ENABLED'));
+        setRuntimeOptions(registry.runtimes);
       });
       await read(() => getProjectConversation(projectUid, requestedLimit.limit), setHistory);
+      await read(() => getProjectLifecycle(projectUid), setLifecycle);
       if (current) {
         setError(firstError);
         setLoading(false);
@@ -103,6 +107,19 @@ export function ProjectConversation({ projectUid }: { projectUid: string }) {
     });
   }
 
+  const projectActive = lifecycle?.state === 'ACTIVE';
+  const candidates = runtimeOptions.filter(runtime => runtime.lifecycle === 'ENABLED' &&
+    !roles?.assignments.some(assignment => assignment.runtime_uid === runtime.uid));
+
+  function changeProjectState() {
+    if (!lifecycle) return;
+    if (projectActive && !window.confirm('Deactivate this Project? New work will pause; its history and assignments stay.')) return;
+    void run(async () => {
+      setLifecycle(undefined);
+      setLifecycle(await (projectActive ? deactivateProject(projectUid) : reactivateProject(projectUid)));
+    });
+  }
+
   function send(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     void run(async () => {
@@ -127,6 +144,12 @@ export function ProjectConversation({ projectUid }: { projectUid: string }) {
 
   return <section className="detail-card mt-5 space-y-4" aria-label="Project conversation">
     <h2>Project conversation</h2>
+    {lifecycle && <div>
+      <p>{projectActive ? 'Project active.' : 'Project inactive. New work is paused; history and assignments are retained.'}</p>
+      <button type="button" disabled={busy || loading} onClick={changeProjectState}>
+        {projectActive ? 'Deactivate Project' : 'Reactivate Project'}
+      </button>
+    </div>}
     {error && <p role="alert">{error}</p>}
     <label>History limit <input type="number" min={1} max={100} value={limit} onChange={event => setLimit(Number(event.target.value))} /></label>
     <button type="button" disabled={busy || loading || !Number.isInteger(limit) || limit < 1 || limit > 100}
@@ -151,7 +174,7 @@ export function ProjectConversation({ projectUid }: { projectUid: string }) {
                 {last.outcome !== 'PERMANENT_FAILURE' && last.retry_after_datetime &&
                   <> Retry not before <time dateTime={last.retry_after_datetime}>{last.retry_after_datetime}</time>.</>}
               </p>
-              {last.retry_requested ? <p>Owner retry requested.</p> : last.outcome !== 'PERMANENT_FAILURE' &&
+              {last.retry_requested ? <p>Owner retry requested.</p> : last.outcome !== 'PERMANENT_FAILURE' && projectActive &&
                 <button type="button" disabled={busy || loading} onClick={() => void run(async () => {
                   await requestProjectMessageRetry(envelope.message.uid);
                   setHistory(await getProjectConversation(projectUid, limit));
@@ -168,7 +191,7 @@ export function ProjectConversation({ projectUid }: { projectUid: string }) {
       </li>)}
     </ul>
     {roles && <fieldset className="space-y-3" disabled={busy || loading}>
-      <form onSubmit={send} className="space-y-2">
+      {projectActive && <form onSubmit={send} className="space-y-2">
         <label>To <select value={recipient} onChange={event => setRecipient(event.target.value)} disabled={!!prepared} required>
           <option value="">Select role</option>
           {roles.roles.map(role => <option key={role.uid} value={role.uid}>{role.name}</option>)}
@@ -176,13 +199,35 @@ export function ProjectConversation({ projectUid }: { projectUid: string }) {
         <label>Message <textarea value={content} onChange={event => setContent(event.target.value)} readOnly={!!prepared} required /></label>
         {prepared && <p role="status">Submission not confirmed. Refresh history or retry this exact Message.</p>}
         <button type="submit" disabled={!recipient || !content}>{prepared ? 'Retry original message' : 'Send'}</button>
-      </form>
+      </form>}
       <details>
         <summary>Roles and assignments</summary>
-        <ul>{roles.roles.map(role => <li key={role.uid}>{role.name}: {
-          runtimeOptions.find(runtime => runtime.uid === roles.assignments.find(assignment => assignment.project_role_uid === role.uid)?.runtime_uid)?.name
-          ?? (roles.assignments.some(assignment => assignment.project_role_uid === role.uid) ? 'Assigned' : 'Unoccupied')
-        }</li>)}</ul>
+        <ul>{roles.roles.map(role => {
+          const assignment = roles.assignments.find(item => item.project_role_uid === role.uid);
+          const label = runtimeOptions.find(runtime => runtime.uid === assignment?.runtime_uid)?.name;
+          return <li key={role.uid}>
+            <span>{role.name}: {label ?? (assignment ? 'Assigned' : 'Unoccupied')}</span>{' '}
+            {assignment && lifecycle && <button type="button" onClick={() => void run(async () => {
+              await releaseProjectRole(assignment.uid);
+              setRoles(await getProjectParticipation(projectUid));
+            })}>Release {role.name}</button>}
+            {assignment && projectActive && candidates.length > 0 && <form onSubmit={event => {
+              event.preventDefault();
+              const data = new FormData(event.currentTarget);
+              void run(async () => {
+                await replaceProjectRole(role.uid, String(data.get('replacement_uid')), assignment.uid);
+                setRoles(await getProjectParticipation(projectUid));
+              });
+            }}>
+              <label>Replacement for {role.name} <select name="replacement_uid" required>
+                <option value="">Select a free Runtime</option>
+                {candidates.map(runtime => <option key={runtime.uid} value={runtime.uid}>{runtime.name}</option>)}
+              </select></label>
+              <button type="submit">Replace {role.name}</button>
+            </form>}
+          </li>;
+        })}</ul>
+        {projectActive && <>
         <form onSubmit={createRole} className="space-y-2">
           <label>Role name <input name="role_name" required /></label>
           {permissions.map(permission => <label key={permission}><input type="checkbox" name="permission" value={permission} /> {permission}</label>)}
@@ -196,11 +241,12 @@ export function ProjectConversation({ projectUid }: { projectUid: string }) {
           </select></label>
           <label>Runtime <select name="runtime_uid" required>
             <option value="">Select enabled Runtime</option>
-            {runtimeOptions.filter(runtime => !roles.assignments.some(assignment => assignment.runtime_uid === runtime.uid))
+            {candidates
               .map(runtime => <option key={runtime.uid} value={runtime.uid}>{runtime.name}</option>)}
           </select></label>
           <button type="submit">Assign role</button>
         </form>
+        </>}
       </details>
     </fieldset>}
   </section>;
