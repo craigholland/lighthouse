@@ -216,7 +216,7 @@ Node mode/audit are Node-owned; Backend delegates. Suspension preserves Sessions
 Observation writes/read projections bind to the existing exact current Session;
 stale or old-Session evidence is diagnostic UNKNOWN, never participation authority.
 
-MVP-07A establishes scoped latest-record replay and finite conversation waits in
+MVP-07 serves scoped latest-record replay and finite conversation waits in
 [specification7.9](../../docs/development/agent_registry/agent-registry-nodes-communication-spec-v3.md#79-mvp-07a-conversation-replay-handoff).
 Journal writes take the native PostgreSQL transaction lock before row locks;
 external notifications/waits occur after SQL. PostgreSQL remains authoritative;

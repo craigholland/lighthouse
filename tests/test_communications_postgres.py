@@ -4,7 +4,8 @@ import json
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
-from threading import Barrier
+from threading import Barrier, Event
+from time import monotonic, sleep
 from uuid import uuid4
 
 from sqlalchemy import text
@@ -64,6 +65,66 @@ class JournalTests(PostgresTestCase):
             self.resources.communications.accept(altered, None)
         with self.resources.transactions.transaction(read_only=True):
             self.assertEqual(self.resources.communications.get(original.message.uid).envelope, original)
+
+    def test_real_commit_order_scoped_page_and_resume(self):
+        """A waiting writer cannot publish past an uncommitted lower revision."""
+        from src.backend.domain.errors.messaging import ConversationResetRequiredError
+
+        early = self.envelope(self.role, "early")
+        late = self.envelope(self.other, "late")
+        inserted, release, entering = Event(), Event(), Event()
+
+        def write_first():
+            """Keep one committed-order allocation open until the test releases it."""
+            with self.database.open() as scope, scope.transactions.transaction():
+                scope.communications.serialize_changes()
+                scope.communications.accept(early, None)
+                inserted.set()
+                if not release.wait(8):
+                    raise AssertionError("Timed out holding the disposable writer")
+
+        def write_second():
+            """Allocate only after acquiring the same native transaction lock."""
+            with self.database.open() as scope, scope.transactions.transaction():
+                entering.set()
+                scope.communications.serialize_changes()
+                scope.communications.accept(late, None)
+
+        with ThreadPoolExecutor(max_workers=2) as workers:
+            first = workers.submit(write_first)
+            try:
+                self.assertTrue(inserted.wait(5))
+                second = workers.submit(write_second)
+                self.assertTrue(entering.wait(5))
+                deadline = monotonic() + 4
+                while monotonic() < deadline:
+                    with self.connection() as conn:
+                        waiting = conn.scalar(text("SELECT count(*) FROM pg_locks WHERE locktype='advisory' AND NOT granted AND database=(SELECT oid FROM pg_database WHERE datname=current_database())"))
+                    if waiting:
+                        break
+                    sleep(.02)
+                self.assertGreater(waiting, 0)
+                journal = self.resources.communications
+                with self.resources.transactions.transaction(read_only=True):
+                    self.assertEqual(journal.changes(self.project, None, 0, 1).next_revision, 0)
+                self.assertFalse(second.done())
+            finally:
+                release.set()
+            first.result(timeout=8)
+            second.result(timeout=8)
+
+        with self.resources.transactions.transaction(read_only=True):
+            first_page = journal.changes(self.project, None, 0, 1)
+            self.assertTrue(first_page.has_more)
+            self.assertEqual(first_page.changes[0].entry.envelope, early)
+            tail = journal.changes(self.project, None, first_page.next_revision, 1)
+            self.assertEqual(tail.changes[0].entry.envelope, late)
+            self.assertGreater(tail.next_revision, first_page.next_revision)
+            restricted = journal.changes(self.project, early.message.recipient, 0, 10)
+            self.assertEqual(tuple(change.entry.envelope for change in restricted.changes), (early,))
+            self.assertEqual(restricted.next_revision, tail.next_revision)
+            with self.assertRaises(ConversationResetRequiredError):
+                journal.changes(self.project, None, tail.next_revision + 1, 1)
 
     def test_role_specific_claim_and_retained_milestones(self):
         """Keep attempted work out of claims and history inside the caller's role."""

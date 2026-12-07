@@ -1,10 +1,12 @@
-import { invoke } from '@tauri-apps/api/core';
+import { Channel, invoke } from '@tauri-apps/api/core';
+import { flushSync } from 'react-dom';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import {
   assignProjectRole, createProjectRole, deactivateProject, getProjectConversation, getProjectLifecycle, getProjectParticipation,
-  reactivateProject, releaseProjectRole, replaceProjectRole,
+  getProjectChanges, reactivateProject, releaseProjectRole, replaceProjectRole,
+  stopProjectConversationWatch, watchProjectConversation,
   markProjectMessageRead, prepareProjectMessage, requestProjectMessageRetry, submitProjectMessage,
-  type CommunicationFailure, type Message, type OwnerJournalEntry, type Participant, type ParticipationView, type ProjectLifecycle,
+  type CommunicationFailure, type ConversationChanges, type Message, type OwnerJournalEntry, type Participant, type ParticipationView, type ProjectLifecycle,
 } from '../api/communications';
 
 type RuntimeOption = { uid: string; name: string; lifecycle: string };
@@ -34,13 +36,16 @@ export function ProjectConversation({ projectUid }: { projectUid: string }) {
 
   const [requestedLimit, requestLoad] = useState({ limit: 50 });
   const [loading, setLoading] = useState(true);
+  const [feedNotice, setFeedNotice] = useState('');
 
   useEffect(() => {
     let current = true;
     let firstError = '';
+    let watching = false;
     setLoading(true);
     setError('');
     setLifecycle(undefined);
+    setFeedNotice('');
 
     async function read<T>(request: () => Promise<T>, apply: (value: T) => void) {
       if (!current) return;
@@ -62,11 +67,69 @@ export function ProjectConversation({ projectUid }: { projectUid: string }) {
       if (current) {
         setError(firstError);
         setLoading(false);
+        void watch();
+      }
+    }
+
+    function apply(page: ConversationChanges, prior: OwnerJournalEntry[]) {
+      const byUid = new Map(prior.map(entry => [entry.envelope.message.uid, entry]));
+      for (const entry of page.entries) byUid.set(entry.envelope.message.uid, entry);
+      return Array.from(byUid.values()).sort((a, b) =>
+        a.envelope.accepted_datetime.localeCompare(b.envelope.accepted_datetime) ||
+        a.envelope.message.uid.localeCompare(b.envelope.message.uid),
+      ).slice(-requestedLimit.limit);
+    }
+
+    async function watch() {
+      let cursor = '';
+      let displayed: OwnerJournalEntry[] = [];
+      let replaying = true;
+      while (current) {
+        try {
+          let page: ConversationChanges;
+          if (replaying) {
+            page = await getProjectChanges(projectUid, cursor, requestedLimit.limit);
+          } else {
+            const channel = new Channel<ConversationChanges>();
+            const received = new Promise<ConversationChanges>(resolve => { channel.onmessage = resolve; });
+            watching = true;
+            try {
+              [page] = await Promise.all([received, watchProjectConversation(projectUid, cursor, channel)]);
+            } finally {
+              watching = false;
+            }
+          }
+          if (!current) return;
+          if (page.project_uid !== projectUid) throw new Error('Unexpected Project replay page');
+          displayed = apply(page, displayed);
+          if (!replaying || !page.has_more) {
+            replaying = false;
+            flushSync(() => {
+              setHistory(displayed);
+              setFeedNotice('');
+            });
+          }
+          // Replay batches accumulate in the bounded projection; watched pages
+          // are committed to the selected view before arming the next invocation.
+          cursor = page.next_cursor;
+        } catch (cause) {
+          if (!current) return;
+          if (errorDetail(cause).startsWith('Conversation view changed')) {
+            cursor = '';
+            displayed = [];
+            replaying = true;
+          }
+          setFeedNotice('Live history interrupted. Reconnecting from the last applied changes.');
+          await new Promise(resolve => setTimeout(resolve, 1000));
+        }
       }
     }
 
     void load();
-    return () => { current = false; };
+    return () => {
+      current = false;
+      if (watching) void stopProjectConversationWatch().catch(() => {});
+    };
   }, [projectUid, requestedLimit]);
 
   async function run(action: () => Promise<void>) {
@@ -133,7 +196,7 @@ export function ProjectConversation({ projectUid }: { projectUid: string }) {
       pending.delete(projectUid);
       setPrepared(undefined);
       setContent('');
-      setHistory(await getProjectConversation(projectUid, limit));
+
     });
   }
 
@@ -151,6 +214,7 @@ export function ProjectConversation({ projectUid }: { projectUid: string }) {
       </button>
     </div>}
     {error && <p role="alert">{error}</p>}
+    {feedNotice && <p role="status">{feedNotice}</p>}
     <label>History limit <input type="number" min={1} max={100} value={limit} onChange={event => setLimit(Number(event.target.value))} /></label>
     <button type="button" disabled={busy || loading || !Number.isInteger(limit) || limit < 1 || limit > 100}
       onClick={() => { setLoading(true); requestLoad({ limit }); }}>Refresh history</button>
@@ -177,16 +241,14 @@ export function ProjectConversation({ projectUid }: { projectUid: string }) {
               {last.retry_requested ? <p>Owner retry requested.</p> : last.outcome !== 'PERMANENT_FAILURE' && projectActive &&
                 <button type="button" disabled={busy || loading} onClick={() => void run(async () => {
                   await requestProjectMessageRetry(envelope.message.uid);
-                  setHistory(await getProjectConversation(projectUid, limit));
+
                 })}>Request delivery retry</button>}
             </>;
           })()}
         </details>
         {envelope.message.recipient.kind === 'OWNER' && envelope.status !== 'READ' &&
           <button type="button" disabled={busy || loading} onClick={() => void run(async () => {
-            const confirmed = await markProjectMessageRead(envelope.message.uid);
-            setHistory(entries => entries.map(entry => entry.envelope.message.uid === confirmed.message.uid
-              ? { ...entry, envelope: confirmed } : entry));
+            await markProjectMessageRead(envelope.message.uid);
           })}>Mark read</button>}
       </li>)}
     </ul>
