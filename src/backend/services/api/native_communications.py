@@ -83,13 +83,13 @@ class NodeOwnerClient:
             upstream.initial_metadata()
             if context.is_active():
                 context.send_initial_metadata(())
-            for item in upstream:
-                if not context.is_active():
-                    return
-                response = owner_wire.WatchChangesResponse(page=item.page)
-                if response.ByteSize() > MAX_RESPONSE_BYTES:
-                    context.abort(grpc.StatusCode.RESOURCE_EXHAUSTED, "Response exceeds the limit; request fewer records")
-                yield response
+            item = next(upstream, None)
+            if item is None or not context.is_active():
+                return
+            response = owner_wire.WatchChangesResponse(page=item.page)
+            if response.ByteSize() > MAX_RESPONSE_BYTES:
+                context.abort(grpc.StatusCode.RESOURCE_EXHAUSTED, "Response exceeds the limit; request fewer records")
+            yield response
         except grpc.RpcError as error:
             if context.is_active():
                 known = {

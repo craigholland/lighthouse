@@ -237,12 +237,7 @@ class OwnerCommunicationsRPC(rpc.OwnerCommunicationsServiceServicer):
             if page.entries or page.next_cursor != cursor or final:
                 response = wire.WatchOwnerChangesResponse(page=page)
                 yield _result(context, lambda: response)
-                cursor = page.next_cursor
-                if final:
-                    return
-            if page.has_more:
-                page = self._changes(request, cursor, context, owner)
-                continue
+                return
             left = finish - monotonic()
             if left > 0:
                 self._workers.communications_call(lambda graph: graph.conversation.wait_for_changes(
