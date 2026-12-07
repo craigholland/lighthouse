@@ -196,6 +196,76 @@ pub async fn assign_project_role(role_uid: String, runtime_uid: String) -> Resul
     assignment(response.assignment.ok_or_else(invalid)?)
 }
 
+fn lifecycle_failure(status: Status, mutation: bool) -> ipc::CommunicationFailure {
+    let mapped = rpc_failure(status, mutation);
+    if mapped.outcome_unknown {
+        failure("Outcome unknown. Refresh Project state and assignments before retrying.", true)
+    } else {
+        mapped
+    }
+}
+
+fn project_lifecycle(project_uid: String, state: Option<i32>, expected: String) -> Result<ipc::ProjectLifecycle> {
+    if project_uid != expected {
+        return Err(invalid());
+    }
+    let state = match state.and_then(|value| roles::ProjectState::try_from(value).ok()) {
+        Some(roles::ProjectState::Active) => "ACTIVE",
+        Some(roles::ProjectState::Inactive) => "INACTIVE",
+        None => return Err(invalid()),
+    };
+    Ok(ipc::ProjectLifecycle { project_uid, state: state.into() })
+}
+
+#[tauri::command]
+pub async fn release_project_role(assignment_uid: String) -> Result<ipc::RoleAssignment> {
+    let conn = connect().await?;
+    let response = role_client(&conn).release_role(conn.request(roles::ReleaseRoleRequest {
+        assignment_uid: uid(assignment_uid)?,
+    })).await.map_err(|error| lifecycle_failure(error, true))?.into_inner();
+    assignment(response.assignment.ok_or_else(invalid)?)
+}
+
+#[tauri::command]
+pub async fn replace_project_role(role_uid: String, runtime_uid: String, expected_assignment_uid: String) -> Result<ipc::RoleAssignment> {
+    let conn = connect().await?;
+    let response = role_client(&conn).replace_role(conn.request(roles::ReplaceRoleRequest {
+        project_role_uid: uid(role_uid)?, runtime_uid: uid(runtime_uid)?,
+        expected_assignment_uid: uid(expected_assignment_uid)?,
+    })).await.map_err(|error| lifecycle_failure(error, true))?.into_inner();
+    assignment(response.assignment.ok_or_else(invalid)?)
+}
+
+#[tauri::command]
+pub async fn get_project_lifecycle(project_uid: String) -> Result<ipc::ProjectLifecycle> {
+    let conn = connect().await?;
+    let expected = uid(project_uid)?;
+    let response = role_client(&conn).get_project_lifecycle(conn.request(roles::GetProjectLifecycleRequest {
+        project_uid: expected.clone(),
+    })).await.map_err(|error| lifecycle_failure(error, false))?.into_inner();
+    project_lifecycle(response.project_uid, response.state, expected)
+}
+
+#[tauri::command]
+pub async fn deactivate_project(project_uid: String) -> Result<ipc::ProjectLifecycle> {
+    let conn = connect().await?;
+    let expected = uid(project_uid)?;
+    let response = role_client(&conn).deactivate_project(conn.request(roles::DeactivateProjectRequest {
+        project_uid: expected.clone(),
+    })).await.map_err(|error| lifecycle_failure(error, true))?.into_inner();
+    project_lifecycle(response.project_uid, response.state, expected)
+}
+
+#[tauri::command]
+pub async fn reactivate_project(project_uid: String) -> Result<ipc::ProjectLifecycle> {
+    let conn = connect().await?;
+    let expected = uid(project_uid)?;
+    let response = role_client(&conn).reactivate_project(conn.request(roles::ReactivateProjectRequest {
+        project_uid: expected.clone(),
+    })).await.map_err(|error| lifecycle_failure(error, true))?.into_inner();
+    project_lifecycle(response.project_uid, response.state, expected)
+}
+
 #[tauri::command]
 pub async fn get_project_participation(project_uid: String) -> Result<ipc::ParticipationView> {
     let conn = connect().await?;

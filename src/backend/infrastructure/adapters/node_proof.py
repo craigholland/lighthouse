@@ -2,15 +2,16 @@
 
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
-from datetime import UTC
+from datetime import UTC, datetime
 from pathlib import Path
 from uuid import UUID
 
 import grpc
+from google.protobuf.timestamp_pb2 import Timestamp
 from lighthouse.node.administration.v1 import administration_pb2 as wire
 from lighthouse.node.administration.v1.administration_pb2_grpc import NodeAdministrationServiceStub
 
-from src.backend.domain.errors.registry import NodeUnavailableError
+from src.backend.domain.errors.registry import NodeUnavailableError, RegistryConflictError
 from src.backend.domain.runtime_credential import RuntimePossession
 
 
@@ -39,6 +40,21 @@ class GrpcNodeProofReader:
             return RuntimePossession(runtime_uid, credential_uid, proof.established_datetime.ToDatetime(tzinfo=UTC))
         except (grpc.RpcError, ValueError, OverflowError):
             raise NodeUnavailableError("Node proof query is unavailable") from None
+
+    def clear_runtime_authority(self, runtime_uid: UUID, suspended_datetime: datetime) -> None:
+        """Require verified confirmation for precisely the requested transition."""
+        stamp = Timestamp()
+        stamp.FromDatetime(suspended_datetime)
+        try:
+            result = self._stub.ClearRuntimeAuthority(wire.ClearRuntimeAuthorityRequest(
+                runtime_uid=str(runtime_uid), suspended_datetime=stamp,
+            ), metadata=self._metadata, timeout=5)
+        except grpc.RpcError as error:
+            if error.code() == grpc.StatusCode.FAILED_PRECONDITION:
+                raise RegistryConflictError("Runtime suspended transition changed") from None
+            raise NodeUnavailableError("Node authority clearing could not be confirmed") from None
+        if result.runtime_uid != str(runtime_uid) or not result.HasField("suspended_datetime") or result.suspended_datetime != stamp:
+            raise NodeUnavailableError("Node authority clearing could not be confirmed")
 
 
 @contextmanager

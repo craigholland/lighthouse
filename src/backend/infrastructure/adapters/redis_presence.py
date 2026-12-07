@@ -22,6 +22,25 @@ redis.call('PEXPIREAT', KEYS[1], ARGV[4])
 redis.call('SET', KEYS[2], ARGV[5], 'PXAT', ARGV[4])
 """
 
+_SAVE_CHALLENGE = """
+if not redis.call('SET', KEYS[1], ARGV[1], 'NX', 'PXAT', ARGV[2]) then return false end
+redis.call('ZREMRANGEBYSCORE', KEYS[2], '-inf', ARGV[3])
+redis.call('ZADD', KEYS[2], ARGV[2], KEYS[1])
+local latest = redis.call('ZREVRANGE', KEYS[2], 0, 0, 'WITHSCORES')
+redis.call('PEXPIREAT', KEYS[2], latest[2])
+return true
+"""
+
+_CLEAR_RUNTIME = """
+local digest = redis.call('HGET', KEYS[1], 'digest')
+if digest then redis.call('DEL', ARGV[1] .. digest) end
+redis.call('DEL', KEYS[1])
+for _, key in ipairs(redis.call('ZRANGE', KEYS[2], 0, -1)) do
+    redis.call('DEL', key)
+end
+redis.call('DEL', KEYS[2])
+"""
+
 _CURRENT = """
 local runtime = redis.call('GET', KEYS[1])
 if not runtime then return false end
@@ -75,8 +94,11 @@ class RedisRuntimePresence:
             str(challenge.runtime_uid), str(challenge.credential_uid),
             b64encode(challenge.payload).decode("ascii"), _milliseconds(challenge.expires_datetime),
         ), separators=(",", ":"))
-        inserted = self._request(self._client.set, self._prefix + f"challenge:{challenge.uid}",
-                                 payload, nx=True, pxat=_milliseconds(challenge.expires_datetime))
+        inserted = self._request(
+            self._client.eval, _SAVE_CHALLENGE, 2, self._prefix + f"challenge:{challenge.uid}",
+            self._challenge_index(challenge.runtime_uid), payload, _milliseconds(challenge.expires_datetime),
+            _milliseconds(datetime.now(UTC)),
+        )
         if not inserted:
             raise NodeUnavailableError("Challenge could not be stored")
 
@@ -91,6 +113,19 @@ class RedisRuntimePresence:
                                     b64decode(payload, validate=True), _instant(expiry))
         except (TypeError, ValueError, OverflowError):
             raise NodeUnavailableError("Redis challenge state is invalid") from None
+
+    def _challenge_index(self, runtime_uid: UUID) -> str:
+        """Name this Runtime's expiring index of its own challenge keys."""
+        return self._prefix + f"runtime-challenges:{runtime_uid}"
+
+    def clear_runtime(self, runtime_uid: UUID) -> None:
+        """Atomically remove this Runtime's current Session and indexed challenges.
+
+        Node holds the shared authentication guard and has checked the exact
+        suspended transition before calling this Redis operation.
+        """
+        self._request(self._client.eval, _CLEAR_RUNTIME, 2, self._runtime_prefix + str(runtime_uid),
+                      self._challenge_index(runtime_uid), self._token_prefix)
 
     def replace_session(self, session: RuntimeSession) -> None:
         """Replace the single current token and expire both indexes together."""

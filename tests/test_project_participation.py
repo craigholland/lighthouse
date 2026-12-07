@@ -46,7 +46,7 @@ class ParticipationStorage:
     def get_runtime(self, uid, *, for_update=False):
         return self.runtimes.get(uid)
 
-    def get_role(self, uid, *, for_update=False):
+    def get_role(self, uid):
         return self.roles.get(uid)
 
     def list_roles(self, project_uid):

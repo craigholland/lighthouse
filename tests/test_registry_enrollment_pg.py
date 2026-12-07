@@ -215,6 +215,24 @@ class RegistryEnrollmentTests(unittest.TestCase):
                     expected += ["runtime.credential.issue", "runtime.credential.save_confirmed"]
                 self.assertCountEqual([row[0] for row in entries], expected)
             self._exercise_communication_grants(url, database_name, passwords, connect, project_uid, first.uid)
+            # Simulate the prior schema retaining a suspended Runtime with no change timestamp.
+            with migration.begin() as connection:
+                config.attributes["connection"] = connection
+                command.downgrade(config, "20261206_02")
+            with connect("lighthouse_migrate") as schema_owner:
+                schema_owner.execute("UPDATE agent_runtimes SET lifecycle='SUSPENDED' WHERE uid=%s", (second.uid,))
+            with migration.begin() as connection:
+                config.attributes["connection"] = connection
+                command.upgrade(config, "head")
+            with connect("lighthouse_node") as node_sql:
+                mode, stamp = node_sql.execute(
+                    "SELECT lifecycle, lifecycle_changed_datetime FROM agent_runtimes WHERE uid=%s", (second.uid,),
+                ).fetchone()
+                self.assertEqual(mode, "SUSPENDED")
+                self.assertIsNotNone(stamp)
+                self.assertIsNone(node_sql.execute(
+                    "SELECT lifecycle_changed_datetime FROM agent_runtimes WHERE uid=%s", (first.uid,),
+                ).fetchone()[0])
         finally:
             migration.dispose()
 
@@ -267,11 +285,22 @@ class RegistryEnrollmentTests(unittest.TestCase):
                 (node_sql, "UPDATE messages SET content='forbidden'"),
                 (node_sql, "UPDATE project_roles SET name='forbidden'"),
                 (node_sql, "UPDATE role_assignments SET released_datetime=now()"),
+                (backend_sql, "SELECT uid FROM project_roles FOR UPDATE"),
+                (backend_sql, "DELETE FROM projects"),
+                (backend_sql, "UPDATE role_assignments SET runtime_uid=runtime_uid"),
                 (backend_sql, "SELECT uid FROM messages"),
                 (backend_sql, "UPDATE messages SET status='PENDING'"),
             ):
                 with self.assertRaises(psycopg.errors.InsufficientPrivilege):
                     db.execute(forbidden)
+        with backend.open() as scope:
+            service = ProjectParticipationService(scope.participation, scope.transactions, scope.audit)
+            released = service.release(assignment.uid, owner=owner)
+            self.assertIsNotNone(released.released_datetime)
+            self.assertEqual(service.release(assignment.uid, owner=owner), released)
+        with node.open() as scope, scope.transactions.transaction(read_only=True):
+            self.assertEqual(scope.participation.get_assignment(assignment.uid), released)
+            self.assertIsNone(scope.participation.get_role_assignment(role.uid))
         backend.dispose()
         node.dispose()
 

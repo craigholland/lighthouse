@@ -75,11 +75,11 @@ class RegistryRepository:
     def add_runtime(self, runtime: AgentRuntime) -> None:
         """Insert a persistent Runtime identity under an existing Agent and Node."""
         with operation(self._session):
-            # MVP-06B adds lifecycle-change persistence before wiring its mutations.
             self._insert(AgentRuntimeRecord, {
                 "uid": runtime.uid, "agent_uid": runtime.agent_uid, "node_uid": runtime.node_uid,
                 "name": runtime.name, "integration_key": runtime.integration_key,
                 "lifecycle": runtime.lifecycle.value, "credential_ref": runtime.credential_ref,
+                "lifecycle_changed_datetime": runtime.lifecycle_changed_datetime,
             })
 
     def save_runtime(self, runtime: AgentRuntime) -> None:
@@ -93,6 +93,7 @@ class RegistryRepository:
             self._session.execute(update(AgentRuntimeRecord).where(AgentRuntimeRecord.uid == runtime.uid).values(
                 name=runtime.name, integration_key=runtime.integration_key,
                 lifecycle=runtime.lifecycle.value, credential_ref=runtime.credential_ref,
+                lifecycle_changed_datetime=runtime.lifecycle_changed_datetime,
             ))
 
     def get_credential(self, credential_uid: UUID) -> RuntimeCredential | None:
@@ -150,4 +151,4 @@ class AdministrativeAuditRepository:
 def _runtime(row: AgentRuntimeRecord) -> AgentRuntime:
     """Copy an ORM record to an independent native identity."""
     return AgentRuntime(row.uid, row.agent_uid, row.node_uid, row.name, row.integration_key,
-                        RuntimeLifecycle(row.lifecycle), row.credential_ref)
+                        RuntimeLifecycle(row.lifecycle), row.credential_ref, row.lifecycle_changed_datetime)

@@ -3,10 +3,11 @@
 from datetime import UTC
 from uuid import UUID
 
-from sqlalchemy import insert, select
+from sqlalchemy import insert, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from src.backend.domain.errors.messaging import CommunicationNotFoundError
 from src.backend.domain.errors.registry import RegistryConflictError
 from src.backend.domain.permissions.message import Message as MessagePermission
 from src.backend.domain.project import ProjectState
@@ -56,12 +57,10 @@ class ProjectParticipationRepository:
         """Read existing Runtime administrative state independently of Session."""
         return self._registry.get_runtime(runtime_uid, for_update=for_update)
 
-    def get_role(self, role_uid: UUID, *, for_update: bool = False) -> ProjectRole | None:
+    def get_role(self, role_uid: UUID) -> ProjectRole | None:
         """Return a single native role definition or genuine absence."""
         with operation(self._session):
             query = select(ProjectRoleRecord).where(ProjectRoleRecord.uid == role_uid)
-            if for_update:
-                query = query.with_for_update().execution_options(populate_existing=True)
             row = self._session.scalar(query)
             return _role(row) if row is not None else None
 
@@ -118,3 +117,28 @@ class ProjectParticipationRepository:
                                   "pk_role_assignments"):
                     raise RegistryConflictError("Role or Runtime already has an open assignment") from None
                 raise
+
+    def get_assignment(self, assignment_uid: UUID, *, for_update: bool = False) -> RoleAssignment | None:
+        """Read retained occupancy by identity, optionally locking it before closure."""
+        with operation(self._session):
+            query = select(RoleAssignmentRecord).where(RoleAssignmentRecord.uid == assignment_uid)
+            if for_update:
+                query = query.with_for_update().execution_options(populate_existing=True)
+            row = self._session.scalar(query)
+            return None if row is None else _assignment(row)
+
+    def save_assignment(self, assignment: RoleAssignment) -> None:
+        """Close only the same open retained assignment in the caller's transaction."""
+        row = RoleAssignmentRecord
+        with operation(self._session):
+            result = self._session.execute(update(row).where(
+                row.uid == assignment.uid,
+                row.project_role_uid == assignment.project_role_uid,
+                row.runtime_uid == assignment.runtime_uid,
+                row.assigned_datetime == assignment.assigned_datetime,
+                row.released_datetime.is_(None),
+            ).values(released_datetime=assignment.released_datetime).returning(row.uid))
+            if result.scalar_one_or_none() is None:
+                if self.get_assignment(assignment.uid) is None:
+                    raise CommunicationNotFoundError("RoleAssignment does not exist")
+                raise RegistryConflictError("RoleAssignment is no longer open")

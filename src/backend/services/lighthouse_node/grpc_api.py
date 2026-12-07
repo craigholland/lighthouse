@@ -3,7 +3,7 @@
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
-from datetime import datetime
+from datetime import UTC, datetime
 from secrets import compare_digest
 from typing import TYPE_CHECKING
 from uuid import UUID
@@ -18,7 +18,7 @@ from lighthouse.node.runtime.v1 import runtime_pb2_grpc as runtime_rpc
 from pydantic import ValidationError
 
 from src.backend.domain.errors.persistence import PersistenceError
-from src.backend.domain.errors.registry import NodeUnavailableError
+from src.backend.domain.errors.registry import NodeUnavailableError, RegistryConflictError
 from src.backend.domain.errors.runtime_participation import RuntimeAccessDeniedError
 from src.backend.services.api.communication_wire import SERVER_SIZES
 from src.backend.services.lighthouse_node.communication_grpc import OwnerCommunicationsRPC, RuntimeCommunicationsRPC
@@ -67,6 +67,8 @@ def _call(context, operation: Callable):
         context.abort(grpc.StatusCode.INVALID_ARGUMENT, "Malformed Node request")
     except RuntimeAccessDeniedError:
         context.abort(grpc.StatusCode.UNAUTHENTICATED, "Current Runtime authority could not be established")
+    except RegistryConflictError:
+        context.abort(grpc.StatusCode.FAILED_PRECONDITION, "Runtime suspended transition changed")
     except (PersistenceError, NodeUnavailableError):
         context.abort(grpc.StatusCode.UNAVAILABLE, "Node authority is unavailable")
 
@@ -168,6 +170,21 @@ class _BackendRPC(admin_rpc.NodeAdministrationServiceServicer):
                 established_datetime=_stamp(value.established_datetime),
             ))
         return _call(context, proof)
+
+    def ClearRuntimeAuthority(self, request, context):
+        """Clear one confirmed suspended Runtime through the trusted Backend boundary."""
+        self._authorize(context)
+
+        def clear():
+            """Validate the exact transition and echo it only after cleanup."""
+            runtime_uid = _uid(request.runtime_uid)
+            if not request.HasField("suspended_datetime") or request.suspended_datetime.nanos % 1000:
+                raise ValueError("Invalid suspended transition time")
+            stamp = request.suspended_datetime.ToDatetime(tzinfo=UTC)
+            self.workers.runtime_call(lambda service: service.clear_runtime_authority(runtime_uid, stamp))
+            return admin.ClearRuntimeAuthorityResponse(runtime_uid=str(runtime_uid), suspended_datetime=_stamp(stamp))
+
+        return _call(context, clear)
 
 
 @contextmanager

@@ -77,7 +77,6 @@ class ProjectParticipationService:
             if role is None or runtime is None:
                 raise CommunicationNotFoundError("Role or Runtime does not exist")
             self._require_active(role.project_uid, for_update=True)
-            self._repository.get_role(role.uid, for_update=True)
             if runtime.lifecycle is not RuntimeLifecycle.ENABLED:
                 raise CommunicationDeniedError("Runtime is not enabled")
             occupant = self._repository.get_role_assignment(role.uid)
@@ -110,7 +109,7 @@ class ProjectParticipationService:
     def replace_assignment(self, request: RoleAssignmentReplace, *, owner: OwnerAuthority) -> RoleAssignment:
         """Atomically replace the expected occupant with an eligible free Runtime.
 
-        Backend locking order is candidate Runtime, Project, role, assignment.
+        Backend locking order is candidate Runtime, Project, expected assignment.
         Retirement uses Runtime then assignment. Occupied/ineligible candidates
         conflict without closing either association or leaving an audit. A stale
         replacement request conflicts; refresh the retained snapshot to reconcile.
@@ -121,7 +120,6 @@ class ProjectParticipationService:
             if candidate is None or role is None:
                 raise CommunicationNotFoundError("Role or Runtime does not exist")
             self._require_active(role.project_uid, for_update=True)
-            self._repository.get_role(role.uid, for_update=True)
             current = self._repository.get_role_assignment(role.uid)
             if current is None or current.uid != request.expected_assignment_uid:
                 raise RegistryConflictError("RoleAssignment changed; refresh before replacing")
