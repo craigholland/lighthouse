@@ -247,3 +247,15 @@ actual Ubuntu host enrollment/Runtime paths; Linux-container checks alone do not
 establish host acceptance. Record the Ubuntu/WSL environment and its limits.
 macOS remains deferred and unverified.
 Craig retains final assembled acceptance. MVP-13 remains deferred.
+
+The current native `enroll_runtime_credential` gate and `protected_save::save_exclusive`
+are Windows-only. Linux completion requires a bounded Linux implementation in
+those existing functions: validate the chosen private host directory before issue,
+create a new owner-only key file without overwriting, and confirm its effective
+permissions before reporting a saved credential. Use the host's private Linux
+filesystem, not a Windows-mounted directory with unverified permission behavior.
+Exercise the actual native save, then authenticate and exchange a Message through
+a manually started Ubuntu-host Runtime adapter; repeat authentication after an
+ordinary restart with the same Runtime identity and retained context. Mocked
+permissions or a Linux container do not establish this host behavior. Keep the
+Windows path intact; macOS remains explicitly unsupported pending later verification.
