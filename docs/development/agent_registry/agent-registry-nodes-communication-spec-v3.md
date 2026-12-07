@@ -766,6 +766,52 @@ re-registering. Broader workspace transport migration remains MVP-11. The
 [MVP-07 outline](https://github.com/craigholland/lighthouse/issues/89) defines actual
 commit-order, lost-wake-up/reconnect and privacy evidence; fakes do not prove these.
 
+### 7.10 MVP-08A operation and observation handoff
+
+Complete the existing Node foundation; no process-management or observation
+subsystem is added. Settings delegates operational ENABLED/SUSPENDED through the
+protected Backend facade; Compose alone starts/stops containers. Initial mode
+remains ENABLED. Readiness/dependency failure is independent of persisted intent;
+an unavailable gRPC reply is never proof that the Node process stopped.
+
+| Source | Consumed contract |
+| --- | --- |
+| `NodeAvailabilityService` | `set_mode(NodeAvailability, owner=...) -> NodeStatus` serializes with the existing authentication guard and commits desired mode/audit together; identical desired mode is a no-op. It never clears Sessions, reconciles implicitly or owns Docker. Existing get_status/reconcile retain their responsibilities. |
+| `NodeRepository` | `get_configuration(for_update=True)` locks the Node-owned mode row; `save_mode(node_uid, mode) -> None` stages only that field in the shared transaction. Missing identity is RegistryNotFoundError; PersistenceError/unknown commit is preserved. Node composition injects its shared audit port. |
+| Native observation | OperationalState is IDLE/BUSY/AWAITING_INPUT/UNKNOWN; ObservationSource is RUNTIME_REPORTED/HOST_OBSERVED. RuntimeObservation(runtime_uid, state, observed_datetime, source) is a latest immutable value with Node-stamped UTC receipt time, not an entity or host attestation. RuntimeObservationSnapshot relates it to the current Session slot without exposing bearer/digest. |
+| `RuntimeParticipationService` | `report_observation(RuntimeObservationReport, token=...) -> RuntimeObservation` derives identity/time and requires the exact current Redis token at write. `observations(tuple[UUID, ...], owner=...) -> tuple[RuntimeOperationalView, ...]` rechecks local identities/current PG eligibility, then reads at most 100 Owner snapshots outside SQL. Missing identities are NOT_FOUND, not empty data. |
+| `RuntimePresence` | `put_observation(token, observation) -> bool` atomically compares the existing current token slot; false is replaced/expired authority. `observation_snapshot(runtime_uid, eligible_credential_uid_or_None)` atomically reads latest value/current-slot relation. Retain the token digest internally only. ObservationUnavailableError is separate from Session/readiness failure. |
+| Wire/native | Node administration adds SetMode/GetObservations; Runtime participation adds integration-only ReportObservation. Backend node_administration/v1 proxies GetStatus/SetMode/GetObservations through the existing verified service channel. Rust node_contracts and TS getNodeStatus/setNodeMode/getRuntimeObservations declare the next Settings/Owner consumers; B registers/wires them. No extra Agent tools are required. |
+
+Healthy Node suspension preserves existing Sessions/heartbeats, authorized Message
+acceptance, historical evidence and Owner inbox access, while refusing new Runtime
+authentication and handoffs. The shared guard drains earlier authentication before
+the mode changes. Already-admitted finite handoffs may finish. Enable does not
+reset dependencies or fabricate readiness. Ordinary restart/recovery retains mode,
+reconciles stale transient authority and requires fresh authentication as before.
+
+An observation is current only for its exact current eligible Session and for
+60 seconds after its Node receipt time. An old Session cannot overwrite newer
+evidence or make a newly authenticated Session appear BUSY. Retain old source/time
+diagnostically, but present effective UNKNOWN; missing data is also UNKNOWN.
+Fresh repeated BUSY observations have no maximum work duration. Heartbeats do not
+refresh observation time. Connection state, operational state and participation
+remain independent; unverifiable connection is absent rather than falsely
+DISCONNECTED. Observation-only failure must not stop otherwise valid messaging or
+heartbeats, reset Sessions or trigger reconciliation. Reports are good-faith
+integration declarations; platforms need not provide identical automatic support.
+
+A supplies native policy/orchestration, compatible Node mode repository operations
+and wire/IPC declarations. B grants the Node only desired_mode UPDATE and required
+audit INSERT through Alembic, implements Session-bound latest Redis observations,
+protected adapters/composition, supported host reporting and minimum Settings/Owner
+display. Preserve narrow Backend/Node privileges and uncertain-commit metadata.
+Transient presence refreshes through bounded snapshots; durable Message updates
+retain the MVP-07 feed. No observation history table, capability verification,
+automatic supervisor or separate diagnostics infrastructure is introduced. The
+[MVP-08 outline](https://github.com/craigholland/lighthouse/issues/90) defines the
+small actual pause/restart/dependency/observation demonstration and evidence limits.
+
 ## 8. Bounded MVP acceptance
 
 Use the four named contexts in section 1. Register/manual-provision/authenticate each and assign distinct roles. Owner sends to Lead; Lead communicates with both Implementers and Architect; each returns an attributable reply; Lead reports to Owner. All four remain independently operating/authenticated during the demonstration.

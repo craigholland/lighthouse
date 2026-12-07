@@ -3,6 +3,7 @@ syntax = "proto3";
 package lighthouse.node.runtime.v1;
 
 import "google/protobuf/timestamp.proto";
+import "lighthouse/common/v1/node.proto";
 
 // Programmatic integration -> Node, over loopback/private authenticated TLS.
 // Signing and heartbeats are host code, never a model reasoning requirement.
@@ -12,6 +13,7 @@ service RuntimeParticipationService {
   rpc GetAccess(GetAccessRequest) returns (GetAccessResponse);
   rpc Heartbeat(HeartbeatRequest) returns (HeartbeatResponse);
   rpc Disconnect(DisconnectRequest) returns (DisconnectResponse);
+  rpc ReportObservation(ReportObservationRequest) returns (ReportObservationResponse);
 }
 
 enum ConnectionState {
@@ -68,4 +70,15 @@ message DisconnectRequest {
 }
 message DisconnectResponse {
   RuntimeAccess access = 1;
+}
+
+// Integration-only current Session; never expose it to Agent tool input/text.
+// Node stamps UTC time and compares this exact token at the Redis write.
+message ReportObservationRequest {
+  string session_token = 1;
+  optional lighthouse.common.v1.OperationalState state = 2;
+  optional lighthouse.common.v1.ObservationSource source = 3;
+}
+message ReportObservationResponse {
+  lighthouse.common.v1.RuntimeObservation observation = 1;
 }

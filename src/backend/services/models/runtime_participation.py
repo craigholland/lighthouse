@@ -6,6 +6,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, SecretStr
 
 from src.backend.domain.runtime_participation import ConnectionState
+from src.backend.domain.runtime_observation import OperationalState, ObservationSource, RuntimeObservation
 
 
 class RuntimeChallengeView(BaseModel):
@@ -56,3 +57,22 @@ class RuntimePossessionView(BaseModel):
     runtime_uid: UUID
     credential_uid: UUID
     established_datetime: datetime
+
+
+class RuntimeObservationReport(BaseModel):
+    """Integration-supplied state/source; Node derives identity and UTC receipt time."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+    state: OperationalState
+    source: ObservationSource
+
+
+class RuntimeOperationalView(BaseModel):
+    """Owner snapshot, separating unverifiable connection from stale observation."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+    runtime_uid: UUID
+    connection_state: ConnectionState | None
+    operational_state: OperationalState
+    observation: RuntimeObservation | None
+    stale: bool

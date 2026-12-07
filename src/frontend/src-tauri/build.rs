@@ -14,6 +14,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         root.join("lighthouse/common/v1/communication.proto"),
         root.join("lighthouse/backend/participation/v1/participation.proto"),
         root.join("lighthouse/backend/communications/v1/communications.proto"),
+        root.join("lighthouse/backend/node_administration/v1/node_administration.proto"),
     ];
     tonic_prost_build::configure()
         .build_server(false)

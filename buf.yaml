@@ -5,7 +5,7 @@ lint:
   use:
     - STANDARD
   ignore_only:
-    # These are real two-/three-state vocabularies; absence is validated at the
+    # These are real domain vocabularies; absence is validated at the
     # adapter. Do not add another application state just to name enum zero.
     ENUM_ZERO_VALUE_SUFFIX:
       - proto/lighthouse/backend/registry/v1/registry.proto
@@ -14,6 +14,7 @@ lint:
       - proto/lighthouse/backend/runtime_credentials/v1/runtime_credentials.proto
       - proto/lighthouse/node/runtime/v1/runtime.proto
       - proto/lighthouse/common/v1/communication.proto
+      - proto/lighthouse/common/v1/node.proto
 breaking:
   use:
     - FILE

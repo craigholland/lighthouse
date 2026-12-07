@@ -23,6 +23,11 @@ pub(super) mod lighthouse {
         }
     }
     pub mod backend {
+        pub mod node_administration {
+            pub mod v1 {
+                tonic::include_proto!("lighthouse.backend.node_administration.v1");
+            }
+        }
         pub mod communications {
             pub mod v1 {
                 tonic::include_proto!("lighthouse.backend.communications.v1");
@@ -41,6 +46,18 @@ pub(super) mod lighthouse {
         pub mod runtime_credentials {
             pub mod v1 {
                 tonic::include_proto!("lighthouse.backend.runtime_credentials.v1");
+            }
+        }
+    }
+    pub mod node {
+        pub mod administration {
+            pub mod v1 {
+                tonic::include_proto!("lighthouse.node.administration.v1");
+            }
+        }
+        pub mod runtime {
+            pub mod v1 {
+                tonic::include_proto!("lighthouse.node.runtime.v1");
             }
         }
     }
