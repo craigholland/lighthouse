@@ -3,7 +3,7 @@
 from datetime import UTC, datetime
 from uuid import UUID
 
-from sqlalchemy import or_, select, tuple_
+from sqlalchemy import or_, select, text, tuple_
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -111,6 +111,17 @@ class CommunicationsRepository:
     def __init__(self, session: Session) -> None:
         """Retain one explicitly injected worker-local Session."""
         self._session = session
+
+    def serialize_changes(self) -> None:
+        """Take the database's journal-write lock before any Message row locks.
+
+        The fixed key is local to lighthousedb and one installed Node. PostgreSQL
+        releases this native transaction lock only on commit/rollback; no Python
+        worker, external delivery or notification wait owns it beyond that scope.
+        MVP-07B adds the sequence/revision mapping before exposing replay.
+        """
+        with operation(self._session):
+            self._session.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": 0x4C484A4E4C})
 
     def _row(self, message_uid: UUID, *, lock: bool = False) -> MessageRecord | None:
         """Load by immutable UID, refreshing a Record when acquiring its lock."""

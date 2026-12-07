@@ -210,6 +210,12 @@ own schema, not UI reads or service construction.
 
 ## Verification Contract
 
+MVP-07A establishes scoped latest-record replay and finite conversation waits in
+[specification7.9](../../docs/development/agent_registry/agent-registry-nodes-communication-spec-v3.md#79-mvp-07a-conversation-replay-handoff).
+Journal writes take the native PostgreSQL transaction lock before row locks;
+external notifications/waits occur after SQL. PostgreSQL remains authoritative;
+changed Runtime assignment views require replay, and receipts never create turns.
+
 Use [development verification](../../docs/development/__ai__.md#verification-contract).
 Actual disposable PostgreSQL tests prove storage/API/transaction behavior; provider
 and credential fixtures assert no checked-out database connection during I/O.

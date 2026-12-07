@@ -5,7 +5,7 @@ from typing import Protocol
 from uuid import UUID
 
 from src.backend.domain.communication import (
-    DeliveryAttribution, DeliveryOffer, HostReceipt, JournalEntry, SubmissionAttribution,
+    DeliveryAttribution, DeliveryOffer, HostReceipt, JournalEntry, JournalPage, SubmissionAttribution,
 )
 from src.backend.domain.message import Envelope, Participant
 
@@ -19,6 +19,32 @@ class CommunicationsJournal(Protocol):
     Genuine absence returns None; failures raise PersistenceError, preserving an
     uncertain commit rather than claiming non-acceptance.
     """
+
+    def serialize_changes(self) -> None:
+        """Serialize this short journal-write transaction before any row locks.
+
+        MessagingService and DeliveryService call this first in every write scope.
+        The PostgreSQL adapter holds one fixed native transaction advisory lock
+        until outer commit/rollback. Assign each changed Message a fresh sequence
+        revision only under that lock; later revisions cannot commit past earlier
+        work. Rollback gaps are valid. No external I/O, autonomous commit, global
+        delivery worker lock or persistent event table is introduced.
+        """
+        ...
+
+    def changes(self, project_uid: UUID, participant: Participant | None, after: int, limit: int) -> JournalPage:
+        """Read latest visible upserts above after in ascending revision order.
+
+        None selects Owner inspection; a role selects only its sent/received rows.
+        The adapter reads a committed Project high-water revision, selects up to
+        limit+1 matching current rows through that boundary, and advances through
+        only returned rows while more remain, otherwise through the high-water.
+        Updates beyond the boundary appear on a subsequent page. Never advance
+        past an unreturned matching row. Empty is valid; storage failure raises
+        PersistenceError. A future/invalid revision requires a fresh replay.
+        Query transactions are read-only and end before notification waits.
+        """
+        ...
 
     def get(self, message_uid: UUID, *, for_update: bool = False) -> JournalEntry | None:
         """Read one record, optionally locking its Node-owned row until scope exit."""
@@ -130,6 +156,28 @@ class MessageQueue(Protocol):
         Use bounded eligible UID references only, not complete Messages. Do not
         loop circulating orphan/disconnected work. PostgreSQL polling recovers
         records beyond this bounded hint batch; no worker/outbox framework.
+        """
+        ...
+
+
+class ConversationWakeups(Protocol):
+    """Replaceable Redis Pub/Sub hints consumed outside SQL by conversation feeds.
+
+    Node composition supplies the concrete adapter. A wake-up contains only the
+    Project UID, never content, attribution or authoritative receipt state.
+    """
+
+    def publish(self, project_uid: UUID) -> None:
+        """Publish after confirmed journal commit; failure is DeliveryUnavailableError."""
+        ...
+
+    def wait(self, project_uid: UUID, timeout_seconds: float) -> None:
+        """Wait at most the supplied finite interval, then permit journal polling.
+
+        A missed/spurious notification or successful timeout returns normally.
+        Redis failure raises DeliveryUnavailableError; callers still catch up
+        from PostgreSQL. Own and close the subscription within this call; never
+        retain a SQL Session or unbounded event buffer while waiting.
         """
         ...
 

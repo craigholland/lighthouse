@@ -707,6 +707,65 @@ actual disposable PostgreSQL/Redis/TLS and relevant native evidence. No repeat
 model turn is needed to prove unchanged Codex integration; broader workspace
 transport migration remains MVP-11.
 
+### 7.9 MVP-07A conversation replay handoff
+
+Use latest-record upserts from the existing journal, not a second event log.
+The PostgreSQL adapter assigns a fresh BIGINT sequence revision to every persisted
+Message/Envelope or operational-metadata change. Every journal-write transaction
+first calls `serialize_changes()` to take one native PostgreSQL transaction-scoped
+advisory lock, **before any Message row lock**. Allocate revisions under that lock;
+release only at commit/rollback. Rollback gaps are valid; later revisions cannot
+commit past earlier work. This serializes short database writes, not delivery or
+host I/O. Reads/waits hold no such lock. No locking framework or new table is needed.
+
+| Source | Consumed contract |
+| --- | --- |
+| `domain/communication.py` | JournalChange(revision, entry) and JournalPage(changes, next_revision, has_more) are lightweight native query values, not persistent entities. Message/Envelope and monotonic PENDING/DELIVERED/READ remain unchanged. |
+| `CommunicationsJournal` | `serialize_changes() -> None` is consumed first by every MessagingService/DeliveryService write scope. `changes(project_uid, participant_or_None, after_revision, limit) -> JournalPage` is consumed by ConversationService in read-only scopes. Failure is PersistenceError; absence is an empty page only for an existing authorized Project. |
+| `ConversationService` | `owner_changes(project_uid, owner=..., cursor="", limit=50) -> OwnerConversationChanges`; `runtime_changes(project_uid, token=..., cursor="", limit=50) -> RuntimeConversationChanges`; `wait_for_changes(project_uid, timeout_seconds=5) -> None` runs outside SQL. Existing snapshots/status/context remain usable. |
+| `ConversationWakeups` | `publish(project_uid) -> None` after confirmed commit, consumed by MessagingService/DeliveryService; `wait(project_uid, timeout_seconds) -> None` consumed by ConversationService. Redis Pub/Sub contains only Project UID hints. DeliveryUnavailableError never loses journal state; wait failure has bounded backoff before another poll. |
+| Protobuf/native | Existing Node messaging adds role-safe GetChanges and protected GetOwnerChanges/WatchOwnerChanges. Backend communications adds GetChanges/WatchChanges. Common OwnerConversationChanges contains attributed entries; Runtime responses contain only Envelopes. Rust ConversationChanges and TS getProjectChanges/watchProjectConversation/stopProjectConversationWatch declare the next IPC consumers; B registers/wires them. |
+
+**Page/cursor:** read a committed Project high-water revision, then select matching
+current rows above `after` through that boundary in revision order, at most limit+1.
+While more remain, advance only through returned rows; otherwise advance through
+the high-water. A row updated beyond that boundary appears next time. No Message
+is physically deleted. Empty cursor starts complete bounded replay, including
+inactive history. Apply upserts by Message UID before retaining `next_cursor`;
+intermediate updates may coalesce because current rows preserve all milestones.
+
+The opaque `1.<view fingerprint>.<decimal revision>` query cursor binds to Project
+and Owner/current assignment without exposing assignment identity. Revalidate current
+Session/role/permissions on each Runtime page. Changed view or future revision raises
+ConversationResetRequiredError, mapped to FAILED_PRECONDITION; replay from empty.
+Malformed input is INVALID_ARGUMENT. A cursor is never authority. Missing Project
+is NOT_FOUND; unverifiable access/storage is never an empty successful page.
+
+Bound each Owner stream to 60 seconds or its earlier deadline, one bounded page
+in flight, and at most five seconds between authoritative polls. End SQL before
+Pub/Sub/network waits; propagate cancellation. Native keeps one selected-Project
+watch, cancels on navigation, and reconnects with the last applied cursor. Lossy
+wake-ups recover by polling/replay; no automatic Agent reasoning or receipt loops.
+The native IPC bridge relays at most one page per watch invocation, then closes
+that stream. React applies the page before rearming with its retained cursor;
+successful Channel.send alone must not advance the UI's applied cursor. This
+keeps IPC backpressure explicit without another acknowledgement protocol.
+The Backend must serve an admitted idle watch without occupying the serialized
+unary path needed to send, mark read or administer lifecycle. Two existing gRPC
+serving threads, a plain unary guard and one admitted watch are sufficient; never
+hold that unary guard across watch/network waits. B verifies an idle watch stays
+open while an Owner mutation completes and its update reaches the watch.
+
+A supplies native policy/query orchestration, post-commit notification sequencing,
+compatible write locking and wire/IPC declarations. B supplies Alembic revision
+backfill/sequence, journal mappings/query, Redis Pub/Sub, composition/protected
+stream adapters and native/UI application/reconnect. Keep Node grants narrow.
+Discovery already checks all retained Project identities; preserve inactive
+registration/repository uniqueness and use existing lifecycle controls rather than
+re-registering. Broader workspace transport migration remains MVP-11. The
+[MVP-07 outline](https://github.com/craigholland/lighthouse/issues/89) defines actual
+commit-order, lost-wake-up/reconnect and privacy evidence; fakes do not prove these.
+
 ## 8. Bounded MVP acceptance
 
 Use the four named contexts in section 1. Register/manual-provision/authenticate each and assign distinct roles. Owner sends to Lead; Lead communicates with both Implementers and Architect; each returns an attributable reply; Lead reports to Owner. All four remain independently operating/authenticated during the demonstration.

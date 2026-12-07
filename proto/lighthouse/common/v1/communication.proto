@@ -105,6 +105,16 @@ message OwnerJournalEntry {
   string diagnostic = 4;
 }
 
+// Latest-record upserts, not an append-only event log. Apply by Message UID
+// before retaining next_cursor; an empty cursor starts a complete paged replay.
+message OwnerConversationChanges {
+  string project_uid = 1;
+  repeated OwnerJournalEntry entries = 2;
+  // Opaque, view-bound query cursor; never a credential or JS numeric value.
+  string next_cursor = 3;
+  bool has_more = 4;
+}
+
 message DeliveryOffer {
   Message message = 1;
   string correlation_uid = 2;

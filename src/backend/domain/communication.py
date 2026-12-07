@@ -147,6 +147,23 @@ class JournalEntry:
 
 
 @dataclass(frozen=True, slots=True)
+class JournalChange:
+    """Latest retained record at a commit-ordered revision, not a durable event."""
+
+    revision: int
+    entry: JournalEntry
+
+
+@dataclass(frozen=True, slots=True)
+class JournalPage:
+    """Bounded upserts and an exclusive replay boundary within one journal view."""
+
+    changes: tuple[JournalChange, ...]
+    next_revision: int
+    has_more: bool
+
+
+@dataclass(frozen=True, slots=True)
 class DeliveryOffer:
     """Runtime-facing input with role addressing and opaque receipt correlation.
 

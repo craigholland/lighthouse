@@ -15,6 +15,7 @@ service RuntimeMessagingService {
   rpc GetSentStatus(GetSentStatusRequest) returns (GetSentStatusResponse);
   rpc GetProjectContext(GetProjectContextRequest) returns (GetProjectContextResponse);
   rpc ReportOutcome(ReportOutcomeRequest) returns (ReportOutcomeResponse);
+  rpc GetChanges(GetChangesRequest) returns (GetChangesResponse);
 }
 
 // Backend service credential only, independent of Runtime authentication.
@@ -24,6 +25,8 @@ service OwnerCommunicationsService {
   rpc GetOwnerConversation(GetOwnerConversationRequest) returns (GetOwnerConversationResponse);
   rpc MarkOwnerRead(MarkOwnerReadRequest) returns (MarkOwnerReadResponse);
   rpc RequestOwnerRetry(RequestOwnerRetryRequest) returns (RequestOwnerRetryResponse);
+  rpc GetOwnerChanges(GetOwnerChangesRequest) returns (GetOwnerChangesResponse);
+  rpc WatchOwnerChanges(WatchOwnerChangesRequest) returns (stream WatchOwnerChangesResponse);
 }
 
 message PrepareMessageRequest {
@@ -62,6 +65,40 @@ message GetConversationRequest {
 }
 message GetConversationResponse {
   repeated lighthouse.common.v1.Envelope messages = 1;
+}
+
+message GetChangesRequest {
+  string project_uid = 1;
+  string cursor = 2;
+  uint32 limit = 3;
+}
+message GetChangesResponse {
+  string project_uid = 1;
+  // No Runtime, assignment or delivery-attempt identity is exposed.
+  repeated lighthouse.common.v1.Envelope messages = 2;
+  string next_cursor = 3;
+  bool has_more = 4;
+}
+message GetOwnerChangesRequest {
+  string project_uid = 1;
+  string cursor = 2;
+  uint32 limit = 3;
+}
+message GetOwnerChangesResponse {
+  lighthouse.common.v1.OwnerConversationChanges page = 1;
+}
+// Bound stream to 60 seconds or the earlier caller deadline. Recheck authority
+// on every page; end SQL before waiting at most five seconds on Pub/Sub.
+// One bounded page in flight; no unbounded slow-reader buffer. Reconnect from
+// last applied cursor. Changed view/future cursor is FAILED_PRECONDITION and
+// requires empty-cursor replay; malformed input remains INVALID_ARGUMENT.
+message WatchOwnerChangesRequest {
+  string project_uid = 1;
+  string cursor = 2;
+  uint32 limit = 3;
+}
+message WatchOwnerChangesResponse {
+  lighthouse.common.v1.OwnerConversationChanges page = 1;
 }
 message GetSentStatusRequest {
   string message_uid = 1;

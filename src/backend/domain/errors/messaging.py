@@ -17,6 +17,10 @@ class CommunicationNotFoundError(LookupError):
     """A requested Project, role, assignment or visible Message does not exist."""
 
 
+class ConversationResetRequiredError(ValueError):
+    """A resume cursor belongs to another view; replay from the empty cursor."""
+
+
 class DeliveryUnavailableError(RuntimeError):
     """A replaceable queue or supported input boundary is currently unavailable."""
 

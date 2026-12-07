@@ -7,10 +7,12 @@ import unittest
 from dataclasses import FrozenInstanceError, replace
 from urllib.error import HTTPError
 from uuid import uuid4
+from types import SimpleNamespace
 
 from src.backend.domain.errors.github import CredentialError, FlowError, ProviderError
 from src.backend.domain.github.identity import GithubOwner
 from src.backend.domain.github.repository import GithubRepository
+from src.backend.domain.administration import OwnerAuthority
 from src.backend.infrastructure.adapters.github.github_authorization import GithubAuthorization
 from src.backend.services.account_authorization import AccountAuthorizationService
 from src.backend.services.github_authorization import GithubAuthorizationService
@@ -60,6 +62,15 @@ class RepositoryDiscoveryTests(unittest.TestCase):
         self.assertTrue(all(not row.already_registered and row.project_uid is None for row in rows))
         self.assertEqual(self.provider.repository_calls[0][1].installation_id, 11)
         self.assertTrue(all("token" not in str(row.model_dump()) for row in rows))
+
+    def test_inactive_project_remains_registered_under_its_original_identity(self):
+        saved = self.projects.create(ProjectCreate(repo_account_uid=self.account.uid, github_repository_id=31,
+            github_repository="synthetic-user/zeta", name="Retained", description=""))
+        self.projects._audit = SimpleNamespace(append=lambda audit: None)
+        self.projects.delete(saved.uid, owner=OwnerAuthority())
+        selection = next(row for row in self.discover() if row.github_repository_id == 31)
+        self.assertTrue(selection.already_registered)
+        self.assertEqual(selection.project_uid, saved.uid)
 
     def test_registration_status_uses_numeric_identity_despite_rename_and_other_owner(self):
         other = self.accounts.create(RepoAccountCreate(github_id=200, login="other", account_type="organization"))

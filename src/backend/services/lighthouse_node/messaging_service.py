@@ -11,7 +11,7 @@ from src.backend.domain.errors.messaging import (
 )
 from src.backend.domain.message import Envelope, Message, MessageStatus, Participant, ParticipantKind
 from src.backend.domain.permissions.message import Message as MessagePermission
-from src.backend.services.contracts.communications import CommunicationsJournal, MessageQueue
+from src.backend.services.contracts.communications import CommunicationsJournal, ConversationWakeups, MessageQueue
 from src.backend.services.contracts.project_participation import ProjectParticipationRepository
 from src.backend.services.contracts.runtime_participation import NodeRepository
 from src.backend.services.contracts.transaction import TransactionManager
@@ -34,11 +34,21 @@ class MessagingService:
         self, journal: CommunicationsJournal, roles: ProjectParticipationRepository,
         nodes: NodeRepository, transactions: TransactionManager, runtime: RuntimeParticipationService,
         queue: MessageQueue, *, clock: Callable[[], datetime] | None = None,
+        wakeups: ConversationWakeups | None = None,
     ) -> None:
         """Inject this worker's journal/authority ports and independent external queue."""
         self._journal, self._roles, self._nodes = journal, roles, nodes
         self._transactions, self._runtime, self._queue = transactions, runtime, queue
         self._clock = clock or (lambda: datetime.now(UTC))
+        self._wakeups = wakeups
+
+    def _notify(self, project_uid: UUID) -> None:
+        """Wake readers after confirmed commit; a lost hint never loses history."""
+        if self._wakeups is not None:
+            try:
+                self._wakeups.publish(project_uid)
+            except DeliveryUnavailableError:
+                pass  # Periodic PostgreSQL replay recovers even a missed publish.
 
     def _access(self, owner: OwnerAuthority | None, token: str | None) -> RuntimeAccessView | None:
         """Resolve one authority source before opening any communication transaction."""
@@ -107,6 +117,7 @@ class MessagingService:
         access = self._access(owner, token)
         queued = False
         with self._transactions.transaction():
+            self._journal.serialize_changes()
             sender, attribution = self._sender(message.project_uid, access, active=False)
             if message.sender != sender:
                 raise CommunicationDeniedError("Message sender does not match current authority")
@@ -129,6 +140,7 @@ class MessagingService:
                 self._queue.offer(message.uid)
             except DeliveryUnavailableError:
                 pass  # PostgreSQL retains responsibility; acceptance remains confirmed.
+        self._notify(message.project_uid)
         return result
 
     def acknowledge(self, request: ReceiptInput, *, token: str) -> Envelope:
@@ -143,6 +155,7 @@ class MessagingService:
         """
         access = self._runtime.get_access(token)
         with self._transactions.transaction():
+            self._journal.serialize_changes()
             current_runtime(self._nodes, access)
             entry = self._journal.get(request.message_uid, for_update=True)
             attempt = next((a for a in entry.attempts
@@ -156,14 +169,17 @@ class MessagingService:
             else:
                 envelope.mark_delivered(self._clock())
             self._journal.save_envelope(envelope)
+        self._notify(envelope.message.project_uid)
         return envelope
 
     def owner_read(self, message_uid: UUID, *, owner: OwnerAuthority) -> Envelope:
         """Record explicit Owner viewing of an Owner-addressed retained Message."""
         with self._transactions.transaction():
+            self._journal.serialize_changes()
             entry = self._journal.get(message_uid, for_update=True)
             if entry is None or entry.envelope.message.recipient.kind is not ParticipantKind.OWNER:
                 raise CommunicationNotFoundError("Owner inbox Message does not exist")
             entry.envelope.mark_read(self._clock())
             self._journal.save_envelope(entry.envelope)
-            return entry.envelope
+        self._notify(entry.envelope.message.project_uid)
+        return entry.envelope

@@ -221,6 +221,11 @@ seed the Owner database or change App permissions. Restore any paused ordinary
 runtime and verify its data was not modified. Record actual screenshots/observations
 and limitations. Synthetic connectivity is not live GitHub acceptance.
 
+MVP-07A additionally runs `tests.test_conversation_changes` with existing communication,
+delivery, message and inactive-discovery checks. Fakes establish scope/projection and
+post-commit sequencing, not commit ordering or native reconnect. B demonstrates
+the actual PostgreSQL writer boundary and missed-wake-up/stream recovery under #89.
+
 Inspect production AST/imports/docstrings for absolute imports, domain purity,
 service dependency direction and new module cohesion. Check active Markdown links,
 examples, `git diff --check`, changed-file inventory and unchanged `_archive/`.

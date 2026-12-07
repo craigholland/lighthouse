@@ -32,6 +32,9 @@ class Journal:
     def __init__(self, storage):
         self.storage, self.entries = storage, {}
 
+    def serialize_changes(self):
+        assert self.storage.depth
+
     def get(self, uid, *, for_update=False):
         assert self.storage.depth
         return self.entries.get(uid)

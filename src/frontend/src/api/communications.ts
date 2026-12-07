@@ -1,5 +1,5 @@
 /** Typed native IPC boundary; Rust -> Backend -> Node owns authority and history. */
-import { invoke } from "@tauri-apps/api/core";
+import { Channel, invoke } from "@tauri-apps/api/core";
 
 export type Participant =
   | { kind: "OWNER" }
@@ -93,6 +93,24 @@ export interface CommunicationFailure {
   detail: string;
   outcome_unknown: boolean;
 }
+
+/** Latest-record upserts; merge by Message UID before retaining next_cursor. */
+export interface ConversationChanges {
+  project_uid: string;
+  entries: OwnerJournalEntry[];
+  next_cursor: string;
+  has_more: boolean;
+}
+
+export const getProjectChanges = (projectUid: string, cursor = "", limit = 50): Promise<ConversationChanges> =>
+  invoke("get_project_changes", { projectUid, cursor, limit });
+
+/** One page per watch; apply it before rearming. Cancel on Project navigation. */
+export const watchProjectConversation = (projectUid: string, cursor: string, onChanges: Channel<ConversationChanges>): Promise<void> =>
+  invoke("watch_project_conversation", { projectUid, cursor, onChanges });
+
+export const stopProjectConversationWatch = (): Promise<void> =>
+  invoke("stop_project_conversation_watch");
 
 export const createProjectRole = (role: Omit<ProjectRole, "uid">): Promise<ProjectRole> =>
   invoke("create_project_role", { role });
