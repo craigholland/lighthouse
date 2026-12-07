@@ -27,6 +27,13 @@ function errorDetail(error: unknown): string {
   return 'Communication unavailable. Verify the disposable native Backend and Node.';
 }
 
+// Native IPC emits UTC with 0, 3, 6 or 9 fractional digits. Pad without Date.parse,
+// which would discard precision below milliseconds before the UUID tiebreaker.
+function acceptedOrderKey(timestamp: string): string {
+  const [seconds, fraction = ''] = timestamp.slice(0, -1).split('.');
+  return seconds + '.' + fraction.padEnd(9, '0');
+}
+
 export function ProjectConversation({ projectUid, onLifecycleChange }: { projectUid: string; onLifecycleChange?: (state: 'ACTIVE' | 'INACTIVE') => void }) {
   const [roles, setRoles] = useState<ParticipationView>();
   const [runtimeOptions, setRuntimeOptions] = useState<RuntimeOption[]>([]);
@@ -80,10 +87,11 @@ export function ProjectConversation({ projectUid, onLifecycleChange }: { project
     function apply(page: ConversationChanges, prior: OwnerJournalEntry[]) {
       const byUid = new Map(prior.map(entry => [entry.envelope.message.uid, entry]));
       for (const entry of page.entries) byUid.set(entry.envelope.message.uid, entry);
-      return Array.from(byUid.values()).sort((a, b) =>
-        a.envelope.accepted_datetime.localeCompare(b.envelope.accepted_datetime) ||
-        a.envelope.message.uid.localeCompare(b.envelope.message.uid),
-      ).slice(-requestedLimit.limit);
+      return Array.from(byUid.values()).sort((a, b) => {
+        const left = acceptedOrderKey(a.envelope.accepted_datetime);
+        const right = acceptedOrderKey(b.envelope.accepted_datetime);
+        return left < right ? -1 : left > right ? 1 : a.envelope.message.uid.localeCompare(b.envelope.message.uid);
+      }).slice(-requestedLimit.limit);
     }
 
     async function watch() {
