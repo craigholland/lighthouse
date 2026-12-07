@@ -219,7 +219,7 @@ Messages do not expire automatically. Owner cancellation is post-MVP; no cancell
 
 ### 5.1 RuntimeSession lifecycle
 
-Owner explicitly registers each persistent Runtime. Backend uses cryptography to generate unique keys, initially Ed25519 subject to compatibility. PostgreSQL holds the public key and opaque reference/administrative facts, never an OpenBao path or private key.
+Owner explicitly registers each persistent Runtime. Backend uses cryptography to generate unique keys, initially Ed25519 subject to compatibility. PostgreSQL holds the public key and opaque reference/administrative facts, never a protected-store path or private key.
 
 Rust mediates a one-use, time-bounded, non-cacheable PKCS8 PEM download. Owner manually moves `<runtime_uid>.pem` into:
 
@@ -229,7 +229,7 @@ Rust mediates a one-use, time-bounded, non-cacheable PKCS8 PEM download. Owner m
 | macOS | ~/Library/Application Support/Lighthouse/credentials/ |
 | Linux | $XDG_DATA_HOME/lighthouse/credentials/, default ~/.local/share/lighthouse/credentials/ |
 
-Private material is temporary Backend memory and a restrictive local file; never React, PostgreSQL, Redis, OpenBao, logs, audit, prompts, Git or images. Use effective Windows ACLs and private Unix directories/files. Lost/uncertain provisioning revokes and replaces; no recovery or automatic installation.
+Private material is temporary Backend memory and a restrictive local file; never React, PostgreSQL, Redis, the GitHub credential store, logs, audit, prompts, Git or images. Use effective Windows ACLs and private Unix directories/files. Lost/uncertain provisioning revokes and replaces; no recovery or automatic installation.
 
 Node issues a fresh short-lived challenge bound to current credentials; the integration signs exact bytes locally. Node verifies proof, freshness and PostgreSQL eligibility, records operational possession evidence and establishes an opaque random Redis Session. Save confirmation alone is not possession proof. Backend owns credential authorization; Node owns proof/Sessions. Exact lifecycle/provisioning mechanics are bounded MVP-02/03 design.
 
@@ -310,6 +310,17 @@ Retain attributable action, actor, resource, UTC time and relevant description f
 
 Do not duplicate Message/Envelope/assignment history or permanently audit routine heartbeats, API requests and Redis operations.
 
+**GitHub credentials — Owner-approved MVP simplification (2026-12-07):** retain
+access/refresh pairs in encrypted local files behind the existing `CredentialStore`
+Protocol. Use existing `cryptography.Fernet`, a private persistent Backend-only
+directory/volume and one Owner-provisioned installation key stored separately and
+mounted read-only only into Backend. PostgreSQL retains opaque references and
+administrative metadata, never tokens or the encryption key. Runtime key files
+and Node authentication remain separate. OpenBao is deferred beyond MVP; existing
+Owner vault data is not automatically exported, migrated or deleted. Loss requires
+the existing GitHub reconnect flow. The [credential guide](../credential-storage.md)
+pins the small adapter, ownership, restart evidence and recovery boundary.
+
 Backend, Node and Craig use distinct PostgreSQL logins; Alembic uses a separate migration principal:
 
 | Principal | Responsibility |
@@ -325,7 +336,7 @@ These are working names finalized in MVP-02. Applications are nonsuperusers with
 
 Ordinary restart recovers pending responsibility and reconstructs replaceable transient state, requiring fresh authentication after lost/reset Sessions.
 
-Historical restoration uses existing PostgreSQL/OpenBao backup procedures: stop Backend/Node; restore; clear transient Redis; invalidate all restored Runtime credentials/Sessions; review authority/assignments; explicitly authorize fresh keys; mark restored pending responsibility for Owner review before delivery; then resume. Older snapshots must not resurrect revoked authority or blindly redeliver potentially completed messages.
+Historical restoration uses the PostgreSQL backup and local credential procedures: stop Backend/Node; restore; clear transient Redis; invalidate all restored Runtime credentials/Sessions; review authority/assignments; explicitly authorize fresh keys; mark restored pending responsibility for Owner review before delivery; then resume. Re-establish GitHub authorization through reconnect when restored bindings cannot use the current protected token store. Do not automatically rewind GitHub tokens or require a vault restore. Older snapshots must not resurrect revoked Runtime authority or blindly redeliver potentially completed messages.
 
 For the trusted MVP, keep all Runtime adapters stopped and revoke restored keys
 through Backend administration while Node remains stopped. Then start Node and
@@ -364,7 +375,7 @@ Project remains permanently GitHub/Repo Account-associated. Lifecycle extends th
 
 Backend and Node are independent Docker containers. Compose manages lifecycle; the Node entry point remains src/backend/services/lighthouse_node/__main__.py. FastAPI health/transitional/webhook and MCP SDK composition do not duplicate application logic. No Windows Service, automatic host helper, process supervisor, LAN expansion or distributed management.
 
-The single Node inherently fulfills Central responsibilities; Node_MS/Node_Mac/Node_Linux are deployment targets of the same software. Existing Caddy health-only scope and manual OpenBao operations remain.
+The single Node inherently fulfills Central responsibilities; Node_MS/Node_Mac/Node_Linux are deployment targets of the same software. Existing Caddy health-only scope remains. MVP GitHub storage follows section 6.4 without an OpenBao service.
 
 ### 7.2 MVP-01A source contract increment
 
@@ -938,7 +949,7 @@ configuration and operating evidence against these existing contracts.
 
 Consume accepted MVP-01–10 at `5b42f69cdf32747218583828a3833537443aa375`.
 Reuse existing native Domain values/errors, application-owned ports, PostgreSQL
-repositories, CredentialStore/OpenBao and business Services. No new Domain entity,
+repositories, CredentialStore and business Services. No new Domain entity,
 Service, Protocol, schema, dependency or alternate execution path is required.
 
 | Existing Service / versioned Backend package | RPCs → named IPC commands |
@@ -988,7 +999,7 @@ interrupt provider I/O. Never automatically replay mutations.
 B composes one process-owned GitHub workflow graph shared with any staged HTTP
 routes, retaining attempts/candidates/refresh guards; each call still creates its
 own worker-local repositories/Sessions and Services retain transaction boundaries.
-No SQL scope spans provider/vault/Node I/O. Do not hold the enrollment unary guard
+No SQL scope spans provider/credential-store/Node I/O. Do not hold the enrollment unary guard
 across desktop provider calls: the existing Services own attempt/refresh admission,
 and status/cancel must remain usable while a provider operation or conversation
 watch waits. Use four native serving threads/eight admitted RPCs and nonblocking
@@ -1031,7 +1042,7 @@ actual Tauri-to-Compose native metadata and protected workflow evidence, exact
 large IDs, inactive re-entry, a lost-result readback and responsive cancellation.
 With two slow calls held and one idle watch, an excess slow call is refused
 definitely and status/cancel still completes through the native boundary.
-Synthetic GitHub/vault fixtures establish wiring only; live authorization/Save
+Synthetic GitHub/store fixtures establish wiring only; live authorization/Save
 remain explicit Owner actions. B supplies the operational proof; wire compilation
 and source contracts alone do not establish it.
 
@@ -1196,7 +1207,7 @@ The unchanged [2.5 document](agent-registry-identity-spec.md) remains the detail
 | 11. ProjectRole Assignment Architecture | Retain; resolve constraints | Sections 2 and 6.2 keep assignment history distinct from work. Resolved OD-11 fixes global cardinality, configurable role Permissions, occupancy preservation, and atomic replacement without cascades. |
 | 12. Agent, Runtime and Machine Lifecycle | Retain outcomes; stage breadth | Resolved OD-10 defines suspension/reactivation independently of observation; OD-11 defines occupancy and permanent Runtime retirement. Full Machine administration remains deferred. |
 | 13. Application-Level Audit Architecture | Retain; narrow scope | Section 6.4 and resolved OD-13 retain minimal consequential administrative audits indefinitely, atomically where applicable, without duplicating retained records or permanently auditing routine events. Protected credentials are excluded. |
-| 14. Backup Restoration and Authorization Recovery | Retain outcome; resolve manual procedure | Section 6.5 and resolved OD-13 reuse PostgreSQL/OpenBao restoration, invalidate restored Runtime credentials/Sessions, provision fresh authorized keys, and hold restored pending Messages for Owner review. No elaborate recovery infrastructure. |
+| 14. Backup Restoration and Authorization Recovery | Retain outcome; resolve manual procedure | Section 6.5 and resolved OD-13 use PostgreSQL/manual credential recovery, invalidate restored Runtime credentials/Sessions, provision fresh authorized keys, and hold restored pending Messages for Owner review. No elaborate recovery infrastructure. |
 | 15. Domain Architecture and Craig Architecture Placement | Retain; resolve entry point | Sections 2 and 7 preserve native domain types, contracts, injection, and shared layers. Later Owner direction retains `lighthouse_node/__main__.py` in an independent container, with separate composition and Sessions. |
 | 16. Application Service Responsibilities | Retain cohesion; simplify inventory | Sections 3 and 7 assign behavior before services/packages. OD-02 separates administrative/operational state; OD-12 shares applicable implementations without duplicating layers or process-owned resources. |
 | 17. Role-Scoped Authorization and Concurrency | Retain; simplify enforcement | Sections 4.3/4.6, 6.2, and 7 require current assignment, Project/Permission/resource checks, and ordinary transactional constraints. OD-09 defines delivery concurrency; OD-11 resolves cardinality and atomic replacement. |

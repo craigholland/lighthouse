@@ -68,7 +68,7 @@ retain the key and freeze the attempt. Reconnect preserves account fields and
 binding uid; refresh commits its CAS claim before rotation and cannot overwrite
 a newer reference. Project registration performs provider/protected checks outside
 the final scope, then locks and revalidates binding/account metadata before the
-canonical create path. No database transaction spans provider or vault I/O.
+canonical create path. No database transaction spans provider or protected-store I/O.
 
 ## Platform and pass boundaries
 
@@ -77,15 +77,17 @@ not imply multi-tenancy or implemented Agent registration/assignments/messaging.
 Use one backend process/worker; process-local device/CSRF/recovery state is not
 distributed idempotency. Multiple workers remain deferred.
 
-Native and container execution use the same GitHub-specific OpenBao KV-v2 adapter.
-The existing CredentialStore Protocol and caller UUIDs are preserved. Backend AppRole
-files are separate from DSN configuration; short renewable tokens remain in memory.
-TLS verifies the internal service certificate. Tokens never enter SQL, frontend
-state, logs or tracked configuration.
+Craig selected a GitHub-specific encrypted local store for MVP on 2026-12-07.
+Native and container Backend use the same adapter behind the unchanged
+CredentialStore Protocol and caller UUIDs. Use existing cryptography.Fernet,
+a private Backend-only persistent directory/volume and a separately provisioned
+protected installation key mounted read-only only into Backend. Tokens never enter
+SQL, frontend state, logs or tracked configuration. See the
+[storage handoff](../development/credential-storage.md); stronger custody is post-MVP.
 Provider operations have soft elapsed gates, not hard cancellation. PostgreSQL and
 the protected store do not share an atomic transaction.
 
-Local Docker Engine/Compose deployment uses db/migrate/backend/openbao, with the native
+The MVP Docker Engine/Compose target uses db/migrate/backend, with the native
 desktop outside Docker. Root compose.yaml references versioned built images;
 compose.dev.yaml alone adds source mounts/builds. PostgreSQL named storage is
 project-scoped, not checkout-backed. File-backed secrets are supplied privately to
@@ -97,11 +99,11 @@ Backend runs non-root with one worker, 0.0.0.0 inside the container and only
 127.0.0.1:8000 published. Database is internal-only. Native defaults remain loopback.
 Liveness is process-only; readiness checks PostgreSQL/head, not protected GitHub
 capability. Infrastructure RuntimeSettings owns explicit native/structured-file
-database configuration, public App/vault file locations, bind/port, environment and logging.
-See [Docker operations](../development/docker.md) and [OpenBao operations](../development/openbao.md).
-OpenBao uses single-node Raft, manual Shamir sealing, separate data/audit volumes and
-an internal TLS network distinct from the database network. Backend starts sealed;
-`/health/credentials` is separate from DB readiness. No automatic unseal or fallback.
+database configuration, public App/protected-key file locations, bind/port, environment and logging.
+See [Docker operations](../development/docker.md) and [credential operations](../development/credential-storage.md).
+The Owner provisions key and directory permissions explicitly. Startup does not
+generate keys or repair missing protection; credential readiness stays separate
+from DB readiness. No plaintext fallback, extra store Service or provider switch.
 Legacy persistence/source/direct tests are retired; no data migration is provided.
 The [Pass 4 Caddy candidate](../development/caddy.md) adds a separate internal
 proxy network joined only by backend/Caddy. Caddy is not on DB/secrets/backend
@@ -113,11 +115,11 @@ identity. Native UI/CSRF/CSP and loopback backend publication remain unchanged.
 On Engine 29, internal-only Caddy cannot publish a host listener. The Owner
 approved a separate Caddy-only ingress bridge. The approved private host/client
 binding has physical Windows-client health, route, direct-port, revocation and
-restart evidence. The separate permanent Owner vault and native GitHub/account/
+restart evidence. The earlier permanent Owner vault and native GitHub/account/
 Project workflow have also passed restart verification; see the
 [evidence and limits](../development/caddy-pass4-verification.md). Craig retains
 final operational acceptance.
-Machine settings and PKI remain outside tracked files. Disposable Linux/PG/vault
+Machine settings and PKI remain outside tracked files. Disposable Linux/PG/store
 tests and the Owner's ordinary desktop preview remain distinct environments.
 
 ## Verification

@@ -1,6 +1,6 @@
 """Resolve explicit native/container settings at the outer composition boundary.
 
-Database and vault bootstrap files are operator-owned configuration. GitHub token
+Database and credential bootstrap files are operator-owned configuration. GitHub token
 pairs are retained only by the separately injected protected CredentialStore.
 """
 
@@ -14,8 +14,29 @@ from sqlalchemy.exc import ArgumentError
 
 
 @dataclass(frozen=True, slots=True)
+class CredentialStoreSettings:
+    """Locate the Owner-provisioned encrypted store without reading secret material.
+
+    Attributes:
+        directory: Private persistent directory for encrypted GitHub token records.
+        key_file: Protected installation-key file outside the token directory.
+
+    These infrastructure settings select no alternate provider. The MVP storage
+    adapter and RuntimeSettings wiring consume them after the contract handoff;
+    construction performs no I/O, creates no directory and generates no key.
+    """
+
+    directory: str = field(default="", repr=False)
+    key_file: str = field(default="", repr=False)
+
+
+@dataclass(frozen=True, slots=True)
 class OpenBaoSettings:
-    """Locate verified TLS and AppRole files without loading identity material."""
+    """Retain staged prior composition until the local-store B handoff replaces it.
+
+    This is not an alternate MVP provider selection. No identity material is read
+    by construction; B removes this value with its retired OpenBao wiring.
+    """
 
     address: str = ""
     ca_certificate_file: str = field(default="", repr=False)
