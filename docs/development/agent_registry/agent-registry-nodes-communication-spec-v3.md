@@ -847,6 +847,9 @@ non-acceptance. An uncertain reoffer without positive evidence stays uncertain,
 without resubmitting input. Declare idempotent acceptance only when the adapter
 implements this deterministic suppression, including ordinary restart. READ still
 requires the explicit correlated MCP acknowledgement; a reply is a separate Message.
+Every Claude reoffer (`offer_count > 1`) is history-only: the offer does not expose
+the previous outcome. Missing evidence therefore leaves even genuinely unsubmitted
+retries uncertain for review; it never permits another query.
 
 Dot implements a manually started adapter with private explicit configuration,
 SDK/context bootstrap and resume, protected credential loading, the gateway loop,

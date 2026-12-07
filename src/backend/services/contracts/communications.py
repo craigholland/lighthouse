@@ -209,5 +209,8 @@ class RuntimeGateway(Protocol):
         uncertainty cannot move to a new context, even for the same Runtime.
         Claude SDK history supplies positive matches only: an absent match or
         incomplete history never authorizes another uncertain input submission.
+        Every Claude reoffer (offer_count > 1) is history-only because the offer
+        does not distinguish prior non-acceptance from uncertainty. A missing
+        match may therefore leave genuinely unsubmitted work held for review.
         """
         ...
