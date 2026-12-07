@@ -982,8 +982,13 @@ own worker-local repositories/Sessions and Services retain transaction boundarie
 No SQL scope spans provider/vault/Node I/O. Do not hold the enrollment unary guard
 across desktop provider calls: the existing Services own attempt/refresh admission,
 and status/cancel must remain usable while a provider operation or conversation
-watch waits. A small bounded native pool (four threads/eight admitted RPCs) is
-sufficient; no worker framework or additional Backend process. Bound desktop
+watch waits. Use four native serving threads/eight admitted RPCs and nonblocking
+admission for at most two concurrent slow desktop calls (the 75s category above).
+Reject a third before credential probes, SQL or Service admission with
+RESOURCE_EXHAUSTED, code=busy and outcome_unknown=false; never wait for a permit
+on a serving thread. Release the permit in finally on every outcome. Short
+metadata/status/cancel bypass this gate, preserving capacity alongside the single
+conversation watch. No worker framework or additional Backend process. Bound desktop
 requests to 4KiB and retain the existing bounded responses and sanitized failures.
 
 Desktop RPC failures carry curated `lighthouse-code`, explicit
@@ -1015,6 +1020,8 @@ No retained desktop HTTP fallback or new webhook deployment is required.
 The [MVP-11 outline](https://github.com/craigholland/lighthouse/issues/93) requires
 actual Tauri-to-Compose native metadata and protected workflow evidence, exact
 large IDs, inactive re-entry, a lost-result readback and responsive cancellation.
+With two slow calls held and one idle watch, an excess slow call is refused
+definitely and status/cancel still completes through the native boundary.
 Synthetic GitHub/vault fixtures establish wiring only; live authorization/Save
 remain explicit Owner actions. B supplies the operational proof; wire compilation
 and source contracts alone do not establish it.
