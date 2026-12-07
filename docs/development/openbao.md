@@ -1,5 +1,12 @@
 # OpenBao operations
 
+> **Prior Owner deployment only.** Craig selected the
+> [encrypted local credential store](credential-storage.md) for MVP on 2026-12-07.
+> This guide and earlier evidence describe the existing vault; they do not impose
+> an MVP vault/unseal requirement or authorize migration/deletion of its data.
+> Commands below refer to the earlier deployment configuration, not the replacement
+> MVP Compose stack. Do not apply them as instructions for the new store.
+
 ## Architecture and evaluated release
 
 Official **OpenBao 2.7.3**, source revision

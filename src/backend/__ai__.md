@@ -8,7 +8,7 @@ PR; follow the [verification contract](../../docs/development/__ai__.md#verifica
 ## Scope
 
 `src/backend/`: native domain, application models/contracts/services, API composition,
-PostgreSQL infrastructure, GitHub provider and GitHub-specific OpenBao adapter.
+PostgreSQL infrastructure, GitHub provider and the selected encrypted local-store boundary.
 Legacy persistence and platform credential implementations are retired.
 
 ## Purpose
@@ -41,8 +41,8 @@ authorization freshness and safe uncertain-outcome recovery.
   association is permanent; normal updates only replace name/description.
 - Preserve local Host/Origin/session-CSRF, bounded JSON, no-store and curated errors.
   Tokens never enter SQL/public models/frontend/logs. Real protected credentials
-  are never accessed by automated tests. Public App config and protected AppRole/TLS
-  files are externally configured, separately from DSN/password.
+  are never accessed by automated tests. Public App config and protected
+  installation-key files are externally configured, separately from DSN/password.
 
 ## MVP-01/02/03 source contracts and enrollment boundary
 
@@ -127,9 +127,13 @@ SQLAlchemy 2.1.9, Alembic 1.20.1, Psycopg/binary 3.3.9; HTTPX2 2.16.2 for tests.
 Root pyproject/locks own the resolution. requirements-runtime.lock is the exact
 Linux production closure; requirements-dev.lock adds the same approved
 test packages and Windows tzdata, with no independently resolved versions. No manager/build framework is introduced.
-Domain imports none of these libraries. The OpenBao adapter uses standard-library
-verified HTTPS; no new runtime dependency. Native and container composition use
-the same adapter, with test-owned fakes and actual disposable TLS vault tests.
+Domain imports none of these libraries. The approved MVP replacement uses existing
+cryptography.Fernet behind CredentialStore, with no new runtime dependency.
+CredentialStoreSettings is the native infrastructure input; B implements/wires the
+same adapter for native and container Backend. Follow the
+[storage handoff](../../docs/development/credential-storage.md), including actual
+encrypted retention/restart checks with test-owned credentials. OpenBao is deferred;
+its staged source/configuration is retired by the B replacement, not a provider switch.
 
 ## Public API / Key Exports
 
@@ -189,18 +193,19 @@ the same adapter, with test-owned fakes and actual disposable TLS vault tests.
 | `infrastructure/database/models/` | Infrastructure-only declarative records. |
 | `infrastructure/database/repositories/` | PostgreSQL SQL/mapping/constraint translation, no autonomous commits. |
 | `infrastructure/database/sqlalchemy/` | Base/naming, lazy engine, Sessions and concrete transactions. |
-| `infrastructure/adapters/github/` | GitHub provider and narrow OpenBao KV-v2/AppRole protected store, bounded private HTTPS helper. |
+| `infrastructure/adapters/github/` | GitHub provider and selected narrow encrypted-file CredentialStore adapter; no business policy. |
 | `../../migrations/` | Alembic schema history and explicit external configuration. |
 
 ## Known Gaps / Future-State Notes
 
 Single owner, one backend process/worker, loopback API. Process-local attempts,
-CSRF/recovery and soft provider timing bounds remain. No joint database/vault
-transaction, distributed idempotency, Agent authentication, messaging or
-automatic handoffs. Local Docker/Compose and centralized protected retention are
-implemented; sealed vaults leave metadata/database readiness usable. Caddy uses
+CSRF/recovery and soft provider timing bounds remain. No joint database/store
+transaction or distributed idempotency. Runtime authentication and messaging are
+implemented on the authorized integration branch; automatic orchestration remains
+deferred. Local Docker/Compose is implemented; missing credential protection leaves
+metadata/database readiness usable. Caddy uses
 its internal proxy plus the Owner-approved separate ingress bridge. The approved
-external host/client binding and permanent vault/native GitHub workflow have
+external host/client binding and prior vault/native GitHub workflow have
 physical and restart [verification evidence](../../docs/development/caddy-pass4-verification.md),
 with final operational acceptance reserved to Craig. No remote
 metadata/credential API or machine-to-Agent identity mapping.
@@ -254,5 +259,5 @@ changed Runtime assignment views require replay, and receipts never create turns
 Use [development verification](../../docs/development/__ai__.md#verification-contract).
 Actual disposable PostgreSQL tests prove storage/API/transaction behavior; provider
 and credential fixtures assert no checked-out database connection during I/O.
-Actual TLS OpenBao tests establish retention/policy/renewal and PG workflow separation. Record Windows and actual
+Replacement-store acceptance establishes actual encrypted retention/restart and PG workflow separation. Record Windows and actual
 Linux separately; synthetic native connectivity is not live GitHub acceptance.
