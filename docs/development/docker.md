@@ -195,6 +195,31 @@ with the existing DB/backend builds. compose.dev.yaml builds all four images.
 `up` never initializes/unseals the vault. `down` retains PG, Raft, audit and Caddy log volumes;
 volume deletion remains destructive. No source mount exists in base deployment.
 
+### Native desktop transport (MVP-11)
+
+For the native desktop, include `-f compose.desktop.yaml` after the existing
+Compose files. This adds a TLS listener to the existing Backend process; it
+does not give Caddy, Node or the WebView the native Owner credential. The
+container listens on port 50051 and publishes only on 127.0.0.1. Set
+`LIGHTHOUSE_DESKTOP_PORT` to a different unused host port for an isolated run.
+
+Supply absolute paths to the server certificate for localhost, its private key
+and a separately protected native Owner bearer via
+`LIGHTHOUSE_DESKTOP_TLS_CERT_FILE`, `LIGHTHOUSE_DESKTOP_TLS_KEY_FILE` and
+`LIGHTHOUSE_DESKTOP_OWNER_TOKEN_FILE`. Keep those files outside the checkout
+and readable only by the intended operator/service. Do not reuse the Node
+service principal or a provider credential. Set `LIGHTHOUSE_ENROLLMENT_PORT`,
+`LIGHTHOUSE_ENROLLMENT_CA_FILE` and `LIGHTHOUSE_ENROLLMENT_TOKEN_FILE` in
+the native desktop process to the published port, issuing CA and corresponding
+private bearer file. No global trust-store change or TLS bypass is required.
+Confirm an actual native Projects read before starting a timed GitHub workflow;
+the HTTP container health check is not evidence of native TLS readiness.
+
+Use the Active/Inactive filter in Projects to revisit retained history. An
+inactive repository remains registered; inspect the existing Project and
+reactivate it rather than saving again. An unconfirmed Save must be checked
+against all Project states before considering another explicit attempt.
+
 ## Development
 
 ```sh

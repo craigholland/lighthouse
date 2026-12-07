@@ -132,6 +132,7 @@ describe('Workspace', () => {
     await screen.findByRole('heading', { name: alpha.name });
     await user.tab(); // Skip to content.
     await user.tab(); // Projects.
+    await user.tab(); // Project state filter.
     await user.tab(); // Aster.
     await user.tab(); // Beacon.
     expect(screen.getByRole('button', { name: beta.name })).toHaveFocus();

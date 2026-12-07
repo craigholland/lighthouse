@@ -21,7 +21,7 @@ function errorDetail(error: unknown): string {
   return 'Communication unavailable. Verify the disposable native Backend and Node.';
 }
 
-export function ProjectConversation({ projectUid }: { projectUid: string }) {
+export function ProjectConversation({ projectUid, onLifecycleChange }: { projectUid: string; onLifecycleChange?: (state: 'ACTIVE' | 'INACTIVE') => void }) {
   const [roles, setRoles] = useState<ParticipationView>();
   const [runtimeOptions, setRuntimeOptions] = useState<RuntimeOption[]>([]);
   const [lifecycle, setLifecycle] = useState<ProjectLifecycle>();
@@ -179,7 +179,9 @@ export function ProjectConversation({ projectUid }: { projectUid: string }) {
     if (projectActive && !window.confirm('Deactivate this Project? New work will pause; its history and assignments stay.')) return;
     void run(async () => {
       setLifecycle(undefined);
-      setLifecycle(await (projectActive ? deactivateProject(projectUid) : reactivateProject(projectUid)));
+      const next = await (projectActive ? deactivateProject(projectUid) : reactivateProject(projectUid));
+      setLifecycle(next);
+      onLifecycleChange?.(next.state);
     });
   }
 
@@ -219,13 +221,14 @@ export function ProjectConversation({ projectUid }: { projectUid: string }) {
     <button type="button" disabled={busy || loading || !Number.isInteger(limit) || limit < 1 || limit > 100}
       onClick={() => { setLoading(true); requestLoad({ limit }); }}>Refresh history</button>
     <ul className="space-y-3">
-      {history.map(({ envelope, attempts, diagnostic }) => <li key={envelope.message.uid}>
+      {history.map(({ envelope, attempts, submission, diagnostic }) => <li key={envelope.message.uid}>
         <p>{name(envelope.message.sender)} → {name(envelope.message.recipient)} · {envelope.status}</p>
         <p className="whitespace-pre-wrap break-words">{envelope.message.content}</p>
         <details>
           <summary>Message details</summary>
           <p className="break-all">{envelope.message.uid}{envelope.message.reply_to_uid && ' · Reply to ' + envelope.message.reply_to_uid}</p>
           {diagnostic && <p>{diagnostic}</p>}
+          {submission && <p className="break-all">Submitted by Runtime {submission.runtime_uid}; Role Assignment {submission.role_assignment_uid}</p>}
           {attempts.map(attempt => <p className="break-all" key={attempt.correlation_uid}>
             Attempt {attempt.correlation_uid} · Runtime {attempt.runtime_uid} · Assignment {attempt.role_assignment_uid}
           </p>)}

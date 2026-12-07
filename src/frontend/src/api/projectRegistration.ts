@@ -1,12 +1,9 @@
 import { isCanonicalUid, isExternalIdentity } from './externalIdentity';
-import { LocalRequestError, localRequest } from './localSession';
+import { desktopFailure, desktopInvoke } from './desktopNative';
+import { desktopCommands, type DesktopRepositorySelection as RepositorySelection, type DesktopProjectRegistration as ProjectRegistrationInput } from './desktopContracts';
+export type { DesktopRepositorySelection as RepositorySelection, DesktopProjectRegistration as ProjectRegistrationInput } from './desktopContracts';
 import { project, type Project } from './projects';
 
-export interface RepositorySelection {
-  github_repository_id: string; github_owner_id: string; name: string; full_name: string;
-  description: string; private: boolean; already_registered: boolean; project_uid: string | null;
-}
-export interface ProjectRegistrationInput { repo_account_uid: string; github_repository_id: string; name: string; description: string }
 // Interaction-only nonblank check mirrors Python 3.15 str.isspace, including
 // U+0085/control separators and excluding JS trim's U+FEFF. Send original text;
 // only the backend normalizes the persisted name.
@@ -33,24 +30,26 @@ const messages: Record<string, string> = {
   storage_unavailable: 'Storage could not confirm the result. Check registered Projects before considering another Save.',
 };
 function failure(error: unknown, saving: boolean): ProjectRegistrationError {
-  if (!(error instanceof LocalRequestError)) return new ProjectRegistrationError('invalid_response', 'The backend returned an invalid Project response. Check Projects before saving again.', saving);
-  const code = error.code && Object.hasOwn(messages, error.code) ? error.code : error.status === 403 ? 'session' : [400, 413, 415, 422].includes(error.status) ? 'invalid_request' : error.status === 0 ? 'network' : 'unavailable';
-  const fallback = code === 'session' ? 'The local session changed. Try the action again.' : code === 'invalid_request' ? 'The request is invalid or too large. Check the Project fields.' : 'Cannot confirm the backend result. Check Projects and try again after it recovers.';
-  return new ProjectRegistrationError(code, messages[code] ?? fallback, saving && (code === 'storage_unavailable' || code === 'network' || code === 'unavailable'), error.retryAfter);
+  const result = desktopFailure(error);
+  if (!result) return new ProjectRegistrationError('invalid_response', 'The native Backend returned an invalid Project response. Check Projects before saving again.', saving);
+  const code = result.code === 'invalid_input' ? 'invalid_request' : result.code;
+  const uncertain = saving && (result.outcome_unknown || code === 'invalid_response');
+  const detail = uncertain ? 'Save could not be confirmed. Check registered Projects before considering another Save.'
+    : Object.hasOwn(messages, code) ? messages[code] : result.detail;
+  return new ProjectRegistrationError(code, detail, uncertain, result.retry_after);
 }
-async function request<T>(path: string, body: object, validate: (value: unknown) => T, saving: boolean, signal?: AbortSignal): Promise<T> {
-  try { return validate(JSON.parse(await localRequest(path, signal, body))); }
+async function request<T>(command: string, args: Record<string, unknown>, validate: (value: unknown) => T, saving: boolean, signal?: AbortSignal): Promise<T> {
+  try { return validate(await desktopInvoke(command, args, signal)); }
   catch (error) { if (signal?.aborted) throw error; throw failure(error, saving); }
 }
 export function discoverRepositories(accountUid: string, signal?: AbortSignal): Promise<RepositorySelection[]> {
-  return request(`/repo-accounts/${encodeURIComponent(accountUid)}/repositories`, {}, value => {
-    const rows = (value as { repositories?: unknown } | null)?.repositories;
+  return request(desktopCommands.discover, { repoAccountUid: accountUid }, rows => {
     if (!Array.isArray(rows)) throw new Error('Invalid selection collection');
     const seen = new Set<string>();
     return rows.map(value => {
       if (!value || typeof value !== 'object') throw new Error('Invalid selection');
       const row = value as Record<string, unknown>;
-      if (!isExternalIdentity(row.github_repository_id) || !isExternalIdentity(row.github_owner_id) || !['name', 'full_name', 'description'].every(key => typeof row[key] === 'string') || typeof row.private !== 'boolean' || typeof row.already_registered !== 'boolean' || (row.project_uid !== null && !isCanonicalUid(row.project_uid)) || (row.already_registered !== (row.project_uid !== null)) || seen.has(row.github_repository_id)) throw new Error('Invalid selection');
+      if (!isExternalIdentity(row.github_repository_id) || !isExternalIdentity(row.github_owner_id) || !['name', 'full_name', 'description'].every(key => typeof row[key] === 'string') || typeof row.private !== 'boolean' || typeof row.already_registered !== 'boolean' || (row.project_uid !== null && !isCanonicalUid(row.project_uid)) || (row.already_registered !== (row.project_uid !== null)) || (row.already_registered ? row.project_state !== 'ACTIVE' && row.project_state !== 'INACTIVE' : row.project_state !== null) || seen.has(row.github_repository_id)) throw new Error('Invalid selection');
       seen.add(row.github_repository_id);
       return row as unknown as RepositorySelection;
     });
@@ -59,7 +58,7 @@ export function discoverRepositories(accountUid: string, signal?: AbortSignal): 
 export function registerProject(input: ProjectRegistrationInput, signal?: AbortSignal): Promise<Project> {
   if (!isCanonicalUid(input.repo_account_uid) || !isExternalIdentity(input.github_repository_id)) return Promise.reject(new ProjectRegistrationError('invalid_request', 'Choose a valid account and repository before saving.'));
   // Explicit field construction prevents presentation-only full names from entering Save.
-  return request('/projects', { repo_account_uid: input.repo_account_uid, github_repository_id: input.github_repository_id, name: input.name, description: input.description }, value => {
+  return request(desktopCommands.registerProject, { input: { repo_account_uid: input.repo_account_uid, github_repository_id: input.github_repository_id, name: input.name, description: input.description } }, value => {
     const saved = project(value);
     if (!isCanonicalUid(saved.uid) || saved.repo_account_uid !== input.repo_account_uid || saved.github_repository_id !== input.github_repository_id || saved.description !== input.description) throw new Error('Inconsistent persisted result');
     return saved;

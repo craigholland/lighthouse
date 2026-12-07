@@ -7,6 +7,7 @@ services do not depend on its HTTP or PostgreSQL composition details.
 from collections.abc import Callable
 from contextlib import asynccontextmanager
 import logging
+from types import SimpleNamespace
 from typing import TypeVar
 from uuid import UUID
 
@@ -86,6 +87,12 @@ def create_app(database_url: str | None = None, *, settings: RuntimeSettings | N
 
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     app.state.database = database
+    project_registration = ProjectRegistrationService(discovery, account_authorization)
+    app.state.desktop_workflow = SimpleNamespace(
+        authorization=authorization, registration=registration,
+        account_authorization=account_authorization, discovery=discovery,
+        project_registration=project_registration, credential_probe=credential_probe,
+    )
 
     @app.get("/health/credentials")
     def credential_readiness(response: Response):
@@ -199,5 +206,5 @@ def create_app(database_url: str | None = None, *, settings: RuntimeSettings | N
         return account
 
     configure_github(app, database, authorization=authorization, registration=registration, account_authorization=account_authorization, credential_probe=credential_probe)
-    configure_project_registration(app, database, discovery=discovery, registration=ProjectRegistrationService(discovery, account_authorization), credential_probe=credential_probe)
+    configure_project_registration(app, database, discovery=discovery, registration=project_registration, credential_probe=credential_probe)
     return app

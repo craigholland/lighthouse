@@ -1,3 +1,4 @@
+import type { ProjectState } from '../api/desktopContracts';
 import type { Project } from '../api/projects';
 import type { Ref } from 'react';
 import { Icon } from './Icon';
@@ -12,7 +13,8 @@ export function sectionFor(view: View): Section {
   return 'projects';
 }
 
-export function Workspace({ projects, loading, failed, view, select, expanded, repoExpanded, toggleSection, toggleRepoAccount, repoAccountRef, projectsRef, disabled = false, accounts, retryAccounts }: {
+export function Workspace({ projectFilter, setProjectFilter, projects, loading, failed, view, select, expanded, repoExpanded, toggleSection, toggleRepoAccount, repoAccountRef, projectsRef, disabled = false, accounts, retryAccounts }: {
+  projectFilter?: ProjectState; setProjectFilter?: (state: ProjectState) => void;
   projects: Project[]; loading: boolean; failed: boolean; view: View; select: (view: View) => void;
   expanded: Section | null; repoExpanded: boolean; toggleSection: (section: Section) => void;
   toggleRepoAccount: () => void; repoAccountRef: Ref<HTMLButtonElement>;
@@ -33,6 +35,10 @@ export function Workspace({ projects, loading, failed, view, select, expanded, r
         </button>
       </h2>
       <div id="workspace-projects" className="workspace-panel projects-panel" role="region" aria-labelledby="projects-heading" hidden={expanded !== 'projects'}>
+      {setProjectFilter && <label className="px-5 py-2 text-xs text-slate-400">Show Projects{' '}
+        <select value={projectFilter} onChange={event => setProjectFilter(event.target.value === 'INACTIVE' ? 'INACTIVE' : 'ACTIVE')}>
+          <option value="ACTIVE">Active</option><option value="INACTIVE">Inactive</option>
+        </select></label>}
       <div className="project-list" aria-label="Project list" aria-busy={loading}>
         {loading && <p className="px-5 py-3 text-xs text-slate-500" role="status">Loading projects…</p>}
         {failed && <p className="px-5 py-3 text-xs text-amber-300">Projects unavailable</p>}
