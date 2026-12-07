@@ -6,6 +6,7 @@ from sqlalchemy import exists, select, update
 from sqlalchemy.orm import Session
 
 from src.backend.domain.node_status import NodeAvailability
+from src.backend.domain.errors.registry import RegistryNotFoundError
 from src.backend.domain.registry import Node
 from src.backend.domain.runtime_credential import RuntimePossession
 from src.backend.domain.runtime_participation import NodeConfiguration, RuntimeAuthority
@@ -15,18 +16,29 @@ from src.backend.infrastructure.database.repositories.registry_repository import
 
 
 class NodeRepository:
-    """Read registry state and write only current-key possession timestamps."""
+    """Read registry authority and write only Node-owned desired mode/proof facts."""
 
     def __init__(self, session: Session) -> None:
         """Share the caller's explicit transaction, not a global Session."""
         self._session = session
         self._registry = RegistryRepository(session)
 
-    def get_configuration(self) -> NodeConfiguration | None:
+    def get_configuration(self, *, for_update: bool = False) -> NodeConfiguration | None:
         """Read the one persisted Node identity and its current desired mode."""
         with operation(self._session):
-            row = self._session.execute(select(NodeRecord.uid, NodeRecord.machine_uid, NodeRecord.desired_mode)).one_or_none()
+            query = select(NodeRecord.uid, NodeRecord.machine_uid, NodeRecord.desired_mode)
+            if for_update:
+                query = query.with_for_update()
+            row = self._session.execute(query).one_or_none()
             return None if row is None else NodeConfiguration(Node(row.uid, row.machine_uid), NodeAvailability(row.desired_mode))
+
+    def save_mode(self, node_uid: UUID, mode: NodeAvailability) -> None:
+        """Stage only this Node's desired mode; the Service owns audit and commit."""
+        with operation(self._session):
+            result = self._session.execute(update(NodeRecord).where(NodeRecord.uid == node_uid)
+                                           .values(desired_mode=mode.value).returning(NodeRecord.uid))
+            if result.scalar_one_or_none() is None:
+                raise RegistryNotFoundError("Node does not exist")
 
     def get_authority(self, runtime_uid: UUID) -> RuntimeAuthority | None:
         """Assemble fresh Runtime and public credential facts in the caller's scope."""

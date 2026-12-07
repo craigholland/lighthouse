@@ -5,6 +5,8 @@ from typing import Protocol
 from uuid import UUID
 
 from src.backend.domain.runtime_credential import RuntimePossession
+from src.backend.domain.node_status import NodeAvailability
+from src.backend.domain.runtime_observation import RuntimeObservation, RuntimeObservationSnapshot
 from src.backend.domain.runtime_participation import NodeConfiguration, RuntimeAuthority, RuntimeChallenge, RuntimeSession
 
 
@@ -17,8 +19,18 @@ class NodeRepository(Protocol):
     Redis/crypto I/O, admin UPDATE for a locking read, or schema DDL occurs here.
     """
 
-    def get_configuration(self) -> NodeConfiguration | None:
+    def get_configuration(self, *, for_update: bool = False) -> NodeConfiguration | None:
         """Read the single local pair/mode after schema checks; None means uninitialized."""
+        ...
+
+    def save_mode(self, node_uid: UUID, mode: NodeAvailability) -> None:
+        """Stage only desired mode on the caller-locked Node, with its shared audit.
+
+        NodeAvailabilityService consumes this in a short write transaction.
+        Preserve Node/Machine identity; missing identity is RegistryNotFoundError.
+        No commit, Session reset, reconciliation or external I/O occurs here.
+        Node owns this write; Backend delegates rather than writing it directly.
+        """
         ...
 
     def get_authority(self, runtime_uid: UUID) -> RuntimeAuthority | None:
@@ -42,7 +54,7 @@ class NodeRepository(Protocol):
 class RuntimePresence(Protocol):
     """Provide Node-scoped transient Redis state, outside database transactions.
 
-    RuntimeParticipationService consumes challenges/Sessions; NodeAvailabilityService
+    RuntimeParticipationService consumes challenges/Sessions/observations; NodeAvailabilityService
     consumes health/reset. The MVP-03B Redis adapter raises NodeUnavailableError
     on operational failure, never converting it to an empty successful read.
     Use expiring keys and native atomic compare/update operations. No durable
@@ -93,6 +105,33 @@ class RuntimePresence(Protocol):
         Node-wide reset is permitted. Return after confirmation; operational
         failure raises NodeUnavailableError. This is transient cleanup, not new
         durable authority or a generic revocation framework.
+        """
+        ...
+
+    def put_observation(self, token: str, observation: RuntimeObservation) -> bool:
+        """Atomically write only while token still owns this Runtime's current slot.
+
+        RuntimeParticipationService calls outside SQL after current authority.
+        Return false for an expired/replaced token. Retain latest value with an
+        internal token digest, never expose/log that digest or token. A delayed
+        old Session cannot overwrite newer evidence. ObservationUnavailableError
+        is separate from Session/readiness failure; do not reset participation.
+        Within the same current Session, replace only with a strictly newer
+        Node timestamp at full native precision. Older/equal reports return true
+        without replacing retained evidence. A new Session's first report replaces
+        prior-Session evidence regardless of its old timestamp; no epoch is added.
+        """
+        ...
+
+    def observation_snapshot(self, runtime_uid: UUID, credential_uid: UUID | None) -> RuntimeObservationSnapshot:
+        """Atomically read latest evidence and its relation to the current slot.
+
+        Owner observation queries supply the current eligible PostgreSQL key;
+        None means ineligible. Report DISCONNECTED if no valid matching slot;
+        retain prior evidence diagnostically with from_current_session false.
+        A newly authenticated Session must report before old evidence is current.
+        Missing observation is None; observation failure raises the separate
+        ObservationUnavailableError. No token/digest leaves this adapter.
         """
         ...
 

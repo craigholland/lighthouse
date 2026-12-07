@@ -6,6 +6,11 @@ mod lighthouse {
         }
     }
     pub mod backend {
+        pub mod node_administration {
+            pub mod v1 {
+                include!(concat!(env!("OUT_DIR"), "/lighthouse.backend.node_administration.v1.rs"));
+            }
+        }
         pub mod runtime_credentials {
             pub mod v1 {
                 include!(concat!(

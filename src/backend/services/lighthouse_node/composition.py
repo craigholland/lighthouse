@@ -70,7 +70,8 @@ class NodeWorkers:
     def availability_call(self, operation: Callable):
         """Execute a readiness/proof call with worker-local persistence."""
         with self._scope() as scope:
-            return operation(NodeAvailabilityService(scope.node, scope.transactions, self.presence, self.process))
+            return operation(NodeAvailabilityService(scope.node, scope.transactions, self.presence, self.process,
+                                                     audit=scope.audit))
 
     def _runtime(self, scope) -> RuntimeParticipationService:
         """Build Runtime authorization on this worker's transaction port."""

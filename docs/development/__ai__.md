@@ -226,6 +226,12 @@ delivery, message and inactive-discovery checks. Fakes establish scope/projectio
 post-commit sequencing, not commit ordering or native reconnect. B demonstrates
 the actual PostgreSQL writer boundary and missed-wake-up/stream recovery under #89.
 
+MVP-08A runs `tests.test_node_operation_contracts` with existing Runtime/lifecycle
+checks. These fakes establish mode/session/observation policy and scope separation;
+B supplies actual restricted PostgreSQL/Redis, protected Settings and supported
+integration evidence under #90. Mode suspension alone must not clear Sessions;
+observation-only failure must not invalidate otherwise healthy participation.
+
 Inspect production AST/imports/docstrings for absolute imports, domain purity,
 service dependency direction and new module cohesion. Check active Markdown links,
 examples, `git diff --check`, changed-file inventory and unchanged `_archive/`.

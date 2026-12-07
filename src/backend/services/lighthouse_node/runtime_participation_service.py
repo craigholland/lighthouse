@@ -8,17 +8,20 @@ from threading import RLock
 from uuid import UUID, uuid4
 
 from src.backend.domain.errors.persistence import PersistenceError
-from src.backend.domain.errors.registry import NodeUnavailableError, RegistryConflictError
-from src.backend.domain.errors.runtime_participation import RuntimeAccessDeniedError
+from src.backend.domain.errors.registry import NodeUnavailableError, RegistryConflictError, RegistryNotFoundError
+from src.backend.domain.errors.runtime_participation import ObservationUnavailableError, RuntimeAccessDeniedError
+from src.backend.domain.administration import OwnerAuthority
+from src.backend.domain.runtime_observation import OperationalState, RuntimeObservation
 from src.backend.domain.node_status import NodeAvailability
 from src.backend.domain.registry import RuntimeLifecycle
 from src.backend.domain.runtime_credential import RuntimePossession
-from src.backend.domain.runtime_participation import RuntimeAuthority, RuntimeChallenge, RuntimeSession
+from src.backend.domain.runtime_participation import ConnectionState, RuntimeAuthority, RuntimeChallenge, RuntimeSession
 from src.backend.services.contracts.runtime_participation import NodeRepository, RuntimePresence, RuntimeSignatureVerifier
 from src.backend.services.contracts.transaction import TransactionManager
 from src.backend.services.lighthouse_node.availability_service import NodeAvailabilityService
 from src.backend.services.models.runtime_participation import (
     RuntimeAccessView, RuntimeAuthentication, RuntimeChallengeView, RuntimeSessionView,
+    RuntimeObservationReport, RuntimeOperationalView,
 )
 
 
@@ -140,6 +143,62 @@ class RuntimeParticipationService:
             raise
         return RuntimeSessionView(runtime_uid=session.runtime_uid, credential_uid=session.credential_uid,
                                   token=session.token, expires_datetime=session.expires_datetime)
+
+    def report_observation(self, report: RuntimeObservationReport, *, token: str) -> RuntimeObservation:
+        """Record good-faith state only while this exact Session still owns its slot.
+
+        Identity/time come from Node; source is declared by the authenticated
+        integration, not independent proof of host internals. Redis compares the
+        current token atomically at the write, after SQL has ended. A replaced
+        token is denied; observation failure does not invalidate Session readiness.
+        An older/equal report on the same Session is acknowledged without replacing
+        newer evidence. The returned value acknowledges this submitted report;
+        observations() supplies the latest effective Owner projection.
+        """
+        access = self.get_access(token)
+        observation = RuntimeObservation(access.runtime_uid, report.state, self._clock(), report.source)
+        if not self._presence.put_observation(token, observation):
+            raise RuntimeAccessDeniedError("Runtime Session changed before observation storage")
+        return observation
+
+    def observations(self, runtime_uids: tuple[UUID, ...], *, owner: OwnerAuthority) -> tuple[RuntimeOperationalView, ...]:
+        """Read bounded Owner snapshots without making stale evidence current.
+
+        PostgreSQL establishes local identities/current eligibility before Redis.
+        Missing identities raise RegistryNotFoundError. Each Redis snapshot relates
+        the latest value to the current slot/key; no Session digest is exposed.
+        Failed observation reads yield UNKNOWN and unverifiable connection, not a
+        false disconnected observation or an otherwise unnecessary Session reset.
+        """
+        if len(runtime_uids) > 100:
+            raise ValueError("At most 100 Runtime observation snapshots may be requested")
+        with self._transactions.transaction(read_only=True):
+            configuration = self._repository.get_configuration()
+            if configuration is None or configuration.node.uid != self._node_uid:
+                raise NodeUnavailableError("Local Node identity is unavailable")
+            eligible = []
+            for uid in runtime_uids:
+                authority = self._repository.get_authority(uid)
+                if authority is None or authority.runtime.node_uid != self._node_uid:
+                    raise RegistryNotFoundError("Runtime does not belong to the local Node")
+                eligible.append((uid, authority.credential.uid if authority.permits(self._node_uid) else None))
+        result = []
+        for uid, credential_uid in eligible:
+            try:
+                snapshot = self._presence.observation_snapshot(uid, credential_uid)
+            except ObservationUnavailableError:
+                result.append(RuntimeOperationalView(runtime_uid=uid,
+                    connection_state=ConnectionState.DISCONNECTED if credential_uid is None else None,
+                    operational_state=OperationalState.UNKNOWN, observation=None, stale=False))
+                continue
+            current = (credential_uid is not None and snapshot.from_current_session
+                       and snapshot.connection_state is not ConnectionState.DISCONNECTED
+                       and snapshot.observation is not None and snapshot.observation.fresh_at(self._clock()))
+            result.append(RuntimeOperationalView(runtime_uid=uid,
+                connection_state=snapshot.connection_state if credential_uid is not None else ConnectionState.DISCONNECTED,
+                operational_state=snapshot.state_at(self._clock()) if current else OperationalState.UNKNOWN,
+                observation=snapshot.observation, stale=snapshot.observation is not None and not current))
+        return tuple(result)
 
     def clear_runtime_authority(self, runtime_uid: UUID, suspended_datetime: datetime) -> None:
         """Confirm one exact suspended transition has no old transient authority.

@@ -1,9 +1,14 @@
 """Coordinate persisted Node intent with actual dependency/readiness evidence."""
 
-from uuid import UUID
+from collections.abc import Callable
+from datetime import UTC, datetime
+from uuid import UUID, uuid4
 
+from src.backend.domain.administration import AdministrativeAudit, OwnerAuthority
 from src.backend.domain.errors.persistence import PersistenceError
-from src.backend.domain.errors.registry import NodeUnavailableError
+from src.backend.domain.errors.registry import NodeUnavailableError, RegistryConflictError
+from src.backend.domain.node_status import NodeAvailability
+from src.backend.services.contracts.administrative_audit import AdministrativeAuditRepository
 from src.backend.services.contracts.runtime_participation import NodeRepository, RuntimePresence
 from src.backend.services.contracts.transaction import TransactionManager
 from src.backend.services.lighthouse_node.process_state import NodeProcessState
@@ -22,10 +27,35 @@ class NodeAvailabilityService:
     def __init__(
         self, repository: NodeRepository, transactions: TransactionManager,
         presence: RuntimePresence, process: NodeProcessState,
+        *, audit: AdministrativeAuditRepository | None = None, clock: Callable[[], datetime] | None = None,
     ) -> None:
         """Retain explicit worker-local ports and separately composed process flags."""
         self._repository, self._transactions = repository, transactions
         self._presence, self._process = presence, process
+        self._audit, self._clock = audit, clock or (lambda: datetime.now(UTC))
+
+    def set_mode(self, mode: NodeAvailability, *, owner: OwnerAuthority) -> NodeStatus:
+        """Commit Owner intent/audit without resetting Sessions or reconciling.
+
+        The existing authentication guard drains earlier proof publication and
+        prevents new admission across suspension. Ordinary Sessions/heartbeats
+        remain valid; readiness is checked independently after the write. Repeated
+        desired mode writes no duplicate audit. Missing configuration is unavailable;
+        PersistenceError, including unknown commit, propagates for inspection.
+        """
+        if self._audit is None:
+            raise RegistryConflictError("Node mode audit is not configured")
+        with self._process.authentication_lock:
+            with self._transactions.transaction():
+                configuration = self._repository.get_configuration(for_update=True)
+                if configuration is None:
+                    raise NodeUnavailableError("Local Node initialization is required")
+                if configuration.desired_mode is not mode:
+                    self._repository.save_mode(configuration.node.uid, mode)
+                    self._audit.append(AdministrativeAudit(uuid4(), "node.suspend" if mode is NodeAvailability.SUSPENDED
+                                                          else "node.enable", owner.actor,
+                                                          configuration.node.uid, self._clock()))
+        return self.get_status()
 
     def invalidate(self) -> None:
         """Close readiness until stale transient state has been reconciled."""
