@@ -20,6 +20,17 @@ import tests.test_runtime_participation as runtime
 
 
 class LifecycleContracts(unittest.TestCase):
+    def test_actual_transition_time_advances_but_repeated_state_stays_a_noop(self):
+        f = credentials.RuntimeCredentialTests()
+        f.setUp()
+        suspended = f.runtime.change_lifecycle(RuntimeLifecycle.SUSPENDED, f.now)
+        self.assertIs(suspended.change_lifecycle(RuntimeLifecycle.SUSPENDED, f.now), suspended)
+        for when in (f.now, f.now - timedelta(seconds=1)):
+            with self.assertRaises(RegistryConflictError):
+                suspended.change_lifecycle(RuntimeLifecycle.ENABLED, when)
+        enabled = suspended.change_lifecycle(RuntimeLifecycle.ENABLED, f.now + timedelta(seconds=1))
+        self.assertEqual(enabled.uid, suspended.uid)
+
     def setUp(self):
         self.f = credentials.RuntimeCredentialTests()
         self.f.setUp()

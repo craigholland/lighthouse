@@ -681,6 +681,10 @@ Node leaves it SUSPENDED; a changed transition conflicts. Repeated activation of
 ENABLED must not clear its new Session. A delayed clear against ENABLED or a
 different transition is refused. get_access confirms the same token is current
 in Redis again after its SQL authority check; no SQL scope spans Redis or Node I/O.
+Each actual transition timestamp must advance under the Runtime row lock; a
+repeated/backward clock value conflicts rather than reusing a transition identity.
+Repeated desired state remains a no-op. B's migration backfills a timestamp for
+existing SUSPENDED rows without changing their lifecycle, enabling ordinary recovery.
 
 Backend assignment locking order is candidate Runtime, Project, role, assignment;
 retirement takes Runtime then assignment. Node retains narrow read grants on

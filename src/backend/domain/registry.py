@@ -104,4 +104,6 @@ class AgentRuntime:
             raise RegistryConflictError("Retired Runtime lifecycle is terminal")
         if when.tzinfo is None or when.utcoffset() != timedelta(0):
             raise RegistryConflictError("Lifecycle transition requires timezone-aware UTC")
+        if self.lifecycle_changed_datetime is not None and when <= self.lifecycle_changed_datetime:
+            raise RegistryConflictError("Lifecycle transition timestamp must advance; retry after the clock advances")
         return replace(self, lifecycle=state, lifecycle_changed_datetime=when)
