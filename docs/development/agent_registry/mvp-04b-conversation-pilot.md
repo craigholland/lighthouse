@@ -80,3 +80,40 @@ Record the exact checked head, fixtures/cleanup, actual Codex and SDK versions,
 both role paths, receipt evidence and any unsupported step in the implementation
 PR. Static schema and synthetic transport checks are not actual Agent or Owner
 GUI proof. Do not run later MVP capabilities as part of this pilot.
+
+## Claude Code companion pilot (MVP-09)
+
+Use the optional host-only requirements in `requirements-claude.lock`. From the
+checkout root, first run `python -m src.backend.infrastructure.adapters.claude_runtime --help`.
+The manually launched adapter takes its selected Runtime UID, exported Ed25519
+key file, verified loopback Node target and CA, isolated workspace and private
+Claude profile directory. Supply the approved model and a positive SDK budget.
+For the provider credential, pass the path to the Owner's current-user Windows
+DPAPI-protected SecureString text, not its contents. Keep the profile and both
+key files outside the model workspace; provider credential storage also stays
+outside Git. The host reserves actual provider invocations separately from this
+per-operation budget. Do not assume that repeating the command resets the
+approved total.
+
+A first start establishes the retained context with one short SDK bootstrap.
+Record the emitted Claude context ID and use `--session-uid` with the same
+profile and workspace on restart. A missing saved context is a stop, not a
+fallback to another one. The adapter renews its Node Session independently of
+the SDK and reports only its own known busy/idle state. The six role-safe
+Lighthouse tools use that same Session. User-input history supplies DELIVERED,
+while the explicit READ tool supplies consumption evidence. A reoffer is
+history-only even when the original input really was not submitted; absence
+cannot resolve that uncertainty.
+
+For the Lead's bounded live check, start from a clean reviewed head and run
+`python -m tools.verify_claude_round_trip --help` before the actual invocation.
+The driver needs the existing native save test executable, the separate local
+Codex executable/profile, the approved Claude model/budget and a fresh artifacts
+directory. The Lead launcher supplies the provider credential only to the
+driver process via `LIGHTHOUSE_FIXTURE_CLAUDE_API_KEY`. Do not pass it on the
+command line or log it. Use cached disposable images, leave existing listeners
+alone and capture the actual Python exit immediately. The driver checks real
+Owner READ/reply, an attributed Claude/Codex exchange, and a controlled receipt
+cut followed by same-context reoffer with no query. Heartbeat overlap is
+observed during a fixture-delayed real READ tool call, not claimed during an
+uncontrolled long reasoning turn. No GUI or ordinary deployment is exercised.
