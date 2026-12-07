@@ -26,6 +26,36 @@ class LivenessTests(unittest.TestCase):
                 self.assertEqual(result.headers['cache-control'],'no-store')
             dispose.assert_called_once()
 
+    def test_http_surface_is_health_only_and_keeps_host_guard(self):
+        application = create_app("postgresql+psycopg://synthetic/absent")
+        self.assertEqual({(route.path, frozenset(route.methods)) for route in application.routes}, {
+            ("/health/live", frozenset({"GET"})),
+            ("/health/ready", frozenset({"GET"})),
+            ("/health/credentials", frozenset({"GET"})),
+        })
+        retired = (
+            ("GET", "/api/projects"), ("GET", "/api/projects/sample"),
+            ("GET", "/api/repo-accounts"), ("GET", "/api/repo-accounts/sample"),
+            ("GET", "/api/github/configuration"), ("POST", "/api/github/authorizations"),
+            ("GET", "/api/github/authorizations/sample"),
+            ("POST", "/api/github/authorizations/sample/poll"),
+            ("POST", "/api/github/authorizations/sample/cancel"),
+            ("GET", "/api/github/authorizations/sample/candidates"),
+            ("POST", "/api/github/authorizations/sample/candidates/refresh"),
+            ("POST", "/api/github/authorizations/sample/registration"),
+            ("POST", "/api/repo-accounts/sample/authorization/check"),
+            ("POST", "/api/repo-accounts/sample/repositories"), ("POST", "/api/projects"),
+        )
+        with patch.object(Database, "open", side_effect=AssertionError("No database work")), \
+             TestClient(application, base_url="http://127.0.0.1") as client:
+            for method, path in retired:
+                with self.subTest(method=method, path=path):
+                    self.assertEqual(client.request(method, path, json={}).status_code, 404)
+            self.assertEqual(client.get("/health/live", headers={"Host": "invalid.example"}).status_code, 400)
+            response = client.get("/health/live", headers={"Origin": "http://127.0.0.1:1420"})
+            self.assertEqual(response.headers["cache-control"], "no-store")
+            self.assertNotIn("access-control-allow-origin", response.headers)
+
     def test_readiness_failure_is_sanitized_and_not_cached(self):
         application=create_app('postgresql+psycopg://synthetic/absent')
         with patch.object(Database,'open',side_effect=PersistenceError()),\
@@ -37,34 +67,6 @@ class LivenessTests(unittest.TestCase):
 
 
 class DatabaseHealthTests(PostgresTestCase):
-    def test_store_probe_runs_after_admission_and_before_db_but_not_metadata_or_local_status(self):
-        from tests.github_fakes import Clock,Provider,Store
-        store=Store();store.available=False;probes=[]
-        def probe():
-            self.assertEqual(application.state.database.engine.pool.checkedout(),0)
-            probes.append(True)
-        store.refresh_availability=probe
-        settings=RuntimeSettings.from_environment(database_url=self.url,environment={
-            'LIGHTHOUSE_GITHUB_APP_CLIENT_ID':'Iv-synthetic','LIGHTHOUSE_GITHUB_APP_SLUG':'synthetic'})
-        with patch('src.backend.services.api.project_api.EncryptedFileCredentialStore',return_value=store),\
-             patch('src.backend.services.api.project_api.GithubAuthorization',return_value=Provider(Clock())):
-            application=create_app(settings=settings)
-        with TestClient(application,base_url='http://127.0.0.1',headers={'Origin':'http://tauri.localhost'}) as client:
-            self.assertEqual(client.get('/api/projects').status_code,200)
-            self.assertEqual(client.get('/api/repo-accounts').status_code,200)
-            self.assertEqual(client.get('/api/github/configuration',headers={'Host':'hostile.invalid'}).status_code,400)
-            self.assertEqual(client.get('/api/github/configuration',headers={'Origin':'https://hostile.invalid'}).status_code,403)
-            self.assertEqual(probes,[])
-            config=client.get('/api/github/configuration').json();self.assertEqual(len(probes),1)
-            headers={'X-Lighthouse-CSRF':config['csrf_token']};probes.clear()
-            self.assertEqual(client.post('/api/github/authorizations',json={'extra':'invalid'},headers=headers).status_code,422)
-            self.assertEqual(client.post('/api/github/authorizations',json={}).status_code,403)
-            self.assertEqual(client.get('/api/github/authorizations/absent',headers=headers).status_code,410)
-            self.assertEqual(client.post('/api/github/authorizations/absent/cancel',json={},headers=headers).status_code,410)
-            self.assertEqual(probes,[])
-            self.assertEqual(client.post('/api/github/authorizations',json={},headers=headers).status_code,409)
-            self.assertEqual(len(probes),1)
-
     def test_readiness_checks_head_and_releases_connections_without_mutating_data(self):
         application=self.app()
         with TestClient(application,base_url='http://127.0.0.1') as client:
@@ -78,22 +80,8 @@ class DatabaseHealthTests(PostgresTestCase):
         with self.connection() as connection:
             self.assertEqual(connection.scalar(text('SELECT count(*) FROM projects')),0)
 
-    def test_unconfigured_store_blocks_protected_operation_before_any_provider_call(self):
-        from src.backend.infrastructure.adapters.github.github_authorization import GithubAuthorization
-        settings=RuntimeSettings.from_environment(database_url=self.url,environment={
-            'LIGHTHOUSE_GITHUB_APP_CLIENT_ID':'Iv-public-fixture',
-            'LIGHTHOUSE_GITHUB_APP_SLUG':'synthetic-lighthouse'})
-        with patch.object(GithubAuthorization,'application',side_effect=AssertionError('No live provider calls')),\
-             TestClient(create_app(settings=settings),base_url='http://127.0.0.1',
-                        headers={'Origin':'http://tauri.localhost'}) as client:
-            configuration=client.get('/api/github/configuration').json()
-            self.assertTrue(configuration['configured'])
-            self.assertFalse(configuration['can_start'])
-            result=client.post('/api/github/authorizations',json={},
-                               headers={'X-Lighthouse-CSRF':configuration['csrf_token']})
-            self.assertEqual(result.status_code,409)
-            self.assertEqual(result.json()['code'],'credential_store')
-            self.assertEqual(client.get('/api/projects').json(),[])
-            self.assertEqual(client.get('/api/repo-accounts').json(),[])
-            self.assertEqual(client.get('/health/ready').status_code,200)
-            self.assertEqual(client.get('/health/credentials').status_code,503)
+    def test_unconfigured_store_does_not_block_database_readiness(self):
+        settings = RuntimeSettings.from_environment(database_url=self.url, environment={})
+        with TestClient(create_app(settings=settings), base_url="http://127.0.0.1") as client:
+            self.assertEqual(client.get("/health/ready").status_code, 200)
+            self.assertEqual(client.get("/health/credentials").status_code, 503)

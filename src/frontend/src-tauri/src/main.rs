@@ -2,6 +2,7 @@
 
 mod conversation_contracts;
 mod desktop_contracts;
+mod native_desktop;
 mod node_contracts;
 mod native_node_administration;
 mod native_communications;
@@ -14,6 +15,21 @@ fn main() {
         .plugin(tauri_plugin_opener::init())
         .manage(native_communications::ConversationWatch::default())
         .invoke_handler(tauri::generate_handler![
+            native_desktop::list_projects,
+            native_desktop::get_project,
+            native_desktop::list_repo_accounts,
+            native_desktop::get_repo_account,
+            native_desktop::get_github_configuration,
+            native_desktop::start_github_authorization,
+            native_desktop::get_github_authorization,
+            native_desktop::poll_github_authorization,
+            native_desktop::cancel_github_authorization,
+            native_desktop::get_github_candidates,
+            native_desktop::refresh_github_candidates,
+            native_desktop::register_repo_account,
+            native_desktop::check_repo_account_authorization,
+            native_desktop::discover_repositories,
+            native_desktop::register_project,
             native_enrollment::registry_snapshot,
             native_node_administration::get_node_status,
             native_node_administration::set_node_mode,

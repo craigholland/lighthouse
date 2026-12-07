@@ -25,7 +25,7 @@ MVP-03 adds an independent Node pilot with Runtime authentication, Sessions and 
 See the [disposable Node guide](docs/development/agent_registry/mvp-03b-node-pilot.md).
 Saving a key does not authenticate a Runtime. Project defaults to
 ACTIVE in the domain; MVP-02B supplies its
-database backfill and MVP-06 its lifecycle operations. HTTP wire fields are unchanged.
+database backfill and MVP-06 its lifecycle operations. Desktop metadata exposes the retained state through native IPC.
 
 The [updated specification](docs/development/agent_registry/agent-registry-nodes-communication-spec-v3.md)
 records the approved independent Backend/Node containers, IPC/native gRPC,
@@ -40,7 +40,7 @@ Follow the [Docker operator guide](docs/development/docker.md) and
 [local credential guide](docs/development/credential-storage.md) for the MVP's
 db, migrate and backend. Craig approved replacing OpenBao on 2026-12-07;
 the storage handoff must be implemented and verified before deployment.
-Backend publication remains 127.0.0.1:8000. The
+Backend health remains at 127.0.0.1:8000. The desktop requires the verified native listener described in the [Docker guide](docs/development/docker.md#native-desktop-transport-mvp-11). The
 [Caddy LAN candidate](docs/development/caddy.md) adds certificate-authenticated,
 health-only HTTPS. Owner-applied host configuration and a real Windows client
 have passed health, route, direct-port, revocation and restart checks. The permanent
@@ -81,8 +81,8 @@ npm run tauri -- dev
 
 Tauri starts Vite at `127.0.0.1:1420`; start Python separately. Windows native
 development needs Rust/MSVC Build Tools and WebView2. `npm run dev` serves the
-same UI in a browser. See the [local workflow](docs/development/workspace-ui.md)
-for ports, CSP, CORS and limitations. Stop both processes when finished.
+development assets only; functional desktop operations require Tauri. See the [local workflow](docs/development/workspace-ui.md)
+for the native listener, IPC, CSP and limitations. Stop both processes when finished.
 
 ## Development boundaries
 

@@ -1,0 +1,21 @@
+# Add only the verified native desktop endpoint to the existing Backend.
+services:
+  backend:
+    environment:
+      LIGHTHOUSE_ENVIRONMENT: deployment
+      LIGHTHOUSE_ENROLLMENT_HOST: "0.0.0.0"
+      LIGHTHOUSE_ENROLLMENT_PORT: "50051"
+      LIGHTHOUSE_ENROLLMENT_TLS_CERT_FILE: /run/secrets/desktop_tls_certificate
+      LIGHTHOUSE_ENROLLMENT_TLS_KEY_FILE: /run/secrets/desktop_tls_key
+      LIGHTHOUSE_ENROLLMENT_TOKEN_FILE: /run/secrets/desktop_owner_token
+    ports:
+      - "127.0.0.1:${LIGHTHOUSE_DESKTOP_PORT:-50051}:50051"
+    secrets: [desktop_tls_certificate, desktop_tls_key, desktop_owner_token]
+
+secrets:
+  desktop_tls_certificate:
+    file: ${LIGHTHOUSE_DESKTOP_TLS_CERT_FILE:?Set a certificate for localhost native TLS}
+  desktop_tls_key:
+    file: ${LIGHTHOUSE_DESKTOP_TLS_KEY_FILE:?Set the protected native TLS key file}
+  desktop_owner_token:
+    file: ${LIGHTHOUSE_DESKTOP_OWNER_TOKEN_FILE:?Set the protected native Owner bearer file}

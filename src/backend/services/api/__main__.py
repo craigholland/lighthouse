@@ -35,7 +35,7 @@ def main() -> None:
     enrollment = nullcontext()
     if any(name.startswith("LIGHTHOUSE_ENROLLMENT_") for name in os.environ):
         from src.backend.services.api.native_grpc import serve_from_config
-        enrollment = serve_from_config(application.state.database, os.environ)
+        enrollment = serve_from_config(application.state.database, os.environ, desktop_workflow=application.state.desktop_workflow)
     with enrollment:
         uvicorn.run(application, host=args.host or settings.api_host, port=port,
                 workers=1, access_log=False, proxy_headers=False, log_level=settings.log_level)

@@ -1,27 +1,17 @@
-"""Fresh registration policy, actual protected HTTP and competing PostgreSQL writers."""
+"""Verify fresh repository registration policy through the application Service."""
 
 from tests.transaction_fakes import NoopTransactions
 
-import asyncio
-import json
-import threading
 import unittest
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from unittest.mock import patch
 from uuid import UUID, uuid4
 
-from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
 from src.backend.domain.errors.github import CredentialError, FlowError, ProviderError
 from src.backend.domain.errors.project import DuplicateRepositoryError
-from sqlalchemy import inspect, text
-from sqlalchemy.exc import OperationalError
-from src.backend.infrastructure.database.repositories.project_repository import ProjectRepository as PostgresProjectRepository
 from src.backend.services.account_authorization import AccountAuthorizationService
-from src.backend.services.api.github_api import GithubRequestBoundary
-from src.backend.services.api.project_api import create_app
 from src.backend.services.github_authorization import GithubAuthorizationService
 from src.backend.services.models.project import ProjectUpdate
 from src.backend.services.models.repository import ProjectRegistration
@@ -32,7 +22,6 @@ from src.backend.services.repo_account_service import RepoAccountService
 from src.backend.services.repository_discovery import RepositoryDiscoveryService
 from tests.github_fakes import Accounts, Bindings, Clock, Provider, Store, Timer
 from tests.test_project_service import MemoryProjectRepository
-from tests.postgres_fixtures import PostgresTestCase
 
 
 def register_account(clock, provider, store, accounts, bindings, *, transactions=None):
@@ -132,204 +121,3 @@ class ProjectRegistrationTests(unittest.TestCase):
         self.provider.repository_error = None
         self.store.fail_get = True
         with self.assertRaises(CredentialError): self.save()
-
-
-class ProjectRegistrationApiTests(PostgresTestCase):
-    def setUp(self):
-        super().setUp()
-        self.clock, self.store = Clock(), Store()
-        self.provider = Provider(self.clock)
-        self.account = register_account(self.clock, self.provider, self.store, self.accounts, self.resources.bindings,
-                                        transactions=self.resources.transactions)
-        self.auth = GithubAuthorizationService(self.provider, self.store, now=self.clock, timer_factory=Timer)
-        self.access = AccountAuthorizationService(self.provider, self.store, now=self.clock)
-        self.discovery = RepositoryDiscoveryService(self.access, self.provider, monotonic=self.clock)
-        self.app = self.app(authorization=self.auth, registration=RepoAccountRegistrationService(self.auth, self.store, now=self.clock), account_authorization=self.access, discovery=self.discovery)
-        self.client = TestClient(self.app, base_url="http://127.0.0.1", headers={"Origin": "http://tauri.localhost"})
-        self.addCleanup(self.client.close)
-        self.client.headers["X-Lighthouse-CSRF"] = self.client.get("/api/github/configuration").json()["csrf_token"]
-        self.route = f"/api/repo-accounts/{self.account.uid}/repositories"
-        self.body = {"repo_account_uid": str(self.account.uid), "github_repository_id": "101", "name": "Chosen", "description": "Kept verbatim \n"}
-
-    def snapshot(self):
-        with self.connection() as connection:
-            return tuple(tuple(connection.exec_driver_sql(f"SELECT * FROM {table} ORDER BY uid").fetchall())
-                         for table in ("repo_accounts", "repo_account_authorizations", "projects"))
-
-    def test_discovery_registration_readback_and_duplicate_response(self):
-        response = self.client.post(self.route, json={})
-        self.assertEqual(response.status_code, 200)
-        self.assertFalse(response.json()["repositories"][0]["already_registered"])
-        response = self.client.post("/api/projects", json=self.body)
-        self.assertEqual(response.status_code, 201, response.text)
-        saved = response.json()
-        self.assertEqual(UUID(saved["uid"]).version, 4)
-        self.assertEqual((saved["repo_account_uid"], saved["github_repository_id"], saved["github_repository"]), (str(self.account.uid), "101", "synthetic-user/sample"))
-        self.assertEqual((saved["name"], saved["description"]), (self.body["name"], self.body["description"]))
-        self.assertEqual(self.client.get(f"/api/projects/{saved['uid']}").json(), saved)
-        self.assertEqual(self.client.get("/api/projects").json(), [saved])
-        selection = self.client.post(self.route, json={}).json()["repositories"][0]
-        self.assertEqual((selection["already_registered"], selection["project_uid"]), (True, saved["uid"]))
-        duplicate = self.client.post("/api/projects", json=self.body)
-        self.assertEqual((duplicate.status_code, duplicate.json()["code"]), (409, "duplicate_repository"))
-        with self.resources.transactions.transaction():
-            stored = self.resources.projects.get(UUID(saved["uid"]))
-        self.assertEqual(type(stored.github_repository_id), int)
-        for response in (response, duplicate):
-            self.assertEqual(response.headers["cache-control"], "no-store")
-            self.assertNotIn("fixture-access-secret", response.text)
-
-    def test_signed64_wire_precision_for_repo_and_owner_ids(self):
-        for external_id in (2**53 + 1, 2**63 - 1):
-            self.provider.repository_rows = (replace(self.provider.repository_rows[0], github_repository_id=external_id),)
-            discovery = self.client.post(self.route, json={}).json()["repositories"][0]
-            self.assertEqual(discovery["github_repository_id"], str(external_id))
-            response = self.client.post("/api/projects", json=self.body | {"github_repository_id": str(external_id)})
-            self.assertEqual(response.status_code, 201, response.text)
-            self.assertEqual(response.json()["github_repository_id"], str(external_id))
-            with self.connection() as connection:
-                value = connection.execute(text("SELECT github_repository_id, pg_typeof(github_repository_id)::text FROM projects WHERE github_repository_id=:identity"), {"identity":external_id}).fetchone()
-            self.assertEqual(tuple(value), (external_id, "bigint"))
-
-    def test_every_new_endpoint_rejects_untrusted_origin_bad_csrf_and_host_before_io(self):
-        before = self.snapshot()
-        for route, body in ((self.route, {}), ("/api/projects", self.body)):
-            for headers in ({}, {"Origin": "null"}, {"Origin": "https://evil.example"}, {"Origin": "http://tauri.localhost", "X-Lighthouse-CSRF": "bad"}, {"Sec-Fetch-Site": "same-origin", "X-Lighthouse-CSRF": self.client.headers["X-Lighthouse-CSRF"]}):
-                with TestClient(self.app, base_url="http://127.0.0.1") as client:
-                    response = client.post(route, json=body, headers=headers)
-                    self.assertEqual(response.status_code, 403)
-                    self.assertEqual(response.headers["cache-control"], "no-store")
-            self.assertEqual(self.client.post(route, json=body, headers={"Host": "evil.example"}).status_code, 400)
-        self.assertEqual(self.provider.repository_calls, [])
-        self.assertEqual(self.snapshot(), before)
-
-    def test_invalid_oversize_and_streamed_requests_are_bounded_and_sanitized(self):
-        for route in (self.route, "/api/projects"):
-            for content, media, status in ((b"{}", "text/plain", 415), (b"x"*4097, "application/json", 413), (b"{bad-json-secret", "application/json", 422)):
-                response = self.client.post(route, content=content, headers={"Content-Type": media})
-                self.assertEqual(response.status_code, status)
-                self.assertNotIn("bad-json-secret", response.text)
-                self.assertEqual(response.headers["cache-control"], "no-store")
-            reached, sent = [], []
-            async def endpoint(scope, receive, send): reached.append(True)
-            chunks = [{"type": "http.request", "body": b"x"*3000, "more_body": True}, {"type": "http.request", "body": b"x"*3000, "more_body": False}]
-            async def receive(): return chunks.pop(0)
-            async def send(message): sent.append(message)
-            scope = {"type": "http", "method": "POST", "path": route, "headers": [(b"origin", b"http://tauri.localhost"), (b"x-lighthouse-csrf", b"fixture"), (b"content-type", b"application/json")]}
-            asyncio.run(GithubRequestBoundary(endpoint, csrf_token="fixture")(scope, receive, send))
-            self.assertEqual((reached, sent[0]["status"]), ([], 413))
-        self.assertEqual(self.provider.repository_calls, [])
-
-    def test_input_rejects_forgery_missing_fields_and_noncanonical_external_id(self):
-        bad = [self.body | {"github_repository": "forged/secret"}, self.body | {"owner_id": 100}, self.body | {"name": "   "}, self.body | {"description": None}]
-        bad += [{key: value for key, value in self.body.items() if key != missing} for missing in self.body]
-        bad += [self.body | {"github_repository_id": value} for value in (101, True, 101.0, None, "01", "0", "-1", "1e2", " 101", "101\n", str(2**63))]
-        for body in bad:
-            with self.subTest(body=body):
-                response = self.client.post("/api/projects", json=body)
-                self.assertEqual(response.status_code, 422)
-                self.assertEqual(response.json(), {"detail": "Invalid registration request."})
-        self.assertEqual(self.client.post(self.route, json={"token": "secret"}).status_code, 422)
-        self.assertEqual(self.client.post("/api/repo-accounts/not-a-uuid/repositories", json={}).status_code, 422)
-        self.assertEqual(self.provider.repository_calls, [])
-
-    def test_empty_and_precise_flow_provider_vault_failure_classes(self):
-        self.provider.repository_rows = ()
-        self.assertEqual(self.client.post(self.route, json={}).json(), {"repositories": []})
-        response = self.client.post("/api/projects", json=self.body)
-        self.assertEqual((response.status_code, response.json()["code"]), (404, "repository_inaccessible"))
-        self.provider.repository_rows = (replace(Provider(self.clock).repository_rows[0], archived=True),)
-        response = self.client.post("/api/projects", json=self.body)
-        self.assertEqual((response.status_code, response.json()["code"]), (409, "repository_archived"))
-        self.assertEqual(self.client.post(f"/api/repo-accounts/{uuid4()}/repositories", json={}).status_code, 404)
-        for kind, status, code in (("unavailable", 503, "provider_unavailable"), ("invalid_response", 503, "provider_invalid_response"), ("rate_limited", 503, "provider_rate_limited"), ("revoked", 409, "authorization_unusable"), ("denied", 409, "authorization_unusable")):
-            self.provider.repository_error = ProviderError(kind, 123)
-            for route, body in ((self.route, {}), ("/api/projects", self.body)):
-                response = self.client.post(route, json=body)
-                self.assertEqual((response.status_code, response.json()["code"]), (status, code))
-                if kind == "rate_limited": self.assertEqual(response.headers["retry-after"], "123")
-                self.assertEqual(response.headers["cache-control"], "no-store")
-        self.provider.repository_error = None
-        self.store.fail_get = True
-        self.assertEqual(self.client.post(self.route, json={}).json()["code"], "credential_storage_unavailable")
-
-    def test_missing_binding_changed_installation_and_provider_owner_scope(self):
-        with self.resources.transactions.transaction(): binding = self.resources.bindings.get(self.account.uid)
-        with self.connection() as connection: connection.exec_driver_sql("DELETE FROM repo_account_authorizations")
-        response = self.client.post(self.route, json={})
-        self.assertEqual((response.status_code, response.json()["code"]), (409, "authorization_missing"))
-        with self.resources.transactions.transaction(): self.resources.bindings.save(binding)
-        self.provider.installations = (replace(self.provider.installations[0], installation_id=999),)
-        self.assertEqual(self.client.post(self.route, json={}).json()["code"], "reconnect")
-        self.provider.installations = Provider(self.clock).installations
-        self.provider.repository_rows = (replace(self.provider.repository_rows[0], github_owner_id=200),)
-        response = self.client.post("/api/projects", json=self.body)
-        self.assertEqual((response.status_code, response.json()["code"]), (503, "provider_invalid_response"))
-
-    def test_database_failure_and_commit_then_raise_never_claim_success_or_retry(self):
-        original = PostgresProjectRepository.add
-        dialect = self.app.state.database.engine.dialect
-        commit = dialect.do_commit
-        calls = []
-        armed = []
-        def flush(repository, project):
-            calls.append(project.uid)
-            original(repository, project)
-            armed.append(True)
-        def lost_ack(connection):
-            commit(connection)
-            if armed:
-                armed.clear()
-                raise OperationalError("", {}, RuntimeError("private-machine-path synthetic acknowledgement lost"))
-        with patch.object(PostgresProjectRepository, "add", flush), patch.object(dialect, "do_commit", lost_ack):
-            response = self.client.post("/api/projects", json=self.body)
-        self.assertEqual((response.status_code, response.json()["code"]), (503, "storage_unavailable"))
-        self.assertNotIn("private-machine-path", response.text)
-        self.assertEqual(len(calls), 1)
-        self.assertEqual(len(self.client.get("/api/projects").json()), 1)
-        with self.connection() as connection: connection.exec_driver_sql("DROP TABLE repo_accounts CASCADE")
-        response = self.client.post(self.route, json={})
-        self.assertEqual((response.status_code, response.json()["code"]), (503, "storage_unavailable"))
-        with self.connection() as connection: self.assertNotIn("repo_accounts", inspect(connection).get_table_names())
-
-    def test_two_concurrent_requests_commit_only_one_project_and_other_is_duplicate(self):
-        barrier = threading.Barrier(2)
-        self.provider.on_repositories = lambda: barrier.wait(timeout=10)
-        def save():
-            client = TestClient(self.app, base_url="http://127.0.0.1", headers=dict(self.client.headers))
-            try:
-                response = client.post("/api/projects", json=self.body)
-                return response.status_code, response.json()
-            finally:
-                client.close()
-        with ThreadPoolExecutor(max_workers=2) as pool:
-            results = list(pool.map(lambda _: save(), range(2)))
-        self.assertEqual(sorted(status for status, _ in results), [201, 409], results)
-        winner = next(body for status, body in results if status == 201)
-        loser = next(body for status, body in results if status == 409)
-        self.assertEqual(loser["code"], "duplicate_repository")
-        rows = self.client.get("/api/projects").json()
-        self.assertEqual(rows, [winner])
-        self.assertEqual((rows[0]["repo_account_uid"], rows[0]["github_repository_id"]), (str(self.account.uid), "101"))
-
-    def test_failed_trigger_rolls_back_project_and_database_side_effects(self):
-        with self.connection() as connection:
-            connection.exec_driver_sql("CREATE TABLE witness(value TEXT)")
-            connection.exec_driver_sql("CREATE FUNCTION reject_project() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN INSERT INTO witness VALUES ('unexpected'); RAISE EXCEPTION 'controlled storage failure'; RETURN NEW; END $$")
-            connection.exec_driver_sql("CREATE TRIGGER changed AFTER INSERT ON projects FOR EACH ROW EXECUTE FUNCTION reject_project()")
-        response = self.client.post("/api/projects", json=self.body)
-        self.assertEqual((response.status_code, response.json()["code"]), (503, "storage_unavailable"))
-        with self.connection() as connection:
-            self.assertEqual(connection.scalar(text("SELECT count(*) FROM projects")), 0)
-            self.assertEqual(connection.scalar(text("SELECT count(*) FROM witness")), 0)
-
-    def test_metadata_reads_remain_unprotected_nonmodifying_and_general_writes_absent(self):
-        before = self.snapshot()
-        with TestClient(self.app, base_url="http://127.0.0.1") as client:
-            for route in ("/api/projects", "/api/repo-accounts", f"/api/repo-accounts/{self.account.uid}"):
-                self.assertEqual(client.get(route).status_code, 200)
-            self.assertEqual(client.get(self.route).status_code, 403)
-            for method in ("PUT", "PATCH", "DELETE"):
-                self.assertEqual(client.request(method, "/api/projects").status_code, 405)
-        self.assertEqual(self.snapshot(), before)
-        self.assertEqual(self.provider.repository_calls, [])

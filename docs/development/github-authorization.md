@@ -135,40 +135,29 @@ and cancels a late returned startup ID without rendering it. A lost startup
 transport relies on server expiry; the UI reports unconfirmed cancellation.
 Once an explicit Save is committing, Cancel cannot promise to undo its writes
 and is disabled until the outcome is known. Lost Save responses recover through
-the same consumed attempt/candidate result, without another registration.
+read-only attempt status and explicit stored-account navigation, without another registration.
 
 ## Local API and state ownership
 
-New operations are local to the configured loopback API:
+The desktop uses named Tauri IPC commands through the Rust client and verified
+loopback gRPC Owner listener. The browser never receives the Owner bearer,
+provider device code, access token or refresh token. The earlier desktop HTTP
+routes and process-session CSRF transport are retired. Backend HTTP is health-only.
 
-| Method/path | Purpose |
+| Native operation | Purpose |
 | --- | --- |
-| GET `/api/github/configuration` | Public readiness and session CSRF bootstrap. |
-| POST `/api/github/authorizations` | Start a short-lived device attempt. |
-| GET `/api/github/authorizations/{attempt}` | Non-secret status. |
-| POST `/api/github/authorizations/{attempt}/poll` | One interval-checked exchange/verification step. |
-| POST `/api/github/authorizations/{attempt}/cancel` | Discard temporary state. |
-| GET `/api/github/authorizations/{attempt}/candidates` | Current verified candidate generation. |
-| POST `/api/github/authorizations/{attempt}/candidates/refresh` | Explicit provider refresh, invalidating previous candidates. |
-| POST `/api/github/authorizations/{attempt}/registration` | One opaque candidate ID and optional label only. |
-| POST `/api/repo-accounts/{UUID}/authorization/check` | Explicit current check/secure refresh if needed. |
-| POST `/api/repo-accounts/{UUID}/repositories` | Current owner-scoped eligible repository observations; may refresh credentials. |
-| POST `/api/projects` | Fresh verified repository registration through ProjectService. |
+| GetConfiguration | Protected workflow readiness, not live access. |
+| StartAuthorization / GetAuthorization | Start a device attempt or read its non-secret status. |
+| PollAuthorization / CancelAuthorization | One interval-checked provider step or local cancellation. |
+| GetCandidates / RefreshCandidates | Current verified choices or an explicit refresh. |
+| RegisterAccount / CheckAuthorization | Save the selected owner or explicitly verify an existing account. |
+| DiscoverRepositories / RegisterProject | Current owner-scoped discovery and fresh verified Project Save. |
 
-The host allowlist and exact existing Vite/Tauri origins remain. Every protected
-read/provider-changing action requires the process CSRF header. Mutations also
-require an exact allowed Origin, JSON and a streamed-body limit of 4096 bytes.
-Same-origin browser GETs may use browser-controlled Sec-Fetch-Site evidence plus
-CSRF when Origin is absent. Bootstrap is available only to those trusted clients.
-Trusted-origin rejection responses remain readable through narrowly scoped CORS.
-Authorization responses are no-store and never contain provider secrets, paths,
-raw exceptions or echoed invalid request bodies.
+Use the verified Owner gate, 4 KiB request limit and curated failure codes.
+Provider-backed calls have a 75-second client bound; status/cancel use 20 seconds.
+Attempt/candidate IDs, at most 16 attempts, expiry, interval/slow-down,
+one-use selection and temporary tokens remain Backend-owned.
 
-The frontend keeps CSRF only in memory. It receives the user verification code,
-official URL, expiry, non-secret status and opaque candidates; never a device
-code or token. Local requests have time bounds and cancellation has a shorter
-bound. The backend owns unpredictable attempt/candidate IDs, at most 16 attempts,
-expiry, interval/slow_down enforcement, one-use selection and temporary tokens.
 One-shot expiry timers clear secrets; no permanent network polling worker exists.
 Polling/discovery errors are distinct from successful empty installation results.
 
@@ -179,13 +168,13 @@ Installation discovery retains its older before-page checks; repository discover
 additionally checks after the final response and complete application classification.
 These cannot interrupt blocking I/O or establish hard execution deadlines.
 Metadata and binding commit together. Protected tokens persist separately; there
-is no joint database/store atomic commit or automatic crash reconciliation. In-flight attempts, replay results and CSRF are process-local
+is no joint database/store atomic commit or automatic crash reconciliation. In-flight attempts and replay results are process-local
 and provide no restart/multi-worker continuity. Stronger timing, durable coordination
 or automatic recovery needs separately authorized work.
 
 GitHub HTTP/translation and protected storage live in infrastructure. Narrow
-ports and registration policy live with services; FastAPI composes request-owned
-PostgreSQL capabilities and translates transport. No generic OAuth, identity or credential framework
+ports and registration policy live with services; native handlers compose
+worker-local PostgreSQL capabilities and translate transport. No generic OAuth, identity or credential framework
 is introduced. HTTP calls use fixed HTTPS hosts, no redirects, bounded response
 size/time, paginated installations and explicit rate-limit backoff. Candidate
 owners come only from accessible installations for the verified App; foreign or

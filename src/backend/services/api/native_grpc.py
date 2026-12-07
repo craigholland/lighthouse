@@ -59,11 +59,14 @@ class _NativeServices:
         self.downloads = RuntimeCredentialDownloads()
         self.keys = Ed25519RuntimeKeyGenerator()
 
-    def authorize(self, context: grpc.ServicerContext) -> None:
+    def authorize(self, context: grpc.ServicerContext, *, desktop=False) -> None:
         """Verify the native-client boundary before opening SQL or contacting Node."""
         supplied = [value for name, value in context.invocation_metadata() if name == "authorization"]
         if (len(supplied) != 1 or not isinstance(supplied[0], str)
                 or not compare_digest(supplied[0].encode(), self.bearer)):
+            if desktop:
+                context.set_trailing_metadata((("lighthouse-code", "unauthenticated"),
+                                               ("lighthouse-outcome-unknown", "false")))
             context.abort(grpc.StatusCode.UNAUTHENTICATED, "Native client authentication is required")
 
     def call(self, context: grpc.ServicerContext, operation: Callable):
@@ -417,18 +420,18 @@ def _snapshot(value: RegistryView) -> registry.RegistrySnapshot:
 def enrollment_server(
     database: Database, address: str, *, certificate: bytes, private_key: bytes, token: bytes,
     proof: RuntimeProofReader | None = None, node_owner: NodeOwnerClient | None = None,
-    sessions: RuntimeSessionControl | None = None, node_admin=None,
+    sessions: RuntimeSessionControl | None = None, node_admin=None, desktop_workflow=None,
 ) -> Iterator[int]:
     """Start and stop only the TLS enrollment listener, with no background client.
 
-    A unary guard keeps enrollment changes serialized. A second serving thread
-    allows one independent watch without sharing any database Session.
+    Keep enrollment unary calls serialized. Separate serving capacity handles a
+    watch and at most two slow desktop calls without owning a shared Session.
     """
     if not 32 <= len(token) <= 256 or any(not 33 <= value <= 126 for value in token):
         raise ValueError("Invalid native client credential")
     services = _NativeServices(database, b"Bearer " + token, proof, sessions)
-    with ThreadPoolExecutor(max_workers=2) as workers:
-        server = grpc.server(workers, maximum_concurrent_rpcs=4, options=(
+    with ThreadPoolExecutor(max_workers=4) as workers:
+        server = grpc.server(workers, maximum_concurrent_rpcs=8, options=(
             *SERVER_SIZES, ("grpc.enable_retries", 0),
         ))
         registry_rpc.add_RegistryServiceServicer_to_server(_RegistryRPC(services), server)
@@ -438,6 +441,9 @@ def enrollment_server(
         communication_rpc.add_CommunicationsServiceServicer_to_server(
             NativeCommunicationsRPC(services.authorize, node_owner, services.unary_guard), server,
         )
+        if desktop_workflow is not None:
+            from src.backend.services.api.native_desktop import register_desktop
+            register_desktop(server, services, desktop_workflow)
         port = server.add_secure_port(address, grpc.ssl_server_credentials(((private_key, certificate),)))
         server.start()
         try:
@@ -447,7 +453,7 @@ def enrollment_server(
 
 
 @contextmanager
-def serve_from_config(database: Database, environment: Mapping[str, str]):
+def serve_from_config(database: Database, environment: Mapping[str, str], *, desktop_workflow=None):
     """Load operator-supplied protected files only when explicitly enabled."""
     names = ("TLS_CERT_FILE", "TLS_KEY_FILE", "TOKEN_FILE")
     paths = [environment.get("LIGHTHOUSE_ENROLLMENT_" + name, "") for name in names]
@@ -458,11 +464,14 @@ def serve_from_config(database: Database, environment: Mapping[str, str]):
     port = int(environment.get("LIGHTHOUSE_ENROLLMENT_PORT", "8001"))
     if not 1 <= port <= 65535:
         raise ValueError("Invalid native enrollment port")
+    host = environment.get("LIGHTHOUSE_ENROLLMENT_HOST", "127.0.0.1")
+    if host != "127.0.0.1" and not (host == "0.0.0.0" and environment.get("LIGHTHOUSE_ENVIRONMENT") == "deployment"):
+        raise ValueError("Invalid native enrollment bind address")
     from src.backend.infrastructure.adapters.node_proof import node_proof_reader
 
     with node_proof_reader(environment) as proof, node_owner_client(environment) as node_owner, enrollment_server(
-        database, f"127.0.0.1:{port}", certificate=certificate,
-                             private_key=key, token=token.rstrip(b"\r\n"), proof=proof, node_owner=node_owner, sessions=proof, node_admin=proof,
+        database, f"{host}:{port}", certificate=certificate,
+                             private_key=key, token=token.rstrip(b"\r\n"), proof=proof, node_owner=node_owner, sessions=proof, node_admin=proof, desktop_workflow=desktop_workflow,
     ) as bound_port:
         yield bound_port
 

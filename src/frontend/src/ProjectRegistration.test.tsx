@@ -12,9 +12,9 @@ vi.mock('./api/projects', async original => ({ ...await original<typeof import('
 vi.mock('./api/repoAccounts', async original => ({ ...await original<typeof import('./api/repoAccounts')>(), listRepoAccounts: vi.fn(), getRepoAccount: vi.fn() }));
 vi.mock('./api/projectRegistration', async original => ({ ...await original<typeof import('./api/projectRegistration')>(), discoverRepositories: vi.fn(), registerProject: vi.fn() }));
 const repositories: RepositorySelection[] = [
-  { github_repository_id: '9007199254740993', github_owner_id: personal.github_id, name: 'alpha_repo', full_name: 'synthetic-user/alpha_repo', description: 'Original description', private: false, already_registered: false, project_uid: null },
-  { github_repository_id: '9223372036854775807', github_owner_id: personal.github_id, name: 'beta_private', full_name: 'synthetic-user/beta_private', description: '', private: true, already_registered: false, project_uid: null },
-  { github_repository_id: '222', github_owner_id: personal.github_id, name: 'gamma_registered', full_name: 'synthetic-user/gamma_registered', description: 'Registered description', private: false, already_registered: true, project_uid: alpha.uid },
+  { github_repository_id: '9007199254740993', github_owner_id: personal.github_id, name: 'alpha_repo', full_name: 'synthetic-user/alpha_repo', description: 'Original description', private: false, already_registered: false, project_uid: null, project_state: null },
+  { github_repository_id: '9223372036854775807', github_owner_id: personal.github_id, name: 'beta_private', full_name: 'synthetic-user/beta_private', description: '', private: true, already_registered: false, project_uid: null, project_state: null },
+  { github_repository_id: '222', github_owner_id: personal.github_id, name: 'gamma_registered', full_name: 'synthetic-user/gamma_registered', description: 'Registered description', private: false, already_registered: true, project_uid: alpha.uid, project_state: 'ACTIVE' },
 ];
 const persisted = { ...alpha, uid: '00000000-0000-4000-8000-000000000099', repo_account_uid: personal.uid, github_repository_id: repositories[0].github_repository_id, github_repository: repositories[0].full_name, name: 'alpha_repo', description: 'Original description' };
 const discover = vi.mocked(discoverRepositories), save = vi.mocked(registerProject), list = vi.mocked(listProjects), accounts = vi.mocked(listRepoAccounts);
@@ -108,7 +108,7 @@ describe('Add Project workflow', () => {
   });
   it.each(['missing', 'registered'])('refresh clears a selection that became %s without choosing a replacement', async kind => {
     const user = await choose();
-    discover.mockResolvedValueOnce(kind === 'missing' ? [repositories[1]] : [{ ...repositories[0], already_registered: true, project_uid: alpha.uid }]);
+    discover.mockResolvedValueOnce(kind === 'missing' ? [repositories[1]] : [{ ...repositories[0], already_registered: true, project_uid: alpha.uid, project_state: 'ACTIVE' }]);
     await user.click(screen.getByRole('button', { name: 'Refresh repositories' }));
     await screen.findByText(/selected repository is no longer eligible/);
     expect(screen.queryByLabelText('PROJECT NAME')).not.toBeInTheDocument();
@@ -173,7 +173,7 @@ describe('Add Project workflow', () => {
     expect(screen.getByRole('button', { name: 'Saving Project…' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Agents' })).toBeDisabled();
-    expect(screen.getByRole('combobox')).toBeDisabled(); expect(screen.getByLabelText('PROJECT NAME')).toBeDisabled();
+    expect(screen.getByRole('combobox', { name: 'Repo Account' })).toBeDisabled(); expect(screen.getByLabelText('PROJECT NAME')).toBeDisabled();
     await user.click(screen.getByRole('button', { name: 'Agents' })); expect(save).toHaveBeenCalledTimes(1);
     save.mockRejectedValueOnce(new ProjectRegistrationError('provider_unavailable', 'Try later.'));
     await act(async () => pending.reject(new ProjectRegistrationError('provider_unavailable', 'Try later.')));
@@ -272,7 +272,7 @@ describe('Add Project workflow', () => {
   it('supports keyboard account/search/radio interaction and skips disabled registered controls', async () => {
     const user = await enter(); await screen.findAllByRole('radio');
     expect(screen.getByRole('heading', { name: 'Add Project' })).toHaveFocus();
-    await user.tab(); expect(screen.getByRole('combobox')).toHaveFocus();
+    await user.tab(); expect(screen.getByRole('combobox', { name: 'Repo Account' })).toHaveFocus();
     await user.tab(); expect(screen.getByRole('button', { name: 'Refresh repositories' })).toHaveFocus();
     await user.tab(); expect(screen.getByRole('searchbox')).toHaveFocus();
     await user.tab(); expect(screen.getByRole('radio', { name: /^alpha_repo/ })).toHaveFocus();

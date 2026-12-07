@@ -46,7 +46,7 @@ GitHub/account/Project workflow and PostgreSQL operator/verification steps.
 - [Repo Accounts](repo-accounts.md): owner metadata and query behavior.
 - [GitHub authorization](github-authorization.md): App setup, protected storage,
   refresh/recovery and local security.
-- [Repository registration](repository-registration.md): discovery/fresh Save and HTTP.
+- [Repository registration](repository-registration.md): discovery and fresh Save over native gRPC.
 - [Add Project](add-project.md): frontend admission/drafts/recovery/live acceptance.
 - [Clean provisioning](database-upgrade.md): no legacy migration.
 - [Credential storage](credential-storage.md): selected encrypted local GitHub store, private installation key and restart/recovery boundary.
