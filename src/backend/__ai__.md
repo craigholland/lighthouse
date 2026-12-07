@@ -93,6 +93,16 @@ reconstruction, Runtime reporting and the protected native retry wiring. The
 existing Message/Envelope and three statuses remain unchanged; no Attempt table,
 outbox, generic retry engine or new infrastructure is authorized.
 
+Runtime UID is persistent identity and survives restart and reauthentication.
+RuntimeSession is temporary authentication; `host_context_ref` separately names
+the retained integration working context. Never substitute these identifiers or
+regenerate Runtime identity merely because a Session or working context changes.
+Uncertain retries must retain the original Runtime/assignment/correlation and
+match the original nonempty host context; a fresh context cannot inherit them.
+Preserve the identity and context regression checks in
+[Runtime participation](../../tests/test_runtime_participation.py) and
+[delivery reliability](../../tests/test_delivery_reliability_contracts.py).
+
 ## Allowed Dependencies
 
 Python >=3.15, Pydantic 2.14.4, FastAPI 0.165.0, Uvicorn 0.55.0,

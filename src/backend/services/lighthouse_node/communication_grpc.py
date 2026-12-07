@@ -61,6 +61,11 @@ def runtime_operation(graph, method: str, request, token: str):
         case "SubmitMessage":
             return wire.SubmitMessageResponse(envelope=write_envelope(graph.messaging.submit_message(read_message(request.message), token=token)))
         case "TakeNext":
+            # TODO(post-MVP): The private, good-faith MVP deliberately trusts
+            # these integration declarations. Authentication identifies the
+            # Runtime; it does not prove provider idempotency or retained-context
+            # continuity. Revisit capability evidence and context binding when
+            # hardening this boundary for production.
             ref = request.host_context_ref
             if len(ref) > 256 or not ref.isascii() or (ref and not ref.isprintable()):
                 raise ValueError("Invalid host context reference")
