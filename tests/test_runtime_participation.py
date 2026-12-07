@@ -121,6 +121,12 @@ class RuntimeParticipationTests(unittest.TestCase):
                 if session and self.current.get(session.runtime_uid) == token:
                     self.current.pop(session.runtime_uid)
 
+            def clear_runtime(self, uid):
+                self.external()
+                if token := self.current.pop(uid, None):
+                    self.sessions.pop(token, None)
+                self.challenges = {key: value for key, value in self.challenges.items() if value.runtime_uid != uid}
+
         def verify(public_key, payload, signature):
             self.assertFalse(self.in_scope)
             return public_key == b"synthetic-public-key" and payload.startswith(b"lighthouse.runtime-auth.v1\0") and signature == b"synthetic-signature"

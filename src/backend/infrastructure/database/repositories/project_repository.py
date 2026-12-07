@@ -2,7 +2,7 @@
 
 from uuid import UUID
 
-from sqlalchemy import delete, select
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -45,10 +45,13 @@ class ProjectRepository:
                     raise ValueError("Project local identity already exists") from None
                 raise
 
-    def get(self, project_uid: UUID) -> Project | None:
+    def get(self, project_uid: UUID, *, for_update: bool = False) -> Project | None:
         """Read a detached native value or None; storage failures are not absence."""
         with operation(self._session):
-            row = self._session.get(ProjectRecord, project_uid)
+            query = select(ProjectRecord).where(ProjectRecord.uid == project_uid)
+            if for_update:
+                query = query.with_for_update().execution_options(populate_existing=True)
+            row = self._session.scalar(query)
             return None if row is None else _native(row)
 
     def list(self) -> tuple[Project, ...]:
@@ -74,10 +77,17 @@ class ProjectRepository:
             row.name, row.description = project.name, project.description
             self._session.flush()
 
-    def delete(self, project_uid: UUID) -> bool:
-        """Remove one identity and report existence without cascading other records."""
+    def save_state(self, project: Project) -> None:
+        """Change only lifecycle state on a retained, locked Project identity."""
         with operation(self._session):
-            return self._session.execute(delete(ProjectRecord).where(ProjectRecord.uid == project_uid)).rowcount > 0
+            row = self._session.scalar(select(ProjectRecord).where(ProjectRecord.uid == project.uid)
+                .with_for_update().execution_options(populate_existing=True))
+            if row is None:
+                raise ProjectNotFoundError(project.uid)
+            if (row.repo_account_uid, row.github_repository_id, row.github_repository, row.name, row.description) != (project.repo_account_uid, project.github_repository_id, project.github_repository, project.name, project.description):
+                raise ProjectAssociationError(project.uid)
+            row.state = project.state.value
+            self._session.flush()
 
 
 def _require_repository_id(repository_id: int) -> None:

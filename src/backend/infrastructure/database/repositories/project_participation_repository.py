@@ -43,20 +43,26 @@ class ProjectParticipationRepository:
         self._session = session
         self._registry = registry
 
-    def get_project_state(self, project_uid: UUID) -> ProjectState | None:
+    def get_project_state(self, project_uid: UUID, *, for_update: bool = False) -> ProjectState | None:
         """Read only authorized Project state, distinguishing absence from failure."""
         with operation(self._session):
-            value = self._session.scalar(select(ProjectRecord.state).where(ProjectRecord.uid == project_uid))
+            query = select(ProjectRecord.state).where(ProjectRecord.uid == project_uid)
+            if for_update:
+                query = query.with_for_update()
+            value = self._session.scalar(query)
             return ProjectState(value) if value is not None else None
 
-    def get_runtime(self, runtime_uid: UUID) -> AgentRuntime | None:
+    def get_runtime(self, runtime_uid: UUID, *, for_update: bool = False) -> AgentRuntime | None:
         """Read existing Runtime administrative state independently of Session."""
-        return self._registry.get_runtime(runtime_uid)
+        return self._registry.get_runtime(runtime_uid, for_update=for_update)
 
-    def get_role(self, role_uid: UUID) -> ProjectRole | None:
+    def get_role(self, role_uid: UUID, *, for_update: bool = False) -> ProjectRole | None:
         """Return a single native role definition or genuine absence."""
         with operation(self._session):
-            row = self._session.get(ProjectRoleRecord, role_uid)
+            query = select(ProjectRoleRecord).where(ProjectRoleRecord.uid == role_uid)
+            if for_update:
+                query = query.with_for_update().execution_options(populate_existing=True)
+            row = self._session.scalar(query)
             return _role(row) if row is not None else None
 
     def list_roles(self, project_uid: UUID) -> tuple[ProjectRole, ...]:

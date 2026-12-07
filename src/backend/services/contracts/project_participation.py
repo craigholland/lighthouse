@@ -23,19 +23,21 @@ class ProjectParticipationRepository(Protocol):
     Node's database principal gains no administrative write/locking privilege.
     """
 
-    def get_project_state(self, project_uid: UUID) -> ProjectState | None:
+    def get_project_state(self, project_uid: UUID, *, for_update: bool = False) -> ProjectState | None:
         """Read existence/activity using only projects.uid/state, including INACTIVE.
 
         None means no matching Project. Do not reconstruct its repository/account
         association or broaden Node column grants; failures raise PersistenceError.
+        Backend lifecycle/assignment writers use for_update to serialize admission
+        with Project deactivation. Node readers always leave it false.
         """
         ...
 
-    def get_runtime(self, runtime_uid: UUID) -> AgentRuntime | None:
+    def get_runtime(self, runtime_uid: UUID, *, for_update: bool = False) -> AgentRuntime | None:
         """Read current Runtime lifecycle, without assuming a live Session."""
         ...
 
-    def get_role(self, role_uid: UUID) -> ProjectRole | None:
+    def get_role(self, role_uid: UUID, *, for_update: bool = False) -> ProjectRole | None:
         """Read one role definition, including its current exact permission set."""
         ...
 
@@ -60,5 +62,19 @@ class ProjectParticipationRepository(Protocol):
 
         A concurrent conflict must roll back the outer administrative transaction,
         including its audit. This method cannot release another assignment.
+        """
+        ...
+
+    def get_assignment(self, assignment_uid: UUID, *, for_update: bool = False) -> RoleAssignment | None:
+        """Read retained open/closed occupancy by UID, optionally lock for release."""
+        ...
+
+    def save_assignment(self, assignment: RoleAssignment) -> None:
+        """Stage closure only on the caller-locked association, never erase history.
+
+        Preserve UID/role/Runtime/assigned time. An established release time cannot
+        change. RegistryConflictError means changed association; missing raises
+        CommunicationNotFoundError. Flush before a replacement insert so the open
+        uniqueness constraint is released within the same atomic audit scope.
         """
         ...

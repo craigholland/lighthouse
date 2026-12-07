@@ -62,7 +62,9 @@ class ProjectApiTests(PostgresTestCase):
         self.assertEqual(self.client.get("/api/projects/not-a-uuid").status_code, 422)
 
     def test_empty_migrated_database_is_an_empty_list(self):
-        self.projects.delete(self.project.uid)
+        # Remove fixture data directly; application deletion now retains Projects.
+        with self.connection() as connection:
+            connection.execute(text("DELETE FROM projects WHERE uid=:uid"), {"uid": self.project.uid})
         response = self.client.get("/api/projects")
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json(), [])

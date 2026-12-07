@@ -76,3 +76,11 @@ review/merge arrangement to MVP-04 and MVP-05. Codex owns #102/#104; Dot owns
 #103/#105 and consumes exact merged contracts after their genuine prerequisites.
 Use the capability acceptance outlines under #82. This tranche does not release
 MVP-06 or later work, promotion to `development`/`main`, or ordinary deployment.
+
+On 2026-12-06, Craig extended that same arrangement through MVP-06–08.
+Codex owns #106/#108/#110; Dot owns #107/#109/#111. Work incrementally on
+`agent_registry_development`, consuming merged contracts and genuine prerequisites.
+Apply #82's existing working conventions and the three-unsuccessful-attempt rule.
+For a blocker needing Craig, post in chat first; after 15 minutes without a reply,
+Codex may ask Dot to text Craig's configured phone. No MVP-09+, promotion or
+ordinary Owner deployment is authorized by this tranche.

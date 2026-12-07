@@ -21,7 +21,8 @@ from sqlalchemy.orm import Session
 from src.backend.domain.errors.persistence import PersistenceError
 from src.backend.domain.errors.project import DuplicateRepositoryError, ProjectAssociationError, ProjectNotFoundError, ProjectRepoAccountNotFoundError
 from src.backend.domain.github.authorization import AuthorizationBinding
-from src.backend.domain.project import Project
+from src.backend.domain.administration import OwnerAuthority
+from src.backend.domain.project import Project, ProjectState
 from src.backend.domain.repo_account import RepoAccount
 from src.backend.infrastructure.database.models import ProjectRecord
 from src.backend.infrastructure.database.sqlalchemy.base import Base
@@ -55,10 +56,16 @@ class PostgresPersistenceTests(PostgresTestCase):
         self.assertEqual((updated.uid, updated.github_repository_id), (saved.uid, saved.github_repository_id))
         self.assertEqual(native.name, "Project")
         self.assertEqual(self.projects.list(), (updated,))
-        self.projects.delete(saved.uid)
-        self.assertIsNone(self.projects.get(saved.uid))
-        with self.assertRaises(ProjectNotFoundError): self.projects.delete(saved.uid)
-        with self.assertRaises(ProjectNotFoundError): self.projects.update(saved.uid, ProjectUpdate(name="x", description=""))
+        owner = OwnerAuthority("disposable test Owner")
+        self.projects.delete(saved.uid, owner=owner)
+        inactive = self.projects.get(saved.uid)
+        self.assertEqual(inactive.state, ProjectState.INACTIVE)
+        self.assertEqual((inactive.uid, inactive.repo_account_uid, inactive.github_repository_id),
+                         (saved.uid, saved.repo_account_uid, saved.github_repository_id))
+        self.projects.delete(saved.uid, owner=owner)
+        self.assertEqual(self.projects.reactivate(saved.uid, owner=owner), updated)
+        with self.assertRaises(ProjectNotFoundError): self.projects.delete(uuid4(), owner=owner)
+        with self.assertRaises(ProjectNotFoundError): self.projects.update(uuid4(), ProjectUpdate(name="x", description=""))
 
     def test_global_repository_uniqueness_owner_fk_and_local_uuid_conflicts_are_distinct(self):
         saved = self.create_project()

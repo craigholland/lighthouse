@@ -73,9 +73,14 @@ class RegistryRepository:
             return None if row is None else _runtime(row)
 
     def add_runtime(self, runtime: AgentRuntime) -> None:
-        """Insert a distinct working context under an existing Agent and Node."""
+        """Insert a persistent Runtime identity under an existing Agent and Node."""
         with operation(self._session):
-            self._insert(AgentRuntimeRecord, asdict(runtime) | {"lifecycle": runtime.lifecycle.value})
+            # MVP-06B adds lifecycle-change persistence before wiring its mutations.
+            self._insert(AgentRuntimeRecord, {
+                "uid": runtime.uid, "agent_uid": runtime.agent_uid, "node_uid": runtime.node_uid,
+                "name": runtime.name, "integration_key": runtime.integration_key,
+                "lifecycle": runtime.lifecycle.value, "credential_ref": runtime.credential_ref,
+            })
 
     def save_runtime(self, runtime: AgentRuntime) -> None:
         """Update administrative fields only when the immutable identity matches."""

@@ -49,6 +49,27 @@ export interface ParticipationView {
   assignments: RoleAssignment[];
 }
 
+export interface ProjectLifecycle {
+  project_uid: string;
+  state: "ACTIVE" | "INACTIVE";
+}
+
+/** Explicit Owner lifecycle; full existing workspace migration remains MVP-11. */
+export const getProjectLifecycle = (projectUid: string): Promise<ProjectLifecycle> =>
+  invoke("get_project_lifecycle", { projectUid });
+
+export const deactivateProject = (projectUid: string): Promise<ProjectLifecycle> =>
+  invoke("deactivate_project", { projectUid });
+
+export const reactivateProject = (projectUid: string): Promise<ProjectLifecycle> =>
+  invoke("reactivate_project", { projectUid });
+
+export const releaseProjectRole = (assignmentUid: string): Promise<RoleAssignment> =>
+  invoke("release_project_role", { assignmentUid });
+
+export const replaceProjectRole = (roleUid: string, runtimeUid: string, expectedAssignmentUid: string): Promise<RoleAssignment> =>
+  invoke("replace_project_role", { roleUid, runtimeUid, expectedAssignmentUid });
+
 export interface OwnerJournalEntry {
   envelope: Envelope;
   submission: { runtime_uid: string; role_assignment_uid: string } | null;

@@ -656,6 +656,52 @@ actual PostgreSQL/Redis/interrupted-host demonstrations belong to B.
   can establish DELIVERED without a new turn; it cannot establish READ.
   No claim of exactly-once model execution is made.
 
+### 7.8 MVP-06A lifecycle handoff
+
+Complete lifecycle through existing Services; preserve the approved inactive-Project
+policy and Runtime identity/Session/working-context distinction. No Agent cascade,
+physical Project removal, extra entity or authentication framework is introduced.
+
+| Source | Consumed contract |
+| --- | --- |
+| `domain/registry.py`, `project.py`, `role_assignment.py` | Native idempotent lifecycle transitions; terminal Runtime retirement; retained Project deactivate/reactivate and assignment release. Runtime `lifecycle_changed_datetime` is an ordinary administrative change/CAS fact, not an authentication epoch or identity. |
+| `RegistryService` | `suspend_runtime(UUID, owner=...)`, `reactivate_runtime(UUID, owner=...)`, `retire_runtime(UUID, owner=...)` return RegistryView. Suspension retains key/occupancy; retirement revokes the key and closes occupancy with atomic audit. Reactivation requires confirmed Node cleanup. |
+| `ProjectService` | `delete(UUID, owner=...) -> None` soft-deactivates; `reactivate(UUID, owner=...) -> ProjectModel` restores the same identity. Inject the shared audit port for lifecycle; repeat desired state is a no-op, missing identity remains ProjectNotFoundError. ProjectModel retains state internally while existing HTTP metadata output stays unchanged. |
+| `ProjectParticipationService` | `release(assignment_uid, owner=...) -> RoleAssignment` is idempotent, including inactive Projects. `replace_assignment(RoleAssignmentReplace, owner=...)` validates expected_assignment_uid and free ENABLED candidate before atomic close/insert/audit. Stale replacement conflicts; inspect the snapshot. |
+| Existing persistence ports | ProjectRepository adds locking `get(..., for_update=True)` and `save_state(Project)`; the physical delete port is retired. ProjectParticipationRepository adds Backend-only locking reads, retained `get_assignment` and `save_assignment` closure. Repositories share the Service transaction and never commit or perform external I/O. |
+| Node application/ports | RuntimeSessionControl.clear_runtime_authority(UUID, suspended_datetime) is consumed by RegistryService outside SQL. RuntimePresence.clear_runtime(UUID) removes only that Runtime's transient Session/challenges. One shared NodeProcessState.authentication_lock serializes BeginAuthentication/Authenticate and clearing; ordinary messaging/heartbeats use no such guard. |
+| Protobuf/native | Existing registry service adds Suspend/Reactivate/RetireRuntime. Participation service adds Release/ReplaceRole and GetProjectLifecycle/DeactivateProject/ReactivateProject. Protected Node administration adds ClearRuntimeAuthority with exact Runtime/transition echo; stale transition is FAILED_PRECONDITION. Rust ProjectLifecycle and typed communications IPC command names are the next native consumers; B wires/registers them. |
+
+**Reactivation sequence:** Backend commits SUSPENDED/audit before optional
+post-commit cleanup. Before enabling, it requires Node to verify the exact
+SUSPENDED transition and clear old Sessions/challenges under the shared guard,
+draining earlier authentication. Backend then locks/rechecks the same transition
+and current credential in a fresh scope before ENABLED/audit commits. Unavailable
+Node leaves it SUSPENDED; a changed transition conflicts. Repeated activation of
+ENABLED must not clear its new Session. A delayed clear against ENABLED or a
+different transition is refused. get_access confirms the same token is current
+in Redis again after its SQL authority check; no SQL scope spans Redis or Node I/O.
+
+Backend assignment locking order is candidate Runtime, Project, role, assignment;
+retirement takes Runtime then assignment. Node retains narrow read grants on
+administration. Communication/delivery admission is its fresh current-authority
+check in the finite journal transaction; an administrative change after admission
+does not undo already admitted work. Inactivity is explained from current Project
+state without bulk rewriting Node-owned journals. Existing exact historical
+acknowledgements after role closure retain attribution and confer no new role authority.
+
+A implements native policy/orchestration, Project state persistence and compatible
+locking reads, with focused checks. B adds
+the Alembic-managed `agent_runtimes.lifecycle_changed_datetime` column and all
+registry/participation/Node mappings; retained assignment closure persistence; targeted
+Redis clearing; protected Node/Backend/native wiring and minimum Owner controls.
+Use existing key issue/revoke mechanisms. Application physical Project deletion
+is removed; preserve repository uniqueness and administrative audit atomicity.
+The [MVP-06 outline](https://github.com/craigholland/lighthouse/issues/88) defines
+actual disposable PostgreSQL/Redis/TLS and relevant native evidence. No repeat
+model turn is needed to prove unchanged Codex integration; broader workspace
+transport migration remains MVP-11.
+
 ## 8. Bounded MVP acceptance
 
 Use the four named contexts in section 1. Register/manual-provision/authenticate each and assign distinct roles. Owner sends to Lead; Lead communicates with both Implementers and Architect; each returns an attributable reply; Lead reports to Owner. All four remain independently operating/authenticated during the demonstration.

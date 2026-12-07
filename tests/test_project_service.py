@@ -5,10 +5,12 @@ from tests.transaction_fakes import NoopTransactions
 import unittest
 from dataclasses import FrozenInstanceError, replace
 from uuid import UUID
+from types import SimpleNamespace
 
 from pydantic import ValidationError
 
-from src.backend.domain.project import Project
+from src.backend.domain.administration import OwnerAuthority
+from src.backend.domain.project import Project, ProjectState
 from src.backend.services.models.project import ProjectCreate, ProjectModel, ProjectUpdate
 from src.backend.services.contracts.project_repository import ProjectRepository
 from src.backend.domain.errors.project import (ProjectNotFoundError, DuplicateRepositoryError, ProjectRepoAccountNotFoundError, ProjectAssociationError)
@@ -36,7 +38,7 @@ class MemoryProjectRepository:
         self.projects[project.uid] = project
         self.added.append(project)
 
-    def get(self, project_uid: UUID) -> Project | None:
+    def get(self, project_uid: UUID, *, for_update=False) -> Project | None:
         return self.projects.get(project_uid)
 
     def list(self) -> tuple[Project, ...]:
@@ -55,6 +57,14 @@ class MemoryProjectRepository:
 
     def delete(self, project_uid: UUID) -> bool:
         return self.projects.pop(project_uid, None) is not None
+
+    def save_state(self, project):
+        existing = self.projects.get(project.uid)
+        if existing is None:
+            raise ProjectNotFoundError(project.uid)
+        if replace(project, state=existing.state) != existing:
+            raise ProjectAssociationError(project.uid)
+        self.projects[project.uid] = project
 
 
 class ProjectModelTests(unittest.TestCase):
@@ -175,7 +185,9 @@ class ProjectServiceTests(unittest.TestCase):
     def setUp(self):
         self.repository = MemoryProjectRepository()
         repository: ProjectRepository = self.repository
-        self.service = ProjectService(repository, transactions=NoopTransactions())
+        self.audits = []
+        self.owner = OwnerAuthority()
+        self.service = ProjectService(repository, transactions=NoopTransactions(), audit=SimpleNamespace(append=self.audits.append))
         self.input = ProjectCreate(repo_account_uid=UUID(int=2), github_repository_id=101, name="Example", description="", github_repository="owner/repo")
 
     def test_create_from_model_translates_to_domain_storage_and_output(self):
@@ -283,18 +295,24 @@ class ProjectServiceTests(unittest.TestCase):
             self.service.update(UUID(int=1), ProjectUpdate(name="Example", description=""))
         self.assertEqual(self.repository.saved, [])
 
-    def test_delete_removes_only_selected_project_and_returns_none(self):
+    def test_delete_reactivate_preserves_identity_and_audits_only_actual_changes(self):
         first = self.service.create(self.input)
         second = self.service.create(self.input.model_copy(update={"github_repository_id":102}))
-        self.assertIsNone(self.service.delete(first.uid))
-        self.assertIsNone(self.service.get(first.uid))
-        self.assertEqual(self.service.list(), (second,))
-        with self.assertRaises(ProjectNotFoundError):
-            self.service.delete(first.uid)
+        self.assertIsNone(self.service.delete(first.uid, owner=self.owner))
+        self.assertEqual(self.service.get(first.uid).state, ProjectState.INACTIVE)
+        self.assertEqual(len(self.service.list()), 2)
+        self.assertEqual(self.service.get(second.uid).state, ProjectState.ACTIVE)
+        self.service.delete(first.uid, owner=self.owner)
+        self.assertEqual(len(self.audits), 1)
+        self.assertEqual(self.service.reactivate(first.uid, owner=self.owner), first)
+        self.assertEqual(self.service.reactivate(first.uid, owner=self.owner), first)
+        self.assertEqual(len(self.audits), 2)
+        with self.assertRaises(DuplicateRepositoryError):
+            self.service.create(self.input)
 
     def test_delete_missing_project_raises(self):
         with self.assertRaises(ProjectNotFoundError):
-            self.service.delete(UUID(int=1))
+            self.service.delete(UUID(int=1), owner=self.owner)
 
     def test_duplicate_repository_and_missing_owner_propagate_without_writes(self):
         first = self.service.create(self.input)
@@ -340,9 +358,10 @@ class ProjectServiceTests(unittest.TestCase):
         self.assertEqual(self.repository.get(created.uid), original)
 
     def test_operational_errors_are_not_absence_or_duplicate(self):
-        def fail(*args):
+        def fail(*args, **kwargs):
             raise OSError("test-owned storage failure")
-        for method, operation in (("add", lambda: self.service.create(self.input)), ("get", lambda: self.service.get(UUID(int=1))), ("list", self.service.list), ("delete", lambda: self.service.delete(UUID(int=1)))):
+        created = self.service.create(self.input)
+        for method, operation in (("add", lambda: self.service.create(self.input)), ("get", lambda: self.service.get(UUID(int=1))), ("list", self.service.list), ("save_state", lambda: self.service.delete(created.uid, owner=self.owner))):
             original = getattr(self.repository, method)
             setattr(self.repository, method, fail)
             with self.subTest(method=method), self.assertRaises(OSError):

@@ -28,6 +28,15 @@ class RoleAssignmentCreate(BaseModel):
     runtime_uid: UUID
 
 
+class RoleAssignmentReplace(BaseModel):
+    """Replace only the expected open association; a stale Owner view conflicts."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+    project_role_uid: UUID
+    runtime_uid: UUID
+    expected_assignment_uid: UUID
+
+
 class ProjectParticipationView(BaseModel):
     """Owner administrative snapshot; never an ordinary Runtime-facing address book."""
 

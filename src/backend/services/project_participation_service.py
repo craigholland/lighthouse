@@ -15,7 +15,7 @@ from src.backend.services.contracts.administrative_audit import AdministrativeAu
 from src.backend.services.contracts.project_participation import ProjectParticipationRepository
 from src.backend.services.contracts.transaction import TransactionManager
 from src.backend.services.models.project_participation import (
-    ProjectParticipationView, ProjectRoleCreate, RoleAssignmentCreate,
+    ProjectParticipationView, ProjectRoleCreate, RoleAssignmentCreate, RoleAssignmentReplace,
 )
 
 
@@ -24,8 +24,8 @@ class ProjectParticipationService:
 
     The authenticated Backend boundary supplies OwnerAuthority. PostgreSQL
     constraints settle concurrent occupancy; successful mutation/audit commits
-    together before return. Release/replacement and lifecycle controls follow in
-    MVP-06; this increment never silently displaces an existing occupant.
+    together before return. Explicit replacement names the expected association;
+    ordinary assignment never silently displaces an existing occupant.
     """
 
     def __init__(
@@ -38,9 +38,9 @@ class ProjectParticipationService:
         self._audit = audit
         self._clock = clock or (lambda: datetime.now(UTC))
 
-    def _require_active(self, project_uid: UUID) -> None:
+    def _require_active(self, project_uid: UUID, *, for_update: bool = False) -> None:
         """Validate current Project admission inside the caller's SQL scope."""
-        state = self._repository.get_project_state(project_uid)
+        state = self._repository.get_project_state(project_uid, for_update=for_update)
         if state is None:
             raise CommunicationNotFoundError("Project does not exist")
         if state is not ProjectState.ACTIVE:
@@ -73,10 +73,11 @@ class ProjectParticipationService:
         """
         with self._transactions.transaction():
             role = self._repository.get_role(request.project_role_uid)
-            runtime = self._repository.get_runtime(request.runtime_uid)
+            runtime = self._repository.get_runtime(request.runtime_uid, for_update=True)
             if role is None or runtime is None:
                 raise CommunicationNotFoundError("Role or Runtime does not exist")
-            self._require_active(role.project_uid)
+            self._require_active(role.project_uid, for_update=True)
+            self._repository.get_role(role.uid, for_update=True)
             if runtime.lifecycle is not RuntimeLifecycle.ENABLED:
                 raise CommunicationDeniedError("Runtime is not enabled")
             occupant = self._repository.get_role_assignment(role.uid)
@@ -91,6 +92,55 @@ class ProjectParticipationService:
                 uuid4(), "role.assign", owner.actor, assignment.uid, assignment.assigned_datetime,
             ))
         return assignment
+
+    def release(self, assignment_uid: UUID, *, owner: OwnerAuthority) -> RoleAssignment:
+        """Close one retained association once, including for an inactive Project."""
+        with self._transactions.transaction():
+            assignment = self._repository.get_assignment(assignment_uid, for_update=True)
+            if assignment is None:
+                raise CommunicationNotFoundError("RoleAssignment does not exist")
+            if not assignment.active:
+                return assignment
+            released = assignment.release(self._clock())
+            self._repository.save_assignment(released)
+            self._audit.append(AdministrativeAudit(uuid4(), "role.release", owner.actor,
+                                                  assignment.uid, released.released_datetime))
+            return released
+
+    def replace_assignment(self, request: RoleAssignmentReplace, *, owner: OwnerAuthority) -> RoleAssignment:
+        """Atomically replace the expected occupant with an eligible free Runtime.
+
+        Backend locking order is candidate Runtime, Project, role, assignment.
+        Retirement uses Runtime then assignment. Occupied/ineligible candidates
+        conflict without closing either association or leaving an audit. A stale
+        replacement request conflicts; refresh the retained snapshot to reconcile.
+        """
+        with self._transactions.transaction():
+            candidate = self._repository.get_runtime(request.runtime_uid, for_update=True)
+            role = self._repository.get_role(request.project_role_uid)
+            if candidate is None or role is None:
+                raise CommunicationNotFoundError("Role or Runtime does not exist")
+            self._require_active(role.project_uid, for_update=True)
+            self._repository.get_role(role.uid, for_update=True)
+            current = self._repository.get_role_assignment(role.uid)
+            if current is None or current.uid != request.expected_assignment_uid:
+                raise RegistryConflictError("RoleAssignment changed; refresh before replacing")
+            current = self._repository.get_assignment(current.uid, for_update=True)
+            if current is None or not current.active:
+                raise RegistryConflictError("RoleAssignment is no longer open")
+            if candidate.lifecycle is not RuntimeLifecycle.ENABLED:
+                raise CommunicationDeniedError("Replacement Runtime is not enabled")
+            if current.runtime_uid == candidate.uid:
+                return current
+            if self._repository.get_runtime_assignment(candidate.uid) is not None:
+                raise RegistryConflictError("Replacement Runtime already has an open assignment")
+            now = self._clock()
+            self._repository.save_assignment(current.release(now))
+            replacement = RoleAssignment(uuid4(), role.uid, candidate.uid, now)
+            self._repository.add_assignment(replacement)
+            self._audit.append(AdministrativeAudit(uuid4(), "role.replace", owner.actor, replacement.uid, now,
+                                                  detail=f"Released RoleAssignment {current.uid}"))
+            return replacement
 
     def snapshot(self, project_uid: UUID) -> ProjectParticipationView:
         """Read retained Owner context, including roles of an inactive Project.

@@ -7,6 +7,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_serializer, field_validator
 
+from src.backend.domain.project import ProjectState
+
 
 class ProjectUpdate(BaseModel):
     """Replace only Lighthouse-owned descriptive fields, never repository identity.
@@ -82,6 +84,8 @@ class ProjectModel(ProjectCreate):
     model_config = ConfigDict(from_attributes=True)
 
     uid: UUID
+    # Native lifecycle consumers retain state; existing HTTP metadata stays stable.
+    state: ProjectState = Field(default=ProjectState.ACTIVE, exclude=True)
 
     @field_serializer("github_repository_id", when_used="json")
     def serialize_repository_id(self, value: int) -> str:

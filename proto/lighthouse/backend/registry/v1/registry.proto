@@ -2,6 +2,7 @@ syntax = "proto3";
 
 package lighthouse.backend.registry.v1;
 
+import "google/protobuf/timestamp.proto";
 import "lighthouse/common/v1/node.proto";
 
 // MVP-02 registration contract. The concrete server is composed by MVP-02B.
@@ -12,6 +13,9 @@ service RegistryService {
   rpc RegisterAgent(RegisterAgentRequest) returns (RegisterAgentResponse);
   rpc RegisterRuntime(RegisterRuntimeRequest) returns (RegisterRuntimeResponse);
   rpc GetRegistry(GetRegistryRequest) returns (GetRegistryResponse);
+  rpc SuspendRuntime(SuspendRuntimeRequest) returns (SuspendRuntimeResponse);
+  rpc ReactivateRuntime(ReactivateRuntimeRequest) returns (ReactivateRuntimeResponse);
+  rpc RetireRuntime(RetireRuntimeRequest) returns (RetireRuntimeResponse);
 }
 
 message Machine {
@@ -44,6 +48,7 @@ message AgentRuntime {
   string integration_key = 5;
   optional RuntimeLifecycle lifecycle = 6;
   optional string credential_ref = 7;
+  google.protobuf.Timestamp lifecycle_changed_datetime = 8;
 }
 
 message RegistrySnapshot {
@@ -75,5 +80,24 @@ message RegisterRuntimeResponse {
 }
 message GetRegistryRequest {}
 message GetRegistryResponse {
+  RegistrySnapshot snapshot = 1;
+}
+
+message SuspendRuntimeRequest {
+  string runtime_uid = 1;
+}
+message SuspendRuntimeResponse {
+  RegistrySnapshot snapshot = 1;
+}
+message ReactivateRuntimeRequest {
+  string runtime_uid = 1;
+}
+message ReactivateRuntimeResponse {
+  RegistrySnapshot snapshot = 1;
+}
+message RetireRuntimeRequest {
+  string runtime_uid = 1;
+}
+message RetireRuntimeResponse {
   RegistrySnapshot snapshot = 1;
 }

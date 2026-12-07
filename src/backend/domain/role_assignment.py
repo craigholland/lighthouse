@@ -1,6 +1,6 @@
 """Own retained Runtime occupancy of a ProjectRole, independently of connectivity."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from uuid import UUID
 
@@ -34,3 +34,7 @@ class RoleAssignment:
     def active(self) -> bool:
         """Whether this retained association currently occupies its role."""
         return self.released_datetime is None
+
+    def release(self, when: datetime) -> "RoleAssignment":
+        """Close occupancy once, preserving its original identity and interval."""
+        return replace(self, released_datetime=when) if self.active else self

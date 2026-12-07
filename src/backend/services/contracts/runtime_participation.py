@@ -85,6 +85,17 @@ class RuntimePresence(Protocol):
         """Discard only the matching token; never remove a newer replacement."""
         ...
 
+    def clear_runtime(self, runtime_uid: UUID) -> None:
+        """Remove this Node/Runtime's Session and outstanding challenges only.
+
+        RuntimeParticipationService calls under the shared authentication guard
+        after checking the exact SUSPENDED transition. No other Runtime state or
+        Node-wide reset is permitted. Return after confirmation; operational
+        failure raises NodeUnavailableError. This is transient cleanup, not new
+        durable authority or a generic revocation framework.
+        """
+        ...
+
 
 class RuntimeSignatureVerifier(Protocol):
     """Verify Ed25519 via an established library outside SQL scopes.
