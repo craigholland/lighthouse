@@ -185,9 +185,10 @@ class ConversationWakeups(Protocol):
 class RuntimeGateway(Protocol):
     """Supported input boundary consumed by deliver_to_host's native adapter loop.
 
-    MVP-04B implements the manually started Codex gateway using official local
-    App Server stdio. It owns a dedicated retained context, not Node business
-    policy or another authenticated Lighthouse Session. No GUI/terminal scraping.
+    The manually started Codex gateway uses official local App Server stdio.
+    The selected Claude SDK adapter consumes the same contract and six MCP tools.
+    Each owns a dedicated retained context, not Node business policy or another
+    authenticated Lighthouse Session. No GUI/terminal scraping.
     """
 
     def accept(self, offer: DeliveryOffer) -> HostReceipt | None:
@@ -206,5 +207,10 @@ class RuntimeGateway(Protocol):
         A fresh/different context is not evidence that an earlier context never
         accepted input. Supply the actual retained host_context_ref on each poll;
         uncertainty cannot move to a new context, even for the same Runtime.
+        Claude SDK history supplies positive matches only: an absent match or
+        incomplete history never authorizes another uncertain input submission.
+        Every Claude reoffer (offer_count > 1) is history-only because the offer
+        does not distinguish prior non-acceptance from uncertainty. A missing
+        match may therefore leave genuinely unsubmitted work held for review.
         """
         ...
