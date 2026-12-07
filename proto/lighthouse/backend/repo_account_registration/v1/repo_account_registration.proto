@@ -1,0 +1,17 @@
+syntax = "proto3";
+
+package lighthouse.backend.repo_account_registration.v1;
+
+import "lighthouse/backend/desktop/v1/desktop.proto";
+
+service RepoAccountRegistrationService {
+  rpc RegisterAccount(RegisterAccountRequest) returns (RegisterAccountResponse);
+}
+message RegisterAccountRequest {
+  string attempt_id = 1;
+  string candidate_id = 2;
+  string label = 3;
+}
+message RegisterAccountResponse {
+  lighthouse.backend.desktop.v1.AccountRegistration registration = 1;
+}

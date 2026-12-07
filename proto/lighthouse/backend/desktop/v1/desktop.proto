@@ -1,0 +1,81 @@
+syntax = "proto3";
+
+package lighthouse.backend.desktop.v1;
+
+import "lighthouse/backend/participation/v1/participation.proto";
+
+// Public desktop projections only. Provider credentials and native bearers are absent.
+message Project {
+  string uid = 1;
+  string repo_account_uid = 2;
+  int64 github_repository_id = 3;
+  string github_repository = 4;
+  string name = 5;
+  string description = 6;
+  optional lighthouse.backend.participation.v1.ProjectState state = 7;
+}
+
+message RepoAccount {
+  string uid = 1;
+  int64 github_id = 2;
+  string login = 3;
+  string account_type = 4;
+  string label = 5;
+}
+
+message GithubConfiguration {
+  bool configured = 1;
+  bool can_start = 2;
+  string message = 3;
+}
+
+message AuthorizedUser {
+  int64 id = 1;
+  string login = 2;
+}
+
+// Existing finite device-attempt vocabulary and public instructions, not tokens.
+message AuthorizationState {
+  string attempt_id = 1;
+  string status = 2;
+  string message = 3;
+  optional string user_code = 4;
+  optional string verification_uri = 5;
+  uint32 expires_in = 6;
+  uint32 next_poll_in = 7;
+  bool can_save = 8;
+  AuthorizedUser authorized_user = 9;
+  string installation_url = 10;
+}
+
+message AccountCandidate {
+  string candidate_id = 1;
+  string login = 2;
+  string account_type = 3;
+  optional string repo_account_uid = 4;
+}
+
+message AuthorizationCheck {
+  string state = 1;
+  string message = 2;
+  optional double checked_at = 3;
+}
+
+message AccountRegistration {
+  RepoAccount account = 1;
+  bool already_registered = 2;
+  AuthorizationCheck authorization = 3;
+  string warning = 4;
+}
+
+message RepositorySelection {
+  int64 github_repository_id = 1;
+  int64 github_owner_id = 2;
+  string name = 3;
+  string full_name = 4;
+  string description = 5;
+  bool private = 6;
+  bool already_registered = 7;
+  optional string project_uid = 8;
+  optional lighthouse.backend.participation.v1.ProjectState project_state = 9;
+}

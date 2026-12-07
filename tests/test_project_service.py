@@ -314,6 +314,16 @@ class ProjectServiceTests(unittest.TestCase):
         with self.assertRaises(ProjectNotFoundError):
             self.service.delete(UUID(int=1), owner=self.owner)
 
+    def test_workspace_filter_does_not_hide_inactive_registration_from_all_state_reads(self):
+        retained = self.service.create(self.input)
+        active = self.service.create(self.input.model_copy(update={"github_repository_id":102}))
+        self.service.delete(retained.uid, owner=self.owner)
+        self.assertEqual(self.service.list(state=ProjectState.ACTIVE), (active,))
+        inactive = self.service.get(retained.uid)
+        self.assertEqual(self.service.list(state=ProjectState.INACTIVE), (inactive,))
+        self.assertEqual({row.uid for row in self.service.list()}, {retained.uid, active.uid})
+        self.assertEqual(inactive.github_repository_id, retained.github_repository_id)
+
     def test_duplicate_repository_and_missing_owner_propagate_without_writes(self):
         first = self.service.create(self.input)
         for changes in ({"github_repository": "renamed/repo"}, {"repo_account_uid": UUID(int=3)}):

@@ -99,14 +99,20 @@ class ProjectService:
             project = self._repository.get(project_uid)
             return None if project is None else ProjectModel.model_validate(project)
 
-    def list(self) -> tuple[ProjectModel, ...]:
-        """Translate all stored Projects to an output tuple without imposing ordering.
+    def list(self, *, state: ProjectState | None = None) -> tuple[ProjectModel, ...]:
+        """Read all Projects by default, or one explicitly selected lifecycle state.
 
         An empty tuple is a successful empty read. Repository and model-validation
-        errors propagate; filtering and pagination are not implemented.
+        errors propagate. None preserves all-state discovery and uncertain-Save
+        reconciliation; the native workspace explicitly requests ACTIVE. UID reads
+        remain independent of filtering. This small MVP filter adds no repository
+        query language, pagination or transaction ownership.
         """
+        if state is not None and not isinstance(state, ProjectState):
+            raise TypeError("state must be a ProjectState or None")
         with self._transactions.transaction(read_only=True):
-            return tuple(ProjectModel.model_validate(project) for project in self._repository.list())
+            return tuple(ProjectModel.model_validate(project) for project in self._repository.list()
+                         if state is None or project.state is state)
 
     def update(self, project_uid: UUID, project: ProjectUpdate) -> ProjectModel:
         """Replace name/description while preserving identity and repository association.

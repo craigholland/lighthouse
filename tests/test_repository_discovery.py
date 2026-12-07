@@ -71,6 +71,8 @@ class RepositoryDiscoveryTests(unittest.TestCase):
         selection = next(row for row in self.discover() if row.github_repository_id == 31)
         self.assertTrue(selection.already_registered)
         self.assertEqual(selection.project_uid, saved.uid)
+        self.assertEqual(selection.project_state.value, "INACTIVE")
+        self.assertNotIn("project_state", selection.model_dump(mode="json"))
 
     def test_registration_status_uses_numeric_identity_despite_rename_and_other_owner(self):
         other = self.accounts.create(RepoAccountCreate(github_id=200, login="other", account_type="organization"))

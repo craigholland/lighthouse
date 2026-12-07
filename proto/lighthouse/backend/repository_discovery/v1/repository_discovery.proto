@@ -1,0 +1,15 @@
+syntax = "proto3";
+
+package lighthouse.backend.repository_discovery.v1;
+
+import "lighthouse/backend/desktop/v1/desktop.proto";
+
+service RepositoryDiscoveryService {
+  rpc DiscoverRepositories(DiscoverRepositoriesRequest) returns (DiscoverRepositoriesResponse);
+}
+message DiscoverRepositoriesRequest {
+  string repo_account_uid = 1;
+}
+message DiscoverRepositoriesResponse {
+  repeated lighthouse.backend.desktop.v1.RepositorySelection repositories = 1;
+}
