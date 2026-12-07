@@ -210,6 +210,13 @@ own schema, not UI reads or service construction.
 
 ## Verification Contract
 
+MVP-10A selects the official MCP SDK's event extension and the existing private
+Platform tunnel for one manually started Dot adapter. See
+[specification 7.12](../../docs/development/agent_registry/agent-registry-nodes-communication-spec-v3.md#712-mvp-10a-dot-integration-handoff).
+The optional host-only requirements-dot.lock adds Standard Webhooks signing only.
+Run tests.test_dot_context with existing message/delivery contracts. These checks
+do not prove callback delivery, Node authentication or restart recovery.
+
 MVP-09A selects the optional official Claude SDK host adapter through
 [specification 7.11](../../docs/development/agent_registry/agent-registry-nodes-communication-spec-v3.md#711-mvp-09a-claude-integration-handoff).
 Its context/input helpers provide exact positive evidence only; an empty or

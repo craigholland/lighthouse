@@ -112,7 +112,7 @@ PostgreSQL is mandatory for every Runtime operation, including authentication, S
 
 Prove actual incoming working-context delivery, outgoing communication, attributable replies, reliable identity and honest observation limits. Model inference alone is not Runtime participation. Prefer official mechanisms; no GUI automation, simulated keys or terminal scraping.
 
-**Open Decision — OD-01:** exact host connectivity, context binding, signing/heartbeats, receipt evidence and busy/approval behavior require actual integration evidence. MVP-09 selects the official Python Agent SDK for Claude after the bounded checks in [7.11](#711-mvp-09a-claude-integration-handoff); its complete Node adapter remains implementation work. Dot's mcp-webhook-events and Slack Bot Bridge remain candidates, not selected dependencies or setup authorization.
+**Open Decision — OD-01:** host behavior still requires actual integration evidence. MVP-09 selects the official Python Agent SDK for Claude ([7.11](#711-mvp-09a-claude-integration-handoff)). MVP-10 selects the official MCP SDK's event extension through the Owner-approved existing private tunnel/plugin for Dot ([7.12](#712-mvp-10a-dot-integration-handoff)). Slack and the complete mcp-webhook-events package are not selected. The Dot feasibility probe is not real Node/restart acceptance.
 
 Container networking does not provide host executable/stdin access. Node_MS, Node_Mac and Node_Linux share one implementation with actual host-specific adapters/configuration where needed. Do not infer the host OS from a Linux container or introduce a helper without a demonstrated requirement.
 
@@ -867,8 +867,63 @@ compatibility, not actual Node persistence, heartbeats, receipt authority or
 collaboration. B demonstrates those with actual disposable PostgreSQL/Redis/TLS,
 one small Codex exchange, and ordinary same-context restart/duplicate handling
 under the [MVP-09 acceptance outline](https://github.com/craigholland/lighthouse/issues/91).
-Claude Channels is not selected; Dot integration setup remains unresolved under
-MVP-10. Full four-Runtime acceptance remains MVP-12.
+Claude Channels is not selected. Dot's selected boundary follows in 7.12;
+full four-Runtime acceptance remains MVP-12.
+
+### 7.12 MVP-10A Dot integration handoff
+
+Consume accepted MVP-04–09 at integration `ad79caf9046c32b17c5947b1416c8aa2e7fbcb78`.
+Select the official Python MCP SDK 2.3.0 with its supported event extension,
+the existing Owner-approved Platform tunnel and private Lighthouse test plugin.
+One manually started native adapter serves one registered Dot Runtime and one
+approved existing chat. The optional [requirements-dot.lock](../../../requirements-dot.lock)
+adds only `standardwebhooks==1.4.2`; Node/Backend images are unchanged. Do not
+instantiate mcp-webhook-events, SQLite, another journal or a generic event framework.
+
+| Consumed source | Contract / responsibility |
+| --- | --- |
+| `infrastructure/adapters/dot_context.py` | `context_reference(context_uid: UUID) -> str` names the private operator-bound chat; `delivery_event(offer: DeliveryOffer, context_uid: UUID) -> dict` emits `lighthouse.message_available`, original Message UID/time, full role-safe immutable Message and original correlation. No offer count, other Runtime identity or internal assignment enters the payload. |
+| `RuntimeGateway.accept` / `deliver_to_host` | Send a first offer once; transport-only success returns None. Never automatically resend ambiguous handoffs or any reoffer. Declare `idempotent_acceptance=False`; PostgreSQL retains uncertain responsibility for review. No callback response creates a HostReceipt. |
+| `RuntimeNodeClient` / `install_tools` | Reuse Runtime key proof, verified Node TLS, fresh Session, independent 15-second heartbeat and six existing role-safe MCP operations. The adapter keeps signing key/Session custody; tools never receive credentials or Owner authority. |
+| Official MCP Server | Host the six tools and `events/list`, `events/subscribe`, `events/unsubscribe` on the same private authenticated loopback endpoint. One selected context filter and one active verified subscription; a different destination must not silently replace it. No custom MCP transport. |
+
+Keep Runtime UID, temporary Lighthouse Session, configured context UID and
+subscription/callback identity distinct. The context UID is private configuration,
+not proof of a provider conversation. Each start requires an explicitly authorized
+fresh subscription from the intended existing chat before TakeNext. Verify the
+signed callback challenge and subscription readiness; a new callback alone does
+not prove the same chat. Grant at most ten minutes (and no longer than requested).
+Keep callback URL/signing secret in memory, absent from logs, prompts and source;
+unsubscribe before planned restart and re-subscribe afterward. Do not claim
+subscription survival. Keep the local transport principal separate from Runtime
+authentication and the provider tunnel key; reuse protected operator provisioning.
+
+Use established Standard Webhooks signing and bounded HTTPS with current public
+address validation, DNS pinning, TLS hostname verification and no redirects.
+Do not log payloads, raw provider failures or secrets. A callback 2xx acknowledges
+transport custody only. DELIVERED/READ require positive intended-context evidence;
+the existing explicit correlated READ tool can establish both. Observations stay
+UNKNOWN unless supported evidence exists; bridge heartbeat is not Dot activity.
+
+Node journal policy prevents unsafe uncertain reoffers across restart. It does not
+prevent two newly prepared replies to the same input. Retrying an outgoing
+submission must preserve the exact prepared Message; do not prepare a new UID to
+hide an uncertain result. No provider exactly-once guarantee is asserted. If two
+consuming turns appear, stop that path and report the gap rather than add a cache.
+
+The bounded A probe established six-tool/event discovery, signed callback
+verification, one event reaching the intended chat, explicit READ and an exact
+reply using synthetic RPCs. One repeated same-ID event produced no second observed
+event turn/reply before unsubscribe; this is not deterministic provider proof.
+B must demonstrate actual PostgreSQL/Redis/TLS authority and attribution, one
+Owner–Dot exchange, a small Codex exchange and ordinary restart: same Runtime and
+configured chat, fresh authentication/subscription, completed input not reoffered,
+never-attempted pending input resumed and uncertain input held. Verify the new
+subscription's chat through fresh input/correlated READ. Follow [#92](https://github.com/craigholland/lighthouse/issues/92)
+and the three-attempt rule; no ordinary deployment or new tunnel/public ingress.
+No new Domain entity, Service Protocol, database mapping, gRPC or IPC operation
+is required. B supplies only the native adapter, bounded callback I/O, launcher
+configuration and operating evidence against these existing contracts.
 
 ## 8. Bounded MVP acceptance
 
