@@ -5,14 +5,16 @@ development agents. Its native desktop UI provides a Workspace accordion,
 Projects, Project details and GitHub Repo Account registration. Add Project
 discovers authorized repositories and registers a selected repository. Agents
 can enroll, authenticate and communicate through the integration branch's manually
-started Runtime adapters. Assembled acceptance remains in progress; automatic
-orchestration is future work.
+started Runtime adapters. Disposable engineering checks exercised the assembled
+four-Runtime exchange and representative recovery. Craig retains final assembled
+and ordinary deployment acceptance; automatic orchestration is future work.
 
 The current stack is React/TypeScript, Tailwind CSS 4, Vite, Tauri 2, FastAPI,
 Python **3.15+** and **PostgreSQL 17**. SQLAlchemy 2.x and Psycopg 3 implement
 persistence; Alembic alone owns schema evolution. Domain values remain native
-dataclasses. Metadata GETs remain read-only; protected local POSTs own explicit
-GitHub/account/Project workflows. Tokens stay outside the database and frontend.
+dataclasses. Desktop metadata reads and protected GitHub/account/Project
+workflows use Tauri IPC and TLS native gRPC. Backend HTTP retains only health
+routes. Tokens stay outside the database and frontend.
 
 ## Agent Registry enrollment pilot
 
@@ -31,20 +33,22 @@ The [updated specification](docs/development/agent_registry/agent-registry-nodes
 records the approved independent Backend/Node containers, IPC/native gRPC,
 initial ENABLED mode with checked readiness, Project soft deletion and exactly
 PENDING/DELIVERED/READ. Implementation follows the paired capability Issues.
-Real Agent host integrations are subsequent work. See the
-[contract checks](docs/development/__ai__.md#mvp-01a-contract-checks).
+Manually launched Codex, Claude Code and Dot adapters were exercised in the
+[four-Runtime pilot](docs/development/agent_registry/mvp-04b-conversation-pilot.md#assembled-mvp-acceptance-mvp-12).
+See the [contract checks](docs/development/__ai__.md#mvp-01a-contract-checks).
 
 ## Run locally
 
 Follow the [Docker operator guide](docs/development/docker.md) and
 [local credential guide](docs/development/credential-storage.md) for the MVP's
-db, migrate and backend. Craig approved replacing OpenBao on 2026-12-07;
-the storage handoff must be implemented and verified before deployment.
+db, migrate and backend. The encrypted local store replaced OpenBao for the
+MVP. A disposable native desktop check used synthetic GitHub with the actual
+store and verified decryption after a Backend-only restart.
 Backend health remains at 127.0.0.1:8000. The desktop requires the verified native listener described in the [Docker guide](docs/development/docker.md#native-desktop-transport-mvp-11). The
 [Caddy LAN candidate](docs/development/caddy.md) adds certificate-authenticated,
 health-only HTTPS. Owner-applied host configuration and a real Windows client
-have passed health, route, direct-port, revocation and restart checks. The permanent
-vault and native GitHub/account/Project workflow previously passed restart recovery.
+have passed health, route, direct-port, revocation and restart checks. Earlier
+vault evidence is historical, not proof of the current store or live GitHub.
 See the [acceptance evidence and limits](docs/development/caddy-pass4-verification.md);
 Craig retains final operational acceptance and merge authority.
 Craig approved a separate ingress bridge after internal-only networking proved
@@ -55,7 +59,7 @@ directory/volume and a separately provisioned protected installation key. Native
 and container Backend share that adapter. Missing protection leaves metadata
 usable and protected workflows unavailable. Existing Owner vault data remains
 untouched; its [prior operating guide](docs/development/openbao.md) is historical
-for this MVP and does not establish replacement-store acceptance.
+for this MVP and does not establish ordinary Owner deployment acceptance.
 
 If developing Python natively,
 prepare an isolated environment and provision PostgreSQL separately:

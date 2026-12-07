@@ -195,6 +195,8 @@ are filtered away. Record actual process liveness, capture times and platforms
 separately. Helper tests, registrations, transport receipt or sequential single-host
 runs cannot replace the actual four-Runtime demonstration. The Owner inspects the
 retained conversation and submission/delivery details in the real native UI.
+A READ detail may still show the earlier diagnostic “Awaiting recipient evidence”;
+use the current status, read timestamp and attribution to assess the milestone.
 
 Use a few additional representative operations: stop Backend/frontend while
 already authorized Runtimes continue a role exchange; restore Backend and read
@@ -259,14 +261,11 @@ establish host acceptance. Record the Ubuntu/WSL environment and its limits.
 macOS remains deferred and unverified.
 Craig retains final assembled acceptance. MVP-13 remains deferred.
 
-The current native `enroll_runtime_credential` gate and `protected_save::save_exclusive`
-are Windows-only. Linux completion requires a bounded Linux implementation in
-those existing functions: validate the chosen private host directory before issue,
-create a new owner-only key file without overwriting, and confirm its effective
-permissions before reporting a saved credential. Use the host's private Linux
-filesystem, not a Windows-mounted directory with unverified permission behavior.
-Exercise the actual native save, then authenticate and exchange a Message through
-a manually started Ubuntu-host Runtime adapter; repeat authentication after an
-ordinary restart with the same Runtime identity and retained context. Mocked
-permissions or a Linux container do not establish this host behavior. Keep the
-Windows path intact; macOS remains explicitly unsupported pending later verification.
+Native Runtime key save uses the existing Windows protection and a Linux path
+that checks the selected private directory before issue, creates an owner-only
+file without overwriting, and verifies its effective permissions before confirming
+save. Use the private Linux filesystem, not a Windows-mounted directory with
+unverified permission behavior. On Ubuntu 22.04 under WSL2, the actual Rust
+post-picker save, Dot READ and attributable reply, and fresh authentication in
+the same Runtime and chat after restart were exercised. An actual Linux GUI
+picker click-through, other Linux environments and macOS were not verified.

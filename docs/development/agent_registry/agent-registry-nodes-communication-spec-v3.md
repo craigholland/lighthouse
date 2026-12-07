@@ -1186,7 +1186,7 @@ Review the local functional workflow, clear ownership and real integration evide
 
 The paired Issues under #82 govern the handoff. For MVP-01 through MVP-03, the Owner authorized `agent_registry_development` as the integration base: Codex may merge A contracts under advance approval and Dot's B PRs after independent review. This does not authorize promotion to development/main or later MVP work. Release each sibling against exact merged contracts and report remaining implementation/evidence gaps. No production cutover or external account setup is implied.
 
-On December 6, 2026 (Pacific), Craig extended that arrangement to MVP-04/05 only (#102–#105), using #82's capability acceptance outlines. MVP-05 follows the working MVP-04 increment; subsequent capabilities and promotion to development/main remain unreleased.
+On December 6, 2026 (Pacific), Craig extended that arrangement to MVP-04/05 (#102–#105), using #82's capability acceptance outlines. On December 7 he extended it through MVP-12 on the same integration branch. Craig retains final assembled and ordinary Owner deployment acceptance; MVP-13 and development/main promotion remain unreleased.
 
 ## 12. Preservation map from 2.5
 
