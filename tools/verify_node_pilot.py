@@ -189,7 +189,7 @@ finally:
         assert set(proposed["services"]["node"]["networks"]) == original | {"node_ingress"}
         assert proposed["services"]["node"]["ports"] == resolved["services"]["node"]["ports"]
         assert {port["host_ip"] for port in proposed["services"]["node"]["ports"]} == {"127.0.0.1"}
-        for service in ("backend", "redis", "caddy", "db", "openbao"):
+        for service in ("backend", "redis", "caddy", "db"):
             assert resolved["services"][service] == proposed["services"][service]
         print("Approved ingress renders with Node-only attachment and loopback binds; "
               + ("applying to this disposable host check" if self.host_loopback else "not applied for the in-network check"),

@@ -22,26 +22,12 @@ class CredentialStoreSettings:
         key_file: Protected installation-key file outside the token directory.
 
     These infrastructure settings select no alternate provider. The MVP storage
-    adapter and RuntimeSettings wiring consume them after the contract handoff;
+    adapter and RuntimeSettings consume them;
     construction performs no I/O, creates no directory and generates no key.
     """
 
     directory: str = field(default="", repr=False)
     key_file: str = field(default="", repr=False)
-
-
-@dataclass(frozen=True, slots=True)
-class OpenBaoSettings:
-    """Retain staged prior composition until the local-store B handoff replaces it.
-
-    This is not an alternate MVP provider selection. No identity material is read
-    by construction; B removes this value with its retired OpenBao wiring.
-    """
-
-    address: str = ""
-    ca_certificate_file: str = field(default="", repr=False)
-    role_id_file: str = field(default="", repr=False)
-    secret_id_file: str = field(default="", repr=False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -60,7 +46,7 @@ class RuntimeSettings:
     github_app_slug: str = ""
     environment_name: str = "local"
     log_level: str = "info"
-    openbao: OpenBaoSettings = field(default_factory=OpenBaoSettings, repr=False)
+    credential_store: CredentialStoreSettings = field(default_factory=CredentialStoreSettings, repr=False)
 
     @classmethod
     def from_environment(cls, *, database_url: str | URL | None = None,
@@ -92,10 +78,9 @@ class RuntimeSettings:
                        github_client_id=source.get("LIGHTHOUSE_GITHUB_APP_CLIENT_ID", ""),
                        github_app_slug=source.get("LIGHTHOUSE_GITHUB_APP_SLUG", ""),
                        environment_name=name, log_level=level,
-                       openbao=OpenBaoSettings(source.get("LIGHTHOUSE_OPENBAO_ADDRESS", ""),
-                           source.get("LIGHTHOUSE_OPENBAO_CA_FILE", ""),
-                           source.get("LIGHTHOUSE_OPENBAO_ROLE_ID_FILE", ""),
-                           source.get("LIGHTHOUSE_OPENBAO_SECRET_ID_FILE", "")))
+                       credential_store=CredentialStoreSettings(
+                           directory=source.get("LIGHTHOUSE_CREDENTIAL_DIRECTORY", ""),
+                           key_file=source.get("LIGHTHOUSE_CREDENTIAL_KEY_FILE", "")))
         except (ValueError, TypeError, OSError, UnicodeError, ArgumentError):
             raise ValueError("Lighthouse runtime configuration is missing or invalid") from None
 

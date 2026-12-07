@@ -6,7 +6,7 @@ Pass 4 supplies the standard Caddy image/configuration, restricted health proxy,
 manual PKI procedures and disposable integration tests. The Owner applied the approved host setup,
 issued separate server/client CAs and enrolled one real Windows client. Physical
 health, route, direct-port, missing-certificate and revocation/restart checks,
-plus permanent vault/native GitHub recovery, are recorded in the
+plus historical vault/native GitHub recovery, are recorded in the
 [acceptance evidence](caddy-pass4-verification.md). Craig retains final operational
 acceptance and merge authority.
 
@@ -18,7 +18,7 @@ ingress.
 
 **Owner-approved exception (2026-11-30):** a separate, ordinary `ingress` bridge
 joined only by Caddy, in addition to its internal `proxy` network. Backend retains
-`proxy/database/secrets/outbound`; Caddy would still have no database, vault or
+`proxy/database/outbound`; Caddy has no database, credential store or
 backend-outbound membership. An ordinary ingress bridge also supplies routing
 capability: it is not an enforced no-egress network. This exception is implemented
 in Compose. Do not use host networking, wildcard binds, portproxy,
@@ -59,10 +59,9 @@ revocation, route/log, network and native regression evidence.
 | Service | Networks | Host publication |
 | --- | --- | --- |
 | Caddy | `proxy` (internal), `ingress` (ordinary bridge) | One explicit private address/TCP port from the approved external binding |
-| Backend | `proxy`, `database`, `secrets`, `outbound` | `127.0.0.1:8000` only |
+| Backend | `proxy`, `database`, `outbound` | `127.0.0.1:8000` only |
 | Migrate | `database` | None |
 | PostgreSQL | `database`, internal | None |
-| OpenBao | `secrets`, internal | None |
 
 Caddy runs nonroot, readonly, all capabilities dropped, no-new-privileges, 256 MiB
 memory/no container swap, one CPU and 128 pids. Private tmpfs supplies `/run/caddy`,
@@ -81,7 +80,7 @@ to another server. Docker/host administrators remain trusted.
 
 Only these bare, case-sensitive request targets pass, after mandatory mTLS:
 
-- `GET /health/live`: process responsiveness, no database/vault/provider access.
+- `GET /health/live`: process responsiveness, no database/store/provider access.
 - `GET /health/ready`: PostgreSQL 17 and exact Alembic head, sanitized/no-store.
 
 All methods/targets outside that pair are rejected before proxying. This includes
@@ -389,8 +388,9 @@ permissions in backup review. Rotation bounds storage, not an audit guarantee.
 Windows/WSL or unseal Bao. `restart caddy` reloads its retained identity/allowlist;
 backend restart does not require Caddy or alter desktop transport. PostgreSQL,
 Raft, audit and Caddy log volumes persist. Never use `down -v`, volume pruning,
-database reset or vault reinitialization as recovery. Existing coordinated
-[PG/Bao backup and restore](openbao.md#coordinated-backup-and-restore) remains authoritative.
+database reset or credential-store reinitialization as recovery. Use the current
+[PostgreSQL backup and restore](postgresql.md#backup-and-restore) and separate
+[credential custody](credential-storage.md).
 Back up protected CA custody/keys and public enrollment inventory separately.
 
 After host/WSL restart: start the approved Engine/WSL environment, run the reviewed
