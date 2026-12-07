@@ -800,6 +800,12 @@ remain independent; unverifiable connection is absent rather than falsely
 DISCONNECTED. Observation-only failure must not stop otherwise valid messaging or
 heartbeats, reset Sessions or trigger reconciliation. Reports are good-faith
 integration declarations; platforms need not provide identical automatic support.
+Within one current Session, the atomic put replaces evidence only for a strictly
+newer Node timestamp at full native precision. Older/equal reports succeed without
+replacing the latest value; false remains reserved for lost Session authority.
+A new current Session's first report replaces prior-Session evidence regardless
+of its timestamp. Report responses acknowledge the submitted report; Owner
+snapshots supply latest effective state. Unavailable reads invent no source/time.
 
 A supplies native policy/orchestration, compatible Node mode repository operations
 and wire/IPC declarations. B grants the Node only desired_mode UPDATE and required

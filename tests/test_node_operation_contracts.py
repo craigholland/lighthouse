@@ -70,6 +70,9 @@ class NodeOperationContracts(unittest.TestCase):
             session = f.presence.get_session(token)
             if session is None or session.runtime_uid != observation.runtime_uid:
                 return False
+            prior = self.latest.get(observation.runtime_uid)
+            if prior and prior[0] == token and observation.observed_datetime <= prior[1].observed_datetime:
+                return True
             self.latest[observation.runtime_uid] = token, observation
             return True
 
@@ -138,6 +141,26 @@ class NodeOperationContracts(unittest.TestCase):
         f.service.get_access = original
         self.assertEqual(self.view().operational_state, OperationalState.IDLE)
 
+    def test_older_overlapping_same_session_report_cannot_replace_newer_idle(self):
+        f = self.f
+        session, _ = f.authenticate()
+        token = session.token.get_secret_value()
+        original_put = f.presence.put_observation
+
+        def delayed_put(supplied, older):
+            f.presence.put_observation = original_put
+            f.now += timedelta(microseconds=1)
+            self.report(OperationalState.IDLE, token)
+            return original_put(supplied, older)
+
+        f.presence.put_observation = delayed_put
+        acknowledged = self.report(OperationalState.BUSY, token)
+        latest = self.view()
+        self.assertEqual(latest.operational_state, OperationalState.IDLE)
+        self.assertGreater(latest.observation.observed_datetime, acknowledged.observed_datetime)
+        self.report(OperationalState.BUSY, token)  # Equal timestamp keeps established IDLE.
+        self.assertEqual(self.view().observation, latest.observation)
+
     def test_stale_or_failed_observation_does_not_break_heartbeat_or_claim_current_busy(self):
         f = self.f
         session, _ = f.authenticate()
@@ -158,6 +181,7 @@ class NodeOperationContracts(unittest.TestCase):
         failed = self.view()
         self.assertEqual(failed.operational_state, OperationalState.UNKNOWN)
         self.assertIsNone(failed.connection_state)
+        self.assertIsNone(failed.observation)
         self.assertEqual(f.service.heartbeat(token).runtime_uid, f.runtime.uid)
         self.assertFalse(f.process.reconciliation_required)
 

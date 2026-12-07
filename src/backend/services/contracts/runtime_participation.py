@@ -116,6 +116,10 @@ class RuntimePresence(Protocol):
         internal token digest, never expose/log that digest or token. A delayed
         old Session cannot overwrite newer evidence. ObservationUnavailableError
         is separate from Session/readiness failure; do not reset participation.
+        Within the same current Session, replace only with a strictly newer
+        Node timestamp at full native precision. Older/equal reports return true
+        without replacing retained evidence. A new Session's first report replaces
+        prior-Session evidence regardless of its old timestamp; no epoch is added.
         """
         ...
 

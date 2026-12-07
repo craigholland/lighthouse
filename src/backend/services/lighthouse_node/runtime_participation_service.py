@@ -151,6 +151,9 @@ class RuntimeParticipationService:
         integration, not independent proof of host internals. Redis compares the
         current token atomically at the write, after SQL has ended. A replaced
         token is denied; observation failure does not invalidate Session readiness.
+        An older/equal report on the same Session is acknowledged without replacing
+        newer evidence. The returned value acknowledges this submitted report;
+        observations() supplies the latest effective Owner projection.
         """
         access = self.get_access(token)
         observation = RuntimeObservation(access.runtime_uid, report.state, self._clock(), report.source)

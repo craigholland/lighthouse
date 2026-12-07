@@ -80,5 +80,7 @@ message ReportObservationRequest {
   optional lighthouse.common.v1.ObservationSource source = 3;
 }
 message ReportObservationResponse {
+  // Acknowledges this report, not a guarantee it remains the latest value.
+  // Older/equal current-Session timestamps do not replace retained evidence.
   lighthouse.common.v1.RuntimeObservation observation = 1;
 }
