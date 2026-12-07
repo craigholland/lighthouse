@@ -108,8 +108,10 @@ Services. See [the consumed lifecycle handoff](../../docs/development/agent_regi
 Backend reactivation confirms exact suspended-transition Node cleanup before
 enabling; Node's shared authentication guard drains prior proof publication.
 ProjectService.delete soft-deactivates; audit and retained-state writes share a
-transaction. B supplies the new column/mappings, Redis cleanup, protected RPC/IPC
-wiring and minimum Owner controls. No physical Project removal or Agent cascade.
+transaction. The lifecycle migration backfills existing suspended Runtimes. Node
+clears only the exact suspended Runtime's Session and challenges; Backend uses the
+existing verified Node administration channel before reactivation. Native Owner
+controls use authenticated Backend RPCs. No physical Project removal or Agent cascade.
 
 ## Allowed Dependencies
 

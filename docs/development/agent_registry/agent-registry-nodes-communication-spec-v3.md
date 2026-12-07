@@ -686,9 +686,9 @@ repeated/backward clock value conflicts rather than reusing a transition identit
 Repeated desired state remains a no-op. B's migration backfills a timestamp for
 existing SUSPENDED rows without changing their lifecycle, enabling ordinary recovery.
 
-Backend assignment locking order is candidate Runtime, Project, expected assignment;
-immutable retained roles need only a read; no update grant is required for their definitions.
-retirement takes Runtime then assignment. Node retains narrow read grants on
+Backend assignment locking order is candidate Runtime, Project, expected assignment.
+Immutable retained roles need only a read. Retirement takes Runtime then assignment.
+Node retains narrow read grants on
 administration. Communication/delivery admission is its fresh current-authority
 check in the finite journal transaction; an administrative change after admission
 does not undo already admitted work. Inactivity is explained from current Project

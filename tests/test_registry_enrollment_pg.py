@@ -301,7 +301,25 @@ class RegistryEnrollmentTests(unittest.TestCase):
         with node.open() as scope, scope.transactions.transaction(read_only=True):
             self.assertEqual(scope.participation.get_assignment(assignment.uid), released)
             self.assertIsNone(scope.participation.get_role_assignment(role.uid))
+        from src.backend.services.project_service import ProjectService
+
+        class RefuseAudit:
+            """Inject one deliberate audit failure into the real SQL transaction."""
+
+            def append(self, record):
+                """Fail after the Service has staged the lifecycle change."""
+                raise RuntimeError("synthetic audit failure")
+
+        with backend.open() as scope:
+            service = ProjectService(scope.projects, scope.transactions, RefuseAudit())
+            with self.assertRaisesRegex(RuntimeError, "synthetic audit failure"):
+                service.delete(project_uid, owner=owner)
         backend.dispose()
+        reopened = database("lighthouse_backend")
+        with reopened.open() as scope, scope.transactions.transaction(read_only=True):
+            self.assertEqual(scope.projects.get(project_uid).state, ProjectState.ACTIVE)
+            self.assertEqual(scope.participation.get_assignment(assignment.uid), released)
+        reopened.dispose()
         node.dispose()
 
 
