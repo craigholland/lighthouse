@@ -210,6 +210,15 @@ own schema, not UI reads or service construction.
 
 ## Verification Contract
 
+MVP-09A selects the optional official Claude SDK host adapter through
+[specification 7.11](../../docs/development/agent_registry/agent-registry-nodes-communication-spec-v3.md#711-mvp-09a-claude-integration-handoff).
+Its context/input helpers provide exact positive evidence only; an empty or
+incomplete SDK history never proves non-acceptance or permits uncertain resend.
+The six existing MCP operations, Node authority/journal and native gateway remain
+the consumed contracts. Run `tests.test_claude_context` with the existing Codex
+boundary/reliability checks. Unit checks use no provider credential or SDK/model;
+live provider evidence uses explicitly authorized separate probes and budget.
+
 MVP-08 wires existing availability/presence Services via
 [specification7.10](../../docs/development/agent_registry/agent-registry-nodes-communication-spec-v3.md#710-mvp-08a-operation-and-observation-handoff).
 Node mode/audit are Node-owned; Backend delegates. Suspension preserves Sessions.

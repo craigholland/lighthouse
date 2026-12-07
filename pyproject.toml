@@ -11,3 +11,4 @@ dependencies = [
 [project.optional-dependencies]
 test = ["httpx2==2.16.2"]
 contracts = ["grpcio-tools==1.86.0"]
+claude = ["claude-agent-sdk==0.2.190"]

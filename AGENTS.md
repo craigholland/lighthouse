@@ -62,13 +62,15 @@ limits in the [verification contract](docs/development/__ai__.md#verification-co
   conversation updates and operational observations. Follow the active
   specification, paired Issues and their checked-source acceptance limits.
   Saving a credential is not authentication; desired Node mode is not readiness.
-  Claude Code/Dot integrations and assembled MVP acceptance remain future work.
+  Claude Code/Dot integration work is released as MVP-09/10 below; assembled
+  four-Runtime acceptance remains future work.
 
 ## Owner-authorized integration branch
 
 Craig authorized `agent_registry_development` as the shared integration base for
-MVP-01–03 on 2026-12-05 and extended the same arrangement through MVP-08 on
-2026-12-06. These tranches are complete. The scoped arrangement permits Codex
+MVP-01–03 on 2026-12-05 and extended the same arrangement through MVP-10 on
+2026-12-06. MVP-01–08 are complete; MVP-09/10 are the current released tranche.
+The scoped arrangement permits Codex
 to merge its A contract PRs under Craig's advance approval and Dot's B PRs after
 independent Lead review; it does not release later MVPs or deployment/promotion.
 Use separate feature branches, checkouts and GitHub identities, consuming exact
@@ -76,5 +78,10 @@ merged contracts and genuine prerequisites. Apply #82's acceptance outlines,
 existing working conventions and three-unsuccessful-attempt rule. Record
 unverified capabilities honestly; a merged contract is not a Runtime demonstration.
 For a blocker needing Craig, post in chat first; after 15 minutes without a reply,
-Codex may ask Dot to text Craig's configured phone. No MVP-09+, promotion or
+Codex may ask Dot to text Craig's configured phone. No MVP-11+, promotion or
 ordinary Owner deployment is authorized by this tranche.
+
+Claude SDK live tests use Craig's privately provisioned API credential and a
+$20 aggregate testing allowance authorized on 2026-12-07. Keep the credential
+outside Git/prompts/logs and track live runs within that total. Dot's external
+endpoint/plugin setup is still pending; no new ingress or account is authorized.

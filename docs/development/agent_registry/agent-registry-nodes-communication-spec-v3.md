@@ -112,7 +112,7 @@ PostgreSQL is mandatory for every Runtime operation, including authentication, S
 
 Prove actual incoming working-context delivery, outgoing communication, attributable replies, reliable identity and honest observation limits. Model inference alone is not Runtime participation. Prefer official mechanisms; no GUI automation, simulated keys or terminal scraping.
 
-**Open Decision — OD-01:** exact supported mechanisms, host connectivity, context binding, programmatic signing/heartbeats, receipt evidence and busy/approval handling need bounded evidence. Claude Channels/Agent SDK are candidates. Dot's mcp-webhook-events and Slack Bot Bridge are candidates, not selected dependencies or setup authorization.
+**Open Decision — OD-01:** exact host connectivity, context binding, signing/heartbeats, receipt evidence and busy/approval behavior require actual integration evidence. MVP-09 selects the official Python Agent SDK for Claude after the bounded checks in [7.11](#711-mvp-09a-claude-integration-handoff); its complete Node adapter remains implementation work. Dot's mcp-webhook-events and Slack Bot Bridge remain candidates, not selected dependencies or setup authorization.
 
 Container networking does not provide host executable/stdin access. Node_MS, Node_Mac and Node_Linux share one implementation with actual host-specific adapters/configuration where needed. Do not infer the host OS from a Linux container or introduce a helper without a demonstrated requirement.
 
@@ -817,6 +817,55 @@ retain the MVP-07 feed. No observation history table, capability verification,
 automatic supervisor or separate diagnostics infrastructure is introduced. The
 [MVP-08 outline](https://github.com/craigholland/lighthouse/issues/90) defines the
 small actual pause/restart/dependency/observation demonstration and evidence limits.
+
+### 7.11 MVP-09A Claude integration handoff
+
+Consume accepted MVP-04–08 at integration `65ef619761465c01d1a27642caf9c14a143a0778`.
+Select the official Python `claude-agent-sdk==0.2.190`, using its bundled Claude
+Code process and a dedicated retained context. The optional host-only
+[requirements-claude.lock](../../../requirements-claude.lock) reuses the existing
+runtime closure and adds the SDK/sniffio; Node/Backend images gain no dependency.
+Claude API authentication is separate from the Runtime's Lighthouse key/Session.
+Use the Owner-provisioned protected API credential only in the integration process;
+the Windows MVP uses its existing Owner-operated DPAPI provisioning. No key or
+Session token enters prompts, tool arguments, history, logs or source control.
+
+| Consumed source | Contract / responsibility |
+| --- | --- |
+| `infrastructure/adapters/claude_context.py` | `context_reference(session_uid) -> str` names an already verified actual SDK context as `claude:<UUID>`; `input_text(DeliveryOffer) -> str` preserves the immutable Message/correlation and omits offer_count; `retained_receipt(offer, session_uid, history) -> HostReceipt or None` supplies only exact positive user-input evidence. |
+| `services/contracts/communications.py::RuntimeGateway.accept` and `lighthouse_node/delivery_service.py::deliver_to_host` | Reuse the existing native delivery contract without another Service/Protocol/Domain entity. The host boundary owns SDK I/O; no SQL scope spans it. |
+| `infrastructure/adapters/runtime_node_client.py::RuntimeNodeClient` | Reuse authenticate, heartbeat, observation, take_next, acknowledgement/outgoing messaging and disconnect over verified Node TLS. Runtime identity survives fresh authentication. |
+| `services/api/communication_tools.py::install_tools` | Register the same six role-safe MCP schemas/handlers on the official MCP Server, supplied through the SDK's supported in-process MCP configuration. Tool callbacks delegate to RuntimeNodeClient; no credentials are model arguments or CLI configuration strings. |
+
+Establish and verify the actual retained SDK session before TakeNext. Preserve its
+context reference for retry/restart; a new or missing context cannot resolve an
+old handoff. Before any reoffer reaches Claude, check exact canonical user input
+in that same context. Positive matches return DELIVERED without a new model turn;
+assistant text, tool results and subagent messages do not count. The SDK history
+reader can return no messages or skip malformed lines: absence never proves
+non-acceptance. An uncertain reoffer without positive evidence stays uncertain,
+without resubmitting input. Declare idempotent acceptance only when the adapter
+implements this deterministic suppression, including ordinary restart. READ still
+requires the explicit correlated MCP acknowledgement; a reply is a separate Message.
+
+Dot implements a manually started adapter with private explicit configuration,
+SDK/context bootstrap and resume, protected credential loading, the gateway loop,
+and programmatic 15-second heartbeats independent of SDK/model/tool waits. Polling
+may wait for an idle context while pending work remains in PostgreSQL. Report only
+supported operational events and label unavailable information UNKNOWN. The first
+reference profile enables the six Lighthouse tools; unrelated host execution is
+not added by this increment. No public API, schema, persistent entity, distributed
+locking, plugin framework or additional infrastructure is required.
+
+Bounded evidence already establishes a live authenticated two-turn context,
+supported session/history lookup, and each of the six unchanged MCP tools called
+once by Claude against synthetic RPC responses. These checks prove SDK/MCP
+compatibility, not actual Node persistence, heartbeats, receipt authority or
+collaboration. B demonstrates those with actual disposable PostgreSQL/Redis/TLS,
+one small Codex exchange, and ordinary same-context restart/duplicate handling
+under the [MVP-09 acceptance outline](https://github.com/craigholland/lighthouse/issues/91).
+Claude Channels is not selected; Dot integration setup remains unresolved under
+MVP-10. Full four-Runtime acceptance remains MVP-12.
 
 ## 8. Bounded MVP acceptance
 
