@@ -83,5 +83,7 @@ ordinary Owner deployment is authorized by this tranche.
 
 Claude SDK live tests use Craig's privately provisioned API credential and a
 $20 aggregate testing allowance authorized on 2026-12-07. Keep the credential
-outside Git/prompts/logs and track live runs within that total. Dot's external
-endpoint/plugin setup is still pending; no new ingress or account is authorized.
+outside Git/prompts/logs and track live runs within that total. Dot's private
+test plugin and existing tunnel are Owner-approved and the bounded
+existing-chat event/READ/reply probe passed with synthetic RPCs. MVP-10 now covers
+real Node integration and restart evidence; no new ingress or account is authorized.

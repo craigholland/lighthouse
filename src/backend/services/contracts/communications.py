@@ -187,6 +187,8 @@ class RuntimeGateway(Protocol):
 
     The manually started Codex gateway uses official local App Server stdio.
     The selected Claude SDK adapter consumes the same contract and six MCP tools.
+    The selected Dot event adapter consumes the same native offers and six tools;
+    its callback receipt is not host acceptance and its idempotency flag is false.
     Each owns a dedicated retained context, not Node business policy or another
     authenticated Lighthouse Session. No GUI/terminal scraping.
     """
@@ -212,5 +214,11 @@ class RuntimeGateway(Protocol):
         Every Claude reoffer (offer_count > 1) is history-only because the offer
         does not distinguish prior non-acceptance from uncertainty. A missing
         match may therefore leave genuinely unsubmitted work held for review.
+        Dot sends each first offer once to its freshly verified subscription.
+        It returns None for transport-only evidence and does not resend reoffers;
+        explicit authenticated READ establishes consumption through MessagingService.
+        Fresh subscription setup after restart must target the same approved chat.
+        Node UID deduplication does not deduplicate different newly prepared replies;
+        retry outgoing submission only with the exact original prepared Message.
         """
         ...
