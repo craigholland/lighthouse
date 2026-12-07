@@ -110,7 +110,7 @@ remain distinct from external numeric identifiers; no legacy identity aliases.
 
 Use [PostgreSQL provisioning](postgresql.md#provisioning) for the selected
 PostgreSQL 17 database. Alembic evolves schema explicitly; startup never migrates.
-Configure protected TLS/AppRole files and manually unseal [OpenBao](openbao.md).
+Provision the private key and directory per the [credential storage guide](credential-storage.md).
 Follow [GitHub setup](github-authorization.md); do not reconnect or expand
 installation access unnecessarily. No SQLite data migration is part of this pass.
 
