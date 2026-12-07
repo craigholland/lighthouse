@@ -75,6 +75,11 @@ function NativeRegistry() {
     );
   }
 
+  function changeRuntime(command: string, runtimeUid: string, confirmation?: string) {
+    if (confirmation && !window.confirm(confirmation)) return;
+    void run(() => invoke<Snapshot>(command, { runtimeUid }), setRegistry, true);
+  }
+
   return <section className="detail-card space-y-4" aria-label="Agent enrollment">
     <h1>Agent Registry</h1>
     <p>Register local identities and save keys for manual provisioning. A saved key does not prove a Runtime authenticated.</p>
@@ -110,7 +115,17 @@ function NativeRegistry() {
           <span>{runtime.name} ({runtime.lifecycle}) · {runtime.has_credential ? 'Awaiting authentication' : 'No key issued'}</span>{' '}
           <button type="button" onClick={() => save(runtime)} disabled={runtime.lifecycle === 'RETIRED'}>
             {runtime.has_credential ? 'Replace and save key' : 'Issue and save key'}
-          </button>
+          </button>{' '}
+          {runtime.has_credential && runtime.lifecycle !== 'RETIRED' &&
+            <button type="button" onClick={() => changeRuntime('revoke_runtime_credential', runtime.uid,
+              'Revoke this key? The Runtime will need a new key to authenticate.')}>Revoke key</button>}{' '}
+          {runtime.lifecycle === 'ENABLED' &&
+            <button type="button" onClick={() => changeRuntime('suspend_runtime', runtime.uid)}>Suspend</button>}
+          {runtime.lifecycle === 'SUSPENDED' &&
+            <button type="button" onClick={() => changeRuntime('reactivate_runtime', runtime.uid)}>Reactivate Runtime</button>}{' '}
+          {(runtime.lifecycle === 'ENABLED' || runtime.lifecycle === 'SUSPENDED') &&
+            <button type="button" onClick={() => changeRuntime('retire_runtime', runtime.uid,
+              'Retire this Runtime permanently? Its key will be revoked and its role released.')}>Retire Runtime</button>}
         </li>)}</ul>}
     </fieldset>}
   </section>;

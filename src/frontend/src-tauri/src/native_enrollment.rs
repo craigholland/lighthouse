@@ -378,8 +378,62 @@ async fn enroll_into_directory(
     })
 }
 
+#[tauri::command]
+pub async fn suspend_runtime(runtime_uid: String) -> Result<RegistrySnapshot, String> {
+    checked_uid(&runtime_uid)?;
+    let client = NativeClient::connect().await?;
+    snapshot(client.registry().suspend_runtime(client.request(reg::SuspendRuntimeRequest {
+        runtime_uid,
+    })).await.map_err(safe_error)?.into_inner().snapshot)
+}
+
+#[tauri::command]
+pub async fn reactivate_runtime(runtime_uid: String) -> Result<RegistrySnapshot, String> {
+    checked_uid(&runtime_uid)?;
+    let client = NativeClient::connect().await?;
+    snapshot(client.registry().reactivate_runtime(client.request(reg::ReactivateRuntimeRequest {
+        runtime_uid,
+    })).await.map_err(safe_error)?.into_inner().snapshot)
+}
+
+#[tauri::command]
+pub async fn retire_runtime(runtime_uid: String) -> Result<RegistrySnapshot, String> {
+    checked_uid(&runtime_uid)?;
+    let client = NativeClient::connect().await?;
+    snapshot(client.registry().retire_runtime(client.request(reg::RetireRuntimeRequest {
+        runtime_uid,
+    })).await.map_err(safe_error)?.into_inner().snapshot)
+}
+
+#[tauri::command]
+pub async fn revoke_runtime_credential(runtime_uid: String) -> Result<RegistrySnapshot, String> {
+    checked_uid(&runtime_uid)?;
+    let client = NativeClient::connect().await?;
+    client.credentials().revoke_credential(client.request(keys::RevokeCredentialRequest {
+        runtime_uid,
+    })).await.map_err(safe_error)?;
+    snapshot(client.registry().get_registry(client.request(reg::GetRegistryRequest {}))
+        .await.map_err(safe_error)?.into_inner().snapshot)
+}
+
 #[cfg(all(test, windows))]
 mod tests {
+    /// Exercise the project's native lifecycle command through the disposable TLS listener.
+    #[test]
+    #[ignore = "requires a disposable synthetic Project and TLS listener"]
+    fn native_project_lifecycle() {
+        use crate::native_communications::{deactivate_project, get_project_lifecycle, reactivate_project};
+
+        let uid = std::env::var("LIGHTHOUSE_TEST_NATIVE_PROJECT_UID").unwrap();
+        tauri::async_runtime::block_on(async {
+            let initial = get_project_lifecycle(uid.clone()).await.unwrap();
+            assert_eq!((&initial.project_uid, initial.state.as_str()), (&uid, "ACTIVE"));
+            assert_eq!(deactivate_project(uid.clone()).await.unwrap().state, "INACTIVE");
+            assert_eq!(get_project_lifecycle(uid.clone()).await.unwrap().state, "INACTIVE");
+            assert_eq!(reactivate_project(uid).await.unwrap(), initial);
+        });
+    }
+
     /// Opt-in actual TLS/PG integration, invoked by the synthetic fixture only.
     #[test]
     #[ignore = "requires the disposable TLS enrollment fixture"]

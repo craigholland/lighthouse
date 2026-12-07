@@ -61,6 +61,7 @@ class AgentRuntimeRecord(Base):
     integration_key: Mapped[str] = mapped_column(Text)
     lifecycle: Mapped[str] = mapped_column(Text)
     credential_ref: Mapped[UUID | None]
+    lifecycle_changed_datetime: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class RuntimeCredentialRecord(Base):

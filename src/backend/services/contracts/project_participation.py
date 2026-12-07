@@ -37,7 +37,7 @@ class ProjectParticipationRepository(Protocol):
         """Read current Runtime lifecycle, without assuming a live Session."""
         ...
 
-    def get_role(self, role_uid: UUID, *, for_update: bool = False) -> ProjectRole | None:
+    def get_role(self, role_uid: UUID) -> ProjectRole | None:
         """Read one role definition, including its current exact permission set."""
         ...
 

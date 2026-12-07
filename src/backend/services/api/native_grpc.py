@@ -18,17 +18,18 @@ from pydantic import ValidationError
 
 from src.backend.domain.administration import OwnerAuthority
 from src.backend.domain.errors.persistence import PersistenceError
+from src.backend.domain.errors.project import ProjectNotFoundError
 from src.backend.domain.errors.messaging import CommunicationDeniedError, CommunicationNotFoundError
 from src.backend.domain.errors.registry import (
     CredentialDownloadUnavailableError, RegistryConflictError, RegistryNotFoundError,
-    RuntimeKeyGenerationError,
+    NodeUnavailableError, RuntimeKeyGenerationError,
 )
 from src.backend.infrastructure.adapters.runtime_keys import Ed25519RuntimeKeyGenerator
 from src.backend.infrastructure.database.sqlalchemy.session import Database, RepositoryScope
-from src.backend.services.contracts.runtime_credentials import RuntimeProofReader
+from src.backend.services.contracts.runtime_credentials import RuntimeProofReader, RuntimeSessionControl
 from src.backend.services.api.communication_wire import SERVER_SIZES, write_assignment, write_role
 from src.backend.services.api.native_communications import NativeCommunicationsRPC, NodeOwnerClient, node_owner_client
-from src.backend.services.models.project_participation import ProjectRoleCreate, RoleAssignmentCreate
+from src.backend.services.models.project_participation import ProjectRoleCreate, RoleAssignmentCreate, RoleAssignmentReplace
 from src.backend.services.project_participation_service import ProjectParticipationService
 from lighthouse.backend.communications.v1 import communications_pb2_grpc as communication_rpc
 from lighthouse.backend.participation.v1 import participation_pb2 as roles
@@ -36,17 +37,20 @@ from lighthouse.backend.participation.v1 import participation_pb2_grpc as roles_
 from src.backend.services.models.registry import AgentRegistration, LocalInstallationCreate, RegistryView, RuntimeRegistration
 from src.backend.services.models.runtime_credentials import CredentialRedemption, CredentialSummary
 from src.backend.services.registry_service import RegistryService
+from src.backend.services.project_service import ProjectService
 from src.backend.services.runtime_credential_service import RuntimeCredentialDownloads, RuntimeCredentialService
 
 
 class _NativeServices:
     """Authorize the native client before opening a worker-owned session."""
 
-    def __init__(self, database: Database, bearer: bytes, proof: RuntimeProofReader | None) -> None:
+    def __init__(self, database: Database, bearer: bytes, proof: RuntimeProofReader | None,
+                 sessions: RuntimeSessionControl | None) -> None:
         """Hold process-owned download state independently of all Sessions."""
         self.database = database
         self.bearer = bearer
         self.proof = proof
+        self.sessions = sessions
         self.downloads = RuntimeCredentialDownloads()
         self.keys = Ed25519RuntimeKeyGenerator()
 
@@ -67,7 +71,7 @@ class _NativeServices:
             context.abort(grpc.StatusCode.INVALID_ARGUMENT, "Invalid enrollment input")
         except CommunicationDeniedError:
             context.abort(grpc.StatusCode.PERMISSION_DENIED, "Participation is not authorized")
-        except (RegistryNotFoundError, CommunicationNotFoundError):
+        except (RegistryNotFoundError, CommunicationNotFoundError, ProjectNotFoundError):
             context.abort(grpc.StatusCode.NOT_FOUND, "Registry identity not found")
         except (RegistryConflictError, CredentialDownloadUnavailableError):
             context.abort(grpc.StatusCode.FAILED_PRECONDITION, "Refresh registry state before deciding whether to replace")
@@ -75,6 +79,8 @@ class _NativeServices:
             if error.outcome_unknown:
                 context.set_trailing_metadata((("lighthouse-outcome-unknown", "true"),))
             context.abort(grpc.StatusCode.UNAVAILABLE, "Registry write or read could not be confirmed")
+        except NodeUnavailableError:
+            context.abort(grpc.StatusCode.UNAVAILABLE, "Node authority clearing could not be confirmed")
         except RuntimeKeyGenerationError:
             context.abort(grpc.StatusCode.UNAVAILABLE, "Runtime key generation is unavailable")
         except Exception:
@@ -82,7 +88,8 @@ class _NativeServices:
 
     def registry(self, scope: RepositoryScope) -> RegistryService:
         """Compose registry behavior from this synchronous call's capabilities."""
-        return RegistryService(scope.registry, scope.transactions, scope.audit)
+        return RegistryService(scope.registry, scope.transactions, scope.audit,
+                               participation=scope.participation, sessions=self.sessions)
 
     def credentials(self, scope: RepositoryScope) -> RuntimeCredentialService:
         """Share private downloads across RPCs but never share worker Sessions."""
@@ -125,6 +132,25 @@ class _RegistryRPC(registry_rpc.RegistryServiceServicer):
         """Return the registry without creating installation state."""
         return self.services.call(context, lambda scope, owner: registry.GetRegistryResponse(
             snapshot=_snapshot(self.services.registry(scope).snapshot()),
+        ))
+
+
+    def SuspendRuntime(self, request, context):
+        """Suspend participation without releasing the Runtime role."""
+        return self.services.call(context, lambda scope, owner: registry.SuspendRuntimeResponse(
+            snapshot=_snapshot(self.services.registry(scope).suspend_runtime(_uid(request.runtime_uid), owner=owner)),
+        ))
+
+    def ReactivateRuntime(self, request, context):
+        """Reopen participation only after targeted clearing is confirmed."""
+        return self.services.call(context, lambda scope, owner: registry.ReactivateRuntimeResponse(
+            snapshot=_snapshot(self.services.registry(scope).reactivate_runtime(_uid(request.runtime_uid), owner=owner)),
+        ))
+
+    def RetireRuntime(self, request, context):
+        """Retire Runtime authority and close its assignment atomically."""
+        return self.services.call(context, lambda scope, owner: registry.RetireRuntimeResponse(
+            snapshot=_snapshot(self.services.registry(scope).retire_runtime(_uid(request.runtime_uid), owner=owner)),
         ))
 
 
@@ -224,6 +250,60 @@ class _ParticipationRPC(roles_rpc.ProjectParticipationServiceServicer):
         return self.services.call(context, snapshot)
 
 
+    def ReleaseRole(self, request, context):
+        """Retain and close an explicitly selected assignment."""
+        return self.services.call(context, lambda scope, owner: roles.ReleaseRoleResponse(
+            assignment=write_assignment(self._service(scope).release(_uid(request.assignment_uid), owner=owner)),
+        ))
+
+    def ReplaceRole(self, request, context):
+        """Replace only the expected role assignment with a free Runtime."""
+        return self.services.call(context, lambda scope, owner: roles.ReplaceRoleResponse(
+            assignment=write_assignment(self._service(scope).replace_assignment(RoleAssignmentReplace(
+                project_role_uid=_uid(request.project_role_uid), runtime_uid=_uid(request.runtime_uid),
+                expected_assignment_uid=_uid(request.expected_assignment_uid),
+            ), owner=owner)),
+        ))
+
+    @staticmethod
+    def _projects(scope):
+        """Compose a Project Service with audit in the same transaction scope."""
+        return ProjectService(scope.projects, scope.transactions, scope.audit)
+
+    def GetProjectLifecycle(self, request, context):
+        """Read retained Project identity and administrative state."""
+        def get(scope, owner):
+            """Return the state from an authenticated Project Service read."""
+            uid = _uid(request.project_uid)
+            value = self._projects(scope).get(uid)
+            if value is None:
+                raise ProjectNotFoundError(uid)
+            return roles.GetProjectLifecycleResponse(project_uid=str(value.uid),
+                state=roles.ProjectState.Value("PROJECT_STATE_" + value.state.value))
+
+        return self.services.call(context, get)
+
+    def DeactivateProject(self, request, context):
+        """Soft-deactivate without deleting Project identity, occupancy or history."""
+        def deactivate(scope, owner):
+            """Return the committed desired state without a second read."""
+            uid = _uid(request.project_uid)
+            self._projects(scope).delete(uid, owner=owner)
+            return roles.DeactivateProjectResponse(project_uid=str(uid), state=roles.PROJECT_STATE_INACTIVE)
+
+        return self.services.call(context, deactivate)
+
+    def ReactivateProject(self, request, context):
+        """Reactivate the retained Project without creating a new repository binding."""
+        def reactivate(scope, owner):
+            """Translate the committed state of the current Project."""
+            value = self._projects(scope).reactivate(_uid(request.project_uid), owner=owner)
+            return roles.ReactivateProjectResponse(project_uid=str(value.uid),
+                state=roles.ProjectState.Value("PROJECT_STATE_" + value.state.value))
+
+        return self.services.call(context, reactivate)
+
+
 def _uid(value: str) -> UUID:
     """Reject noncanonical wire identities."""
     uid = UUID(value)
@@ -269,6 +349,8 @@ def _snapshot(value: RegistryView) -> registry.RegistrySnapshot:
             lifecycle=registry.RuntimeLifecycle.Value(f"RUNTIME_LIFECYCLE_{runtime.lifecycle.value}"))
         if runtime.credential_ref is not None:
             row.credential_ref = str(runtime.credential_ref)
+        if runtime.lifecycle_changed_datetime is not None:
+            row.lifecycle_changed_datetime.CopyFrom(_timestamp(runtime.lifecycle_changed_datetime))
     return result
 
 
@@ -276,6 +358,7 @@ def _snapshot(value: RegistryView) -> registry.RegistrySnapshot:
 def enrollment_server(
     database: Database, address: str, *, certificate: bytes, private_key: bytes, token: bytes,
     proof: RuntimeProofReader | None = None, node_owner: NodeOwnerClient | None = None,
+    sessions: RuntimeSessionControl | None = None,
 ) -> Iterator[int]:
     """Start and stop only the TLS enrollment listener, with no background client.
 
@@ -284,7 +367,7 @@ def enrollment_server(
     """
     if not 32 <= len(token) <= 256 or any(not 33 <= value <= 126 for value in token):
         raise ValueError("Invalid native client credential")
-    services = _NativeServices(database, b"Bearer " + token, proof)
+    services = _NativeServices(database, b"Bearer " + token, proof, sessions)
     with ThreadPoolExecutor(max_workers=1) as workers:
         server = grpc.server(workers, maximum_concurrent_rpcs=4, options=(
             *SERVER_SIZES, ("grpc.enable_retries", 0),
@@ -319,7 +402,7 @@ def serve_from_config(database: Database, environment: Mapping[str, str]):
 
     with node_proof_reader(environment) as proof, node_owner_client(environment) as node_owner, enrollment_server(
         database, f"127.0.0.1:{port}", certificate=certificate,
-                             private_key=key, token=token.rstrip(b"\r\n"), proof=proof, node_owner=node_owner,
+                             private_key=key, token=token.rstrip(b"\r\n"), proof=proof, node_owner=node_owner, sessions=proof,
     ) as bound_port:
         yield bound_port
 
