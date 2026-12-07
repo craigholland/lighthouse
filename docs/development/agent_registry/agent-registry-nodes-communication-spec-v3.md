@@ -750,6 +750,11 @@ The native IPC bridge relays at most one page per watch invocation, then closes
 that stream. React applies the page before rearming with its retained cursor;
 successful Channel.send alone must not advance the UI's applied cursor. This
 keeps IPC backpressure explicit without another acknowledgement protocol.
+The Backend must serve an admitted idle watch without occupying the serialized
+unary path needed to send, mark read or administer lifecycle. Two existing gRPC
+serving threads, a plain unary guard and one admitted watch are sufficient; never
+hold that unary guard across watch/network waits. B verifies an idle watch stays
+open while an Owner mutation completes and its update reaches the watch.
 
 A supplies native policy/query orchestration, post-commit notification sequencing,
 compatible write locking and wire/IPC declarations. B supplies Alembic revision
