@@ -16,17 +16,16 @@ Present the Workspace accordion, read-only Project/account details, existing
 GitHub account registration and functional Add Project workflow. Transport,
 workflow state, presentation and application navigation have focused owners.
 
-## Planned native contract boundary
+## Native contract boundary
 
-The approved Agent Registry target uses React -> Tauri IPC -> native Rust gRPC
-client -> Backend. Rust mediates one-time credential saves without exposing key
-bytes to React. Current production frontend transport below remains unchanged
-for Project and account workflows; MVP-01A's isolated tools/contract-smoke
-crate checks generated bindings and is not the desktop client.
+Project and account workflows use named React -> Tauri IPC commands and the
+native Rust gRPC client over verified local TLS to Backend. Those desktop HTTP
+routes are retired. Rust handles native Owner authority and one-time credential
+saves; React never receives the bearer, handles or private key bytes. The isolated
+contract smoke checks generated bindings separately from the production client.
 
-Tauri will not manage Docker, call Node/Redis/MCP directly or authenticate as a
-Runtime. Preserve current behavior/security during staged migration. No new
-frontend capability or runtime dependency is installed by the contract preview.
+Tauri does not manage Docker, call Node/Redis/MCP directly or authenticate as a
+Runtime. No new frontend capability or runtime dependency is needed.
 
 MVP-02A's `src-tauri/src/credential_enrollment.rs` defines the native result
 whitelist: Runtime UID, credential UID, basename and saved-awaiting-authentication

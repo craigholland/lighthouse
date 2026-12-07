@@ -69,7 +69,10 @@ authorization freshness and safe uncertain-outcome recovery.
 - proto/ contains wire contracts for the next registry/status consumers.
   Generated Python/Rust classes are build artifacts and never enter Domain or
   Service imports. HTTP serves health; the configured native TLS listener
-  translates the published contracts and serves one authenticated RPC at a time.
+  translates the published contracts. Four serving threads and eight admitted
+  RPCs bound that listener. At most two slow desktop operations run at once;
+  short metadata/status/cancel calls bypass their gate. Keep the enrollment
+  unary guard and single conversation watch; hold no guard across watch waits.
 - Keep administrative writes Backend-owned and communication/operational writes
   Node-owned. PostgreSQL remains persistent authority; approved Redis is transient.
   No transaction may span Redis/host/provider I/O.
