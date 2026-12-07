@@ -37,7 +37,7 @@ class LivenessTests(unittest.TestCase):
 
 
 class DatabaseHealthTests(PostgresTestCase):
-    def test_vault_probe_runs_after_admission_and_before_db_but_not_metadata_or_local_status(self):
+    def test_store_probe_runs_after_admission_and_before_db_but_not_metadata_or_local_status(self):
         from tests.github_fakes import Clock,Provider,Store
         store=Store();store.available=False;probes=[]
         def probe():
@@ -46,7 +46,7 @@ class DatabaseHealthTests(PostgresTestCase):
         store.refresh_availability=probe
         settings=RuntimeSettings.from_environment(database_url=self.url,environment={
             'LIGHTHOUSE_GITHUB_APP_CLIENT_ID':'Iv-synthetic','LIGHTHOUSE_GITHUB_APP_SLUG':'synthetic'})
-        with patch('src.backend.services.api.project_api.OpenBaoCredentialStore',return_value=store),\
+        with patch('src.backend.services.api.project_api.EncryptedFileCredentialStore',return_value=store),\
              patch('src.backend.services.api.project_api.GithubAuthorization',return_value=Provider(Clock())):
             application=create_app(settings=settings)
         with TestClient(application,base_url='http://127.0.0.1',headers={'Origin':'http://tauri.localhost'}) as client:
@@ -78,7 +78,7 @@ class DatabaseHealthTests(PostgresTestCase):
         with self.connection() as connection:
             self.assertEqual(connection.scalar(text('SELECT count(*) FROM projects')),0)
 
-    def test_unconfigured_vault_blocks_protected_operation_before_any_provider_call(self):
+    def test_unconfigured_store_blocks_protected_operation_before_any_provider_call(self):
         from src.backend.infrastructure.adapters.github.github_authorization import GithubAuthorization
         settings=RuntimeSettings.from_environment(database_url=self.url,environment={
             'LIGHTHOUSE_GITHUB_APP_CLIENT_ID':'Iv-public-fixture',

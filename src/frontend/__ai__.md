@@ -150,7 +150,7 @@ work. Recovery/CSRF/attempts are process-local, not durable idempotency or agent
 authentication. Registry enrollment is opt-in and native-only. Editing/deletion/reassignment, messaging,
 orchestration, tray, installers, sidecars and auto-update remain absent. Native
 evidence is Windows-specific. Start the API separately (native Python or the local Compose backend); ports
-remain 8000/1420. Protected GitHub operations use OpenBao; while sealed they fail safely;
+remain 8000/1420. Protected GitHub operations fail safely when the encrypted store is unavailable;
 metadata/Add Project navigation retain their existing transport and security.
 Alternate ports require matching proxy/built URL, CORS/Origin and CSP.
 The Caddy LAN candidate is health-only and is not a frontend transport. Tauri

@@ -10,6 +10,8 @@ Owner authorized discarding existing test data, not deleting an unverified
 runtime or inspecting real protected credentials.
 
 Use fresh explicitly named PG storage, protected role files and reviewed migrations.
-Initialize [OpenBao](openbao.md) separately only after Owner approval/custody, then
+Provision [local credential storage](credential-storage.md) separately, then
 register accounts/projects fresh with Owner-performed live authorization and Save.
-Recovery requires a coordinated PG dump/Raft snapshot pair; never copy live storage.
+For recovery, use the [PostgreSQL backup and restore procedure](postgresql.md#backup-and-restore).
+Keep ciphertext and its installation key protected separately; do not copy live
+storage or automatically roll back GitHub tokens.

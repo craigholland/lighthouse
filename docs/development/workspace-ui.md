@@ -56,7 +56,7 @@ without file-path selection, database discovery or fallback. Alembic provisions
 schema explicitly; startup never creates/modifies it. Missing/mismatched storage
 returns sanitized 503, missing records 404 and malformed UUID 422. Valid empty
 tables yield empty lists. Sessions close/release connections on success/failure.
-No database transaction spans provider/vault I/O.
+No database transaction spans provider/credential-store I/O.
 
 GET `/api/projects`, `/api/projects/{UUID}`, `/api/repo-accounts` and
 `/api/repo-accounts/{UUID}` retain their wire contracts. Project output includes
@@ -104,7 +104,7 @@ directories. Provision PostgreSQL with Alembic and start Python separately using
 LIGHTHOUSE_DATABASE_URL configuration, then
 `npm run tauri -- dev`. Alternatively start the [Compose API](docker.md), then
 the same native Tauri command. Use one backend on port 8000. Linux metadata is
-functional while a sealed/unavailable OpenBao vault disables protected operations.
+functional while unavailable protected storage disables protected operations.
 Stop the chosen runtime when done. No sidecar, installer or Windows startup task
 is introduced.
 

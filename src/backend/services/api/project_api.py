@@ -26,7 +26,7 @@ from src.backend.services.repo_account_registration import RepoAccountRegistrati
 from src.backend.services.account_authorization import AccountAuthorizationService
 from src.backend.services.github_authorization import GithubAuthorizationService
 from src.backend.infrastructure.adapters.github.github_authorization import GithubAuthorization
-from src.backend.infrastructure.adapters.github.openbao_credentials import OpenBaoCredentialStore
+from src.backend.infrastructure.adapters.github.encrypted_file_credentials import EncryptedFileCredentialStore
 from src.backend.services.api.github_api import configure_github
 from src.backend.services.api.project_registration_api import configure_project_registration
 from src.backend.services.project_registration import ProjectRegistrationService
@@ -39,7 +39,7 @@ def create_app(database_url: str | None = None, *, settings: RuntimeSettings | N
     """Compose a loopback PostgreSQL API without connecting or provisioning schemas.
 
     Args:
-        database_url: Explicit PostgreSQL/Psycopg URL, never used as a vault namespace.
+        database_url: Explicit PostgreSQL/Psycopg URL, never used as a credential-store namespace.
         settings: Outer-boundary configuration; environment is resolved once if absent.
         authorization: Explicit device-attempt workflow for an injected test graph.
         registration: Explicit persistent Save workflow for that same graph.
@@ -68,7 +68,7 @@ def create_app(database_url: str | None = None, *, settings: RuntimeSettings | N
                 provider = GithubAuthorization(client_id, slug)
             except ValueError:
                 pass
-        credentials = OpenBaoCredentialStore(settings.openbao)
+        credentials = EncryptedFileCredentialStore(settings.credential_store)
         credential_probe = credentials.refresh_availability
         authorization = GithubAuthorizationService(provider, credentials)
         registration = RepoAccountRegistrationService(authorization, credentials)

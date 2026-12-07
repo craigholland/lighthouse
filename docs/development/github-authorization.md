@@ -32,10 +32,9 @@ change permissions, or require an App private key or client secret.
    $env:LIGHTHOUSE_GITHUB_APP_SLUG = "<app-slug>"
    ```
 
-5. Provision PostgreSQL through Alembic and follow [OpenBao operations](openbao.md)
-   for manual unseal, restricted AppRole and protected TLS/identity files. Native
-   and container composition use the same GitHub-specific CredentialStore adapter.
-   Metadata/DB readiness work sealed; protected operations fail without fallback.
+5. Provision PostgreSQL through Alembic and follow the [credential storage guide](credential-storage.md).
+   Native and container composition use the same GitHub-specific CredentialStore.
+   Metadata and DB readiness still work when protected storage is unavailable.
 6. In Add Repo Account, click Connect GitHub and complete the displayed code at
    `https://github.com/login/device` in the system browser. Lighthouse verifies
    the actual GitHub user, then paginates accessible App installations.
@@ -90,10 +89,10 @@ PostgreSQL enforces the existing binding/owner foreign key; see [Project persist
 
 ## Credential retention, rotation and recovery
 
-The GitHub-specific OpenBao adapter validates caller UUIDs and stores only the
-access/refresh pair and expiries in KV-v2. PostgreSQL contains references, not tokens.
-Restricted AppRole cannot enumerate entries or administer the vault. Permanent
-metadata deletion removes all versions. See [policy/lifecycle](openbao.md).
+The [encrypted local adapter](credential-storage.md) validates caller UUIDs.
+It retains only encrypted token pairs and expiries. PostgreSQL holds references,
+not tokens. Delete removes only the selected local record; it does not revoke
+the provider grant.
 
 Save checks fresh user and installation evidence, writes a new credential entry
 and verifies readback before using RepoAccountService to create/reuse metadata
@@ -108,7 +107,7 @@ failures are reconciled by exact reference readback in a fresh scope before
 declaring success or deleting the new key. If unreadable/unknown, retain the entry
 and freeze the attempt; it cannot bind the same pair to another owner. Only after
 confirmed commit may an obsolete reference be deleted. Cleanup failure is reported.
-No database/vault atomic commit, broad credential deletion or remote revocation
+No database/store atomic commit, broad credential deletion or remote revocation
 is claimed. Use a fresh authorization after an unresolved attempt.
 
 
@@ -180,7 +179,7 @@ Installation discovery retains its older before-page checks; repository discover
 additionally checks after the final response and complete application classification.
 These cannot interrupt blocking I/O or establish hard execution deadlines.
 Metadata and binding commit together. Protected tokens persist separately; there
-is no joint database/vault atomic commit or automatic crash reconciliation. In-flight attempts, replay results and CSRF are process-local
+is no joint database/store atomic commit or automatic crash reconciliation. In-flight attempts, replay results and CSRF are process-local
 and provide no restart/multi-worker continuity. Stronger timing, durable coordination
 or automatic recovery needs separately authorized work.
 
@@ -209,14 +208,14 @@ disabled setup states, no secret rendering and list/detail navigation.
 
 Native evidence and exact counts/versions/commit belong in the PR. Any synthetic
 provider/native credential fixture must be explicitly identified, use a temporary
-database and unique test-owned vault entries, clean up those entries, and restore
+database and a separate encrypted store, clean up those fixtures, and restore
 the ordinary preview. It is not live GitHub authorization evidence. Production
 code provides no fake-success mode. No CI or installer proof is claimed.
 
 ### Retired implementation: earlier native Windows fixture observations
 
 These captures concern the retired SQLite/Windows-store implementation and do not
-prove current PG/OpenBao behavior. No old runtime/migration is supported.
+prove current PostgreSQL/credential-store behavior. No old runtime/migration is supported.
 
 The screenshots below were captured from the real Tauri/WebView2 window at
 1280 by 800 content size. Its title explicitly identifies a **SYNTHETIC GitHub
