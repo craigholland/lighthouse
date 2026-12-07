@@ -253,6 +253,36 @@ it('applies the original retained UID retry update before rearming its cursor', 
   expect(call).toHaveBeenCalledWith('stop_project_conversation_watch');
 });
 
+it.each([
+  ['2026-12-07T00:00:00Z', '2026-12-07T00:00:00.100Z', 'z', 'a'],
+  ['2026-12-07T00:00:00.123Z', '2026-12-07T00:00:00.123001Z', 'z', 'a'],
+  ['2026-12-07T00:00:00.123001Z', '2026-12-07T00:00:00.123001Z', 'a', 'z'],
+])('trims live history by full timestamp precision, then UID %#', async (earlier, later, firstUid, secondUid) => {
+  const entry = (accepted_datetime: string, uid: string, content: string) => ({
+    attempts: [], envelope: {
+      accepted_datetime, status: 'READ',
+      message: preparedMessage(content, uid),
+    },
+  });
+  const rows = [entry(later, secondUid, 'Keep this row'), entry(earlier, firstUid, 'Drop this row')];
+  call.mockImplementation(async (command, args) => {
+    if (command === 'get_project_participation') return participation;
+    if (command === 'registry_snapshot') return registry;
+    if (command === 'get_project_conversation') return [];
+    if (command === 'get_project_lifecycle') return lifecycle;
+    if (command === 'get_project_changes') return feed((args as { limit: number }).limit === 1 ? rows : []);
+    if (command === 'watch_project_conversation') return parked;
+    if (command === 'stop_project_conversation_watch') return;
+    throw new Error(command);
+  });
+  render(conversation);
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Refresh history' })).toBeEnabled());
+  fireEvent.change(screen.getByLabelText('History limit'), { target: { value: '1' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh history' }));
+  expect(await screen.findByText('Keep this row')).toBeVisible();
+  expect(screen.queryByText('Drop this row')).not.toBeInTheDocument();
+});
+
 it('pauses new work in an inactive Project but retains history and explicit release', async () => {
   const occupied = { ...participation, assignments: [{ ...participation.assignments[0], uid: 'fixture-assignment' }] };
   let active = true;
