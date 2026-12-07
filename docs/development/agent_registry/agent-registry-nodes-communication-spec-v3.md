@@ -338,6 +338,15 @@ Ordinary restart recovers pending responsibility and reconstructs replaceable tr
 
 Historical restoration uses the PostgreSQL backup and local credential procedures: stop Backend/Node; restore; clear transient Redis; invalidate all restored Runtime credentials/Sessions; review authority/assignments; explicitly authorize fresh keys; mark restored pending responsibility for Owner review before delivery; then resume. Re-establish GitHub authorization through reconnect when restored bindings cannot use the current protected token store. Do not automatically rewind GitHub tokens or require a vault restore. Older snapshots must not resurrect revoked Runtime authority or blindly redeliver potentially completed messages.
 
+For the trusted MVP, keep all Runtime adapters stopped and revoke restored keys
+through Backend administration while Node remains stopped. Then start Node and
+keep it SUSPENDED through review. The Owner must review the entire restored
+pending set before enabling delivery; unresolved Projects stay INACTIVE, or Node
+stays SUSPENDED. These existing coarse brakes implement manual review without a
+per-Message hold/status, fabricated attempt or recovery subsystem. Discard old
+conversation cursors and read restored history afresh. Record the restoration in
+the existing administrative audit through the Owner-operated maintenance procedure.
+
 This is a manual trusted-owner procedure, not automatic detection of out-of-band restoration. No epochs, special recovery credentials or dedicated recovery service.
 
 ### 6.6 Retention and transient operational information
@@ -1036,6 +1045,33 @@ definitely and status/cancel still completes through the native boundary.
 Synthetic GitHub/store fixtures establish wiring only; live authorization/Save
 remain explicit Owner actions. B supplies the operational proof; wire compilation
 and source contracts alone do not establish it.
+
+### 7.14 MVP-12A assembled acceptance handoff
+
+Finish MVP-11's actual native desktop migration before assembled acceptance.
+Reuse the existing application/Compose, four manually started adapters and active
+operator guides; no new Domain, Service, Protocol, schema or production RPC is
+needed. `tools/check_mvp_collaboration.py::check_collaboration` consumes captured
+OwnerJournalEntry and RuntimeOperationalView values from existing native RPCs.
+Its participant map binds codex_a/dot/codex_b/claude to actual distinct Runtime,
+ProjectRole, RoleAssignment and retained host-context identities. It checks one
+Owner input, three Lead requests, three peer replies and one Lead report, exact
+reply links, submission/recipient attribution, positive Runtime READ milestones,
+durable Owner receipt and contemporaneous CONNECTED evidence for all four. No
+extra Messages may be filtered out. Synthetic helper tests establish discrimination
+only; B must capture real RPC responses while the four real processes operate.
+
+The [existing pilot guide](mvp-04b-conversation-pilot.md#assembled-mvp-acceptance-mvp-12)
+and [MVP-12 outline](https://github.com/craigholland/lighthouse/issues/94) define
+the small collaboration, restart/independence, pause/Project lifecycle and separate
+historical-restore demonstrations. Use fresh disposable data/volumes; never restore
+or seed the ordinary Owner deployment. Reuse unchanged upstream proof and correct
+demonstrated blockers in their owning capabilities. Record exact checked source,
+actual host targets, process liveness, captured evidence and scoped cleanup. A
+Linux container alone is not a native Linux host demonstration. Craig deferred
+macOS host acceptance on 2026-12-07 and retained Linux/Ubuntu host acceptance;
+record actual host execution and the Ubuntu/WSL environment limits. macOS remains
+deferred and unverified. Craig retains final assembled acceptance. MVP-13 remains deferred.
 
 ## 8. Bounded MVP acceptance
 

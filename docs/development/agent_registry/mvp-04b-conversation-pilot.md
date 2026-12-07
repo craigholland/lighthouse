@@ -157,3 +157,116 @@ same chat at `subscribe-after-restart.json`, then pause at
 and before callback I/O; Node retains one uncertain attempt. It is not a claim
 about provider delivery during an outage. Inspect both journal snapshots, one
 Owner reply, the role exchange, fresh authenticated READ and scoped teardown.
+
+## Assembled MVP acceptance (MVP-12)
+
+Run after the actual MVP-11 desktop migration is accepted, using one clearly
+labeled disposable Compose installation and the built Tauri application. Use
+the same documented TLS/native/Node configuration throughout; confirm the actual
+consumer's readiness before starting the timed collaboration. Follow [#94](https://github.com/craigholland/lighthouse/issues/94)
+and reuse unchanged upstream evidence rather than repeat every component test.
+Keep ordinary Owner data, deployment, credentials and unrelated processes untouched.
+
+Enroll four distinct Runtimes through the native Owner flow, manually provision
+each saved key, and assign the four ProjectRoles in #94. Codex A and B may share
+an Agent grouping but require distinct Runtime UIDs, keys, current Sessions,
+retained contexts and assignments. Start each adapter manually using the existing
+commands above; Dot's intended chat establishes a fresh verified subscription.
+Use the existing protected Claude credential/budget and private tunnel; no new
+account, plugin, credential scope or public ingress is introduced.
+
+One small exchange is sufficient: Owner sends a bounded request to Codex A/Lead;
+Lead sends one request to Dot, Codex B and Claude; each peer replies once to its
+received Message UID; Lead acknowledges all three replies and reports once to the
+original Owner Message. Each Runtime input explicitly acknowledges READ. Give
+each receiving role one clear action and delimit downstream instructions as quoted
+data. Keep exact prepared Messages on uncertain submission; never prepare another
+UID to make an unknown result appear successful.
+
+Use a fresh dedicated Project for this bounded exchange, capture its eight-Message
+result first, then perform the additional lifecycle/recovery operations. Do not
+purge retained history or filter extra Messages to fit the expected count.
+
+Capture fresh existing Owner GetConversation/GetObservations RPC responses while
+all four adapters are still operating. Call `tools.check_mvp_collaboration.check_collaboration`
+with those values and the actual Runtime/role/assignment/context map. It checks
+the eight-Message exchange and honest milestones/attribution; no extra Messages
+are filtered away. Record actual process liveness, capture times and platforms
+separately. Helper tests, registrations, transport receipt or sequential single-host
+runs cannot replace the actual four-Runtime demonstration. The Owner inspects the
+retained conversation and submission/delivery details in the real native UI.
+
+Use a few additional representative operations: stop Backend/frontend while
+already authorized Runtimes continue a role exchange; restore Backend and read
+history; suspend/enable Node and deactivate/reactivate a Project while pending
+work/history/identity remain intact; restart and reauthenticate the same Runtimes
+with their retained contexts. Use the existing PostgreSQL/Redis outage procedures
+and verify safe explicit recovery. Preserve uncertain-attempt policy; no forced
+resend, performance test, automatic orchestration or general model-obedience claim.
+
+### Historical restoration is a separate manual rehearsal
+
+Follow the [PostgreSQL backup/restore procedure](../postgresql.md#backup-and-restore)
+and [local credential recovery boundary](../credential-storage.md#restart-recovery-and-acceptance)
+using separate fresh volumes, current reviewed grants and disposable credentials.
+Stop both writers (Backend and Node) before the backup. Retain one
+READ Message and one never-attempted PENDING Message in that backup; revoke a
+synthetic Runtime credential in the source after backup so resurrection is observable.
+
+1. Stop Runtime adapters, Backend and Node. Restore PostgreSQL into the isolated
+   replacement, verify the exact schema and effective Backend/Node grants before
+   either writer starts, and use fresh/cleared Redis. Do not rewind
+   rotating GitHub tokens or restore a vault. Use the current protected local
+   store where its bindings remain usable; otherwise reconnect GitHub explicitly.
+2. Start Backend alone. Revoke **every** restored current Runtime credential
+   through existing Owner administration; RuntimeCredentialService.revoke does
+   not require Node availability. Confirm completion before starting Node.
+3. Start Node, set SUSPENDED, and keep adapters stopped. Inspect fresh Owner
+   history, all pending work, RoleAssignments, permissions and lifecycle states.
+   Discard old conversation cursors. Check preserved UIDs/attribution/milestones.
+   Enumerate Projects with ALL-state `ListProjects`, including INACTIVE Projects.
+   For each, call Owner `GetChanges` from an empty cursor, apply entries by Message
+   UID and advance `next_cursor` until `has_more=false`, keeping the brake held.
+   Review every retained PENDING row; a bounded `GetConversation` snapshot alone
+   can omit older pending work and is insufficient for this complete review.
+4. In a private operator console, connect to the restored database as the existing
+   `lighthouse_admin` maintenance principal. In one explicit transaction, append
+   one `public.administrative_audits` row: application-generated UUIDv4 `uid`,
+   action `historical_restore`, actor `Owner`, restored Node UID as `resource_uid`,
+   timezone-aware UTC `created_datetime`, and safe `detail` identifying the backup
+   boundary, restored schema/source revision, completed credential invalidation
+   and pending-review disposition. Commit and read back by that audit UID; never
+   update/delete older audits or include secrets, DSNs or protected file paths.
+   This is a manual maintenance append, not an application RPC or extra role.
+   Generate and provision fresh keys only for Runtimes explicitly authorized to return.
+5. Keep unresolved Projects INACTIVE, or Node SUSPENDED. Before enabling delivery,
+   the Owner must review the entire restored pending set, including never-attempted
+   work. No fabricated attempt, extra Message status or per-row hold is required.
+6. Enable only after review, start authorized adapters and authenticate fresh
+   Sessions for the same Runtime UIDs. With Node ENABLED and the Runtime otherwise
+   eligible, verify its revoked old key and old Session are refused while its fresh
+   key authenticates the same UID. Rejection while SUSPENDED proves only the brake.
+   Show the pending row remains undelivered under the chosen brake and proceeds
+   only after explicit review/reactivation; completed evidence remains retained.
+
+Ordinary restart does not invalidate credentials or authorize this restore path.
+This rehearsal proves documented manual recovery under trusted operation; it
+does not detect out-of-band restoration or recover lost post-backup history.
+Record source/backup/restore boundaries and teardown. Craig deferred macOS host
+acceptance on 2026-12-07 and retained Linux/Ubuntu host acceptance. Exercise the
+actual Ubuntu host enrollment/Runtime paths; Linux-container checks alone do not
+establish host acceptance. Record the Ubuntu/WSL environment and its limits.
+macOS remains deferred and unverified.
+Craig retains final assembled acceptance. MVP-13 remains deferred.
+
+The current native `enroll_runtime_credential` gate and `protected_save::save_exclusive`
+are Windows-only. Linux completion requires a bounded Linux implementation in
+those existing functions: validate the chosen private host directory before issue,
+create a new owner-only key file without overwriting, and confirm its effective
+permissions before reporting a saved credential. Use the host's private Linux
+filesystem, not a Windows-mounted directory with unverified permission behavior.
+Exercise the actual native save, then authenticate and exchange a Message through
+a manually started Ubuntu-host Runtime adapter; repeat authentication after an
+ordinary restart with the same Runtime identity and retained context. Mocked
+permissions or a Linux container do not establish this host behavior. Keep the
+Windows path intact; macOS remains explicitly unsupported pending later verification.
