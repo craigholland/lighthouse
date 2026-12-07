@@ -2,6 +2,7 @@
 
 import argparse
 import asyncio
+from contextlib import suppress
 from dataclasses import dataclass
 import json
 import os
@@ -17,6 +18,7 @@ from lighthouse.node.messaging.v1 import messaging_pb2 as wire
 
 from src.backend.domain.communication import DeliveryOffer, HostReceipt, ReceiptMilestone
 from src.backend.domain.errors.messaging import AppServerUnavailable, DeliveryUnavailableError
+from src.backend.domain.runtime_observation import ObservationSource, OperationalState
 from src.backend.infrastructure.adapters.codex_app_server import AppServer, app_server
 from src.backend.infrastructure.adapters.node_proof import read_configuration_file
 from src.backend.infrastructure.adapters.runtime_node_client import HOST_TOKEN_ENV, RuntimeNodeClient, node_channel
@@ -181,6 +183,27 @@ async def _heartbeat(client: RuntimeNodeClient, token: str, started: float) -> N
         scheduled = max(scheduled, loop.time() - 15)
 
 
+def observed_host_state(thread: dict) -> OperationalState:
+    """Map only the supported thread/read status; unfamiliar shapes are unknown."""
+    status = thread.get("status")
+    if not isinstance(status, dict):
+        return OperationalState.UNKNOWN
+    if status.get("type") == "idle":
+        return OperationalState.IDLE
+    if status.get("type") == "active":
+        flags = status.get("activeFlags")
+        if isinstance(flags, list) and "waitingOnUserInput" in flags:
+            return OperationalState.AWAITING_INPUT
+        return OperationalState.BUSY
+    return OperationalState.UNKNOWN
+
+
+async def _report(client: RuntimeNodeClient, token: str, state: OperationalState) -> None:
+    """Keep optional report failures independent of delivery and heartbeat tasks."""
+    with suppress(grpc.RpcError):
+        await client.report_observation(token, state, ObservationSource.HOST_OBSERVED)
+
+
 async def _serve(client: RuntimeNodeClient, token: str, config: Configuration) -> None:
     """Own one retained context, listening outwards only when it is idle."""
     env = os.environ.copy()
@@ -199,39 +222,52 @@ async def _serve(client: RuntimeNodeClient, token: str, config: Configuration) -
         print(f"Dedicated Codex context: {thread_uid}", flush=True)
         fresh = config.thread_id is None
         loop = asyncio.get_running_loop()
-        while True:
-            thread = await _read_thread(app, thread_uid, history=False)
-            if thread.get("status", {}).get("type") != "idle":
-                await asyncio.sleep(1)
-                continue
-            offer = await client.take_next(token, host_context_ref=thread_uid, idempotent_acceptance=True)
-            if offer is None:
-                await asyncio.sleep(1)
-                continue
-            native_offer = DeliveryOffer(read_message(offer.message), identity(offer.correlation_uid), offer.offer_count)
-            outcome = common_wire.HANDOFF_OUTCOME_UNCERTAIN
-            try:
-                receipt = await asyncio.to_thread(deliver_to_host, native_offer,
-                                                  CodexGateway(app, thread_uid, config.workspace, loop,
-                                                               fresh and offer.offer_count == 1))
-            except DeliveryUnavailableError:
-                outcome = common_wire.HANDOFF_OUTCOME_NOT_ACCEPTED
-                receipt = None
-            except AppServerUnavailable:
-                receipt = None  # Unsupported or incomplete host evidence stays uncertain.
-            fresh = False
-            if receipt is None:
-                await client.call("ReportOutcome", wire.ReportOutcomeRequest(
-                    message_uid=offer.message.uid, correlation_uid=offer.correlation_uid,
-                    offer_count=offer.offer_count, outcome=outcome,
+        report_task = None
+        last_state, last_report = None, 0.0
+        try:
+            while True:
+                thread = await _read_thread(app, thread_uid, history=False)
+                state = observed_host_state(thread)
+                now = loop.time()
+                if ((report_task is None or report_task.done()) and (state is not last_state or now - last_report >= 15)):
+                    report_task = asyncio.create_task(_report(client, token, state))
+                    last_state, last_report = state, now
+                if thread.get("status", {}).get("type") != "idle":
+                    await asyncio.sleep(1)
+                    continue
+                offer = await client.take_next(token, host_context_ref=thread_uid, idempotent_acceptance=True)
+                if offer is None:
+                    await asyncio.sleep(1)
+                    continue
+                native_offer = DeliveryOffer(read_message(offer.message), identity(offer.correlation_uid), offer.offer_count)
+                outcome = common_wire.HANDOFF_OUTCOME_UNCERTAIN
+                try:
+                    receipt = await asyncio.to_thread(deliver_to_host, native_offer,
+                                                      CodexGateway(app, thread_uid, config.workspace, loop,
+                                                                   fresh and offer.offer_count == 1))
+                except DeliveryUnavailableError:
+                    outcome = common_wire.HANDOFF_OUTCOME_NOT_ACCEPTED
+                    receipt = None
+                except AppServerUnavailable:
+                    receipt = None  # Unsupported or incomplete host evidence stays uncertain.
+                fresh = False
+                if receipt is None:
+                    await client.call("ReportOutcome", wire.ReportOutcomeRequest(
+                        message_uid=offer.message.uid, correlation_uid=offer.correlation_uid,
+                        offer_count=offer.offer_count, outcome=outcome,
+                    ), token)
+                    if outcome == common_wire.HANDOFF_OUTCOME_UNCERTAIN:
+                        raise AppServerUnavailable("Host input acceptance is uncertain; the original attempt remains pending")
+                    continue
+                await client.call("Acknowledge", wire.AcknowledgeRequest(
+                    message_uid=str(receipt.message_uid), correlation_uid=str(receipt.correlation_uid), milestone=0,
                 ), token)
-                if outcome == common_wire.HANDOFF_OUTCOME_UNCERTAIN:
-                    raise AppServerUnavailable("Host input acceptance is uncertain; the original attempt remains pending")
-                continue
-            await client.call("Acknowledge", wire.AcknowledgeRequest(
-                message_uid=str(receipt.message_uid), correlation_uid=str(receipt.correlation_uid), milestone=0,
-            ), token)
-            print(f"Confirmed input acceptance: {offer.message.uid}", flush=True)
+                print(f"Confirmed input acceptance: {offer.message.uid}", flush=True)
+        finally:
+            if report_task is not None:
+                report_task.cancel()
+                with suppress(asyncio.CancelledError):
+                    await report_task
 
 
 async def _run(config: Configuration) -> None:

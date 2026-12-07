@@ -10,6 +10,8 @@ from redis import Redis
 from redis.exceptions import RedisError
 
 from src.backend.domain.errors.registry import NodeUnavailableError
+from src.backend.domain.errors.runtime_participation import ObservationUnavailableError
+from src.backend.domain.runtime_observation import ObservationSource, OperationalState, RuntimeObservation, RuntimeObservationSnapshot
 from src.backend.domain.runtime_participation import ConnectionState, RuntimeChallenge, RuntimeSession
 
 
@@ -60,6 +62,29 @@ elseif ARGV[3] == 'disconnect' then
     redis.call('HSET', key, 'state', 'DISCONNECTING')
 end
 return {runtime, redis.call('HGET', key, 'credential'), expires, redis.call('HGET', key, 'state')}
+"""
+
+
+_PUT_OBSERVATION = """
+if redis.call('HGET', KEYS[1], 'digest') ~= ARGV[1] or redis.call('GET', KEYS[2]) ~= ARGV[2] then
+    return 0
+end
+local prior = redis.call('HMGET', KEYS[3], 'digest', 'observed')
+-- Fixed UTC ISO timestamps preserve native microsecond order without Lua float conversion.
+if prior[1] == ARGV[1] and prior[2] and prior[2] >= ARGV[3] then return 1 end
+redis.call('HSET', KEYS[3], 'digest', ARGV[1], 'observed', ARGV[3], 'state', ARGV[4], 'source', ARGV[5])
+return 1
+"""
+
+_OBSERVATION_SNAPSHOT = """
+local slot = redis.call('HMGET', KEYS[1], 'digest', 'credential', 'state')
+local observation = redis.call('HMGET', KEYS[2], 'digest', 'observed', 'state', 'source')
+local state, current = 'DISCONNECTED', 0
+if slot[1] and slot[2] == ARGV[1] and redis.call('GET', ARGV[2] .. slot[1]) == ARGV[3] then
+    state = slot[3]
+    if observation[1] == slot[1] then current = 1 end
+end
+return {state, current, observation[2] or '', observation[3] or '', observation[4] or ''}
 """
 
 
@@ -149,6 +174,41 @@ class RedisRuntimePresence:
     def remove_session(self, token: str) -> None:
         """Discard this token only if it still owns the Runtime's current slot."""
         self._current(token, "remove")
+
+    def _observation_key(self, runtime_uid: UUID) -> str:
+        """Keep one latest diagnostic per Runtime in the transient Node namespace."""
+        return self._prefix + f"observation:{runtime_uid}"
+
+    def put_observation(self, token: str, observation: RuntimeObservation) -> bool:
+        """Compare exact Session and full-precision stamp in one Redis operation."""
+        runtime_uid = str(observation.runtime_uid)
+        digest = _digest(token)
+        try:
+            return bool(self._client.eval(
+                _PUT_OBSERVATION, 3, self._runtime_prefix + runtime_uid, self._token_prefix + digest,
+                self._observation_key(observation.runtime_uid), digest, runtime_uid,
+                observation.observed_datetime.isoformat(timespec="microseconds"),
+                observation.state.value, observation.source.value,
+            ))
+        except RedisError:
+            raise ObservationUnavailableError("Runtime observation could not be stored") from None
+
+    def observation_snapshot(self, runtime_uid: UUID, credential_uid: UUID | None) -> RuntimeObservationSnapshot:
+        """Relate one retained diagnostic to the current eligible token without returning its digest."""
+        try:
+            state, current, observed, operation, source = self._client.eval(
+                _OBSERVATION_SNAPSHOT, 2, self._runtime_prefix + str(runtime_uid),
+                self._observation_key(runtime_uid), str(credential_uid) if credential_uid is not None else "",
+                self._token_prefix, str(runtime_uid),
+            )
+            observation = (RuntimeObservation(runtime_uid, OperationalState(operation.decode("ascii")),
+                datetime.fromisoformat(observed.decode("ascii")), ObservationSource(source.decode("ascii")))
+                if observed else None)
+            if observed or not (operation or source):
+                return RuntimeObservationSnapshot(observation, ConnectionState(state.decode("ascii")), bool(current))
+            raise ValueError("Incomplete observation")
+        except (RedisError, AttributeError, TypeError, ValueError, OverflowError):
+            raise ObservationUnavailableError("Runtime observation is unverifiable") from None
 
     def _current(self, token: str, action: str, expiry: int = 0) -> RuntimeSession | None:
         """Run the compare/action atomically and reconstruct detached native values."""

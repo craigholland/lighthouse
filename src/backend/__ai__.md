@@ -210,11 +210,17 @@ own schema, not UI reads or service construction.
 
 ## Verification Contract
 
-MVP-08A extends the existing availability/presence Services via
+MVP-08 wires existing availability/presence Services via
 [specification7.10](../../docs/development/agent_registry/agent-registry-nodes-communication-spec-v3.md#710-mvp-08a-operation-and-observation-handoff).
 Node mode/audit are Node-owned; Backend delegates. Suspension preserves Sessions.
 Observation writes/read projections bind to the existing exact current Session;
-stale or old-Session evidence is diagnostic UNKNOWN, never participation authority.
+stale or old-Session evidence is diagnostic UNKNOWN, never participation authority. Latest diagnostics stay in the
+Node's transient Redis namespace until replacement or explicit reconciliation.
+The existing registry migration already grants the Node UPDATE on desired_mode
+only and INSERT on administrative audit; MVP-08 adds no grant or schema member.
+The native Settings view changes intent only. The supported Codex adapter maps
+existing thread status outside reasoning and sends optional reports separately
+from heartbeat; report failure does not stop the normal host loop.
 
 MVP-07 serves scoped latest-record replay and finite conversation waits in
 [specification7.9](../../docs/development/agent_registry/agent-registry-nodes-communication-spec-v3.md#79-mvp-07a-conversation-replay-handoff).

@@ -2,6 +2,7 @@
 
 mod conversation_contracts;
 mod node_contracts;
+mod native_node_administration;
 mod native_communications;
 mod credential_enrollment;
 mod native_enrollment;
@@ -13,6 +14,9 @@ fn main() {
         .manage(native_communications::ConversationWatch::default())
         .invoke_handler(tauri::generate_handler![
             native_enrollment::registry_snapshot,
+            native_node_administration::get_node_status,
+            native_node_administration::set_node_mode,
+            native_node_administration::get_runtime_observations,
             native_enrollment::initialize_local_installation,
             native_enrollment::register_registry_agent,
             native_enrollment::register_registry_runtime,

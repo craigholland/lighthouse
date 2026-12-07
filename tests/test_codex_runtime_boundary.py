@@ -103,3 +103,20 @@ class StdioCatalogTests(unittest.IsolatedAsyncioTestCase):
             "lighthouse_project_context", "lighthouse_prepare_message", "lighthouse_submit_message",
             "lighthouse_acknowledge_read", "lighthouse_sent_status", "lighthouse_conversation",
         })
+
+class CodexObservedStateTests(unittest.TestCase):
+    """Map only supported host status facts, rather than inferring work from Session."""
+
+    def test_thread_state_and_waiting_on_user_input(self):
+        from src.backend.domain.runtime_observation import OperationalState
+        from src.backend.infrastructure.adapters.codex_runtime import observed_host_state
+
+        for status, expected in (
+            ({"type": "idle"}, OperationalState.IDLE),
+            ({"type": "active", "activeFlags": []}, OperationalState.BUSY),
+            ({"type": "active", "activeFlags": ["waitingOnUserInput"]}, OperationalState.AWAITING_INPUT),
+            ({"type": "notLoaded"}, OperationalState.UNKNOWN),
+            (None, OperationalState.UNKNOWN),
+        ):
+            with self.subTest(status=status):
+                self.assertIs(observed_host_state({"status": status}), expected)
