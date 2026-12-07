@@ -74,6 +74,7 @@ class NodeWorkers:
         return RuntimeParticipationService(
             self.node_uid, scope.node, scope.transactions, self.presence,
             Ed25519RuntimeSignatureVerifier(), available,
+            authentication_guard=self.process.authentication_lock,
         )
 
     def runtime_call(self, operation: Callable):

@@ -4,11 +4,12 @@ These native values establish the MVP-02 vocabulary. They do not authenticate a
 Runtime, allocate a ProjectRole or imply that an integration is operational.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from datetime import datetime, timedelta
 from enum import StrEnum
 from uuid import UUID
 
-from src.backend.domain.errors.registry import LocalInstallationAssociationError
+from src.backend.domain.errors.registry import LocalInstallationAssociationError, RegistryConflictError
 
 
 class RuntimeLifecycle(StrEnum):
@@ -64,7 +65,7 @@ class LocalInstallation:
 
 @dataclass(frozen=True, slots=True)
 class AgentRuntime:
-    """One independently participating working context, not an Agent or Session.
+    """One persistent Runtime identity, independent of host context and Session.
 
     Attributes:
         uid: Persistent Runtime identity, preserved on reconnect/key replacement.
@@ -74,6 +75,8 @@ class AgentRuntime:
         integration_key: Selected integration identifier, not a capability claim.
         lifecycle: Administrative state; ENABLED alone grants no authentication.
         credential_ref: Opaque application-owned current reference, never a path.
+        lifecycle_changed_datetime: Last administrative transition, used to reject
+            a stale reactivation after external Node I/O; not a Session identity.
 
     Lifecycle operations, credential provisioning and persistence are completed
     by their owning MVP-02/06 contracts. This definition contains no key material.
@@ -86,3 +89,21 @@ class AgentRuntime:
     integration_key: str
     lifecycle: RuntimeLifecycle = RuntimeLifecycle.ENABLED
     credential_ref: UUID | None = None
+    lifecycle_changed_datetime: datetime | None = None
+
+    def change_lifecycle(self, state: RuntimeLifecycle, when: datetime) -> "AgentRuntime":
+        """Apply an idempotent transition; retirement is terminal and identity stays.
+
+        Suspension preserves credential and occupancy. Retirement's credential
+        revocation and assignment closure are atomic Service responsibilities.
+        Reactivation also requires confirmed Node cleanup before this transition.
+        """
+        if self.lifecycle is state:
+            return self
+        if self.lifecycle is RuntimeLifecycle.RETIRED:
+            raise RegistryConflictError("Retired Runtime lifecycle is terminal")
+        if when.tzinfo is None or when.utcoffset() != timedelta(0):
+            raise RegistryConflictError("Lifecycle transition requires timezone-aware UTC")
+        if self.lifecycle_changed_datetime is not None and when <= self.lifecycle_changed_datetime:
+            raise RegistryConflictError("Lifecycle transition timestamp must advance; retry after the clock advances")
+        return replace(self, lifecycle=state, lifecycle_changed_datetime=when)

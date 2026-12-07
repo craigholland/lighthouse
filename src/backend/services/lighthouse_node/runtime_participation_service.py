@@ -1,14 +1,17 @@
 """Coordinate programmatic Runtime proof, Sessions and heartbeat authority."""
 
 from collections.abc import Callable
+from contextlib import AbstractContextManager
 from datetime import UTC, datetime, timedelta
 from secrets import token_bytes, token_urlsafe
+from threading import RLock
 from uuid import UUID, uuid4
 
 from src.backend.domain.errors.persistence import PersistenceError
-from src.backend.domain.errors.registry import NodeUnavailableError
+from src.backend.domain.errors.registry import NodeUnavailableError, RegistryConflictError
 from src.backend.domain.errors.runtime_participation import RuntimeAccessDeniedError
 from src.backend.domain.node_status import NodeAvailability
+from src.backend.domain.registry import RuntimeLifecycle
 from src.backend.domain.runtime_credential import RuntimePossession
 from src.backend.domain.runtime_participation import RuntimeAuthority, RuntimeChallenge, RuntimeSession
 from src.backend.services.contracts.runtime_participation import NodeRepository, RuntimePresence, RuntimeSignatureVerifier
@@ -36,10 +39,12 @@ class RuntimeParticipationService:
         self, node_uid: UUID, repository: NodeRepository, transactions: TransactionManager,
         presence: RuntimePresence, verifier: RuntimeSignatureVerifier,
         availability: NodeAvailabilityService, *, clock: Callable[[], datetime] = node_utc_now,
+        authentication_guard: AbstractContextManager | None = None,
     ) -> None:
         """Retain explicit identity, ports and same-process readiness coordination."""
         self._node_uid, self._repository, self._transactions = node_uid, repository, transactions
         self._presence, self._verifier, self._availability, self._clock = presence, verifier, availability, clock
+        self._authentication_guard = authentication_guard if authentication_guard is not None else RLock()
 
     def _require_ready(self, *, admission: bool = False) -> None:
         """Require current dependencies; only new authentication requires ENABLED."""
@@ -71,6 +76,11 @@ class RuntimeParticipationService:
             raise NodeUnavailableError("PostgreSQL authority is unavailable") from None
 
     def begin_authentication(self, runtime_uid: UUID) -> RuntimeChallengeView:
+        """Serialize challenge creation with targeted suspended-Runtime cleanup."""
+        with self._authentication_guard:
+            return self._begin_authentication(runtime_uid)
+
+    def _begin_authentication(self, runtime_uid: UUID) -> RuntimeChallengeView:
         """Issue one 60-second challenge for the current credential, without a Session.
 
         Integrations sign the exact returned bytes using their local private key.
@@ -88,6 +98,11 @@ class RuntimeParticipationService:
         return RuntimeChallengeView.model_validate(challenge)
 
     def authenticate(self, request: RuntimeAuthentication) -> RuntimeSessionView:
+        """Serialize proof admission/publication with targeted authority cleanup."""
+        with self._authentication_guard:
+            return self._authenticate(request)
+
+    def _authenticate(self, request: RuntimeAuthentication) -> RuntimeSessionView:
         """Consume proof once, persist current possession and establish one Session.
 
         Invalid/expired challenges and current-authority failures deny access.
@@ -126,19 +141,42 @@ class RuntimeParticipationService:
         return RuntimeSessionView(runtime_uid=session.runtime_uid, credential_uid=session.credential_uid,
                                   token=session.token, expires_datetime=session.expires_datetime)
 
+    def clear_runtime_authority(self, runtime_uid: UUID, suspended_datetime: datetime) -> None:
+        """Confirm one exact suspended transition has no old transient authority.
+
+        Protected Backend transport supplies the request. The shared process guard
+        drains prior Begin/Authenticate operations and prevents new publication
+        during cleanup. SQL ends before Redis. A delayed request against a newer
+        lifecycle transition is refused; no Session token is returned or logged.
+        """
+        with self._authentication_guard:
+            self._require_ready()
+            with self._transactions.transaction(read_only=True):
+                authority = self._repository.get_authority(runtime_uid)
+                if (authority is None or authority.runtime.node_uid != self._node_uid
+                        or authority.runtime.lifecycle is not RuntimeLifecycle.SUSPENDED
+                        or authority.runtime.lifecycle_changed_datetime != suspended_datetime):
+                    raise RegistryConflictError("Runtime suspended transition changed")
+            self._presence.clear_runtime(runtime_uid)
+
     def get_access(self, token: str) -> RuntimeAccessView:
         """Resolve this opaque Session and recheck current PostgreSQL participation.
 
         The readiness check reads PostgreSQL before Redis lookup. The final read
         checks the resolved Runtime/current key. Suspension/revocation therefore
         denies stale Redis tokens without relying on Backend availability.
+        Recheck the exact current Redis token after SQL so cleanup/reactivation
+        between those reads cannot reuse the previously resolved Session.
         """
         self._require_ready()
         session = self._presence.get_session(token)
         if session is None or not session.valid_at(self._clock()):
             raise RuntimeAccessDeniedError("Runtime Session is expired or unavailable")
         self._authority(session.runtime_uid, session.credential_uid)
-        return RuntimeAccessView.model_validate(session)
+        current = self._presence.get_session(token)
+        if current is None or not current.valid_at(self._clock()):
+            raise RuntimeAccessDeniedError("Runtime Session changed during access admission")
+        return RuntimeAccessView.model_validate(current)
 
     def heartbeat(self, token: str) -> RuntimeAccessView:
         """Renew the current token for 60 seconds; clients send every 15 seconds."""

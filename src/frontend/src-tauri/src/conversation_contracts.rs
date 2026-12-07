@@ -83,6 +83,13 @@ pub struct ParticipationView {
     pub assignments: Vec<RoleAssignment>,
 }
 
+/// Owner lifecycle projection; state never changes repository identity.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct ProjectLifecycle {
+    pub project_uid: String,
+    pub state: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct SubmissionAttribution {
     pub runtime_uid: String,

@@ -14,5 +14,6 @@ class NodeProcessState:
     def __init__(self) -> None:
         """Start closed until real listeners and dependency checks establish readiness."""
         self.lock = RLock()
+        self.authentication_lock = RLock()
         self.interfaces_ready = False
         self.reconciliation_required = True

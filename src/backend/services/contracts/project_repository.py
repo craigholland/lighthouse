@@ -38,11 +38,12 @@ class ProjectRepository(Protocol):
         """
         ...
 
-    def get(self, project_uid: UUID) -> Project | None:
+    def get(self, project_uid: UUID, *, for_update: bool = False) -> Project | None:
         """Read one local identity without modifying storage.
 
         Args:
             project_uid: UUID selected by the caller.
+            for_update: Lock/refresh the row in a lifecycle write transaction.
 
         Returns:
             The stored native Project, or None when absent; failures are not absence.
@@ -76,12 +77,12 @@ class ProjectRepository(Protocol):
         """
         ...
 
-    def delete(self, project_uid: UUID) -> bool:
-        """Remove the selected identity and report whether a row existed.
+    def save_state(self, project: Project) -> None:
+        """Stage only ACTIVE/INACTIVE on an existing, caller-locked Project.
 
-        Returns:
-            True for a removed Project, False for absence. Operational failures raise.
-
-        This supplies no cascading cleanup or soft-delete semantics.
+        ProjectService consumes this in the same transaction as its audit. Preserve
+        UID, repository/account association, name and description; reject changed
+        non-state fields with ProjectAssociationError, absence with
+        ProjectNotFoundError. Never insert, physically delete, commit or call I/O.
         """
         ...

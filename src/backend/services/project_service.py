@@ -1,18 +1,22 @@
 """Coordinate Project CRUD through service models, domain values and an injected port."""
 
 from dataclasses import replace
+from datetime import UTC, datetime
 from typing import overload
 from uuid import UUID, uuid4
 
 from src.backend.domain.errors.project import ProjectNotFoundError
-from src.backend.domain.project import Project
+from src.backend.domain.administration import AdministrativeAudit, OwnerAuthority
+from src.backend.domain.errors.registry import RegistryConflictError
+from src.backend.domain.project import Project, ProjectState
+from src.backend.services.contracts.administrative_audit import AdministrativeAuditRepository
 from src.backend.services.models.project import ProjectCreate, ProjectModel, ProjectUpdate
 from src.backend.services.contracts.project_repository import ProjectRepository
 from src.backend.services.contracts.transaction import TransactionManager
 
 
 class ProjectService:
-    """Own creation, reads, descriptive replacement and internal Project deletion.
+    """Own creation, reads, descriptive replacement and retained Project lifecycle.
 
     The repository stores native Project objects; public results are Pydantic
     ProjectModel values. The service generates local UUIDs and translates between
@@ -21,15 +25,18 @@ class ProjectService:
     a larger application transaction without independently committing it.
     """
 
-    def __init__(self, repository: ProjectRepository, transactions: TransactionManager) -> None:
+    def __init__(self, repository: ProjectRepository, transactions: TransactionManager,
+                 audit: AdministrativeAuditRepository | None = None) -> None:
         """Retain the consuming storage capability without opening resources.
 
         Args:
             repository: Caller-owned implementation with its own lifecycle/failures.
             transactions: Explicit boundary sharing the repository's persistence scope.
+            audit: Shared audit port required by explicit lifecycle operations.
         """
         self._repository = repository
         self._transactions = transactions
+        self._audit = audit
 
     @overload
     def create(self, project: ProjectCreate) -> ProjectModel:
@@ -127,14 +134,32 @@ class ProjectService:
             self._repository.save(updated)
             return ProjectModel.model_validate(updated)
 
-    def delete(self, project_uid: UUID) -> None:
-        """Delete a Project and return None on success, without relationship cleanup.
+    def delete(self, project_uid: UUID, *, owner: OwnerAuthority) -> None:
+        """Soft-deactivate once; retain identity, association, occupancy and history."""
+        self._change_state(project_uid, ProjectState.INACTIVE, owner)
 
-        Raises:
-            ProjectNotFoundError: The repository reports that no Project was deleted.
+    def reactivate(self, project_uid: UUID, *, owner: OwnerAuthority) -> ProjectModel:
+        """Idempotently restore the same Project; pending work rechecks eligibility."""
+        return self._change_state(project_uid, ProjectState.ACTIVE, owner)
 
-        Other storage failures propagate rather than becoming missing-record errors.
+    def _change_state(self, project_uid: UUID, state: ProjectState, owner: OwnerAuthority) -> ProjectModel:
+        """Commit one locked state change and its audit without external I/O.
+
+        Missing records raise ProjectNotFoundError, including repeated requests
+        for a missing identity. A repeated desired state writes no duplicate audit.
+        Legacy CRUD composition remains usable, but cannot mutate lifecycle until
+        its shared audit dependency is supplied by the native lifecycle boundary.
         """
+        if self._audit is None:
+            raise RegistryConflictError("Project lifecycle audit is not configured")
         with self._transactions.transaction():
-            if not self._repository.delete(project_uid):
+            project = self._repository.get(project_uid, for_update=True)
+            if project is None:
                 raise ProjectNotFoundError(project_uid)
+            updated = project.deactivate() if state is ProjectState.INACTIVE else project.reactivate()
+            if updated != project:
+                self._repository.save_state(updated)
+                self._audit.append(AdministrativeAudit(uuid4(), "project.deactivate" if state is ProjectState.INACTIVE
+                                                      else "project.reactivate", owner.actor, project_uid,
+                                                      datetime.now(UTC)))
+            return ProjectModel.model_validate(updated)

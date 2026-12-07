@@ -1,12 +1,12 @@
 """Own a Project's permanent repository association and Lighthouse metadata."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import StrEnum
 from uuid import UUID
 
 
 class ProjectState(StrEnum):
-    """Administrative activity; MVP-02 backfills ACTIVE, MVP-06 adds transitions."""
+    """Administrative Project activity, independent of Runtime participation."""
 
     ACTIVE = "ACTIVE"
     INACTIVE = "INACTIVE"
@@ -40,3 +40,11 @@ class Project:
     name: str
     description: str
     state: ProjectState = ProjectState.ACTIVE
+
+    def deactivate(self) -> "Project":
+        """Retain identity, associations and descriptive fields while pausing work."""
+        return self if self.state is ProjectState.INACTIVE else replace(self, state=ProjectState.INACTIVE)
+
+    def reactivate(self) -> "Project":
+        """Resume the same retained Project, without re-registering its repository."""
+        return self if self.state is ProjectState.ACTIVE else replace(self, state=ProjectState.ACTIVE)

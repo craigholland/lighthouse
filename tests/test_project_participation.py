@@ -40,13 +40,13 @@ class ParticipationStorage:
         finally:
             self.depth -= 1
 
-    def get_project_state(self, uid):
+    def get_project_state(self, uid, *, for_update=False):
         return self.project.state if self.project.uid == uid else None
 
-    def get_runtime(self, uid):
+    def get_runtime(self, uid, *, for_update=False):
         return self.runtimes.get(uid)
 
-    def get_role(self, uid):
+    def get_role(self, uid, *, for_update=False):
         return self.roles.get(uid)
 
     def list_roles(self, project_uid):
@@ -66,6 +66,13 @@ class ParticipationStorage:
         assert self.depth
         if self.get_role_assignment(assignment.project_role_uid) or self.get_runtime_assignment(assignment.runtime_uid):
             raise RegistryConflictError("occupied")
+        self.assignments[assignment.uid] = assignment
+
+    def get_assignment(self, uid, *, for_update=False):
+        return self.assignments.get(uid)
+
+    def save_assignment(self, assignment):
+        assert self.depth
         self.assignments[assignment.uid] = assignment
 
     def append(self, record):

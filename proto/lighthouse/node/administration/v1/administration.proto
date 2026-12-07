@@ -10,6 +10,7 @@ import "lighthouse/common/v1/node.proto";
 service NodeAdministrationService {
   rpc GetStatus(GetStatusRequest) returns (GetStatusResponse);
   rpc GetPossession(GetPossessionRequest) returns (GetPossessionResponse);
+  rpc ClearRuntimeAuthority(ClearRuntimeAuthorityRequest) returns (ClearRuntimeAuthorityResponse);
 }
 
 enum NodeAvailability {
@@ -40,4 +41,17 @@ message RuntimePossession {
 message GetPossessionResponse {
   // Absence means no current recorded proof, not a successful Runtime Session.
   RuntimePossession possession = 1;
+}
+
+// Authenticated Backend only. Node verifies the exact persisted SUSPENDED
+// transition, drains prior authentication, and clears this Runtime's transient
+// Session/challenges. No token is exposed. Unavailable confirmation keeps Backend
+// reactivation suspended; stale transition is FAILED_PRECONDITION.
+message ClearRuntimeAuthorityRequest {
+  string runtime_uid = 1;
+  google.protobuf.Timestamp suspended_datetime = 2;
+}
+message ClearRuntimeAuthorityResponse {
+  string runtime_uid = 1;
+  google.protobuf.Timestamp suspended_datetime = 2;
 }

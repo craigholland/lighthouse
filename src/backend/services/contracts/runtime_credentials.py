@@ -1,5 +1,6 @@
 """Define cryptography and Node evidence capabilities used by credential issuance."""
 
+from datetime import datetime
 from typing import Protocol
 from uuid import UUID
 
@@ -32,4 +33,21 @@ class RuntimeProofReader(Protocol):
 
     def get_possession(self, runtime_uid: UUID, credential_uid: UUID) -> RuntimePossession | None:
         """Return evidence for the requested current Runtime/credential pair only."""
+        ...
+
+
+class RuntimeSessionControl(Protocol):
+    """Confirm Node-owned cleanup before Backend reactivation, outside SQL.
+
+    RegistryService consumes this through the protected Backend-to-Node adapter.
+    ClearRuntimeAuthority serializes with authentication in the single Node
+    process, verifies the exact persisted SUSPENDED transition, and removes only
+    this Runtime's Session and outstanding challenges. Return only after cleanup;
+    NodeUnavailableError means no confirmation, RegistryConflictError means a
+    changed transition. Never clear a later ENABLED Runtime's newer Session.
+    No bearer/private key crosses this administrative contract.
+    """
+
+    def clear_runtime_authority(self, runtime_uid: UUID, suspended_datetime: datetime) -> None:
+        """Clear the named suspended transition, draining earlier authentication."""
         ...

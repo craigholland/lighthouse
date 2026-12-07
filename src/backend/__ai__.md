@@ -103,6 +103,14 @@ Preserve the identity and context regression checks in
 [Runtime participation](../../tests/test_runtime_participation.py) and
 [delivery reliability](../../tests/test_delivery_reliability_contracts.py).
 
+MVP-06A adds Runtime/assignment/Project lifecycle behavior through the existing
+Services. See [the consumed lifecycle handoff](../../docs/development/agent_registry/agent-registry-nodes-communication-spec-v3.md#78-mvp-06a-lifecycle-handoff).
+Backend reactivation confirms exact suspended-transition Node cleanup before
+enabling; Node's shared authentication guard drains prior proof publication.
+ProjectService.delete soft-deactivates; audit and retained-state writes share a
+transaction. B supplies the new column/mappings, Redis cleanup, protected RPC/IPC
+wiring and minimum Owner controls. No physical Project removal or Agent cascade.
+
 ## Allowed Dependencies
 
 Python >=3.15, Pydantic 2.14.4, FastAPI 0.165.0, Uvicorn 0.55.0,
@@ -118,8 +126,9 @@ the same adapter, with test-owned fakes and actual disposable TLS vault tests.
 
 - Native Project, RepoAccount, Agent, ProjectRole and permission definitions remain
   unchanged. Authorization values are backend-only; protected fields stay redacted.
-- `ProjectService(repository, transactions)`: create with model or full keyword
-  fields through one canonical path; get/list; immutable descriptive update; delete.
+- `ProjectService(repository, transactions, audit=None)`: create through one canonical
+  path; get/list; immutable descriptive update. Owner-authorized delete soft-deactivates
+  and reactivate restores the same identity; both require the shared audit dependency.
 - `RepoAccountService(repository, transactions)`: create/get/list owner metadata.
   Stored metadata establishes no provider access or connection health.
 - `TransactionManager.transaction(read_only=False)`: application-owned context boundary,

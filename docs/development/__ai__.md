@@ -139,6 +139,12 @@ not PostgreSQL locks, Redis reconstruction or recipient idempotency. The shared
 wire checker also validates the new outcome-presence and retry RPC contracts.
 MVP-05B demonstrates the [bounded reliability outline](https://github.com/craigholland/lighthouse/issues/87).
 
+For MVP-06A run `tests.test_lifecycle_contracts` with the existing Project,
+participation, Runtime credential/Session and communication checks, plus the wire
+checker. Fakes establish policy and SQL/external-I/O ordering, not actual locks or
+Redis cleanup. B records the bounded [lifecycle acceptance](https://github.com/craigholland/lighthouse/issues/88)
+with disposable infrastructure; unchanged Codex host proof need not be repeated.
+
 The existing verification contract still governs changes to application and
 infrastructure surfaces. Missing disposable infrastructure is not a passed
 database or integration check.
