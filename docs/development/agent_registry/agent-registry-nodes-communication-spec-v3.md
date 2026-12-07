@@ -1057,9 +1057,10 @@ historical-restore demonstrations. Use fresh disposable data/volumes; never rest
 or seed the ordinary Owner deployment. Reuse unchanged upstream proof and correct
 demonstrated blockers in their owning capabilities. Record exact checked source,
 actual host targets, process liveness, captured evidence and scoped cleanup. A
-Linux container alone is not a native Linux/Mac host demonstration. Unavailable
-required targets remain explicitly unresolved for Craig's disposition; Craig
-retains final assembled acceptance. MVP-13 remains deferred and does not block it.
+Linux container alone is not a native Linux/Mac host demonstration. Craig retained
+native macOS/Linux host acceptance as required on 2026-12-07; unavailable targets
+keep MVP-12 acceptance open. Host access is pending; independent Windows work can
+continue. Craig retains final assembled acceptance. MVP-13 remains deferred.
 
 ## 8. Bounded MVP acceptance
 

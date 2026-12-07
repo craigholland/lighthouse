@@ -26,11 +26,16 @@ class CollaborationEvidenceTests(unittest.TestCase):
             request = self.add(lead, peer, self.seed)
             self.add(peer, lead, request.envelope.message.uid)
         self.add(lead, None, self.seed, content="Completed small collaboration")
+        self.entries[-1].envelope.message.created_datetime.seconds = 4
+        self.entries[-1].envelope.accepted_datetime.seconds = 5
+        self.entries[-1].envelope.delivered_datetime.seconds = 6
+        self.entries[-1].envelope.read_datetime.seconds = 7
 
     def add(self, sender, recipient, reply_to, uid=None, *, content="Synthetic evidence"):
         entry = wire.OwnerJournalEntry(envelope=wire.Envelope(status=wire.MESSAGE_STATUS_READ))
         msg = entry.envelope.message
         msg.uid, msg.project_uid, msg.content = uid or str(uuid4()), self.project, content
+        msg.created_datetime.seconds = 1
         if reply_to:
             msg.reply_to_uid = reply_to
         if sender is None:
@@ -77,6 +82,10 @@ class CollaborationEvidenceTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "retained context"):
             self.check()
         self.entries[1].attempts[0].host_context_ref = self.participants["dot"][3]
+        self.entries[-1].envelope.message.created_datetime.seconds = 2
+        with self.assertRaisesRegex(ValueError, "before consuming"):
+            self.check()
+        self.entries[-1].envelope.message.created_datetime.seconds = 4
         self.add(self.participants["dot"], None, self.seed)
         with self.assertRaisesRegex(ValueError, "eight distinct"):
             self.check()

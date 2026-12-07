@@ -93,6 +93,7 @@ def check_collaboration(
         used.add(matches[0].envelope.message.uid)
         return matches[0]
 
+    peer_read_times = []
     for key in keys[1:]:
         peer = participants[key]
         request = one(lead[1], peer[1], owner_request_uid)
@@ -101,6 +102,7 @@ def check_collaboration(
         reply = one(peer[1], lead[1], request.envelope.message.uid)
         _submitted(reply, peer)
         _received(reply, lead)
+        peer_read_times.append(reply.envelope.read_datetime.ToNanoseconds())
     final = [entry for entry in entries if entry.envelope.message.sender.project_role_uid == lead[1]
              and entry.envelope.message.recipient.WhichOneof("reference") == "owner"
              and entry.envelope.message.reply_to_uid == owner_request_uid
@@ -108,6 +110,9 @@ def check_collaboration(
     _require(len(final) == 1, "Lead must return exactly one requested report to the original Owner input")
     report = final[0]
     _submitted(report, lead)
+    _require(report.envelope.message.HasField("created_datetime")
+             and report.envelope.message.created_datetime.ToNanoseconds() >= max(peer_read_times),
+             "Lead reported before consuming all three peer replies")
     _require(report.envelope.HasField("status") and report.envelope.status in (wire.MESSAGE_STATUS_DELIVERED, wire.MESSAGE_STATUS_READ)
              and report.envelope.HasField("delivered_datetime"), "Final Owner report is not durably delivered")
     used.add(report.envelope.message.uid)

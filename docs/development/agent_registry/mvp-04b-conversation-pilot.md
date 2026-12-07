@@ -234,6 +234,7 @@ synthetic Runtime credential in the source after backup so resurrection is obser
 Ordinary restart does not invalidate credentials or authorize this restore path.
 This rehearsal proves documented manual recovery under trusted operation; it
 does not detect out-of-band restoration or recover lost post-backup history.
-Record source/backup/restore boundaries and teardown. Unavailable native Mac/Linux
-targets stay explicitly unverified for Craig's disposition, and Craig retains
-final assembled acceptance. MVP-13 remains deferred.
+Record source/backup/restore boundaries and teardown. Craig retained native
+macOS/Linux host acceptance as required on 2026-12-07. Unavailable targets keep
+MVP-12 open; Windows/container evidence does not substitute for native host proof.
+Craig retains final assembled acceptance. MVP-13 remains deferred.
