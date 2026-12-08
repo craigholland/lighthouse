@@ -10,6 +10,7 @@ from hashlib import sha256
 import hmac
 import logging
 from pathlib import Path
+import sys
 import secrets
 from uuid import UUID
 
@@ -24,6 +25,7 @@ from starlette.responses import JSONResponse
 import uvicorn
 
 from src.backend.domain.errors import messages as error_messages
+from src.backend.domain.errors.messaging import DeliveryUnavailableError, SubmissionUncertainError
 from src.backend.domain.communication import DeliveryOffer
 from src.backend.infrastructure.adapters.dot_context import (
     EVENT_NAME, SUBSCRIPTION_SECONDS, context_reference, delivery_event,
@@ -209,7 +211,7 @@ def _app(events, client, token, transport_token):
             return {"error": error_messages.DOT_SUB_INACTIVE}
         try:
             return await client.call(method, request, token)
-        except grpc.RpcError as error:
+        except (grpc.RpcError, SubmissionUncertainError) as error:
             return tool_failure(method, error)
 
     install_tools(server, execute)
@@ -236,8 +238,12 @@ async def _poll(client, token, events):
     while True:
         active = events.current()
         if active is not None:
-            offered = await client.take_next(token, host_context_ref=context_reference(events.context_uid),
-                                             idempotent_acceptance=False)
+            try:
+                offered = await client.take_next(token, host_context_ref=context_reference(events.context_uid),
+                                                 idempotent_acceptance=False)
+            except DeliveryUnavailableError:
+                print(error_messages.DELIVERY_CLAIM_UNCONFIRMED, file=sys.stderr, flush=True)
+                raise
             if offered is not None:
                 await events.send_first(active, DeliveryOffer(read_message(offered.message),
                     identity(offered.correlation_uid), offered.offer_count))

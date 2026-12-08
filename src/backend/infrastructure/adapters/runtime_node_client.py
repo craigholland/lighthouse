@@ -1,5 +1,6 @@
 """Call the approved Runtime Node APIs over verified TLS from native host code."""
 
+import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
@@ -13,12 +14,46 @@ from lighthouse.node.runtime.v1 import runtime_pb2 as runtime
 from lighthouse.node.runtime.v1.runtime_pb2_grpc import RuntimeParticipationServiceStub
 
 from src.backend.domain.errors import messages as error_messages
+from src.backend.domain.errors.messaging import DeliveryUnavailableError, SubmissionUncertainError
 from src.backend.domain.runtime_observation import ObservationSource, OperationalState
+from src.backend.infrastructure.adapters.runtime_tool_errors import definite_submit_rejection, submit_outcome_unknown
 from src.backend.services.api.communication_wire import CLIENT_SIZES
 from src.backend.services.models.communications import RPC_TIMEOUT_SECONDS
 
 
 HOST_TOKEN_ENV = "LIGHTHOUSE_CODEX_RUNTIME_SESSION"
+_NATIVE_READS = frozenset({"GetProjectContext", "GetSentStatus", "GetConversation"})
+_TRANSIENT = frozenset({grpc.StatusCode.UNAVAILABLE, grpc.StatusCode.DEADLINE_EXCEEDED})
+_RETRY_DELAYS = (0.25, 0.75)
+_RECOVERY_SECONDS = 30
+
+
+async def _bounded_call(operation, request, *, submit: bool = False, metadata=()):
+    """Use one deadline across attempts and preserve any earlier Submit uncertainty."""
+    clock = asyncio.get_running_loop().time
+    deadline = clock() + _RECOVERY_SECONDS
+    uncertain = False
+    for attempt in range(len(_RETRY_DELAYS) + 1):
+        try:
+            return await operation(request, timeout=min(RPC_TIMEOUT_SECONDS, max(0, deadline - clock())),
+                                   metadata=metadata)
+        except grpc.RpcError as error:
+            retry = error.code() in _TRANSIENT
+            if submit:
+                declared = submit_outcome_unknown(error)
+                rejected = definite_submit_rejection(error)
+                uncertain |= declared is True or (declared is None and not rejected)
+                retry = (not rejected and declared is not False and error.code() is not grpc.StatusCode.CANCELLED
+                         and (retry or declared is True))
+            if retry and attempt < len(_RETRY_DELAYS):
+                delay = _RETRY_DELAYS[attempt]
+                if clock() + delay < deadline:
+                    await asyncio.sleep(delay)
+                    if clock() < deadline:
+                        continue
+            if uncertain:
+                raise SubmissionUncertainError() from None
+            raise
 
 
 @asynccontextmanager
@@ -60,7 +95,7 @@ class RuntimeNodeClient:
 
     async def heartbeat(self, token: str) -> None:
         """Renew exactly the current Session; no signing or model involvement."""
-        await self._participation.Heartbeat(runtime.HeartbeatRequest(session_token=token), timeout=RPC_TIMEOUT_SECONDS)
+        await _bounded_call(self._participation.Heartbeat, runtime.HeartbeatRequest(session_token=token))
 
     async def report_observation(self, token: str, state: OperationalState, source: ObservationSource) -> None:
         """Submit native state without feeding report outcomes to model or heartbeat."""
@@ -75,9 +110,14 @@ class RuntimeNodeClient:
 
     async def take_next(self, token: str, *, host_context_ref: str = "", idempotent_acceptance: bool = False):
         """Claim once using the actual managed context and native integration guarantee."""
-        response = await self.call("TakeNext", messaging.TakeNextRequest(
-            host_context_ref=host_context_ref, idempotent_acceptance=idempotent_acceptance,
-        ), token)
+        try:
+            response = await self.call("TakeNext", messaging.TakeNextRequest(
+                host_context_ref=host_context_ref, idempotent_acceptance=idempotent_acceptance,
+            ), token)
+        except grpc.RpcError as error:
+            if error.code() in _TRANSIENT | {grpc.StatusCode.INTERNAL, grpc.StatusCode.UNKNOWN, grpc.StatusCode.CANCELLED}:
+                raise DeliveryUnavailableError(error_messages.DELIVERY_CLAIM_UNCONFIRMED) from None
+            raise
         return response.offer if response.HasField("offer") else None
 
     async def confirm_delivery(self, message_uid: str, correlation_uid: str, token: str) -> bool:
@@ -96,6 +136,8 @@ class RuntimeNodeClient:
         """Translate only the approved Runtime RPCs with the inherited bearer."""
         if not 1 <= len(token) <= 256 or not token.isascii() or any(char.isspace() for char in token):
             raise ValueError(error_messages.SESSION_UNAVAILABLE)
-        return await getattr(self._messages, method)(
-            request, timeout=RPC_TIMEOUT_SECONDS, metadata=(("authorization", "Bearer " + token),),
-        )
+        operation = getattr(self._messages, method)
+        metadata = (("authorization", "Bearer " + token),)
+        if method == "SubmitMessage" or method in _NATIVE_READS:
+            return await _bounded_call(operation, request, submit=method == "SubmitMessage", metadata=metadata)
+        return await operation(request, timeout=RPC_TIMEOUT_SECONDS, metadata=metadata)

@@ -20,6 +20,7 @@ from lighthouse.node.messaging.v1 import messaging_pb2 as wire
 from mcp.server.lowlevel import Server
 
 from src.backend.domain.errors import messages as error_messages
+from src.backend.domain.errors.messaging import DeliveryUnavailableError, SubmissionUncertainError
 from src.backend.domain.communication import DeliveryOffer, HostReceipt
 from src.backend.domain.runtime_observation import ObservationSource, OperationalState
 from src.backend.infrastructure.adapters.claude_context import context_reference, input_text, retained_receipt
@@ -199,7 +200,7 @@ def _tool_server(client: RuntimeNodeClient, token: str, verified: asyncio.Event)
             return {"error": error_messages.CLAUDE_CONTEXT_NOT_VERIFIED}
         try:
             return await client.call(method, request, token)
-        except grpc.RpcError as error:
+        except (grpc.RpcError, SubmissionUncertainError) as error:
             return tool_failure(method, error)
 
     server = Server("Lighthouse Runtime")
@@ -215,7 +216,11 @@ async def _poll(client: RuntimeNodeClient, token: str, gateway: ClaudeGateway, r
         if loop.time() - last_idle >= 15:
             await _report(client, token, OperationalState.IDLE)
             last_idle = loop.time()
-        offer = await client.take_next(token, host_context_ref=reference, idempotent_acceptance=True)
+        try:
+            offer = await client.take_next(token, host_context_ref=reference, idempotent_acceptance=True)
+        except DeliveryUnavailableError:
+            print(error_messages.DELIVERY_CLAIM_UNCONFIRMED, file=sys.stderr, flush=True)
+            raise
         if offer is None:
             await asyncio.sleep(1)
             continue

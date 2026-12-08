@@ -63,9 +63,10 @@ class NodeWorkers:
         try:
             with self.database.open() as scope:
                 yield scope
-        except PersistenceError:
-            with self.process.lock:
-                self.process.reconciliation_required = True
+        except PersistenceError as error:
+            if error.requires_reconciliation:
+                with self.process.lock:
+                    self.process.reconciliation_required = True
             raise
 
     def availability_call(self, operation: Callable):

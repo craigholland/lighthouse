@@ -3,12 +3,22 @@
 from contextlib import contextmanager
 import threading
 
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import DBAPIError, SQLAlchemyError
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from src.backend.domain.errors import messages as error_messages
 from src.backend.domain.errors.persistence import PersistenceError
+
+
+class StatementFailureCandidate(PersistenceError):
+    """Internal sanitized evidence; it still requires reconciliation until cleanup."""
+
+
+def is_statement_failure(error: BaseException) -> bool:
+    """Recognize a PostgreSQL statement rejection without inferring rollback."""
+    return (isinstance(error, DBAPIError) and not error.connection_invalidated
+            and getattr(error.orig, "sqlstate", None) in {"55P03", "57014"})
 
 
 class SessionTransactions:
@@ -58,12 +68,15 @@ class SessionTransactions:
         self._depth = 1
         self._failed = False
         self._read_only = read_only
+        application_statement = False
         committing = False
         try:
             self._session.begin()
             if read_only:
                 self._session.execute(text("SET TRANSACTION READ ONLY"))
+            application_statement = True
             yield
+            application_statement = False
             if self._failed:
                 raise RuntimeError(error_messages.TXN_ROLLBACK_REQUIRED)
             committing = True
@@ -73,8 +86,13 @@ class SessionTransactions:
                 self._session.rollback()
             except SQLAlchemyError:
                 raise PersistenceError(outcome_unknown=committing) from None
-            if isinstance(error, SQLAlchemyError):
-                raise PersistenceError(outcome_unknown=committing) from None
+            if isinstance(error, (SQLAlchemyError, StatementFailureCandidate)):
+                statement_only = application_statement and (
+                    isinstance(error, StatementFailureCandidate) or is_statement_failure(error)
+                )
+                # The final close can still replace this classification with a
+                # conservative error if cleanup fails before the caller sees it.
+                raise PersistenceError(outcome_unknown=committing, requires_reconciliation=not statement_only) from None
             raise
         finally:
             self._depth = 0
