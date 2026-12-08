@@ -1,6 +1,6 @@
 import { Channel, invoke } from '@tauri-apps/api/core';
 import { flushSync } from 'react-dom';
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useEffectEvent, useRef, useState, type FormEvent } from 'react';
 import {
   assignProjectRole, createProjectRole, deactivateProject, getProjectConversation, getProjectLifecycle, getProjectParticipation,
   getProjectChanges, reactivateProject, releaseProjectRole, replaceProjectRole,
@@ -50,6 +50,7 @@ export function ProjectConversation({ projectUid, onLifecycleChange }: { project
   const [requestedLimit, requestLoad] = useState({ limit: 50 });
   const [loading, setLoading] = useState(true);
   const [feedNotice, setFeedNotice] = useState('');
+  const reportLifecycleReadback = useEffectEvent((next: ProjectLifecycle) => onLifecycleChange?.(next.state));
 
   useEffect(() => {
     let current = true;
@@ -76,7 +77,10 @@ export function ProjectConversation({ projectUid, onLifecycleChange }: { project
         setRuntimeOptions(registry.runtimes);
       });
       await read(() => getProjectConversation(projectUid, requestedLimit.limit), setHistory);
-      await read(() => getProjectLifecycle(projectUid), setLifecycle);
+      await read(() => getProjectLifecycle(projectUid), next => {
+        setLifecycle(next);
+        reportLifecycleReadback(next);
+      });
       if (current) {
         setError(firstError);
         setLoading(false);
