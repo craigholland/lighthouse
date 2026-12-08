@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import argparse
 import asyncio
-from contextlib import suppress
-from dataclasses import dataclass
+from contextlib import aclosing, suppress
+from dataclasses import dataclass, field
 from math import isfinite
 import os
 from pathlib import Path
@@ -44,7 +44,15 @@ _ALLOWED_TOOLS = (
     "lighthouse_project_context", "lighthouse_prepare_message", "lighthouse_submit_message",
     "lighthouse_acknowledge_read", "lighthouse_sent_status", "lighthouse_conversation",
 )
-_SDK_TIMEOUT = 75
+_BOOTSTRAP_TIMEOUT = 75
+_CONNECT_TIMEOUT = 75
+_EARLY_WINDOW = 10
+_HISTORY_TIMEOUT = 10
+_HISTORY_INTERVAL = 0.25
+_INTERRUPT_TIMEOUT = 5
+_SHUTDOWN_TIMEOUT = 12
+_TASK_TIMEOUT = 300.0
+_MAX_TURNS = 8
 _DPAPI = r"""
 $ErrorActionPreference = 'Stop'
 $secure = ConvertTo-SecureString -String ([IO.File]::ReadAllText($env:LIGHTHOUSE_CLAUDE_DPAPI_FILE))
@@ -73,6 +81,8 @@ class Configuration:
     model: str
     max_budget_usd: float
     session_uid: str | None = None
+    task_timeout_seconds: float = _TASK_TIMEOUT
+    max_turns: int = _MAX_TURNS
 
 
 def _load_api_key(path: Path) -> str:
@@ -100,7 +110,7 @@ def _options(sdk, config: Configuration, api_key: str, server: Server):
         cwd=str(config.workspace), resume=config.session_uid, system_prompt=_INSTRUCTIONS,
         tools=[], allowed_tools=names, permission_mode="dontAsk", setting_sources=[],
         strict_mcp_config=True, mcp_servers={"lighthouse": {"type": "sdk", "name": "lighthouse", "instance": server}},
-        model=config.model, max_budget_usd=config.max_budget_usd, max_turns=8,
+        model=config.model, max_budget_usd=config.max_budget_usd, max_turns=config.max_turns,
         env={"ANTHROPIC_API_KEY": api_key, "ANTHROPIC_BASE_URL": "https://api.anthropic.com",
              "CLAUDE_CONFIG_DIR": str(config.home),
              "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"},
@@ -124,39 +134,37 @@ async def _report(client: RuntimeNodeClient, token: str, state: OperationalState
         await client.report_observation(token, state, ObservationSource.RUNTIME_REPORTED)
 
 
-async def _turn(sdk, host, text: str):
-    """Submit one SDK query and consume only its typed terminal result, never printing it."""
-    async with asyncio.timeout(_SDK_TIMEOUT):
+async def _turn(sdk, host, text: str, *, timeout: float):
+    """Submit once and own its response stream until Result or cancellation."""
+    async with asyncio.timeout(timeout):
         await host.query(text)
-        async for message in host.receive_response():
-            if isinstance(message, sdk.ResultMessage):
-                return message
+        async with aclosing(host.receive_response()) as responses:
+            async for message in responses:
+                if isinstance(message, sdk.ResultMessage):
+                    return message
     raise RuntimeError(error_messages.CLAUDE_RESULT_INCOMPLETE)
 
 
 async def _session_info(sdk, config: Configuration, uid: str) -> str:
     """Confirm the exact retained SDK session within the operator's dedicated workspace."""
     reference = context_reference(uid)
-    async with asyncio.timeout(10):
+    async with asyncio.timeout(_HISTORY_TIMEOUT):
         found = await asyncio.to_thread(sdk.get_session_info, uid, directory=str(config.workspace))
     if found is None or found.session_id != uid:
         raise RuntimeError(error_messages.CLAUDE_CONTEXT_UNVERIFIED)
     return reference
 
 
-async def _retained(sdk, config: Configuration, uid: str, offer: DeliveryOffer) -> HostReceipt | None:
-    """Read only supported positive evidence; failures or ambiguity remain uncertain."""
-    try:
-        async with asyncio.timeout(10):
-            rows = await asyncio.to_thread(sdk.get_session_messages, uid, directory=str(config.workspace))
-        return retained_receipt(offer, uid, rows)
-    except Exception:
-        return None
+async def _interrupt(host) -> None:
+    """Attempt supported interruption without delaying owned shutdown indefinitely."""
+    with suppress(Exception):
+        async with asyncio.timeout(_INTERRUPT_TIMEOUT):
+            await host.interrupt()
 
 
 @dataclass(slots=True)
 class ClaudeGateway:
-    """Run SDK work on its owner loop while satisfying the synchronous native port."""
+    """Own at most one SDK turn and one history read on the host event loop."""
 
     sdk: object
     host: object
@@ -164,31 +172,119 @@ class ClaudeGateway:
     session_uid: str
     loop: asyncio.AbstractEventLoop
     reusable: bool = True
+    _active: asyncio.Task | None = field(default=None, init=False)
+    _history: asyncio.Task | None = field(default=None, init=False)
+    _accept_owner: asyncio.Task | None = field(default=None, init=False)
 
-    async def _accept(self, offer: DeliveryOffer) -> HostReceipt | None:
-        """On every reoffer, inspect history only, including after process re-entry."""
-        if offer.offer_count > 1:
-            return await _retained(self.sdk, self.config, self.session_uid, offer)
+    def _read_history(self, offer: DeliveryOffer) -> HostReceipt | None:
+        """Use only the supported SDK reader and match exact canonical input off-loop."""
         try:
-            result = await _turn(self.sdk, self.host, input_text(offer))
-            if result.session_id != self.session_uid:
-                self.reusable = False
-                return None
-            if result.is_error:
-                self.reusable = False
+            rows = self.sdk.get_session_messages(self.session_uid, directory=str(self.config.workspace))
+            return retained_receipt(offer, self.session_uid, rows)
+        except Exception:
+            return None
+
+    async def _retained(self, offer: DeliveryOffer, deadline: float, *, until=None) -> HostReceipt | None:
+        """Wait for the single history read without cancelling its thread on timeout."""
+        remaining = deadline - self.loop.time()
+        if remaining <= 0:
+            return None
+        if self._history is None:
+            self._history = asyncio.create_task(asyncio.to_thread(self._read_history, offer))
+        read = self._history
+        pending = (read, until) if until is not None else (read,)
+        done, _ = await asyncio.wait(pending, timeout=remaining, return_when=asyncio.FIRST_COMPLETED)
+        if (until is not None and until.done()) or read not in done or self.loop.time() >= deadline:
+            return None
+        self._history = None
+        return read.result()
+
+    async def _final_receipt(self, offer: DeliveryOffer) -> HostReceipt | None:
+        """Check settled evidence; reuse or drain any earlier read before taking another."""
+        deadline = self.loop.time() + _HISTORY_TIMEOUT
+        earlier_read = self._history is not None
+        receipt = await self._retained(offer, deadline)
+        if earlier_read and receipt is None and self._history is None:
+            receipt = await self._retained(offer, deadline)
+        if self._history is not None:
+            # No new offer may inherit a pending read for a different input.
+            self.reusable = False
+        return receipt
+
+    async def settle(self) -> bool:
+        """Join the receiver; allow a final lookup unless the session contradicts it."""
+        turn = self._active
+        if turn is None:
+            return False
+        try:
+            result = await asyncio.shield(turn)
         except Exception:
             self.reusable = False
-        return await _retained(self.sdk, self.config, self.session_uid, offer)
+            await _interrupt(self.host)
+            return True  # Lost Result is not a contradiction of independently retained input.
+        finally:
+            if turn.done():
+                self._active = None
+        if result.session_id != self.session_uid:
+            self.reusable = False
+            return False
+        if result.is_error:
+            self.reusable = False
+        return True
+
+    async def _accept(self, offer: DeliveryOffer) -> HostReceipt | None:
+        """Return exact acceptance early or after settlement; never query for reoffers."""
+        if not self.reusable or self._active is not None or self._accept_owner is not None:
+            return None
+        self._accept_owner = asyncio.current_task()
+        try:
+            if offer.offer_count > 1:
+                return await self._final_receipt(offer)
+            turn = self._active = asyncio.create_task(_turn(
+                self.sdk, self.host, input_text(offer), timeout=self.config.task_timeout_seconds,
+            ))
+            deadline = self.loop.time() + _EARLY_WINDOW
+            # Let fast terminal results settle before scanning, and avoid hot polling.
+            while not turn.done() and self.loop.time() < deadline:
+                await asyncio.wait((turn,), timeout=min(_HISTORY_INTERVAL, max(0, deadline - self.loop.time())))
+                if turn.done():
+                    break
+                receipt = await self._retained(offer, deadline, until=turn)
+                if receipt is not None:
+                    return receipt
+            if await self.settle():
+                return await self._final_receipt(offer)
+            return None
+        finally:
+            self._accept_owner = None
 
     def accept(self, offer: DeliveryOffer) -> HostReceipt | None:
-        """Bridge one attempt without blocking the event loop that owns Node heartbeat."""
+        """Bridge acceptance without blocking the host loop or abandoning terminal fallback."""
         pending = asyncio.run_coroutine_threadsafe(self._accept(offer), self.loop)
         try:
-            return pending.result(timeout=_SDK_TIMEOUT + 13)
+            return pending.result(timeout=self.config.task_timeout_seconds + _HISTORY_TIMEOUT + _INTERRUPT_TIMEOUT + 3)
         except TimeoutError:
             pending.cancel()
             self.reusable = False
             return None
+
+    async def close(self) -> None:
+        """Stop receipt observation, interrupt an active turn and join its receiver."""
+        self.reusable = False
+        if self._accept_owner is not None:
+            owner = self._accept_owner
+            owner.cancel()
+            await asyncio.gather(owner, return_exceptions=True)
+        if self._active is not None:
+            turn, self._active = self._active, None
+            if not turn.done():
+                await _interrupt(self.host)
+                turn.cancel()
+            await asyncio.gather(turn, return_exceptions=True)
+        if self._history is not None:
+            read, self._history = self._history, None
+            read.cancel()
+            await asyncio.gather(read, return_exceptions=True)
 
 
 def _tool_server(client: RuntimeNodeClient, token: str, verified: asyncio.Event) -> Server:
@@ -208,6 +304,13 @@ def _tool_server(client: RuntimeNodeClient, token: str, verified: asyncio.Event)
     return server
 
 
+async def _refresh_busy(client: RuntimeNodeClient, token: str) -> None:
+    """Keep BUSY observations current while the owned input is being processed."""
+    while True:
+        await asyncio.sleep(15)
+        await _report(client, token, OperationalState.BUSY)
+
+
 async def _poll(client: RuntimeNodeClient, token: str, gateway: ClaudeGateway, reference: str) -> None:
     """Claim one offer only when idle, then settle its exact receipt or uncertainty."""
     loop = asyncio.get_running_loop()
@@ -225,18 +328,33 @@ async def _poll(client: RuntimeNodeClient, token: str, gateway: ClaudeGateway, r
             await asyncio.sleep(1)
             continue
         native = DeliveryOffer(read_message(offer.message), identity(offer.correlation_uid), offer.offer_count)
+        busy = None
         if native.offer_count == 1:
             await _report(client, token, OperationalState.BUSY)
-        receipt = await asyncio.to_thread(deliver_to_host, native, gateway)
-        if receipt is None:
-            await client.call("ReportOutcome", wire.ReportOutcomeRequest(
-                message_uid=offer.message.uid, correlation_uid=offer.correlation_uid,
-                offer_count=offer.offer_count, outcome=common_wire.HANDOFF_OUTCOME_UNCERTAIN,
-            ), token)
-        elif await client.confirm_delivery(str(receipt.message_uid), str(receipt.correlation_uid), token):
-            print(f"Confirmed input acceptance: {receipt.message_uid}", flush=True)
-        else:
-            print(error_messages.HOST_DELIVERY_UNCONFIRMED, file=sys.stderr, flush=True)
+            busy = asyncio.create_task(_refresh_busy(client, token))
+        try:
+            receipt = await asyncio.to_thread(deliver_to_host, native, gateway)
+            if receipt is None:
+                await client.call("ReportOutcome", wire.ReportOutcomeRequest(
+                    message_uid=offer.message.uid, correlation_uid=offer.correlation_uid,
+                    offer_count=offer.offer_count, outcome=common_wire.HANDOFF_OUTCOME_UNCERTAIN,
+                ), token)
+            else:
+                try:
+                    confirmed = await client.confirm_delivery(str(receipt.message_uid), str(receipt.correlation_uid), token)
+                except grpc.RpcError:
+                    await gateway.settle()
+                    raise
+                if confirmed:
+                    print(f"Confirmed input acceptance: {receipt.message_uid}", flush=True)
+                else:
+                    print(error_messages.HOST_DELIVERY_UNCONFIRMED, file=sys.stderr, flush=True)
+            await gateway.settle()
+        finally:
+            if busy is not None:
+                busy.cancel()
+                with suppress(asyncio.CancelledError):
+                    await busy
         last_idle = float("-inf")
     raise RuntimeError(error_messages.CLAUDE_CONTEXT_NOT_REUSABLE)
 
@@ -246,25 +364,32 @@ async def _serve(sdk, client: RuntimeNodeClient, token: str, config: Configurati
     verified = asyncio.Event()
     server = _tool_server(client, token, verified)
     host = sdk.ClaudeSDKClient(options=_options(sdk, config, api_key, server))
+    gateway = None
     try:
         uid = config.session_uid
         if uid is not None:
             reference = await _session_info(sdk, config, uid)
-        async with asyncio.timeout(_SDK_TIMEOUT):
+        async with asyncio.timeout(_CONNECT_TIMEOUT):
             await host.connect()
         if uid is None:
-            result = await _turn(sdk, host, _BOOTSTRAP)
+            result = await _turn(sdk, host, _BOOTSTRAP, timeout=_BOOTSTRAP_TIMEOUT)
             if result.is_error:
                 raise RuntimeError(error_messages.CLAUDE_BOOTSTRAP_FAILED)
             uid = result.session_id
             reference = await _session_info(sdk, config, uid)
         print(f"Dedicated Claude context: {uid}", flush=True)
         verified.set()
-        await _poll(client, token, ClaudeGateway(sdk, host, config, uid, asyncio.get_running_loop()), reference)
+        gateway = ClaudeGateway(sdk, host, config, uid, asyncio.get_running_loop())
+        await _poll(client, token, gateway, reference)
     finally:
         verified.clear()
-        async with asyncio.timeout(12):
-            await host.disconnect()
+        try:
+            if gateway is not None:
+                async with asyncio.timeout(_SHUTDOWN_TIMEOUT):
+                    await gateway.close()
+        finally:
+            async with asyncio.timeout(_SHUTDOWN_TIMEOUT):
+                await host.disconnect()
 
 
 async def _run(config: Configuration, api_key: str) -> None:
@@ -305,14 +430,19 @@ def main() -> None:
         parser.add_argument(f"--{flag}", required=True)
     parser.add_argument("--session-uid")
     parser.add_argument("--max-budget-usd", type=float, required=True)
+    parser.add_argument("--task-timeout-seconds", type=float, default=_TASK_TIMEOUT)
+    parser.add_argument("--max-turns", type=int, default=_MAX_TURNS)
     args = parser.parse_args()
     if not isfinite(args.max_budget_usd) or args.max_budget_usd <= 0:
         parser.error("A finite positive SDK budget is required")
+    if not isfinite(args.task_timeout_seconds) or args.task_timeout_seconds <= 0 or args.max_turns <= 0:
+        parser.error(error_messages.CLAUDE_TASK_LIMIT_INVALID)
     try:
         config = Configuration(args.claude_home.resolve(), args.workspace.resolve(), args.key_file.resolve(),
                                args.ca_file.resolve(), args.target, str(identity(args.runtime_uid)),
                                args.model, args.max_budget_usd,
-                               str(identity(args.session_uid)) if args.session_uid is not None else None)
+                               str(identity(args.session_uid)) if args.session_uid is not None else None,
+                               args.task_timeout_seconds, args.max_turns)
         credential = args.api_key_file.resolve()
         if credential.is_relative_to(config.workspace) or credential.is_relative_to(config.home):
             raise ValueError(error_messages.CRED_OPERATOR_PATH_REQUIRED)
