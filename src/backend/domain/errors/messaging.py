@@ -1,5 +1,20 @@
 """Own failures of role-addressed communication and retained receipt evidence."""
 
+from src.backend.domain.errors import messages as error_messages
+
+
+class SubmissionUncertainError(RuntimeError):
+    """An exact-Message submission exhausted recovery without proving its outcome.
+
+    A subsequent authority rejection cannot establish whether an earlier request
+    committed. Callers retain the original Message and report outcome_unknown;
+    they must not prepare a replacement or treat this as confirmed non-acceptance.
+    """
+
+    def __init__(self):
+        """Expose no transport diagnostics or protected request information."""
+        super().__init__(error_messages.COMM_UNCONFIRMED)
+
 
 class MessageInvariantError(ValueError):
     """A native Message/Envelope or evidence transition violates its contract."""
