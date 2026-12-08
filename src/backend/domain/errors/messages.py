@@ -216,6 +216,7 @@ TXN_WORKER_MISMATCH = "Transaction capability cannot cross workers"
 RUNTIME_KEY_GEN_UNAVAILABLE = "Runtime key generation unavailable"
 
 # SystemExit
+CLAUDE_TASK_LIMIT_INVALID = "Finite positive Claude task and turn limits are required"
 CLAUDE_RUNTIME_STOPPED = (
     "Claude Runtime stopped; check the private profile, SDK setup, and verified Node authority"
 )

@@ -2,11 +2,13 @@
 
 import asyncio
 from dataclasses import replace
+from threading import Event
 from types import SimpleNamespace
 import unittest
 from unittest.mock import AsyncMock, Mock, patch
 
 from src.backend.infrastructure.adapters import claude_runtime as runtime
+from src.backend.services.api.communication_wire import write_offer
 from tests import test_claude_context as helpers
 
 
@@ -18,8 +20,8 @@ class ClaudeRuntimeTests(unittest.IsolatedAsyncioTestCase):
         self.case = helpers.ClaudeContextTests()
         self.case.setUp()
         self.sdk = SimpleNamespace()
-        self.host = SimpleNamespace(query=AsyncMock())
-        self.config = SimpleNamespace(workspace="scratch", session_uid=self.case.session)
+        self.host = SimpleNamespace(query=AsyncMock(), interrupt=AsyncMock())
+        self.config = SimpleNamespace(workspace="scratch", session_uid=self.case.session, task_timeout_seconds=300.0)
         self.gateway = runtime.ClaudeGateway(self.sdk, self.host, self.config, self.case.session,
                                            asyncio.get_running_loop())
 
@@ -43,7 +45,7 @@ class ClaudeRuntimeTests(unittest.IsolatedAsyncioTestCase):
         self.sdk.get_session_messages = Mock(return_value=[self.case.row()])
         with patch.object(runtime, "_turn", AsyncMock(return_value=SimpleNamespace(session_id="wrong"))) as turn:
             self.assertIsNone(await self.gateway._accept(self.case.offer))
-        turn.assert_awaited_once_with(self.sdk, self.host, runtime.input_text(self.case.offer))
+        turn.assert_awaited_once_with(self.sdk, self.host, runtime.input_text(self.case.offer), timeout=300.0)
         self.sdk.get_session_messages.assert_not_called()
         self.assertFalse(self.gateway.reusable)
 
@@ -61,7 +63,7 @@ class ClaudeRuntimeTests(unittest.IsolatedAsyncioTestCase):
         """The same event loop can renew while the native synchronous boundary awaits SDK."""
         entered, release, renewed = asyncio.Event(), asyncio.Event(), asyncio.Event()
 
-        async def turn(*_args):
+        async def turn(*_args, **_kwargs):
             entered.set()
             await release.wait()
             return SimpleNamespace(session_id=self.case.session, is_error=False)
@@ -88,12 +90,142 @@ class ClaudeRuntimeTests(unittest.IsolatedAsyncioTestCase):
                 await asyncio.gather(heartbeat, return_exceptions=True)
             self.assertEqual((await delivery).message_uid, self.case.offer.message.uid)
 
+    async def test_poll_confirms_while_busy_but_a_denial_cannot_release_the_turn(self):
+        """No overlapping Node claim, even when confirmation did not succeed."""
+        release, observed = asyncio.Event(), asyncio.Event()
+        self.sdk.get_session_messages = Mock(return_value=[self.case.row()])
+        client = SimpleNamespace(
+            take_next=AsyncMock(side_effect=[write_offer(self.case.offer), StopAsyncIteration()]),
+            call=AsyncMock(), report_observation=AsyncMock(),
+        )
+
+        async def turn(*_args, **_kwargs):
+            await release.wait()
+            return SimpleNamespace(session_id=self.case.session, is_error=False)
+
+        async def confirm(message_uid, correlation_uid, token):
+            self.assertFalse(release.is_set())
+            self.assertEqual((message_uid, correlation_uid, token),
+                             (str(self.case.offer.message.uid), str(self.case.offer.correlation_uid), "synthetic"))
+            observed.set()
+            return False
+
+        client.confirm_delivery = AsyncMock(side_effect=confirm)
+        with patch.object(runtime, "_turn", side_effect=turn), patch("builtins.print"):
+            poll = asyncio.create_task(runtime._poll(client, "synthetic", self.gateway, "context"))
+            try:
+                await asyncio.wait_for(observed.wait(), 2)
+                client.take_next.assert_awaited_once()
+                self.assertTrue(any(call.args[1] is runtime.OperationalState.BUSY
+                                    for call in client.report_observation.await_args_list))
+                self.assertFalse(poll.done())
+            finally:
+                release.set()
+                result = await asyncio.gather(poll, return_exceptions=True)
+        self.assertIsInstance(result[0], StopAsyncIteration)
+        self.assertEqual(client.take_next.await_count, 2)
+        client.call.assert_not_awaited()
+
+    async def test_early_window_expiry_allows_terminal_fallback(self):
+        """One fast empty early read is not permission to abandon or replay a turn."""
+        finished, release = asyncio.Event(), asyncio.Event()
+        loop = asyncio.get_running_loop()
+
+        def scan(*_args, **_kwargs):
+            loop.call_soon_threadsafe(finished.set)
+            return [self.case.row()] if release.is_set() else []
+
+        async def turn(*_args, **_kwargs):
+            await release.wait()
+            return SimpleNamespace(session_id=self.case.session, is_error=False)
+
+        self.sdk.get_session_messages = Mock(side_effect=scan)
+        with patch.object(runtime, "_turn", side_effect=turn) as query, patch.object(
+            runtime, "_EARLY_WINDOW", 0.04
+        ), patch.object(runtime, "_HISTORY_INTERVAL", 0.01):
+            accepted = asyncio.create_task(self.gateway._accept(self.case.offer))
+            try:
+                await asyncio.wait_for(finished.wait(), 1)
+                await asyncio.sleep(0.05)
+                self.assertFalse(accepted.done())
+            finally:
+                release.set()
+                receipt = await accepted
+        self.assertEqual(receipt.correlation_uid, self.case.offer.correlation_uid)
+        query.assert_awaited_once()
+        self.assertFalse(await self.gateway.settle())
+
+    async def test_cancel_before_acceptance_discards_one_late_history_read(self):
+        """A read blocked beyond the caller's window cannot create more scans or publish."""
+        started, receiver_finished = asyncio.Event(), asyncio.Event()
+        allow_history = Event()
+        loop = asyncio.get_running_loop()
+
+        def scan(*_args, **_kwargs):
+            loop.call_soon_threadsafe(started.set)
+            allow_history.wait(2)
+            return [self.case.row()]
+
+        async def turn(*_args, **_kwargs):
+            try:
+                await asyncio.Future()
+            finally:
+                receiver_finished.set()
+
+        self.sdk.get_session_messages = Mock(side_effect=scan)
+        with patch.object(runtime, "_turn", side_effect=turn), patch.object(
+            runtime, "_EARLY_WINDOW", 0.15
+        ), patch.object(runtime, "_HISTORY_INTERVAL", 0.01):
+            acceptance = asyncio.create_task(self.gateway._accept(self.case.offer))
+            try:
+                await asyncio.wait_for(started.wait(), 1)
+                await asyncio.sleep(0.16)
+                self.sdk.get_session_messages.assert_called_once()
+                await self.gateway.close()
+            finally:
+                allow_history.set()
+                await asyncio.gather(acceptance, return_exceptions=True)
+        self.assertTrue(acceptance.cancelled())
+        self.assertTrue(receiver_finished.is_set())
+        self.assertFalse(self.gateway.reusable)
+        self.assertIsNone(await self.gateway._accept(replace(self.case.offer, offer_count=2)))
+        self.host.interrupt.assert_awaited_once()
+
+    async def test_failure_or_cancellation_after_acceptance_never_requeries(self):
+        """Keep positive evidence independent from subsequent work failure or shutdown."""
+        for cancel in (False, True):
+            with self.subTest(cancel=cancel):
+                await self.asyncSetUp()
+                release = asyncio.Event()
+                self.sdk.get_session_messages = Mock(return_value=[self.case.row()])
+
+                async def turn(*_args, **_kwargs):
+                    await release.wait()
+                    return SimpleNamespace(session_id=self.case.session, is_error=True)
+
+                with patch.object(runtime, "_turn", side_effect=turn) as query:
+                    try:
+                        receipt = await self.gateway._accept(self.case.offer)
+                        self.assertEqual(receipt.message_uid, self.case.offer.message.uid)
+                        if cancel:
+                            await self.gateway.close()
+                            self.host.interrupt.assert_awaited_once()
+                        else:
+                            release.set()
+                            await self.gateway.settle()
+                        self.assertFalse(self.gateway.reusable)
+                        self.assertIsNone(await self.gateway._accept(self.case.offer))
+                        query.assert_awaited_once()
+                    finally:
+                        await self.gateway.close()
+
     def test_only_six_tools_enabled(self):
         """Keep host tools off, do not authorize arbitrary MCP servers, and avoid default settings."""
         config = SimpleNamespace(workspace="scratch", session_uid=None, model="test",
-                                 home="private-profile", max_budget_usd=0.1)
+                                 home="private-profile", max_budget_usd=0.1, max_turns=3)
         sdk = SimpleNamespace(ClaudeAgentOptions=lambda **values: values)
         options = runtime._options(sdk, config, "synthetic-api", "fixture-server")
+        self.assertEqual(options["max_turns"], 3)
         self.assertEqual(options["tools"], [])
         self.assertEqual(options["setting_sources"], [])
         self.assertIs(options["strict_mcp_config"], True)
