@@ -1,17 +1,20 @@
 # Lighthouse agent instructions
 
-## Owner-authorized Agent Registry hardening — Tranche 2
+## Owner-authorized Agent Registry hardening — Tranche 3
 
-Craig merged Tranche 1 through PR #203 and released AR-03 (#157), with A #173
-and B #174, for Codex/Dot implementation on 2026-12-08. The tranche base is
-`codex/agent-registry-tranche-2`, branched from approved `development` at
-`05058f160c6832c486cf3c21b9126369ec5bdbae` so it includes Tranche 1.
+Craig merged Tranche 2 through PR #206 and released AR-02 (#156), with A #171
+and B #172, for Codex/Dot implementation on 2026-12-08. The tranche base is
+`codex/agent-registry-tranche-3`, branched from approved `development` at
+`80a1a88acdfdc30f0a13b6f82355c6b54b4e387f` so it includes Tranches 1–2.
 Use separate A/B feature branches, checkouts and identities; target their PRs at
 the tranche branch. Consume exact reviewed A commits and record any unmerged
 stacked dependency. Craig retains merge authority; prior MVP delegation does not
 automatically extend. Further promotion requires Craig's authorization. This
-release covers only the pending-message index correction, not other tranches or
-ordinary deployment. No protected Owner database is an implementation fixture.
+release covers only the LM Studio Runtime integration, not other tranches or
+ordinary deployment. Use installed models and owned disposable fixtures; no new
+model download, paid allowance, public ingress or LM Studio MCP permission change
+is implied. No protected Owner database is an implementation fixture. The older
+`codex/mvp-13-lm-studio` branch contains preparation, not the selected implementation.
 Follow the current Issues, #82 conventions and three-unsuccessful-attempt rule.
 
 Read the [README](README.md), [Craig Architecture standards](docs/architecture/standards/README.md),
