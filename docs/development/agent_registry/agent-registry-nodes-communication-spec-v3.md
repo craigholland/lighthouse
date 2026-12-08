@@ -502,8 +502,10 @@ supplies concrete persistence, adapters, listeners and the working demonstration
 
 Runtime permission checks use the exact current role for sending, reading and
 Project context. Each attempted handoff retains whether `message.acknowledge`
-was granted; later evidence is limited to that authorized recorded attempt. It
-is not a new Project operation. Sender/recipient must belong to one Project;
+was granted; this limits explicit Agent receipts through `Acknowledge`, including
+legacy DELIVERED and READ. Native host DELIVERED confirmation instead matches
+the previously admitted attempt as defined in Section 7.15; it grants neither
+READ nor current role authority. Sender/recipient must belong to one Project;
 Runtime conversation values omit other Runtime/assignment identities. Content
 is limited to 16,384 characters; message-capable RPC/MCP boundaries use a finite
 256 KiB request limit and ordinary finite deadlines (20 seconds initially).
@@ -1072,6 +1074,48 @@ Linux container alone is not a native Linux host demonstration. Craig deferred
 macOS host acceptance on 2026-12-07 and retained Linux/Ubuntu host acceptance;
 record actual host execution and the Ubuntu/WSL environment limits. macOS remains
 deferred and unverified. Craig retains final assembled acceptance. MVP-13 remains deferred.
+
+### 7.15 AR-01A delivery confirmation handoff
+
+Tranche 1 uses `codex/agent-registry-tranche-1`, based on
+`agent_registry_hardening`; its A/B PRs remain subject to Craig's merge authority.
+This additive contract is consumed by AR-01B (#170). It is not operational
+delivery evidence until the Service, transport and adapter changes pass B.
+
+- `RuntimeMessagingService.ConfirmDelivery` accepts only Message UID and original
+  correlation UID and returns the current Envelope. The intended Service entry
+  is `MessagingService.confirm_delivery(message_uid: UUID, correlation_uid: UUID,
+  *, token: str) -> Envelope`; use native values, existing journal and short scope.
+- Authenticate the current Session and revalidate current Runtime/key/participation
+  in PostgreSQL. Match the exact Message, original attempted Runtime and recorded
+  correlation; preserve its historical RoleAssignment even after closure. A new
+  role occupant cannot confirm another Runtime's attempt. No new handoff or
+  current ProjectRole authority is granted by historical confirmation.
+- A previously admitted host handoff can establish DELIVERED without the role's
+  `message.acknowledge` permission. It can never establish READ. Use observed Node
+  UTC time and existing monotonic Envelope methods; repeated or late confirmation
+  must preserve established timestamps and READ. Never create an attempt from a
+  confirmation or infer host acceptance from an RPC/queue success.
+- Keep `Acknowledge` and its wire fields compatible: both legacy DELIVERED and
+  explicit READ still require the attempt's retained acknowledgement permission.
+  The existing six Agent MCP tools remain unchanged; `lighthouse_acknowledge_read`
+  submits READ. ConfirmDelivery is absent from their allowlist and input schemas.
+  "Host-only" describes this integration boundary under the trusted MVP model;
+  it introduces no new authentication protocol or provider-capability proof.
+- Host adapters use ConfirmDelivery only after supported positive host evidence.
+  A denied confirmation preserves the journal milestone and cannot crash the
+  whole loop or cause input replay. Handle a denied Agent READ separately. An
+  unknown confirmation outcome remains uncertain; retain the original attempt.
+
+B must demonstrate the read/send/no-acknowledge case on actual Node/PostgreSQL,
+wrong Runtime/correlation and revoked/stale Session refusal, fresh authenticated
+historical confirmation after assignment closure, and late DELIVERED after READ.
+Exercise rejected host confirmation and rejected Agent READ separately, including
+subsequent otherwise valid operation without duplicate host input. Contract checks
+establish only the additive wire shape and MCP exclusion; they do not prove B.
+The no-replay check must pass beyond the original handoff's retry/backoff window,
+including unavailable or nonmatching host history after positive host acceptance
+and rejected confirmation; an empty poll during backoff is insufficient evidence.
 
 ## 8. Bounded MVP acceptance
 

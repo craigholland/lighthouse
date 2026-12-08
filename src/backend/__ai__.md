@@ -51,6 +51,13 @@ associations, exact provider IDs, authorization freshness and safe recovery.
 
 ## MVP-01/02/03 source contracts and enrollment boundary
 
+AR-01A adds the native host-only ConfirmDelivery wire contract; see
+[specification 7.15](../../docs/development/agent_registry/agent-registry-nodes-communication-spec-v3.md#715-ar-01a-delivery-confirmation-handoff).
+AR-01B supplies its Service/transport/adapter behavior and actual Node evidence.
+Keep six Agent tools and permission-gated legacy Acknowledge/READ. Host DELIVERED
+confirmation matches the original Runtime/attempt under a current Session and
+does not grant READ or restore role authority; generated schema is not acceptance.
+
 - domain/registry.py defines stable native Machine, Node and AgentRuntime values;
   Agent remains the existing logical grouping. domain/node_status.py owns desired
   availability; models/node_status.py separates it from observed readiness.
