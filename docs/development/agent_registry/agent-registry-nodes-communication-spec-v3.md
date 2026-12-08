@@ -1359,6 +1359,49 @@ Manual idle-context replacement is a separate operator escape hatch, described
 in the [pilot guide](mvp-04b-conversation-pilot.md#manual-idle-context-replacement).
 It neither resolves uncertain old attempts nor satisfies a bounded-lookup claim.
 
+### 7.19 AR-05A opt-in software-task proof
+
+AR-05 (#159; A #177, B #178) selects the existing Codex adapter for one harmless
+software task in a standalone disposable repository with its own Git metadata.
+The Node still accepts/routes Messages and retains receipts; it neither executes
+commands nor gains a task scheduler, WorkAssignment entity or permission model.
+
+Append `allow_workspace_write: bool = False` to the adapter's native Configuration
+and expose `--allow-workspace-write` as an explicit operator option. Carry it
+through the existing gateway to the launch, thread start/resume and turn-start
+sandbox settings. When enabled, use the installed `workspace-write` /
+`workspaceWrite` policy for the supplied workspace, network disabled and no extra
+temporary writable roots. Keep the current read-only behavior when omitted.
+Use a small task-capable instruction variant only in that opt-in mode: the role
+request may select work within the configured workspace, but cannot change host
+permissions, inspect credentials, enable network, push or merge.
+
+Keep `approval_policy=never`, the six explicit Lighthouse tool approvals and the
+existing fail-closed handling of unexpected host requests. Do not automatically
+approve shell/permission requests or use a sandbox bypass. Preserve the excluded
+Session bearer and private host/key paths outside the workspace. No generic work
+profile, command broker or new transport is required. A no-model App Server
+`command/exec` preflight on the installed Windows CLI verified workspace write,
+stage and local commit under `workspaceWrite` with network disabled; it is not
+the requested Runtime demonstration.
+
+B seeds a tiny standalone branch-label helper repository and fixed failing
+unittest. One Lighthouse request asks the Runtime to implement
+`normalize_branch_label`: lowercase whitespace-separated words joined by one
+hyphen. Change only that source file, run the seeded check, and create one local
+commit under the fixture Runtime identity. Explicit READ and the attributable,
+linked reply containing the real SHA, changed file and check result are separate
+from task success. Independently inspect the actual Git diff/commit and rerun the
+check; model prose alone is insufficient. The read-only default must remain intact.
+
+For bounded re-entry, retain the completed task context and deliberately leave
+the result unconsumed by the Owner, stop the now-idle adapter, then resume the same
+Runtime/key/context. A new correlated request asks for the existing commit without
+repeating edits or creating another commit. Verify the same SHA and unchanged
+repository. This proves recovery of an unobserved result after completed work,
+not crash-safe execution in the middle of a command. Unknown outcomes remain
+unknown; do not blindly rerun or introduce a task-recovery subsystem.
+
 ## 8. Bounded MVP acceptance
 
 Use the four named contexts in section 1. Register/manual-provision/authenticate each and assign distinct roles. Owner sends to Lead; Lead communicates with both Implementers and Architect; each returns an attributable reply; Lead reports to Owner. All four remain independently operating/authenticated during the demonstration.
