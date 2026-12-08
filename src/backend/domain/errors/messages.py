@@ -236,6 +236,7 @@ STDIO_AUTHORITY_UNAVAILABLE = (
 CALLBACK_TIMEOUT = "Callback deadline elapsed"
 
 # Transport errors
+RPC_CAPACITY_LIMIT = "Concurrent RPC limit exceeded!"
 NODE_CONV_WATCH_UNAVAILABLE = "Node conversation watch is unavailable"
 CONV_WATCH_ACTIVE = "Another conversation watch is already active"
 BACKEND_AUTH_REQUIRED = "Backend service authentication required"
