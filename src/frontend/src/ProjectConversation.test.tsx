@@ -3,8 +3,9 @@ import { StrictMode } from 'react';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { ProjectConversation } from './views/ProjectConversation';
+import { ProjectDetails } from './views/ProjectDetails';
 
-vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(), Channel: class {} }));
+vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(), isTauri: () => true, Channel: class {} }));
 
 const call = vi.mocked(invoke);
 const projectUid = 'fixture-project';
@@ -281,6 +282,57 @@ it.each([
   fireEvent.click(screen.getByRole('button', { name: 'Refresh history' }));
   expect(await screen.findByText('Keep this row')).toBeVisible();
   expect(screen.queryByText('Drop this row')).not.toBeInTheDocument();
+});
+
+it('reconciles the Project header on Refresh after a committed deactivation loses its response', async () => {
+  const notifyWorkspace = vi.fn();
+  let state = 'ACTIVE';
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+  try {
+    call.mockImplementation(async command => {
+      if (command === 'get_project') return {
+        uid: projectUid, repo_account_uid: 'account', github_repository_id: '9007199254740993',
+        github_repository: 'fixture/example', name: 'Fixture', description: '', state: 'ACTIVE',
+      };
+      if (command === 'get_project_participation') return participation;
+      if (command === 'registry_snapshot') return registry;
+      if (command === 'get_project_conversation') {
+        if (state === 'INACTIVE') throw { detail: 'History unavailable.' };
+        return [];
+      }
+      if (command === 'get_project_lifecycle') return { ...lifecycle, state };
+      if (command === 'get_project_changes') return feed();
+      if (command === 'watch_project_conversation') return parked;
+      if (command === 'stop_project_conversation_watch') return;
+      if (command === 'deactivate_project') {
+        state = 'INACTIVE';
+        throw { detail: 'Outcome unknown.', outcome_unknown: true };
+      }
+      throw new Error(command);
+    });
+    render(<StrictMode><ProjectDetails uid={projectUid} onLifecycleChange={notifyWorkspace} /></StrictMode>);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Deactivate Project' })).toBeEnabled());
+    expect(screen.getByText(/Project information.*Active$/)).toBeVisible();
+    expect(notifyWorkspace).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Deactivate Project' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Outcome unknown.');
+    expect(screen.getByText(/Project information.*Active$/)).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Send' })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh history' }));
+    expect(await screen.findByText(/Project information.*Inactive$/)).toBeVisible();
+    expect(screen.getByRole('alert')).toHaveTextContent('History unavailable.');
+    expect(screen.getByRole('button', { name: 'Reactivate Project' })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: 'Send' })).not.toBeInTheDocument();
+    expect(notifyWorkspace).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh history' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Reactivate Project' })).toBeEnabled());
+    expect(notifyWorkspace).toHaveBeenCalledTimes(1);
+    expect(call.mock.calls.filter(([command]) => command === 'deactivate_project')).toHaveLength(1);
+  } finally {
+    confirm.mockRestore();
+  }
 });
 
 it('pauses new work in an inactive Project but retains history and explicit release', async () => {
