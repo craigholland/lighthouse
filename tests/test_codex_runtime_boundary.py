@@ -1,20 +1,26 @@
 """Prove exact host evidence and official SDK tool shape without invoking Codex."""
 
 import json
+from contextlib import asynccontextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from uuid import uuid4
 import unittest
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import AsyncMock, Mock, patch
 from lighthouse.common.v1 import communication_pb2 as wire
 
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 import sys
 
+import grpc
+from lighthouse.node.messaging.v1 import messaging_pb2 as messages
+
 from src.backend.domain.errors.messaging import AppServerUnavailable
+from src.backend.infrastructure.adapters import codex_runtime
 from src.backend.infrastructure.adapters.codex_app_server import AppServer
 from src.backend.infrastructure.adapters.codex_runtime import Configuration, _configuration, _deliver, _history, _text
-from src.backend.infrastructure.adapters.runtime_node_client import HOST_TOKEN_ENV
+from src.backend.infrastructure.adapters.runtime_node_client import HOST_TOKEN_ENV, RuntimeNodeClient
 from tests.test_registry_enrollment_pg import _certificate
 
 
@@ -79,6 +85,67 @@ class RetriedHostEvidenceTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(await _deliver(app, "same-thread", Path("unused"), retry, fresh=False))
         app.call.assert_awaited_once_with("thread/read", {"threadId": "same-thread", "includeTurns": True})
         app.watch_input.assert_not_called()
+
+    async def test_rejected_confirmation_does_not_restart_input_beyond_backoff(self):
+        """The real loop handles denial, a reoffer without positive history, then later work."""
+        project, role = str(uuid4()), str(uuid4())
+
+        def make_offer():
+            message = wire.Message(
+                uid=str(uuid4()), project_uid=project, content="fixture",
+                sender=wire.Participant(owner=wire.Owner()),
+                recipient=wire.Participant(project_role_uid=role),
+            )
+            message.created_datetime.FromJsonString("2026-12-08T00:00:00Z")
+            return wire.DeliveryOffer(message=message, correlation_uid=str(uuid4()), offer_count=1)
+
+        initial, later = make_offer(), make_offer()
+        reoffer = wire.DeliveryOffer(message=initial.message, correlation_uid=initial.correlation_uid, offer_count=2)
+        submissions = []
+        app = Mock()
+        app.input_accepted.is_set.return_value = True
+        app.input_accepted.wait = AsyncMock()
+        thread = {"id": "same-thread", "status": {"type": "idle"}, "turns": [{"itemsView": "full", "items": []}]}
+
+        async def host_call(method, args):
+            if method == "turn/start":
+                submissions.append(args["clientUserMessageId"])
+                return {}
+            return {"thread": thread}
+
+        app.call = AsyncMock(side_effect=host_call)
+
+        @asynccontextmanager
+        async def host(*args):
+            yield app
+
+        denied = grpc.aio.AioRpcError(grpc.StatusCode.PERMISSION_DENIED, (), ())
+        channel = Mock()
+        client = RuntimeNodeClient(channel)
+        client.take_next = AsyncMock(side_effect=[initial, reoffer, later, StopAsyncIteration()])
+        client.report_observation = AsyncMock()
+        reports = []
+
+        async def rpc(method, request, token):
+            if method == "ReportOutcome":
+                reports.append(request)
+                return messages.ReportOutcomeResponse()
+            self.assertEqual(method, "ConfirmDelivery")
+            if request.message_uid == initial.message.uid:
+                raise denied
+            return messages.ConfirmDeliveryResponse(envelope=wire.Envelope(
+                message=later.message, status=wire.MESSAGE_STATUS_DELIVERED,
+            ))
+
+        client.call = AsyncMock(side_effect=rpc)
+        path = Path("unused")
+        config = Configuration(path, path, path, path, path, "127.0.0.1:1", "fixture", None)
+        with patch.object(codex_runtime, "app_server", host), patch("builtins.print"), self.assertRaises(StopAsyncIteration):
+            await codex_runtime._serve(client, "synthetic", config)
+        self.assertEqual(submissions, [initial.message.uid, later.message.uid])
+        self.assertEqual([(item.message_uid, item.correlation_uid, item.offer_count, item.outcome) for item in reports],
+                         [(initial.message.uid, initial.correlation_uid, 2, wire.HANDOFF_OUTCOME_UNCERTAIN)])
+
 
 
 class StdioCatalogTests(unittest.IsolatedAsyncioTestCase):
