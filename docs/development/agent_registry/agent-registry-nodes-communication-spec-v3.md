@@ -1082,22 +1082,26 @@ integration on `codex/mvp-13-lm-studio`, from `development` at
 for the acceptance outline and current feasibility evidence.
 
 The candidate is one manually started host adapter using LM Studio's supported
-stateful REST interface and the existing six MCP tools. Before implementation,
-prove an actual allowlisted tool call and retained continuation with an installed
-model. Local MCP configuration and actual receipt/restart support remain pending
-feasibility; this preparation does not claim a working integration.
+stateful REST interface and a named, configured local MCP server exposing the
+existing six tools, pending Craig's configuration permission and actual feasibility.
+Before implementation, prove an actual allowlisted tool call and retained
+continuation with an installed model. Dynamic loopback MCP was rejected and
+configured MCP is permission-blocked; neither probe establishes a tool call.
 
 Reuse Runtime authentication, programmatic heartbeats, role addressing and Node
 journal authority. Keep persistent Runtime identity and stable host-context
-reference distinct from changing provider continuation IDs. A private atomic
-continuation checkpoint may retain context/model binding and an in-flight marker;
-it is neither a transcript store nor another authoritative delivery ledger.
-Declare `idempotent_acceptance=false` unless stronger host evidence is established.
-Do not replay reoffers or resume from an older continuation after an uncertain
-turn. Stop new offers when continuation is uncertain. Positive stored-input
-evidence supports DELIVERED; explicit authenticated correlated consumption owns
-READ. Unsupported observations remain UNKNOWN. Reuse existing Services and
-contracts; no inference/orchestration framework or new Domain entity is required.
+reference distinct from changing provider continuation IDs. Atomically persist a
+private continuation checkpoint bound to Runtime/model/context with an in-flight
+marker before input POST. Require a completed stored response for that exact
+offered input, then atomically save the new continuation and clear the marker
+before reporting DELIVERED. A response ID or HTTP success alone is insufficient.
+An in-flight marker on restart blocks new offers until explicit recovery; never
+silently resume from an older continuation. The checkpoint is neither a transcript
+store nor another authoritative delivery ledger. This slice declares
+`idempotent_acceptance=false` and never replays reoffers. READ requires independent
+explicit authenticated correlated consumption. Unsupported observations remain
+UNKNOWN. Reuse existing Services and contracts; no inference/orchestration
+framework or new Domain entity is required.
 
 Demonstrate Owner-to-Runtime-to-Owner participation, role privacy and attributable
 replies, ordinary adapter restart with retained context, and safe interrupted-turn
