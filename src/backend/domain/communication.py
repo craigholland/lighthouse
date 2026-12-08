@@ -44,8 +44,9 @@ class DeliveryAttribution:
     """Journal metadata retained before a handoff, including after assignment closure.
 
     correlation_uid identifies an input attempt, not a separate persistent entity.
-    The permission fact limits later evidence to this previously admitted attempt;
-    it never grants current Project authority to a former occupant.
+    The permission fact limits explicit Agent acknowledgements to this admitted
+    attempt. Native host delivery confirmation separately matches the attempt;
+    neither path grants current Project authority to a former occupant.
     """
 
     message_uid: UUID

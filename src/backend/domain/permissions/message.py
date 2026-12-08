@@ -8,6 +8,9 @@ class Message(Permission):
 
     Values are stable capability vocabulary for project roles. Declaring a member
     does not deliver messages, grant access or enforce role permissions.
+    Acknowledge covers explicit Agent receipt evidence, including the legacy
+    DELIVERED acknowledgement and READ. Programmatic host delivery confirmation
+    is separate evidence for an already admitted handoff, not this permission.
     """
 
     send = (

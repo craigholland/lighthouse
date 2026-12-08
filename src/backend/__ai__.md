@@ -20,6 +20,12 @@ associations, exact provider IDs, authorization freshness and safe recovery.
 
 ## Architectural Rules
 
+Tranche 1 bounded recovery consumes
+[specification 7.16](../../docs/development/agent_registry/agent-registry-nodes-communication-spec-v3.md#716-ar-04a-bounded-recovery-handoff).
+Services consume sanitized PersistenceError metadata; only infrastructure can
+establish a recognized rolled-back statement failure. Native adapters share one
+finite exact-Submit retry path; TakeNext and host input remain separate mutations.
+
 - Follow [Craig Architecture](../../docs/architecture/standards/README.md) and
   [Lighthouse bindings](../../docs/architecture/lighthouse-bindings.md).
 - Domain values/errors have no framework or infrastructure dependencies. Service
@@ -50,6 +56,13 @@ associations, exact provider IDs, authorization freshness and safe recovery.
   installation-key files are externally configured, separately from DSN/password.
 
 ## MVP-01/02/03 source contracts and enrollment boundary
+
+AR-01A adds the native host-only ConfirmDelivery wire contract; see
+[specification 7.15](../../docs/development/agent_registry/agent-registry-nodes-communication-spec-v3.md#715-ar-01a-delivery-confirmation-handoff).
+AR-01B supplies its Service/transport/adapter behavior and actual Node evidence.
+Keep six Agent tools and permission-gated legacy Acknowledge/READ. Host DELIVERED
+confirmation matches the original Runtime/attempt under a current Session and
+does not grant READ or restore role authority; generated schema is not acceptance.
 
 - domain/registry.py defines stable native Machine, Node and AgentRuntime values;
   Agent remains the existing logical grouping. domain/node_status.py owns desired

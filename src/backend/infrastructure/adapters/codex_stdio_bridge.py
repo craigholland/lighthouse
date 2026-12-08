@@ -9,6 +9,7 @@ from mcp.server.lowlevel import Server
 from mcp.server.stdio import stdio_server
 
 from src.backend.domain.errors import messages as error_messages
+from src.backend.domain.errors.messaging import SubmissionUncertainError
 from src.backend.infrastructure.adapters.node_proof import read_configuration_file
 from src.backend.infrastructure.adapters.runtime_tool_errors import tool_failure
 from src.backend.infrastructure.adapters.runtime_node_client import HOST_TOKEN_ENV, RuntimeNodeClient, node_channel
@@ -28,7 +29,7 @@ async def _run(target: str, ca_file: str) -> None:
             """Use the parent's bearer and map errors without leaking transport details."""
             try:
                 return await runtime.call(method, request, token)
-            except grpc.RpcError as error:
+            except (grpc.RpcError, SubmissionUncertainError) as error:
                 return tool_failure(method, error)
 
         server = Server("Lighthouse Runtime")

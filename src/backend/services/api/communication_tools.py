@@ -43,12 +43,16 @@ _TOOLS = {
     ),
     "lighthouse_prepare_message": _tool(
         "lighthouse_prepare_message",
-        "Prepare a role-addressed message. Keep the complete returned message unchanged for submit and exact retry.",
+        "Build a validated, unpersisted message candidate, not proof of acceptance. "
+        "Keep the complete returned value unchanged for submit and exact retry.",
         _object({"draft": _object(_DRAFT, ["project_uid", "recipient", "content"])}, ["draft"]),
         "PrepareMessage", wire.PrepareMessageRequest,
     ),
     "lighthouse_submit_message": _tool(
-        "lighthouse_submit_message", "Submit the exact prepared message. On uncertainty retry that same value.",
+        "lighthouse_submit_message",
+        "Submit one complete valid message; Prepare is a convenience, not a required proof. "
+        "Reuse every original field and UID for exact retry; a fresh UID is a distinct send. "
+        "An unknown result remains uncertain even if a later retry is denied. Never prepare a replacement to retry.",
         _object({"message": _object({**_DRAFT, "uid": _ID, "sender": _PARTICIPANT, "created_datetime": _STRING},
                                     ["uid", "project_uid", "sender", "recipient", "content", "created_datetime"])},
                 ["message"]), "SubmitMessage", wire.SubmitMessageRequest,

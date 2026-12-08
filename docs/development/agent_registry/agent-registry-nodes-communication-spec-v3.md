@@ -203,6 +203,25 @@ MessageStatus contains exactly PENDING, DELIVERED and READ. No sent_datetime, st
 
 prepare_message creates the UUID/time and derives sender without persistent preparation. The sender integration/native client retains the complete immutable value before submit_message. Submission revalidates current sender authority. Exact retries return existing state; conflicting reuse of any immutable field is rejected. Unknown submission retries use the original UID/value, never automatic re-preparation.
 
+AR-08A (#183): Prepare returns a validated candidate, not a persisted draft,
+reservation, provenance proof or acceptance guarantee. A directly constructed valid
+Message may be submitted without Prepare; Submit applies the same current
+authority, Project, participant, content and reply checks. After current sender
+authority is revalidated, exact UID/all-field equality returns the existing
+Envelope; changing any immutable field under that
+UID is a conflict. Two fresh UIDs with identical text are distinct send intents.
+There is no content-derived identity or general Agent-intent deduplication.
+
+`created_datetime` is the caller-retained creation value, not verified Node
+chronology. `accepted_datetime` is Node-owned durable-acceptance time and governs
+FIFO/history ordering, with UID only as a stable tie-breaker. Do not relabel
+creation as acceptance or use UUID generation order instead. AR-04A/B (#175/#176)
+owns the one finite native exact-Submit retry path; AR-08B (#184) verifies its
+actual tool callers, candidate/direct-Submit semantics and chronology. After an
+unknown result, preserve the complete original Message even if a later retry is
+denied; never Prepare a replacement to hide the uncertainty. No second retry
+implementation or preparation record is required.
+
 Broadcast, groups, attachments, specialized Message subclasses and structured WorkAssignments are deferred.
 
 ### 4.6 Delivery ordering, retries, and cancellation
@@ -502,8 +521,10 @@ supplies concrete persistence, adapters, listeners and the working demonstration
 
 Runtime permission checks use the exact current role for sending, reading and
 Project context. Each attempted handoff retains whether `message.acknowledge`
-was granted; later evidence is limited to that authorized recorded attempt. It
-is not a new Project operation. Sender/recipient must belong to one Project;
+was granted; this limits explicit Agent receipts through `Acknowledge`, including
+legacy DELIVERED and READ. Native host DELIVERED confirmation instead matches
+the previously admitted attempt as defined in Section 7.15; it grants neither
+READ nor current role authority. Sender/recipient must belong to one Project;
 Runtime conversation values omit other Runtime/assignment identities. Content
 is limited to 16,384 characters; message-capable RPC/MCP boundaries use a finite
 256 KiB request limit and ordinary finite deadlines (20 seconds initially).
@@ -1072,6 +1093,117 @@ Linux container alone is not a native Linux host demonstration. Craig deferred
 macOS host acceptance on 2026-12-07 and retained Linux/Ubuntu host acceptance;
 record actual host execution and the Ubuntu/WSL environment limits. macOS remains
 deferred and unverified. Craig retains final assembled acceptance. MVP-13 remains deferred.
+
+### 7.15 AR-01A delivery confirmation handoff
+
+Tranche 1 uses `codex/agent-registry-tranche-1`, based on
+`agent_registry_hardening`; its A/B PRs remain subject to Craig's merge authority.
+This additive contract is consumed by AR-01B (#170). It is not operational
+delivery evidence until the Service, transport and adapter changes pass B.
+
+- `RuntimeMessagingService.ConfirmDelivery` accepts only Message UID and original
+  correlation UID and returns the current Envelope. The intended Service entry
+  is `MessagingService.confirm_delivery(message_uid: UUID, correlation_uid: UUID,
+  *, token: str) -> Envelope`; use native values, existing journal and short scope.
+- Authenticate the current Session and revalidate current Runtime/key/participation
+  in PostgreSQL. Match the exact Message, original attempted Runtime and recorded
+  correlation; preserve its historical RoleAssignment even after closure. A new
+  role occupant cannot confirm another Runtime's attempt. No new handoff or
+  current ProjectRole authority is granted by historical confirmation.
+- A previously admitted host handoff can establish DELIVERED without the role's
+  `message.acknowledge` permission. It can never establish READ. Use observed Node
+  UTC time and existing monotonic Envelope methods; repeated or late confirmation
+  must preserve established timestamps and READ. Never create an attempt from a
+  confirmation or infer host acceptance from an RPC/queue success.
+- Keep `Acknowledge` and its wire fields compatible: both legacy DELIVERED and
+  explicit READ still require the attempt's retained acknowledgement permission.
+  The existing six Agent MCP tools remain unchanged; `lighthouse_acknowledge_read`
+  submits READ. ConfirmDelivery is absent from their allowlist and input schemas.
+  "Host-only" describes this integration boundary under the trusted MVP model;
+  it introduces no new authentication protocol or provider-capability proof.
+- Host adapters use ConfirmDelivery only after supported positive host evidence.
+  A denied confirmation preserves the journal milestone and cannot crash the
+  whole loop or cause input replay. Handle a denied Agent READ separately. An
+  unknown confirmation outcome remains uncertain; retain the original attempt.
+
+B must demonstrate the read/send/no-acknowledge case on actual Node/PostgreSQL,
+wrong Runtime/correlation and revoked/stale Session refusal, fresh authenticated
+historical confirmation after assignment closure, and late DELIVERED after READ.
+Exercise rejected host confirmation and rejected Agent READ separately, including
+subsequent otherwise valid operation without duplicate host input. Contract checks
+establish only the additive wire shape and MCP exclusion; they do not prove B.
+The no-replay check must pass beyond the original handoff's retry/backoff window,
+including unavailable or nonmatching host history after positive host acceptance
+and rejected confirmation; an empty poll during backoff is insufficient evidence.
+
+Codex and Claude use the native host confirmation path. Codex reoffers are
+history-only: a positive exact match may confirm the original attempt, but
+missing or unavailable history never starts another turn. The current offer
+does not distinguish known non-acceptance from a failed confirmation; a Codex
+reoffer may therefore stay pending even if its original input never reached the
+host. Existing Node backoff and review rules still apply. Dot has no positive
+host evidence from callback transport alone and keeps its explicit READ path.
+
+### 7.16 AR-04A bounded recovery handoff
+
+AR-04B (#176) implements this contract; AR-08 consumes its single native retry
+path. These are finite call budgets, not process supervision or automatic Node
+reconciliation. Keep Runtime identity, verified working context, Session and Dot
+subscription distinct.
+
+- `PersistenceError.requires_reconciliation` defaults to true, independently of
+  `outcome_unknown`. Unknown commit always requires reconciliation. Infrastructure
+  alone may report false for recognized pre-commit statement failures (initially
+  PostgreSQL lock timeout `55P03` and statement cancellation `57014`) after confirmed
+  rollback and cleanup, with no invalidated/lost connection. Preserve this evidence
+  across repository translation. Never infer it from exception text or successful
+  rollback alone. Preflight/schema failures, dependency loss, unclassified errors,
+  failed cleanup and commit uncertainty remain conservative; no SQL retry occurs.
+  Transaction begin/setup (including SET TRANSACTION READ ONLY) is preflight,
+  not an eligible application statement. Report the exception only after cleanup.
+- Audit NodeWorkers._scope and NodeAvailabilityService._check/get_possession plus
+  explicit invalidate paths. A proven statement-only failure fails its call without
+  setting or clearing the existing reconciliation latch. A failed status probe still
+  reports unavailable; it cannot claim readiness from incomplete evidence. Actual
+  dependency loss continues to require explicit recovery, not a status GET reset.
+- RuntimeNodeClient owns one bounded retry path: at most three attempts over
+  thirty seconds total, with 0.25/0.75-second delays and per-RPC timeouts capped by
+  the remaining monotonic budget, including backoff. Retry heartbeat and GetProjectContext/GetSentStatus/
+  GetConversation only for UNAVAILABLE or DEADLINE_EXCEEDED. No backoff holds SQL
+  scopes or blocks heartbeat/model progress. Other failures stop that operation.
+  Native Codex stdio, Claude and Dot adapters consume this client. Direct Node
+  MCP executes Node Services in-process and does not inherit native-client retry;
+  do not duplicate the mechanism in the MCP server.
+- SubmitMessage uses that same budget only for the exact original request: same
+  UID and every immutable field, with no Prepare call or replacement identity.
+  Retry selected transient transport failures or explicit unknown-outcome evidence;
+  known admission/validation/authority/conflict rejections stop even if a status
+  code also suggests retry. Revalidate authority normally on every Node request.
+  A successful retry returns the authoritative existing Envelope. If any earlier
+  attempt may have committed, later denial/exhaustion raises the native sanitized
+  `SubmissionUncertainError`; all three tool adapters report outcome_unknown=true.
+  Preserve the request for inspection/exact retry. Cancellation stops promptly,
+  initiates no further attempt and cannot establish non-acceptance.
+  For a Submit known to have rolled back before any acceptance commit, use the
+  existing `lighthouse-outcome-unknown=false` trailer; the native client/error
+  mapper must distinguish that evidence from a lost reply. Missing metadata never
+  proves rollback. A later definite rejection cannot clear earlier uncertainty.
+- TakeNext journals a claim and does not inherit the read/Submit retry policy.
+  Lost claim responses stop that delivery loop with an unconfirmed reason; retain
+  the original journal attempt and context for existing recovery/Owner review.
+  Never replay host input from a transport error or missing history. Expired
+  Sessions require explicit fresh authentication using the same verified context;
+  revoked/suspended authority, unknown context or an expired Dot subscription
+  cannot silently resume or create a replacement context/subscription.
+
+B proves a real PostgreSQL lock timeout creates no attempt, followed by successful
+same-Session delivery after lock release without Node restart/reset. Separately
+verify conservative dependency-loss/commit/cleanup cases, bounded read/heartbeat
+recovery on the same Session while a host turn remains alive, current-key refusal,
+unknown TakeNext and owned-child cancellation.
+Drop an actual committed Submit reply: one invocation retries the exact request
+and returns one PostgreSQL Message/Envelope; a later authority refusal retains
+earlier uncertainty. No live-provider rerun is required for unchanged host APIs.
 
 ## 8. Bounded MVP acceptance
 

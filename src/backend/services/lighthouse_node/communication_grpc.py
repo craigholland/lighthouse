@@ -36,7 +36,7 @@ def _bearer(context) -> str:
     return token
 
 
-def _result(context, operation: Callable):
+def _result(context, operation: Callable, *, runtime_submit: bool = False):
     """Return bounded replies and translate failures without disclosing inputs."""
     try:
         response = operation()
@@ -48,7 +48,11 @@ def _result(context, operation: Callable):
         context.abort(grpc.StatusCode.NOT_FOUND, error_messages.COMM_NOT_FOUND)
     except RuntimeAccessDeniedError:
         context.abort(grpc.StatusCode.UNAUTHENTICATED, error_messages.RUNTIME_AUTHORITY_UNCONFIRMED)
-    except (PersistenceError, NodeUnavailableError):
+    except PersistenceError as error:
+        if runtime_submit and not error.requires_reconciliation and not error.outcome_unknown:
+            context.set_trailing_metadata((("lighthouse-outcome-unknown", "false"),))
+        context.abort(grpc.StatusCode.UNAVAILABLE, error_messages.COMM_OUTCOME_UNCONFIRMED)
+    except NodeUnavailableError:
         context.abort(grpc.StatusCode.UNAVAILABLE, error_messages.COMM_OUTCOME_UNCONFIRMED)
     except ConversationResetRequiredError:
         context.abort(grpc.StatusCode.FAILED_PRECONDITION, error_messages.CONV_VIEW_RESET_REQUIRED)
@@ -129,7 +133,7 @@ class RuntimeCommunicationsRPC(rpc.RuntimeMessagingServiceServicer):
         token = _bearer(context)
         return _result(context, lambda: self._workers.communications_call(
             lambda graph: runtime_operation(graph, method, request, token),
-        ))
+        ), runtime_submit=method == "SubmitMessage")
 
     def PrepareMessage(self, request, context):
         """Prepare without a durable acceptance write."""
@@ -146,6 +150,17 @@ class RuntimeCommunicationsRPC(rpc.RuntimeMessagingServiceServicer):
     def ReportOutcome(self, request, context):
         """Report an exact authenticated negative or uncertain offer result."""
         return self._call(context, "ReportOutcome", request)
+
+    def ConfirmDelivery(self, request, context):
+        """Record native host acceptance without exposing a tool or milestone choice."""
+        token = _bearer(context)
+        return _result(context, lambda: self._workers.communications_call(
+            lambda graph: wire.ConfirmDeliveryResponse(envelope=write_envelope(
+                graph.messaging.confirm_delivery(
+                    identity(request.message_uid), identity(request.correlation_uid), token=token,
+                ),
+            )),
+        ))
 
     def Acknowledge(self, request, context):
         """Record explicit evidence using the original attempt."""

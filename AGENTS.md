@@ -1,5 +1,17 @@
 # Lighthouse agent instructions
 
+## Owner-authorized Agent Registry hardening — Tranche 1
+
+Craig released AR-01, AR-04 and AR-08 for Codex/Dot implementation on 2026-12-08.
+The tranche base is `codex/agent-registry-tranche-1`, branched from
+`agent_registry_hardening` at `6e5a4dd7f8b64ca03352c10048c96d8b7e0d6908`.
+Use separate A/B feature branches, checkouts and identities; target their PRs at
+the tranche branch. Consume exact reviewed A commits and record any unmerged
+stacked dependency. Craig retains merge authority; prior MVP delegation does not
+automatically extend. Tranche promotion targets `agent_registry_hardening` only
+when authorized; no development/main promotion or other tranche is released.
+Follow the current Issues, #82 conventions and three-unsuccessful-attempt rule.
+
 Read the [README](README.md), [Craig Architecture standards](docs/architecture/standards/README.md),
 [Lighthouse bindings](docs/architecture/lighthouse-bindings.md) and nearest local
 contract: [backend](src/backend/__ai__.md), [frontend](src/frontend/__ai__.md),

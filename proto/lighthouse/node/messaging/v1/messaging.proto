@@ -10,6 +10,10 @@ service RuntimeMessagingService {
   rpc PrepareMessage(PrepareMessageRequest) returns (PrepareMessageResponse);
   rpc SubmitMessage(SubmitMessageRequest) returns (SubmitMessageResponse);
   rpc TakeNext(TakeNextRequest) returns (TakeNextResponse);
+  // Native integration evidence only; never exposed as an Agent MCP tool.
+  rpc ConfirmDelivery(ConfirmDeliveryRequest) returns (ConfirmDeliveryResponse);
+  // Legacy explicit receipt path: retained acknowledgement permission applies
+  // to both milestones. Host adapters use ConfirmDelivery for DELIVERED.
   rpc Acknowledge(AcknowledgeRequest) returns (AcknowledgeResponse);
   rpc GetConversation(GetConversationRequest) returns (GetConversationResponse);
   rpc GetSentStatus(GetSentStatusRequest) returns (GetSentStatusResponse);
@@ -50,6 +54,16 @@ message TakeNextRequest {
 message TakeNextResponse {
   // Absent means no currently eligible work, not lost accepted responsibility.
   lighthouse.common.v1.DeliveryOffer offer = 1;
+}
+// The Node derives Runtime identity from its current authenticated Session and
+// matches the original journal attempt, including after assignment closure.
+// No caller-selected milestone, Runtime, role, timestamp or authority flag.
+message ConfirmDeliveryRequest {
+  string message_uid = 1;
+  string correlation_uid = 2;
+}
+message ConfirmDeliveryResponse {
+  lighthouse.common.v1.Envelope envelope = 1;
 }
 message AcknowledgeRequest {
   string message_uid = 1;
