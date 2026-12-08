@@ -20,6 +20,12 @@ associations, exact provider IDs, authorization freshness and safe recovery.
 
 ## Architectural Rules
 
+Tranche 1 bounded recovery consumes
+[specification 7.16](../../docs/development/agent_registry/agent-registry-nodes-communication-spec-v3.md#716-ar-04a-bounded-recovery-handoff).
+Services consume sanitized PersistenceError metadata; only infrastructure can
+establish a recognized rolled-back statement failure. Native adapters share one
+finite exact-Submit retry path; TakeNext and host input remain separate mutations.
+
 - Follow [Craig Architecture](../../docs/architecture/standards/README.md) and
   [Lighthouse bindings](../../docs/architecture/lighthouse-bindings.md).
 - Domain values/errors have no framework or infrastructure dependencies. Service
