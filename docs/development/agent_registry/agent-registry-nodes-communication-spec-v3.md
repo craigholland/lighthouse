@@ -1230,9 +1230,11 @@ through the current native registration path; no new registration API or UI flow
 - Official Python MCP SDK `stdio_client` / `ClientSession` against the unchanged
   `codex_stdio_bridge`, inheriting only the current Runtime Session outside model
   input. Discover exactly the six existing `communication_tools.install_tools`
-  declarations; map their names, descriptions and schemas to LM Studio custom
-  functions, execute only allowlisted calls through MCP, and return each result
-  with its original `call_id`. No other host tools, custom MCP or tool framework.
+  declarations; map them to LM Studio custom functions with the local Submit
+  exception below. Dispatch only the existing allowlisted MCP operations and
+  return each function result with its original `call_id`. The shared MCP tools
+  and Node contracts remain unchanged. No other host tools, custom MCP or tool
+  framework.
 - Installed LM Studio `/v1/responses`, using existing HTTP dependencies, stored
   responses and `previous_response_id`. Continue a tool-result cycle until a
   completed stored response with no outstanding function calls; an HTTP success
@@ -1244,6 +1246,24 @@ through the current native registration path; no new registration API or UI flow
   private keys, Session tokens, other Runtime identities or internal assignment
   attribution in the model input. Node retains all authority, journal and receipt
   ownership; no extra persistent application store or transport policy.
+
+**LM-local prepared submission.** Replace only the model-facing Submit function
+with `lighthouse_submit_prepared_message`, accepting exactly `message_uid`.
+After a successful MCP Prepare, retain an isolated exact copy of its complete
+Message in memory for the current turn and return the prepared candidate to the
+model. Its existing `message.uid` is the reference; no additional identity is
+introduced. An explicit model Submit resolves that reference and calls the
+unchanged MCP `lighthouse_submit_message` with the complete retained Message under
+the current authenticated Session. Node still validates current authority.
+Keep confirmed candidates available for exact repeated submission within that
+turn; preserve existing bounded exact-retry and uncertain-outcome stop behavior.
+Unknown or expired references fail explicitly without dispatch, reconstruction
+or replacement preparation. The cache is private to this Runtime's working
+context and turn, discarded when the turn ends, and never checkpointed or shared
+across Runtimes. Do not automatically send, repair recipient/reply fields, replay
+after restart or alter explicit READ and final-response requirements. The model
+must still supply the intended recipient and reply link during Prepare. Other
+Runtime integrations retain their existing tools.
 
 **Context and recovery.** Bind one private checkpoint to the exact Runtime,
 model, stable host-context reference and current provider continuation. These
