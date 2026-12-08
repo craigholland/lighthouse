@@ -6,6 +6,7 @@ from contextlib import suppress
 from dataclasses import dataclass
 import json
 import os
+import stat
 from pathlib import Path
 import sys
 
@@ -62,7 +63,42 @@ class Configuration:
     allow_workspace_write: bool = False
 
 
-def _configuration(config: Configuration) -> tuple[str, ...]:
+def _workspace_write_policy(workspace: Path) -> dict:
+    """Grant the selected standalone repository and its in-tree Git metadata."""
+    root = workspace.resolve(strict=True)
+    dot_git = root / ".git"
+    error = error_messages.DISPOSABLE_WORKSPACE_REQUIRED
+    metadata = dot_git.lstat()
+    if (root != workspace or not stat.S_ISDIR(metadata.st_mode)
+            or getattr(metadata, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+            or dot_git.resolve(strict=True) != dot_git or not (dot_git / "HEAD").is_file()):
+        raise ValueError(error)
+    try:
+        (dot_git / "commondir").lstat()
+    except FileNotFoundError:
+        pass
+    else:
+        raise ValueError(error)
+    return {"type": "workspaceWrite", "writableRoots": [str(root), str(dot_git)], "networkAccess": False,
+            "excludeTmpdirEnvVar": True, "excludeSlashTmp": True}
+
+
+def _verify_workspace_policy(response: dict, policy: dict) -> None:
+    """Stop before a claim if the started or resumed thread reports a different policy."""
+    sandbox = response.get("sandbox")
+    roots = sandbox.get("writableRoots") if isinstance(sandbox, dict) else None
+    cwd = response.get("cwd")
+    if (not isinstance(roots, list) or len(roots) != len(policy["writableRoots"])
+            or any(not isinstance(path, str) for path in roots)
+            or {Path(path) for path in roots} != {Path(path) for path in policy["writableRoots"]}
+            or not isinstance(cwd, str) or Path(cwd) != Path(policy["writableRoots"][0])
+            or sandbox.get("type") != "workspaceWrite" or sandbox.get("networkAccess", False) is not False
+            or sandbox.get("excludeTmpdirEnvVar") is not True or sandbox.get("excludeSlashTmp") is not True
+            or response.get("approvalPolicy") != "never"):
+        raise AppServerUnavailable(error_messages.CODEX_WORKSPACE_POLICY_UNVERIFIED)
+
+
+def _configuration(config: Configuration, workspace_policy: dict | None = None) -> tuple[str, ...]:
     """Provide typed stdio MCP config without embedding the current bearer."""
     settings = {
         "sandbox_mode": "workspace-write" if config.allow_workspace_write else "read-only",
@@ -85,11 +121,12 @@ def _configuration(config: Configuration) -> tuple[str, ...]:
         "mcp_servers.lighthouse.tools.lighthouse_conversation.approval_mode": "approve",
     }
     if config.allow_workspace_write:
+        policy = workspace_policy if workspace_policy is not None else _workspace_write_policy(config.workspace)
         settings.update({
-            "sandbox_workspace_write.writable_roots": [str(config.workspace)],
-            "sandbox_workspace_write.network_access": False,
-            "sandbox_workspace_write.exclude_tmpdir_env_var": True,
-            "sandbox_workspace_write.exclude_slash_tmp": True,
+            "sandbox_workspace_write.writable_roots": policy["writableRoots"],
+            "sandbox_workspace_write.network_access": policy["networkAccess"],
+            "sandbox_workspace_write.exclude_tmpdir_env_var": policy["excludeTmpdirEnvVar"],
+            "sandbox_workspace_write.exclude_slash_tmp": policy["excludeSlashTmp"],
         })
     shell_override = ()
     if sys.platform == "win32":
@@ -192,7 +229,7 @@ async def _retained_input(app: AppServer, thread_uid: str, message_uid: str, exp
 
 
 async def _deliver(
-    app: AppServer, thread_uid: str, workspace: Path, offer, *, fresh: bool, allow_workspace_write: bool = False,
+    app: AppServer, thread_uid: str, workspace: Path, offer, *, fresh: bool, workspace_policy: dict | None = None,
 ) -> bool:
     """Submit once and return positive only for supported matching input evidence."""
     exact = _text(offer)
@@ -206,10 +243,7 @@ async def _deliver(
             return retained
     if prior.get("status", {}).get("type") != "idle":
         raise DeliveryUnavailableError(error_messages.HOST_BUSY_BEFORE_HANDOFF)
-    sandbox = {"type": "readOnly", "networkAccess": False}
-    if allow_workspace_write:
-        sandbox.update(type="workspaceWrite", writableRoots=[str(workspace)],
-                       excludeTmpdirEnvVar=True, excludeSlashTmp=True)
+    sandbox = workspace_policy if workspace_policy is not None else {"type": "readOnly", "networkAccess": False}
     app.watch_input(thread_uid, exact)
     try:
         await app.call("turn/start", {
@@ -234,13 +268,13 @@ class CodexGateway:
     workspace: Path
     loop: asyncio.AbstractEventLoop
     fresh: bool
-    allow_workspace_write: bool = False
+    workspace_policy: dict | None = None
 
     def accept(self, offer: DeliveryOffer) -> HostReceipt | None:
         """Return evidence only after exact input is observed in the managed thread."""
         pending = asyncio.run_coroutine_threadsafe(
             _deliver(self.app, self.thread_uid, self.workspace, write_offer(offer), fresh=self.fresh,
-                     allow_workspace_write=self.allow_workspace_write), self.loop,
+                     workspace_policy=self.workspace_policy), self.loop,
         )
         try:
             accepted = pending.result(timeout=70)
@@ -291,7 +325,8 @@ async def _serve(client: RuntimeNodeClient, token: str, config: Configuration) -
     env = os.environ.copy()
     env["CODEX_HOME"] = str(config.home)
     env[HOST_TOKEN_ENV] = token
-    async with app_server(config.executable, config.workspace, env, _configuration(config)) as app:
+    workspace_policy = _workspace_write_policy(config.workspace) if config.allow_workspace_write else None
+    async with app_server(config.executable, config.workspace, env, _configuration(config, workspace_policy)) as app:
         parameters = {
             "cwd": str(config.workspace), "sandbox": "workspace-write" if config.allow_workspace_write else "read-only",
             "approvalPolicy": "never",
@@ -301,6 +336,8 @@ async def _serve(client: RuntimeNodeClient, token: str, config: Configuration) -
             response = await app.call("thread/start", {**parameters, "ephemeral": False})
         else:
             response = await app.call("thread/resume", {**parameters, "threadId": config.thread_id, "excludeTurns": True})
+        if workspace_policy is not None:
+            _verify_workspace_policy(response, workspace_policy)
         thread_uid = response.get("thread", {}).get("id")
         if not isinstance(thread_uid, str) or not thread_uid or (config.thread_id and thread_uid != config.thread_id):
             raise AppServerUnavailable("Dedicated Codex context identity could not be established")
@@ -334,7 +371,7 @@ async def _serve(client: RuntimeNodeClient, token: str, config: Configuration) -
                     receipt = await asyncio.to_thread(deliver_to_host, native_offer,
                                                       CodexGateway(app, thread_uid, config.workspace, loop,
                                                                    fresh and offer.offer_count == 1,
-                                                                   config.allow_workspace_write))
+                                                                   workspace_policy))
                 except DeliveryUnavailableError:
                     outcome = common_wire.HANDOFF_OUTCOME_NOT_ACCEPTED
                     receipt = None

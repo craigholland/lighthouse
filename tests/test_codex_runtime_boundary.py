@@ -27,6 +27,14 @@ from src.backend.infrastructure.adapters.runtime_node_client import HOST_TOKEN_E
 from tests.test_registry_enrollment_pg import _certificate
 
 
+def _standalone(parent):
+    root = Path(parent).resolve() / "standalone"
+    git = root / ".git"
+    git.mkdir(parents=True)
+    (git / "HEAD").write_text("ref: refs/heads/main\n", encoding="utf-8")
+    return root
+
+
 def _launch_settings(config):
     entries = (part.split("=", 1) for part in _configuration(config)[1::2])
     return {key: tomllib.loads(f"x={raw}")["x"] for key, raw in entries}
@@ -53,16 +61,18 @@ class HostEvidenceTests(unittest.TestCase):
         self.assertEqual(settings["mcp_servers.lighthouse.env_vars"], [HOST_TOKEN_ENV])
         self.assertNotIn("mcp_servers.lighthouse.env", settings)
 
-    def test_launch_opt_in_removes_additional_writable_roots_and_keeps_approval_gate(self):
+    def test_launch_opt_in_applies_only_standalone_repository_roots(self):
         """The operator flag selects only the assigned workspace policy."""
-        path = Path("standalone")
+        temp = TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        path = _standalone(temp.name)
         config = Configuration(path, path, path, path, path, "127.0.0.1:1", "fixture", None)
         default = _launch_settings(config)
         self.assertFalse(any(key.startswith("sandbox_workspace_write.") for key in default))
         selected = _launch_settings(replace(config, allow_workspace_write=True))
         self.assertEqual({key: value for key, value in selected.items() if default.get(key) != value}, {
             "sandbox_mode": "workspace-write",
-            "sandbox_workspace_write.writable_roots": [str(path)],
+            "sandbox_workspace_write.writable_roots": [str(path), str(path / ".git")],
             "sandbox_workspace_write.network_access": False,
             "sandbox_workspace_write.exclude_tmpdir_env_var": True,
             "sandbox_workspace_write.exclude_slash_tmp": True,
@@ -70,7 +80,9 @@ class HostEvidenceTests(unittest.TestCase):
 
 
     def test_windows_launch_selects_mxc_and_passes_only_system_root_to_shell(self):
-        path = Path("standalone")
+        temp = TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        path = _standalone(temp.name)
         config = Configuration(path, path, path, path, path, "127.0.0.1:1", "fixture", None)
         with patch.dict(os.environ, {"SYSTEMROOT": r"C:\Windows", HOST_TOKEN_ENV: "synthetic"}, clear=True):
             for selected in (config, replace(config, allow_workspace_write=True)):
@@ -83,6 +95,19 @@ class HostEvidenceTests(unittest.TestCase):
                 })
                 self.assertEqual(windows["shell_environment_policy.inherit"], "none")
                 self.assertEqual(windows["shell_environment_policy.exclude"], [HOST_TOKEN_ENV])
+
+    def test_redirected_git_metadata_is_rejected(self):
+        with TemporaryDirectory() as directory:
+            parent = Path(directory).resolve()
+            root = parent / "linked"
+            root.mkdir()
+            (root / ".git").write_text("gitdir: ../external", encoding="utf-8")
+            with self.assertRaises(ValueError):
+                codex_runtime._workspace_write_policy(root)
+            local = _standalone(parent)
+            (local / ".git" / "commondir").write_text("../../external", encoding="utf-8")
+            with self.assertRaises(ValueError):
+                codex_runtime._workspace_write_policy(local)
 
     def test_windows_missing_system_root_stops_before_app_server_launch(self):
         path = Path("standalone")
@@ -109,6 +134,12 @@ class WorkspaceWriteTests(unittest.IsolatedAsyncioTestCase):
                 app.input_accepted.wait = AsyncMock()
                 app.input_accepted.is_set.return_value = True
                 methods = []
+                temp = TemporaryDirectory()
+                self.addCleanup(temp.cleanup)
+                path = _standalone(temp.name)
+                policy = {"type": "workspaceWrite", "networkAccess": False,
+                          "writableRoots": [str(path), str(path / ".git")],
+                          "excludeTmpdirEnvVar": True, "excludeSlashTmp": True}
 
                 async def call(method, params):
                     methods.append((method, params))
@@ -116,7 +147,8 @@ class WorkspaceWriteTests(unittest.IsolatedAsyncioTestCase):
                         return {"data": [], "nextCursor": None}
                     if method == "turn/start":
                         return {}
-                    return {"thread": {"id": "fixture", "status": {"type": "idle"}}}
+                    return {"thread": {"id": "fixture", "status": {"type": "idle"}},
+                            "sandbox": policy, "cwd": str(path), "approvalPolicy": "never"}
 
                 app.call = AsyncMock(side_effect=call)
 
@@ -128,7 +160,6 @@ class WorkspaceWriteTests(unittest.IsolatedAsyncioTestCase):
                     take_next=AsyncMock(side_effect=[offer, StopAsyncIteration()]),
                     report_observation=AsyncMock(), confirm_delivery=AsyncMock(return_value=True),
                 )
-                path = Path("standalone")
                 config = Configuration(path, path, path, path, path, "127.0.0.1:1", "fixture",
                                        "fixture" if resuming else None, opt_in)
                 with patch.object(codex_runtime, "app_server", app_context), patch("builtins.print"):
@@ -147,10 +178,34 @@ class WorkspaceWriteTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(len(calls), 1)
                 self.assertEqual(calls[0]["approvalPolicy"], "never")
                 self.assertEqual(calls[0]["sandboxPolicy"],
-                                 {"type": "workspaceWrite", "networkAccess": False, "writableRoots": [str(path)],
-                                  "excludeTmpdirEnvVar": True, "excludeSlashTmp": True}
-                                 if opt_in else {"type": "readOnly", "networkAccess": False})
+                                 policy if opt_in else {"type": "readOnly", "networkAccess": False})
                 client.confirm_delivery.assert_awaited_once_with(message.uid, offer.correlation_uid, "synthetic")
+
+
+    async def test_start_and_resume_policy_mismatch_stop_before_claim(self):
+        with TemporaryDirectory() as directory:
+            path = _standalone(directory)
+            for thread_id, changes in ((None, {"writableRoots": [str(path)]}),
+                                       ("fixture", {"networkAccess": True}),
+                                       ("fixture", {"excludeSlashTmp": False}),
+                                       (None, {"writableRoots": [str(path), str(path / ".git"), str(path.parent)]})):
+                with self.subTest(thread_id=thread_id, changes=changes):
+                    config = Configuration(path, path, path, path, path, "127.0.0.1:1", "fixture", thread_id, True)
+                    policy = codex_runtime._workspace_write_policy(path)
+                    app = Mock(call=AsyncMock(return_value={
+                        "thread": {"id": "fixture"}, "cwd": str(path), "approvalPolicy": "never",
+                        "sandbox": {**policy, **changes},
+                    }))
+                    client = Mock(take_next=AsyncMock())
+                    @asynccontextmanager
+                    async def app_context(*args):
+                        yield app
+
+                    with patch.object(codex_runtime, "app_server", app_context):
+                        with self.assertRaisesRegex(AppServerUnavailable, "policy could not be verified"):
+                            await codex_runtime._serve(client, "synthetic", config)
+                    client.take_next.assert_not_awaited()
+                    self.assertEqual(app.call.await_count, 1)
 
 
 class RetriedHostEvidenceTests(unittest.IsolatedAsyncioTestCase):

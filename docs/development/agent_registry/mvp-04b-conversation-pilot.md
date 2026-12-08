@@ -129,8 +129,11 @@ exact evidence after settlement. An uncertain outcome is never replayed.
 
 Use `--allow-workspace-write` only for an explicitly configured Codex Runtime
 that should take local software tasks. Without it the adapter remains read-only. Use a standalone
-disposable repository, private profile/key paths outside it, network disabled and
-the selected narrow task. Messages cannot enable the option. Verify the actual
+disposable repository with a real in-tree `.git` directory, private profile/key
+paths outside it, network disabled and the selected narrow task. Opt-in grants
+writes to the whole Git directory, including config and hooks, not just staging
+and commit commands. Linked worktrees and redirected Git metadata are not
+supported. Messages cannot enable the option. Verify the actual
 source diff, seeded check and local commit independently of the linked reply.
 Re-entry reports that existing commit; it does not repeat unobserved work.
 On Windows the adapter selects MXC for its own launch and explicitly passes
