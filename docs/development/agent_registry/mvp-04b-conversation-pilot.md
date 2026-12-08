@@ -133,6 +133,9 @@ disposable repository, private profile/key paths outside it, network disabled an
 the selected narrow task. Messages cannot enable the option. Verify the actual
 source diff, seeded check and local commit independently of the linked reply.
 Re-entry reports that existing commit; it does not repeat unobserved work.
+On Windows the adapter selects MXC for its own launch and explicitly passes
+`SYSTEMROOT` to the otherwise non-inheriting shell environment. This does not
+change the saved profile or relax the workspace, network, or approval restrictions.
 No push, merge, general execution framework or ordinary deployment is implied.
 
 ### Manual idle-context replacement

@@ -1,7 +1,8 @@
 """Prove exact host evidence and official SDK tool shape without invoking Codex."""
 
 import asyncio
-import json
+import os
+import tomllib
 from contextlib import asynccontextmanager
 from dataclasses import replace
 from pathlib import Path
@@ -26,13 +27,17 @@ from src.backend.infrastructure.adapters.runtime_node_client import HOST_TOKEN_E
 from tests.test_registry_enrollment_pg import _certificate
 
 
+def _launch_settings(config):
+    entries = (part.split("=", 1) for part in _configuration(config)[1::2])
+    return {key: tomllib.loads(f"x={raw}")["x"] for key, raw in entries}
+
+
 class HostEvidenceTests(unittest.TestCase):
     """Separate user-input evidence from invented acknowledgement or replies."""
 
     def test_config_preapproves_only_current_lighthouse_tools(self):
         path = Path("unused")
-        argv = _configuration(Configuration(path, path, path, path, path, "127.0.0.1:1", "fixture", None))
-        settings = {name: json.loads(value) for name, value in (arg.split("=", 1) for arg in argv[1::2])}
+        settings = _launch_settings(Configuration(path, path, path, path, path, "127.0.0.1:1", "fixture", None))
         expected = {
             "lighthouse_project_context", "lighthouse_prepare_message", "lighthouse_submit_message",
             "lighthouse_acknowledge_read", "lighthouse_sent_status", "lighthouse_conversation",
@@ -52,14 +57,9 @@ class HostEvidenceTests(unittest.TestCase):
         """The operator flag selects only the assigned workspace policy."""
         path = Path("standalone")
         config = Configuration(path, path, path, path, path, "127.0.0.1:1", "fixture", None)
-        def settings(value):
-            return {name: json.loads(raw) for name, raw in (
-                arg.split("=", 1) for arg in _configuration(value)[1::2]
-            )}
-
-        default = settings(config)
+        default = _launch_settings(config)
         self.assertFalse(any(key.startswith("sandbox_workspace_write.") for key in default))
-        selected = settings(replace(config, allow_workspace_write=True))
+        selected = _launch_settings(replace(config, allow_workspace_write=True))
         self.assertEqual({key: value for key, value in selected.items() if default.get(key) != value}, {
             "sandbox_mode": "workspace-write",
             "sandbox_workspace_write.writable_roots": [str(path)],
@@ -67,6 +67,29 @@ class HostEvidenceTests(unittest.TestCase):
             "sandbox_workspace_write.exclude_tmpdir_env_var": True,
             "sandbox_workspace_write.exclude_slash_tmp": True,
         })
+
+
+    def test_windows_launch_selects_mxc_and_passes_only_system_root_to_shell(self):
+        path = Path("standalone")
+        config = Configuration(path, path, path, path, path, "127.0.0.1:1", "fixture", None)
+        with patch.dict(os.environ, {"SYSTEMROOT": r"C:\Windows", HOST_TOKEN_ENV: "synthetic"}, clear=True):
+            for selected in (config, replace(config, allow_workspace_write=True)):
+                with patch.object(sys, "platform", "linux"):
+                    unix = _launch_settings(selected)
+                with patch.object(sys, "platform", "win32"):
+                    windows = _launch_settings(selected)
+                self.assertEqual(windows, {
+                    **unix, "windows.sandbox": "mxc", "shell_environment_policy.set": {"SYSTEMROOT": r"C:\Windows"},
+                })
+                self.assertEqual(windows["shell_environment_policy.inherit"], "none")
+                self.assertEqual(windows["shell_environment_policy.exclude"], [HOST_TOKEN_ENV])
+
+    def test_windows_missing_system_root_stops_before_app_server_launch(self):
+        path = Path("standalone")
+        config = Configuration(path, path, path, path, path, "127.0.0.1:1", "fixture", None)
+        with patch.object(sys, "platform", "win32"), patch.dict(os.environ, {}, clear=True):
+            with self.assertRaisesRegex(OSError, "check local provisioning and verified TLS"):
+                _configuration(config)
 
 
 class WorkspaceWriteTests(unittest.IsolatedAsyncioTestCase):

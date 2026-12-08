@@ -1372,7 +1372,10 @@ through the existing gateway to the launch, thread start/resume and turn-start
 sandbox settings. When enabled, use the installed `workspace-write` /
 `workspaceWrite` policy for only the supplied workspace, network disabled and no
 extra temporary writable roots, including the effective turn policy. Keep the
-current read-only behavior when omitted.
+current read-only behavior when omitted. On Windows, select the supported MXC
+sandbox only for the adapter invocation and pass `SYSTEMROOT` explicitly to
+shell children while leaving shell environment inheritance disabled. This changes
+neither the sandbox policy nor saved host settings; Unix launch is unchanged.
 Use a small task-capable instruction variant only in that opt-in mode: the role
 request may select work within the configured workspace, but cannot change host
 permissions, inspect credentials, enable network, push or merge.

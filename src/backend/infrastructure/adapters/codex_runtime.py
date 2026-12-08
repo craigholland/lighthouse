@@ -91,7 +91,15 @@ def _configuration(config: Configuration) -> tuple[str, ...]:
             "sandbox_workspace_write.exclude_tmpdir_env_var": True,
             "sandbox_workspace_write.exclude_slash_tmp": True,
         })
-    return tuple(word for name, value in settings.items() for word in ("-c", f"{name}={json.dumps(value)}"))
+    shell_override = ()
+    if sys.platform == "win32":
+        # Select MXC per invocation; Windows children need SYSTEMROOT without shell inheritance.
+        system_root = os.environ.get("SYSTEMROOT")
+        if not system_root:
+            raise OSError(error_messages.CODEX_STARTUP_FAILED)
+        settings["windows.sandbox"] = "mxc"
+        shell_override = ("-c", f"shell_environment_policy.set={{SYSTEMROOT={json.dumps(system_root)}}}")
+    return tuple(word for name, value in settings.items() for word in ("-c", f"{name}={json.dumps(value)}")) + shell_override
 
 
 def _text(offer) -> str:
