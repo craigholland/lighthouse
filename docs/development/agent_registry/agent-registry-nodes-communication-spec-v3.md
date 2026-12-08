@@ -1374,8 +1374,9 @@ sandbox settings. When enabled, use the installed `workspace-write` /
 extra temporary writable roots, including the effective turn policy. Keep the
 current read-only behavior when omitted. On Windows, select the supported MXC
 sandbox only for the adapter invocation and pass `SYSTEMROOT` explicitly to
-shell children while leaving shell environment inheritance disabled. This changes
-neither the sandbox policy nor saved host settings; Unix launch is unchanged.
+shell children while leaving shell environment inheritance disabled. These
+invocation-only overrides do not rewrite saved sandbox defaults or change the
+sandbox policy; Unix launch is unchanged.
 Use a small task-capable instruction variant only in that opt-in mode: the role
 request may select work within the configured workspace, but cannot change host
 permissions, inspect credentials, enable network, push or merge.
