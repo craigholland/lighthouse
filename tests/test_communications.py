@@ -14,7 +14,7 @@ from src.backend.domain.errors.messaging import (
     CommunicationDeniedError, DeliveryUnavailableError, MessageConflictError, MessageInvariantError,
 )
 from src.backend.domain.errors.persistence import PersistenceError
-from src.backend.domain.message import MessageStatus, Participant, ParticipantKind
+from src.backend.domain.message import Message, MessageStatus, Participant, ParticipantKind
 from src.backend.domain.node_status import NodeAvailability
 from src.backend.domain.project import ProjectState
 from src.backend.domain.registry import Node
@@ -145,6 +145,25 @@ class CommunicationTests(unittest.TestCase):
         self.assertEqual(self.queued, [message.uid])
         with self.assertRaises(MessageConflictError):
             self.messaging.submit_message(replace(message, content="Different"), owner=self.owner)
+
+    def test_direct_valid_submit_does_not_require_prepare_or_dedupe_content(self):
+        """Provenance stays optional; sender authority and original creation still matter."""
+        message = Message(uuid4(), self.storage.project.uid,
+            Participant(ParticipantKind.PROJECT_ROLE, self.role_a.uid),
+            Participant(ParticipantKind.PROJECT_ROLE, self.role_b.uid), "Same requested action",
+            self.now - timedelta(days=1))
+        accepted = self.messaging.submit_message(message, token="a")
+        self.assertEqual(accepted.message, message)
+        self.assertEqual(accepted.accepted_datetime, self.now)
+        self.assertEqual(self.messaging.submit_message(message, token="a"), accepted)
+        with self.assertRaises(MessageConflictError):
+            self.messaging.submit_message(replace(message, created_datetime=self.now), token="a")
+        second = replace(message, uid=uuid4())
+        self.assertEqual(self.messaging.submit_message(second, token="a").message, second)
+        self.assertEqual(set(self.journal.entries), {message.uid, second.uid})
+        self.storage.assignments[self.assignment_a.uid] = replace(self.assignment_a, released_datetime=self.now)
+        with self.assertRaises(CommunicationDeniedError):
+            self.messaging.submit_message(message, token="a")
 
     def test_fresh_project_and_sender_authority_are_required(self):
         message = self.prepare(token="a", recipient=Participant(ParticipantKind.OWNER))
