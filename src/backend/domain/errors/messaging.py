@@ -42,3 +42,7 @@ class DeliveryUnavailableError(RuntimeError):
 
 class AppServerUnavailable(RuntimeError):
     """The host could not establish a supported context or input outcome."""
+
+
+class ContextUnavailable(RuntimeError):
+    """Stop claiming work without exposing checkpoint or model contents."""

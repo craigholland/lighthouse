@@ -259,7 +259,8 @@ acceptance on 2026-12-07 and retained Linux/Ubuntu host acceptance. Exercise the
 actual Ubuntu host enrollment/Runtime paths; Linux-container checks alone do not
 establish host acceptance. Record the Ubuntu/WSL environment and its limits.
 macOS remains deferred and unverified.
-Craig retains final assembled acceptance. MVP-13 remains deferred.
+Craig retains final assembled acceptance. LM Studio was deferred from the MVP-12
+assembled check; the later AR-02 integration and its evidence limits are described below.
 
 Native Runtime key save uses the existing Windows protection and a Linux path
 that checks the selected private directory before issue, creates an owner-only
@@ -269,3 +270,43 @@ unverified permission behavior. On Ubuntu 22.04 under WSL2, the actual Rust
 post-picker save, Dot READ and attributable reply, and fresh authentication in
 the same Runtime and chat after restart were exercised. An actual Linux GUI
 picker click-through, other Linux environments and macOS were not verified.
+
+### Local LM Studio Runtime (AR-02)
+
+From the repository root, use the existing locked Python environment and an installed
+model that supports the Responses API and custom function calls. Start LM Studio on
+loopback only; load the intended model and use its exact API model identifier. The
+adapter does not start LM Studio, download models, or need LM Studio MCP permissions.
+Register the Runtime with integration key `lm-studio`, assign the intended ProjectRole
+and save its enrolled Ed25519 key through the existing native workflow. Explicit model
+READ requires the role's existing `message.acknowledge` permission.
+
+For LM Studio, Prepare returns a Message candidate and its existing UID. The model
+explicitly submits that UID with `lighthouse_submit_prepared_message`; the adapter
+passes the exact candidate to Node and only retains it for that turn. On Windows
+with installed GPT-OSS 20B Q8_0, the [AR-02 evidence](https://github.com/craigholland/lighthouse/pull/208)
+covers the Owner exchange, ordinary adapter restart with retained context, a peer
+exchange using an explicit draft, and refusal after an interrupted turn. Nested
+prose forwarding failed to preserve the body. Restarting the LM Studio server and
+using other models or hosts were not verified.
+
+Put the continuation in an existing owner-only directory outside the checkout. On Windows,
+restrict the directory ACL before starting; the checkpoint and its sibling lock inherit it.
+On POSIX the adapter rejects a directory or state file accessible to other users.
+
+```powershell
+python -m src.backend.infrastructure.adapters.lm_studio_runtime `
+  --runtime-uid $runtimeUid --target localhost:50052 --ca-file $nodeCa `
+  --key-file $runtimeKey --lm-url http://127.0.0.1:1234 --model $loadedModel `
+  --checkpoint $privateCheckpoint --initialize
+```
+
+Use `--initialize` only for a deliberately new checkpoint. Ordinary restart uses the
+same Runtime, model, endpoint and checkpoint without `--initialize`. The adapter verifies
+the provider continuation with a bounded no-tools turn before claiming more work.
+If the checkpoint is in flight, the continuation is unavailable, or its binding does
+not match, leave the file and previous Node history intact. Review any already recorded
+READ or replies; only the Owner should decide whether to start a new context at a new
+checkpoint path. Do not delete the checkpoint, resend the input, or infer non-acceptance
+from missing provider evidence. An adapter restart does not prove LM server-restart
+persistence. Unsupported observation state remains UNKNOWN.

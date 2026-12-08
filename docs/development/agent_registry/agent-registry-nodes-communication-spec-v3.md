@@ -107,7 +107,7 @@ PostgreSQL is mandatory for every Runtime operation, including authentication, S
 | OpenAI Codex | Required reference integration. |
 | OpenAI Dot | Required. |
 | Anthropic Claude Code | Required. |
-| LM Studio | Conditional if an independent Runtime is achievable without disproportionate complexity. |
+| LM Studio | First-class local-model Runtime objective under AR-02; bounded mechanism proof precedes implementation acceptance. |
 | General Claude Desktop chat | Post-MVP. |
 
 Prove actual incoming working-context delivery, outgoing communication, attributable replies, reliable identity and honest observation limits. Model inference alone is not Runtime participation. Prefer official mechanisms; no GUI automation, simulated keys or terminal scraping.
@@ -1205,11 +1205,123 @@ Drop an actual committed Submit reply: one invocation retries the exact request
 and returns one PostgreSQL Message/Envelope; a later authority refusal retains
 earlier uncertainty. No live-provider rerun is required for unchanged host APIs.
 
+### 7.17 AR-02A LM Studio Runtime handoff
+
+Craig released [AR-02 / #156](https://github.com/craigholland/lighthouse/issues/156)
+as Tranche 3 after #206. A [#171](https://github.com/craigholland/lighthouse/issues/171)
+consumes development `80a1a88acdfdc30f0a13b6f82355c6b54b4e387f`;
+B [#172](https://github.com/craigholland/lighthouse/issues/172) consumes this exact
+reviewed handoff on `codex/agent-registry-tranche-3`. Craig retains merge authority.
+The older MVP-13 branch is preparation only; this handoff selects its successor.
+
+**Selected mechanism and consumers.** One manually started
+`infrastructure/adapters/lm_studio_runtime.py` entry point owns explicit local
+configuration, model turn execution and composition. A private
+`infrastructure/adapters/lm_studio_context.py` helper owns the continuation
+checkpoint and input/receipt correlation. These are infrastructure concerns,
+not new Domain entities or application Services. Reuse the following contracts:
+
+The existing Agent Registry Runtime selector must offer `lm-studio` (LM Studio)
+through the current native registration path; no new registration API or UI flow.
+
+- Existing `RuntimeNodeClient` / `node_channel` for verified Node TLS,
+  authentication, independent 15-second heartbeat, `take_next` and
+  `confirm_delivery`; no new native API or wire surface.
+- Official Python MCP SDK `stdio_client` / `ClientSession` against the unchanged
+  `codex_stdio_bridge`, inheriting only the current Runtime Session outside model
+  input. Discover exactly the six existing `communication_tools.install_tools`
+  declarations; map them to LM Studio custom functions with the local Submit
+  exception below. Dispatch only the existing allowlisted MCP operations and
+  return each function result with its original `call_id`. The shared MCP tools
+  and Node contracts remain unchanged. No other host tools, custom MCP or tool
+  framework.
+- Installed LM Studio `/v1/responses`, using existing HTTP dependencies, stored
+  responses and `previous_response_id`. Continue a tool-result cycle until a
+  completed stored response with no outstanding function calls; an HTTP success
+  or intermediate response ID alone is insufficient. Bound request waits,
+  per-turn tool calls and total turn duration. Do not automatically repeat an LM
+  POST or execute a function call again after an ambiguous result.
+- Existing native `DeliveryOffer`, `HostReceipt` and role-safe wire translation
+  preserve the original Message UID/content, Project and correlation. Never put
+  private keys, Session tokens, other Runtime identities or internal assignment
+  attribution in the model input. Node retains all authority, journal and receipt
+  ownership; no extra persistent application store or transport policy.
+
+**LM-local prepared submission.** Replace only the model-facing Submit function
+with `lighthouse_submit_prepared_message`, accepting exactly `message_uid`.
+After a successful MCP Prepare, retain an isolated exact copy of its complete
+Message in memory for the current turn and return the prepared candidate to the
+model. Its existing `message.uid` is the reference; no additional identity is
+introduced. An explicit model Submit resolves that reference and calls the
+unchanged MCP `lighthouse_submit_message` with the complete retained Message under
+the current authenticated Session. Node still validates current authority.
+Keep confirmed candidates available for exact repeated submission within that
+turn; preserve existing bounded exact-retry and uncertain-outcome stop behavior.
+Unknown or expired references fail explicitly without dispatch, reconstruction
+or replacement preparation. The cache is private to this Runtime's working
+context and turn, discarded when the turn ends, and never checkpointed or shared
+across Runtimes. Do not automatically send, repair recipient/reply fields, replay
+after restart or alter explicit READ and final-response requirements. The model
+must still supply the intended recipient and reply link during Prepare. Other
+Runtime integrations retain their existing tools.
+
+**Context and recovery.** Bind one private checkpoint to the exact Runtime,
+model, stable host-context reference and current provider continuation. These
+identifiers have distinct meanings; neither reauthentication nor a new response
+ID creates a new Runtime or host context. Establish a completed bootstrap context
+before the first claim. On ordinary restart, validate the saved continuation with
+LM Studio before `TakeNext`; use one bounded no-tools resume under the same
+in-flight/save discipline if no supported read-only lookup is available. Rejection
+or ambiguity stops before claiming. Never silently replace an absent/invalid
+provider continuation. Declare `idempotent_acceptance=false`.
+Unsupported operational observations remain UNKNOWN; heartbeat is independent of
+model work. A single OS-held writer lock on a stable sibling file protects each
+checkpoint across processes; do not lock the checkpoint inode replaced by saving.
+
+Atomically persist an in-flight marker before outward model input, including
+bootstrap. For an offered Message retain its exact UID/correlation in that marker.
+After the matching completed response, atomically save its new continuation and
+clear the marker before host-only `ConfirmDelivery`. Earlier explicit model READ
+or replies may already be journaled: preserve that evidence even if a later turn
+or checkpoint write fails. A failed confirmation never permits another model turn.
+In-flight/unknown checkpoints refuse new claims on restart; do not replay input,
+tools or an older continuation. Explicit Owner recovery preserves the affected
+checkpoint and Node history, reviews any existing receipts/replies, and may
+deliberately initialize a new context; no automated reconciliation subsystem.
+The checkpoint stores continuation/correlation only, not a second transcript or
+delivery journal. Keep it and fixture credentials outside Git/logs; no LM Studio
+MCP permission/configuration change is required by the selected route.
+
+**Bounded evidence.** On the consumed source, a disposable Python 3.15.1 driver
+with official MCP 2.3.0 and actual PostgreSQL 17/Redis authenticated a fixture
+Runtime. Installed GPT-OSS 20B Q8_0 called real `lighthouse_prepare_message`,
+received its matching `function_call_output`, and returned the Node-generated
+Message UID absent from the prompt. A fresh HTTP client recalled that tool-only
+value using the final continuation and new input, without transcript replay.
+The owned MCP child, temporary trust and containers were cleaned up; the test
+model was unloaded and LM server stopped. This proves the mechanism, not B's
+complete integration. Native configured MCP remains a permission-dependent
+alternative, not a required second implementation. No new model/dependency.
+See [LM Studio's endpoint comparison](https://lmstudio.ai/docs/developer/rest)
+and [Responses contract](https://lmstudio.ai/docs/developer/openai-compat/responses).
+
+B demonstrates private Runtime/key/context setup and readiness; actual
+Owner → local Runtime → Owner and ProjectRole peer exchanges with explicit
+correlated READ, attributable replies and role privacy; ordinary adapter restart
+with retained context; and interruption after outward submission but before
+checkpoint completion, refusing further claims without replay/fork. Cover an
+earlier READ/reply followed by checkpoint failure with a focused fake and check
+that existing Node evidence survives. Exercise one installed model first; each
+additional model and LM server-restart persistence need separate evidence before
+support is claimed. Use a few meaningful boundary regressions, exact checked
+source, existing owned fixtures and cleanup; no live-provider rerun, GUI campaign,
+new dependency, model download or generic execution/recovery framework.
+
 ## 8. Bounded MVP acceptance
 
 Use the four named contexts in section 1. Register/manual-provision/authenticate each and assign distinct roles. Owner sends to Lead; Lead communicates with both Implementers and Architect; each returns an attributable reply; Lead reports to Owner. All four remain independently operating/authenticated during the demonstration.
 
-Verify role-only addressing/current authority, retained history and honest supported PENDING/DELIVERED/READ evidence. Demonstrate ordinary restart, Backend-independent Node, operational pause/resume, approved Project inactivity/reactivation and straightforward recovery. Record actual platforms and unverified limits. LM Studio remains optional.
+Verify role-only addressing/current authority, retained history and honest supported PENDING/DELIVERED/READ evidence. Demonstrate ordinary restart, Backend-independent Node, operational pause/resume, approved Project inactivity/reactivation and straightforward recovery. Record actual platforms and unverified limits. AR-02 adds first-class local-model Runtime participation as a separate follow-up, without retroactively expanding this core four-Runtime acceptance.
 
 Use small relevant checks and real functional evidence. Fakes, schema generation and container health cannot establish actual working-context delivery. No 100-Runtime load campaign, adversarial threat program, exhaustive type validation, cancellation or production-polish requirement.
 
