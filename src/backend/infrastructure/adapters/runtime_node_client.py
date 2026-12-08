@@ -5,6 +5,7 @@ from contextlib import asynccontextmanager
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 import grpc
+from lighthouse.common.v1 import communication_pb2 as communication_wire
 from lighthouse.common.v1 import node_pb2 as observation_wire
 from lighthouse.node.messaging.v1 import messaging_pb2 as messaging
 from lighthouse.node.messaging.v1.messaging_pb2_grpc import RuntimeMessagingServiceStub
@@ -78,6 +79,18 @@ class RuntimeNodeClient:
             host_context_ref=host_context_ref, idempotent_acceptance=idempotent_acceptance,
         ), token)
         return response.offer if response.HasField("offer") else None
+
+    async def confirm_delivery(self, message_uid: str, correlation_uid: str, token: str) -> bool:
+        """Report positive host evidence once without treating failure as non-acceptance."""
+        try:
+            response = await self.call("ConfirmDelivery", messaging.ConfirmDeliveryRequest(
+                message_uid=message_uid, correlation_uid=correlation_uid,
+            ), token)
+        except grpc.RpcError:
+            return False
+        return (response.envelope.message.uid == message_uid and response.envelope.status in (
+            communication_wire.MESSAGE_STATUS_DELIVERED, communication_wire.MESSAGE_STATUS_READ,
+        ))
 
     async def call(self, method: str, request, token: str):
         """Translate only the approved Runtime RPCs with the inherited bearer."""

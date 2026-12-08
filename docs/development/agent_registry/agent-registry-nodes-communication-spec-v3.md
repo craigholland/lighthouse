@@ -1117,6 +1117,14 @@ The no-replay check must pass beyond the original handoff's retry/backoff window
 including unavailable or nonmatching host history after positive host acceptance
 and rejected confirmation; an empty poll during backoff is insufficient evidence.
 
+Codex and Claude use the native host confirmation path. Codex reoffers are
+history-only: a positive exact match may confirm the original attempt, but
+missing or unavailable history never starts another turn. The current offer
+does not distinguish known non-acceptance from a failed confirmation; a Codex
+reoffer may therefore stay pending even if its original input never reached the
+host. Existing Node backoff and review rules still apply. Dot has no positive
+host evidence from callback transport alone and keeps its explicit READ path.
+
 ## 8. Bounded MVP acceptance
 
 Use the four named contexts in section 1. Register/manual-provision/authenticate each and assign distinct roles. Owner sends to Lead; Lead communicates with both Implementers and Architect; each returns an attributable reply; Lead reports to Owner. All four remain independently operating/authenticated during the demonstration.
