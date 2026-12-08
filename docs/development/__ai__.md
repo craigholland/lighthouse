@@ -179,6 +179,12 @@ generated `lighthouse_test_<uuidhex>` databases. No Owner database or credential
 Missing test configuration explicitly skips PostgreSQL tests and **does not**
 satisfy full verification. Record zero skips for complete acceptance.
 
+`tests.test_redis_presence` additionally consumes `LIGHTHOUSE_TEST_REDIS_URL`,
+pointing only to a disposable Redis server. Its direct production-Lua checks cover
+Session replacement/expiry, observation timestamp/token comparison and targeted
+challenge cleanup. Each test owns a fresh Node namespace and removes only that
+namespace; no global flush or real credentials. An absent URL skips these checks.
+
 Coverage includes native domain/model behavior, fake repositories/stores, actual
 PostgreSQL CRUD/UUID/BIGINT/constraints, commit/rollback across repositories,
 nested rollback-only behavior, disabled autobegin/worker affinity, read-only
@@ -197,8 +203,9 @@ vault is no longer an MVP prerequisite or reason to skip the new store checks.
 
 For actual Linux, build [tests/linux.Dockerfile](../../tests/linux.Dockerfile) with
 a clean context containing requirements-runtime.lock, requirements-dev.lock, pyproject.toml, alembic.ini,
-migrations, src/backend and tests. Run on a disposable network with PostgreSQL 17,
-injecting `LIGHTHOUSE_TEST_DATABASE_URL` from a protected env file and
+migrations, src/backend and tests. Run on a disposable network with PostgreSQL 17
+and Redis, injecting `LIGHTHOUSE_TEST_DATABASE_URL` and `LIGHTHOUSE_TEST_REDIS_URL`
+from a protected env file and
 `LIGHTHOUSE_CHECKED_COMMIT` as the exact tested SHA. No secrets in build arguments,
 image layers or tracked files. The image installs the complete lock and runs pip
 check; [verify_linux.py](../../tests/verify_linux.py) requires actual Linux/3.15/PG17,
