@@ -155,6 +155,61 @@ class TurnTests(unittest.IsolatedAsyncioTestCase):
         mcp.call_tool.assert_awaited_once_with(lm._READ, self.arguments)
         client.confirm_delivery.assert_awaited_once()
 
+    async def test_unconfirmed_host_receipt_stops_before_next_claim(self):
+        """Retain completed context and READ evidence, then stop on failed confirmation."""
+        final = {"type": "message", "content": [{"type": "output_text", "text": "done"}]}
+        replies = iter((response("resp_resumed", final),
+                        response("resp_read", call(lm._READ, "read_exact", self.arguments)),
+                        response("resp_final", final)))
+        requests, journal = [], []
+
+        def handle(request):
+            requests.append(json.loads(request.content))
+            return next(replies)
+
+        async def execute(name, args):
+            journal.append((name, deepcopy(args)))
+            return mcp_result({"read": True})
+
+        async def confirm(message_uid, correlation_uid, _token):
+            self.assertEqual((message_uid, correlation_uid),
+                             (self.offer.message.uid, self.offer.correlation_uid))
+            state = json.loads(self.path.read_text())
+            self.assertEqual(state["previous_response_id"], "resp_final")
+            self.assertIsNone(state["in_flight"])
+            return False
+
+        @asynccontextmanager
+        async def fake_stdio(_params):
+            yield None, None
+
+        @asynccontextmanager
+        async def fake_session(*_):
+            yield mcp
+
+        mcp = SimpleNamespace(initialize=AsyncMock(), list_tools=AsyncMock(return_value=SimpleNamespace(
+            tools=[Tool(name=name, inputSchema=self.tools[0]["parameters"] if name == lm._READ
+                        else {"type": "object"}) for name in lm._TOOL_NAMES], next_cursor=None)),
+            call_tool=AsyncMock(side_effect=execute))
+        client = SimpleNamespace(take_next=AsyncMock(side_effect=[
+            self.offer, AssertionError("Claimed new work after failed confirmation")]),
+            confirm_delivery=AsyncMock(side_effect=confirm))
+        http = httpx.AsyncClient(transport=httpx.MockTransport(handle))
+        with (checkpoint_writer(self.path) as checkpoint,
+              patch.object(lm.httpx, "AsyncClient", Mock(return_value=http)),
+              patch.object(lm, "stdio_client", fake_stdio), patch.object(lm, "ClientSession", fake_session)):
+            context = self.initial(checkpoint)
+            with self.assertRaisesRegex(ContextUnavailable, error_messages.LM_CONFIRM_UNAVAILABLE):
+                await lm.serve(checkpoint, context, self.config, client, "fixture-token")
+            retained = checkpoint.open(self.config.runtime_uid, self.config.model, self.config.endpoint,
+                                       initialize=False)
+        self.assertEqual(retained.reference, context.reference)
+        self.assertEqual(retained.previous_response_id, "resp_final")
+        self.assertEqual(journal, [(lm._READ, self.arguments)])
+        self.assertEqual(len(requests), 3)
+        client.take_next.assert_awaited_once()
+        client.confirm_delivery.assert_awaited_once()
+
     async def test_repeated_call_is_not_executed_again(self):
         """A repeated call ID stops the turn at the private marker."""
         dispatched = call(lm._READ, "call_same", self.arguments)

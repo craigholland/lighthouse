@@ -230,7 +230,7 @@ async def accept_offer(checkpoint, context, offer, http, mcp, config, tools, cli
     context = checkpoint.complete(pending, final_id)
     receipt = delivered(marker)
     if not await client.confirm_delivery(str(receipt.message_uid), str(receipt.correlation_uid), token):
-        print(error_messages.LM_CONFIRM_UNAVAILABLE, flush=True)
+        raise ContextUnavailable(error_messages.LM_CONFIRM_UNAVAILABLE)
     return context
 
 
