@@ -40,7 +40,7 @@ From repository root, with the isolated locked Python environment and intended
 ```
 
 Alembic alone creates/evolves schema. Initial revision **`20261130_01`** creates tables; prior revision **`20261130_02`**
-added the previous runtime grants. Current head **20261206_01** adds active-state
+added the previous runtime grants. Registry revision **20261206_01** adds active-state
 backfill, registry and public credential authority, and separates Backend/Node grants.
 This is fresh
 provisioning, not a SQLite data migration. Paths resolve from configuration/code,
@@ -291,3 +291,55 @@ Demonstrate mapping, exact duplicate/concurrent insertion, occupancy constraints
 pre-handoff attribution, milestone persistence and these grants with disposable
 PostgreSQL 17. Use the same disposable installation for enrollment, Node, roles,
 Owner history and the two real Codex contexts; do not seed the Owner database.
+
+## AR-03A pending-message index handoff
+
+Consume merged development `05058f160c6832c486cf3c21b9126369ec5bdbae`.
+AR-03B (#174) appends revision `20261208_01` after baseline head `20261207_02`;
+released migration files remain unchanged. No application API or domain type is
+needed. The only production changes are the new reversible revision and existing
+`MessageRecord` index metadata in infrastructure.
+
+`CommunicationsRepository.pending` selects one recipient role and PENDING status,
+optionally adds the exclusive `(accepted_datetime, uid) > (:time, :uid)` keyset,
+orders by those two keys, limits the page and locks its Message rows FOR UPDATE.
+It intentionally includes attempted PENDING records. The existing index's extra
+`attempts = '[]'::jsonb` predicate cannot cover that population. Upgrade replaces
+only `public.ix_messages_pending_role` with this nonunique B-tree definition:
+
+```sql
+CREATE INDEX ix_messages_pending_role
+    ON public.messages (recipient_role_uid, accepted_datetime, uid)
+    WHERE status = 'PENDING';
+```
+
+Downgrade to `20261207_02` restores the same name/key order with
+`WHERE status = 'PENDING' AND attempts = '[]'::jsonb`; re-upgrade restores the new
+definition. Keep ORM metadata consistent with the new head. Use ordinary
+transactional index replacement through Alembic, with normal DDL/write blocking;
+no concurrent/online rebuild or startup DDL is promised. Rows, identities/FKs,
+attribution, revision sequence and Backend/Node/migration/Admin grants are unchanged.
+The existing DeliveryService retains all eligibility, retry/backoff and Owner-review
+decisions; do not move them into the index or change pending-recovery queries.
+
+B demonstrates upgrade/downgrade/re-upgrade on owned PostgreSQL 17, inspecting
+installed keys/predicates and preserving Message/attempt snapshots and grants.
+Run locked repository reads as the existing fixture Node principal; reuse the
+current grant/provisioning checks rather than creating another role framework.
+Exercise the real repository with never-attempted and attempted PENDING rows,
+same-time UUID tie-breaks across multiple keyset pages, other-role rows and retained
+READ history. Verify no duplicate/gap, no history mutation and unchanged eligibility
+and recovery behavior, reusing current regression checks where appropriate.
+
+After representative loading/ANALYZE, capture the actual repository SQL/bound
+parameters for plan evidence, including FOR UPDATE and a subsequent keyset page.
+Include bounded repeated use of the same Psycopg connection under default planner
+settings, rather than relying on a single fresh-connection EXPLAIN. Record actual
+session/planner behavior; a generic-plan comparison may explain its limitation,
+but is not a universal requirement. If the warmed actual query fails to use the
+index on the selective analyzed fixture, report that evidence before changing
+query or driver settings. Show the corrected index is applicable
+and that the old predicate does not cover attempted rows. Do not assert a universal
+plan, millisecond target, or index scan on a tiny table; a forced or literal-only
+plan is not sole evidence of the actual caller. Bound this to the existing index;
+extra recovery indexes, queue changes and tuning frameworks are outside AR-03.
