@@ -1136,6 +1136,75 @@ The no-replay check must pass beyond the original handoff's retry/backoff window
 including unavailable or nonmatching host history after positive host acceptance
 and rejected confirmation; an empty poll during backoff is insufficient evidence.
 
+Codex and Claude use the native host confirmation path. Codex reoffers are
+history-only: a positive exact match may confirm the original attempt, but
+missing or unavailable history never starts another turn. The current offer
+does not distinguish known non-acceptance from a failed confirmation; a Codex
+reoffer may therefore stay pending even if its original input never reached the
+host. Existing Node backoff and review rules still apply. Dot has no positive
+host evidence from callback transport alone and keeps its explicit READ path.
+
+### 7.16 AR-04A bounded recovery handoff
+
+AR-04B (#176) implements this contract; AR-08 consumes its single native retry
+path. These are finite call budgets, not process supervision or automatic Node
+reconciliation. Keep Runtime identity, verified working context, Session and Dot
+subscription distinct.
+
+- `PersistenceError.requires_reconciliation` defaults to true, independently of
+  `outcome_unknown`. Unknown commit always requires reconciliation. Infrastructure
+  alone may report false for recognized pre-commit statement failures (initially
+  PostgreSQL lock timeout `55P03` and statement cancellation `57014`) after confirmed
+  rollback and cleanup, with no invalidated/lost connection. Preserve this evidence
+  across repository translation. Never infer it from exception text or successful
+  rollback alone. Preflight/schema failures, dependency loss, unclassified errors,
+  failed cleanup and commit uncertainty remain conservative; no SQL retry occurs.
+  Transaction begin/setup (including SET TRANSACTION READ ONLY) is preflight,
+  not an eligible application statement. Report the exception only after cleanup.
+- Audit NodeWorkers._scope and NodeAvailabilityService._check/get_possession plus
+  explicit invalidate paths. A proven statement-only failure fails its call without
+  setting or clearing the existing reconciliation latch. A failed status probe still
+  reports unavailable; it cannot claim readiness from incomplete evidence. Actual
+  dependency loss continues to require explicit recovery, not a status GET reset.
+- RuntimeNodeClient owns one bounded retry path: at most three attempts over
+  thirty seconds total, with 0.25/0.75-second delays and per-RPC timeouts capped by
+  the remaining monotonic budget, including backoff. Retry heartbeat and GetProjectContext/GetSentStatus/
+  GetConversation only for UNAVAILABLE or DEADLINE_EXCEEDED. No backoff holds SQL
+  scopes or blocks heartbeat/model progress. Other failures stop that operation.
+  Native Codex stdio, Claude and Dot adapters consume this client. Direct Node
+  MCP executes Node Services in-process and does not inherit native-client retry;
+  do not duplicate the mechanism in the MCP server.
+- SubmitMessage uses that same budget only for the exact original request: same
+  UID and every immutable field, with no Prepare call or replacement identity.
+  Retry selected transient transport failures or explicit unknown-outcome evidence;
+  known admission/validation/authority/conflict rejections stop even if a status
+  code also suggests retry. Revalidate authority normally on every Node request.
+  A successful retry returns the authoritative existing Envelope. If any earlier
+  attempt may have committed, later denial/exhaustion raises the native sanitized
+  `SubmissionUncertainError`; all three tool adapters report outcome_unknown=true.
+  Preserve the request for inspection/exact retry. Cancellation stops promptly,
+  initiates no further attempt and cannot establish non-acceptance.
+  For a Submit known to have rolled back before any acceptance commit, use the
+  existing `lighthouse-outcome-unknown=false` trailer; the native client/error
+  mapper must distinguish that evidence from a lost reply. Missing metadata never
+  proves rollback. A later definite rejection cannot clear earlier uncertainty.
+- TakeNext journals a claim and does not inherit the read/Submit retry policy.
+  Lost claim responses stop that delivery loop with an unconfirmed reason; retain
+  the original journal attempt and context for existing recovery/Owner review.
+  Never replay host input from a transport error or missing history. Expired
+  Sessions require explicit fresh authentication using the same verified context;
+  revoked/suspended authority, unknown context or an expired Dot subscription
+  cannot silently resume or create a replacement context/subscription.
+
+B proves a real PostgreSQL lock timeout creates no attempt, followed by successful
+same-Session delivery after lock release without Node restart/reset. Separately
+verify conservative dependency-loss/commit/cleanup cases, bounded read/heartbeat
+recovery on the same Session while a host turn remains alive, current-key refusal,
+unknown TakeNext and owned-child cancellation.
+Drop an actual committed Submit reply: one invocation retries the exact request
+and returns one PostgreSQL Message/Envelope; a later authority refusal retains
+earlier uncertainty. No live-provider rerun is required for unchanged host APIs.
+
 ## 8. Bounded MVP acceptance
 
 Use the four named contexts in section 1. Register/manual-provision/authenticate each and assign distinct roles. Owner sends to Lead; Lead communicates with both Implementers and Architect; each returns an attributable reply; Lead reports to Owner. All four remain independently operating/authenticated during the demonstration.

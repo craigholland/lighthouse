@@ -75,8 +75,9 @@ class RuntimeParticipationService:
         try:
             with self._transactions.transaction(read_only=True):
                 return self._current(runtime_uid, credential_uid, admission=admission)
-        except PersistenceError:
-            self._availability.invalidate()
+        except PersistenceError as error:
+            if error.requires_reconciliation:
+                self._availability.invalidate()
             raise NodeUnavailableError(error_messages.PG_AUTHORITY_UNAVAILABLE) from None
 
     def begin_authentication(self, runtime_uid: UUID) -> RuntimeChallengeView:
@@ -129,8 +130,9 @@ class RuntimeParticipationService:
                 self._current(request.runtime_uid, challenge.credential_uid, admission=True)
                 if not self._repository.record_possession(RuntimePossession(request.runtime_uid, challenge.credential_uid, now)):
                     raise RuntimeAccessDeniedError(error_messages.AUTH_CRED_CHANGED)
-        except PersistenceError:
-            self._availability.invalidate()
+        except PersistenceError as error:
+            if error.requires_reconciliation:
+                self._availability.invalidate()
             raise NodeUnavailableError(error_messages.RUNTIME_PROOF_COMMIT_UNCONFIRMED) from None
         session = RuntimeSession(request.runtime_uid, challenge.credential_uid, token_urlsafe(32), now + timedelta(seconds=60))
         self._presence.replace_session(session)

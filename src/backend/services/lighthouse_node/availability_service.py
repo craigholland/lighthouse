@@ -82,8 +82,9 @@ class NodeAvailabilityService:
             try:
                 with self._transactions.transaction(read_only=True):
                     configuration = self._repository.get_configuration()
-            except PersistenceError:
-                self._process.reconciliation_required = True
+            except PersistenceError as error:
+                if error.requires_reconciliation:
+                    self._process.reconciliation_required = True
                 return NodeStatus(node=None, desired_mode=None, ready=False, postgres_ready=False,
                                   redis_ready=False, interfaces_ready=self._process.interfaces_ready,
                                   detail="PostgreSQL authority is unavailable")
@@ -106,8 +107,9 @@ class NodeAvailabilityService:
                 if current is None or current.node != configuration.node:
                     raise NodeUnavailableError(error_messages.LOCAL_NODE_ID_CHANGED)
             except (NodeUnavailableError, PersistenceError) as error:
-                self._process.reconciliation_required = True
                 pg_ready = not isinstance(error, PersistenceError)
+                if pg_ready or error.requires_reconciliation:
+                    self._process.reconciliation_required = True
                 return NodeStatus(node=configuration.node if pg_ready else None,
                                   desired_mode=configuration.desired_mode if pg_ready else None,
                                   ready=False, postgres_ready=pg_ready,
@@ -124,7 +126,8 @@ class NodeAvailabilityService:
         try:
             with self._transactions.transaction(read_only=True):
                 evidence = self._repository.get_possession(runtime_uid, credential_uid)
-        except PersistenceError:
-            self.invalidate()
+        except PersistenceError as error:
+            if error.requires_reconciliation:
+                self.invalidate()
             raise NodeUnavailableError(error_messages.PG_PROOF_UNAVAILABLE) from None
         return None if evidence is None else RuntimePossessionView.model_validate(evidence)
