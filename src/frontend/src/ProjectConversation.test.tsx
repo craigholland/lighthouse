@@ -335,6 +335,36 @@ it('reconciles the Project header on Refresh after a committed deactivation lose
   }
 });
 
+it('labels retained delivery diagnostics as historical only after delivery or READ', async () => {
+  const diagnostic = 'Awaiting recipient evidence';
+  const statuses = ['PENDING', 'DELIVERED', 'READ'] as const;
+  const rows = statuses.map((status, index) => ({
+    attempts: [], diagnostic, envelope: {
+      accepted_datetime: '2026-12-07T00:00:00Z', status,
+      message: preparedMessage('Fixture ' + status, String(index)),
+    },
+  }));
+  call.mockImplementation(async command => {
+    if (command === 'get_project_participation') return participation;
+    if (command === 'registry_snapshot') return registry;
+    if (command === 'get_project_conversation') return rows;
+    if (command === 'get_project_lifecycle') return lifecycle;
+    if (command === 'get_project_changes') return feed(rows);
+    if (command === 'watch_project_conversation') return parked;
+    if (command === 'stop_project_conversation_watch') return;
+    throw new Error(command);
+  });
+  render(conversation);
+  for (const status of statuses) {
+    const row = (await screen.findByText('Fixture ' + status)).closest('li')!;
+    fireEvent.click(within(row).getByText('Message details'));
+    expect(within(row).getByText(new RegExp(' · ' + status + '$'))).toBeVisible();
+    expect(within(row).getByText(status === 'PENDING' ? diagnostic :
+      'Historical delivery diagnostic: ' + diagnostic)).toBeVisible();
+  }
+  expect(rows.every(row => row.diagnostic === diagnostic)).toBe(true);
+});
+
 it('pauses new work in an inactive Project but retains history and explicit release', async () => {
   const occupied = { ...participation, assignments: [{ ...participation.assignments[0], uid: 'fixture-assignment' }] };
   let active = true;
