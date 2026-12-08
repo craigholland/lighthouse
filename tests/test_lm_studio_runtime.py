@@ -1,6 +1,7 @@
 """Check LM Studio continuation and turn boundaries without a running model."""
 
 from contextlib import asynccontextmanager
+from copy import deepcopy
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -13,6 +14,7 @@ import httpx2 as httpx
 from lighthouse.common.v1 import communication_pb2 as wire
 from mcp.types import CallToolResult, TextContent, Tool
 
+from src.backend.domain.errors import messages as error_messages
 from src.backend.domain.errors.messaging import ContextUnavailable
 from src.backend.infrastructure.adapters import lm_studio_runtime as lm
 from src.backend.infrastructure.adapters.lm_studio_context import (
@@ -23,6 +25,11 @@ from src.backend.infrastructure.adapters.lm_studio_context import (
 def response(uid, *items):
     """Return the minimum Responses shape used by the adapter."""
     return httpx.Response(200, json={"id": uid, "status": "completed", "output": list(items)})
+
+
+def mcp_result(value, *, error=False):
+    """Return a synthetic result in the bridge's real JSON text shape."""
+    return CallToolResult(content=[TextContent(type="text", text=json.dumps(value))], is_error=error)
 
 
 def call(name, uid, arguments):
@@ -85,6 +92,25 @@ class TurnTests(unittest.IsolatedAsyncioTestCase):
         self.tools = [{"type": "function", "name": lm._READ, "parameters": {
             "properties": dict.fromkeys(self.arguments, {}), "required": list(self.arguments),
         }}]
+
+    async def prepared_case(self):
+        """Build public model tools and one complete synthetic Node candidate."""
+        draft = {"project_uid": self.offer.message.project_uid, "recipient": {"owner": {}},
+                 "reply_to_uid": self.marker.message_uid, "content": "fixture reply"}
+        candidate = {**draft, "uid": str(uuid4()), "created_datetime": "2026-12-08T18:00:00.123456Z",
+                     "sender": {"project_role_uid": self.offer.message.recipient.project_role_uid}}
+        mcp = SimpleNamespace(list_tools=AsyncMock(return_value=SimpleNamespace(
+            tools=[Tool(name=name, inputSchema={"type": "object", "properties": {"draft": {}},
+                                               "required": ["draft"]})
+                   for name in lm._TOOL_NAMES], next_cursor=None)), call_tool=AsyncMock())
+        tools = await lm.functions(mcp)
+        self.assertEqual({tool["name"] for tool in tools},
+                         (lm._TOOL_NAMES - {lm._SUBMIT}) | {lm._SUBMIT_PREPARED})
+        submit = next(tool["parameters"] for tool in tools if tool["name"] == lm._SUBMIT_PREPARED)
+        self.assertEqual(set(submit["properties"]), {"message_uid"})
+        self.assertEqual(submit["required"], ["message_uid"])
+        self.assertFalse(submit["additionalProperties"])
+        return draft, candidate, mcp, tools
 
     def initial(self, checkpoint):
         """Save a completed synthetic bootstrap before testing an offer."""
@@ -170,6 +196,112 @@ class TurnTests(unittest.IsolatedAsyncioTestCase):
                     checkpoint.open(self.config.runtime_uid, self.config.model, self.config.endpoint,
                                     initialize=False)
         self.assertEqual(journal, [(lm._READ, self.arguments)])
+        client.confirm_delivery.assert_not_awaited()
+
+    async def test_submit_reference_forwards_exact_prepared_message_even_on_repeat(self):
+        """Submit only on explicit selection and retain an isolated copy for exact repeats."""
+        draft, candidate, mcp, tools = await self.prepared_case()
+        reference = {"message_uid": candidate["uid"]}
+        replies = iter((
+            response("resp_prepare", call(lm._PREPARE, "prepare", {"draft": draft})),
+            response("resp_submit", call(lm._SUBMIT_PREPARED, "submit", reference),
+                     call(lm._SUBMIT_PREPARED, "repeat", reference)),
+            response("resp_final", {"type": "message", "content": [{"type": "output_text", "text": "done"}]}),
+        ))
+        dispatched, requests = [], []
+
+        def handle(request):
+            requests.append(json.loads(request.content))
+            return next(replies)
+
+        async def execute(name, args):
+            dispatched.append((name, deepcopy(args)))
+            if name == lm._PREPARE:
+                return mcp_result({"message": candidate})
+            # An SDK consumer must not be able to mutate the retained candidate.
+            args["message"]["recipient"].clear()
+            return mcp_result({"message": candidate})
+
+        mcp.call_tool.side_effect = execute
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as http:
+            self.assertEqual(await lm.turn(http, mcp, self.config, self.marker, "fixture", None, tools),
+                             "resp_final")
+        self.assertEqual(dispatched, [(lm._PREPARE, {"draft": draft}),
+                                      (lm._SUBMIT, {"message": candidate}),
+                                      (lm._SUBMIT, {"message": candidate})])
+        self.assertEqual(json.loads(requests[1]["input"][0]["output"]), {"message": candidate})
+        self.assertEqual([item["call_id"] for item in requests[2]["input"]], ["submit", "repeat"])
+
+    async def test_unknown_failed_and_expired_prepare_references_do_not_dispatch(self):
+        """A reference can resolve only a successful Prepare from the same turn."""
+        draft, candidate, mcp, tools = await self.prepared_case()
+        reference = {"message_uid": candidate["uid"]}
+        finished = {"type": "message", "content": [{"type": "output_text", "text": "done"}]}
+        replies = iter((
+            response("resp_prepare", call(lm._PREPARE, "prepare", {"draft": draft}),
+                     call(lm._SUBMIT_PREPARED, "unknown", {"message_uid": str(uuid4())})),
+            response("resp_first_final", finished),
+            response("resp_expired", call(lm._SUBMIT_PREPARED, "expired", reference),
+                     call(lm._PREPARE, "rejected_prepare", {"draft": draft}),
+                     call(lm._SUBMIT_PREPARED, "failed_candidate", reference)),
+            response("resp_second_final", finished),
+        ))
+        requests = []
+
+        def handle(request):
+            requests.append(json.loads(request.content))
+            return next(replies)
+
+        mcp.call_tool.side_effect = [mcp_result({"message": candidate}),
+                                    mcp_result({"message": candidate}, error=True)]
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as http:
+            first = await lm.turn(http, mcp, self.config, self.marker, "first", None, tools)
+            await lm.turn(http, mcp, self.config, self.marker, "second", first, tools)
+        self.assertEqual([args.args for args in mcp.call_tool.await_args_list],
+                         [(lm._PREPARE, {"draft": draft})] * 2)
+        for request, call_ids in ((requests[1], {"unknown"}), (requests[3], {"expired", "failed_candidate"})):
+            matching = {item["call_id"]: json.loads(item["output"]) for item in request["input"]
+                        if item["call_id"] in call_ids}
+            self.assertEqual(matching, dict.fromkeys(call_ids, {"error": error_messages.COMM_NOT_FOUND}))
+
+    async def test_model_cannot_dispatch_raw_submit_or_override_a_reference(self):
+        """Reject the shared Submit name and extra fields before dispatch."""
+        _, candidate, mcp, tools = await self.prepared_case()
+        for name, arguments in (
+            (lm._SUBMIT, {"message": candidate}),
+            (lm._SUBMIT_PREPARED, {"message_uid": candidate["uid"], "message": candidate}),
+            (lm._SUBMIT_PREPARED, {}),
+        ):
+            with self.subTest(name=name, keys=list(arguments)):
+                reply = response("resp_tool", call(name, "rejected", arguments))
+                async with httpx.AsyncClient(transport=httpx.MockTransport(lambda _: reply)) as http:
+                    with self.assertRaises(ContextUnavailable):
+                        await lm.turn(http, mcp, self.config, self.marker, "fixture", None, tools)
+        mcp.call_tool.assert_not_awaited()
+
+    async def test_uncertain_prepared_submit_stops_turn_before_next_call_or_confirmation(self):
+        """Uncertain Submit leaves the original marker and never continues or replays."""
+        draft, candidate, mcp, tools = await self.prepared_case()
+        reference = {"message_uid": candidate["uid"]}
+        replies = iter((
+            response("resp_prepare", call(lm._PREPARE, "prepare", {"draft": draft})),
+            response("resp_submit", call(lm._SUBMIT_PREPARED, "submit", reference),
+                     call(lm._SUBMIT_PREPARED, "do_not_repeat", reference)),
+        ))
+        mcp.call_tool.side_effect = [mcp_result({"message": candidate}),
+                                    mcp_result({"outcome_unknown": True}, error=True)]
+        client = SimpleNamespace(confirm_delivery=AsyncMock())
+        async with httpx.AsyncClient(transport=httpx.MockTransport(lambda _: next(replies))) as http:
+            with checkpoint_writer(self.path) as checkpoint:
+                context = self.initial(checkpoint)
+                with self.assertRaisesRegex(ContextUnavailable, error_messages.LM_TOOL_OUTCOME_UNKNOWN):
+                    await lm.accept_offer(checkpoint, context, self.offer, http, mcp,
+                                          self.config, tools, client, "fixture-token")
+        state = json.loads(self.path.read_text())
+        self.assertEqual(state["previous_response_id"], "resp_prior")
+        self.assertEqual(state["in_flight"]["message_uid"], self.marker.message_uid)
+        self.assertEqual([args.args for args in mcp.call_tool.await_args_list],
+                         [(lm._PREPARE, {"draft": draft}), (lm._SUBMIT, {"message": candidate})])
         client.confirm_delivery.assert_not_awaited()
 
     async def test_rejected_resume_refuses_claim_without_fallback(self):
