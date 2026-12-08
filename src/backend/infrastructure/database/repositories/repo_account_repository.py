@@ -6,6 +6,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from src.backend.domain.errors import messages as error_messages
 from src.backend.domain.repo_account import RepoAccount
 from src.backend.infrastructure.database.models.repo_account_record import RepoAccountRecord
 from src.backend.infrastructure.database.repositories._operations import operation
@@ -32,7 +33,7 @@ class RepoAccountRepository:
             except IntegrityError as error:
                 constraint = getattr(getattr(error.orig, "diag", None), "constraint_name", None)
                 if constraint in ("pk_repo_accounts", "uq_repo_accounts_github_id"):
-                    raise ValueError("Repo Account identity already exists") from None
+                    raise ValueError(error_messages.REPO_ACCOUNT_ID_EXISTS) from None
                 raise
 
     def get(self, repo_account_uid: UUID) -> RepoAccount | None:

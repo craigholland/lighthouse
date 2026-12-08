@@ -48,7 +48,7 @@ export function AddProject({ workflow: w, cancel, addAccount, reviewAccount, vie
         <label className="field-label block mt-5" htmlFor="project-description">PROJECT DESCRIPTION</label><textarea id="project-description" className="account-label-input min-h-28" value={w.selection.draft.description} onChange={event => w.edit('description', event.target.value)} />
       </fieldset>}
       {(pending.status === 'uncertain' || pending.status === 'reconciling') && <div ref={recoveryPanel} tabIndex={-1} role="alert" className="authorization-state">
-        <h2 className="font-semibold text-amber-200">Save outcome is uncertain</h2><p className="mt-2">The earlier Save may still complete. Cancelling a browser request does not undo registration. Check stored Projects before considering another attempt.</p>
+        <h2 className="font-semibold text-amber-200">Save outcome is uncertain</h2><p className="mt-2">The earlier Save may still complete. Leaving the view does not undo registration. Check stored Projects before considering another attempt.</p>
         {pending.status === 'reconciling' ? <p role="status" className="mt-3">Checking registered Projects…</p> : <>
           {pending.resolution === 'absent' && <p className="mt-3">No Project for this repository is visible yet. The earlier request could still finish.</p>}
           {pending.resolution === 'unavailable' && <p className="mt-3">Registered Projects could not be checked. No Save was retried.</p>}

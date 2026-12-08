@@ -12,8 +12,12 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from src.backend.domain.errors.persistence import PersistenceError
 from src.backend.infrastructure.database.repositories.authorization_binding_repository import AuthorizationBindingRepository
+from src.backend.infrastructure.database.repositories.communications_repository import CommunicationsRepository
+from src.backend.infrastructure.database.repositories.node_repository import NodeRepository
+from src.backend.infrastructure.database.repositories.project_participation_repository import ProjectParticipationRepository
 from src.backend.infrastructure.database.repositories.project_repository import ProjectRepository
 from src.backend.infrastructure.database.repositories.repo_account_repository import RepoAccountRepository
+from src.backend.infrastructure.database.repositories.registry_repository import AdministrativeAuditRepository, RegistryRepository
 from src.backend.infrastructure.database.sqlalchemy.engine import build_engine
 from src.backend.infrastructure.database.sqlalchemy.transaction import SessionTransactions
 
@@ -26,6 +30,11 @@ class RepositoryScope:
     projects: ProjectRepository
     accounts: RepoAccountRepository
     bindings: AuthorizationBindingRepository
+    registry: RegistryRepository
+    audit: AdministrativeAuditRepository
+    node: NodeRepository
+    communications: CommunicationsRepository
+    participation: ProjectParticipationRepository
 
 
 class Database:
@@ -61,7 +70,13 @@ class Database:
                 revisions = tuple(session.scalars(text("SELECT version_num FROM public.alembic_version")))
                 if revisions != (self._revision,):
                     raise PersistenceError()
-            yield RepositoryScope(transactions, ProjectRepository(session), RepoAccountRepository(session), AuthorizationBindingRepository(session))
+            projects, registry = ProjectRepository(session), RegistryRepository(session)
+            yield RepositoryScope(
+                transactions, projects, RepoAccountRepository(session),
+                AuthorizationBindingRepository(session), registry,
+                AdministrativeAuditRepository(session), NodeRepository(session), CommunicationsRepository(session),
+                ProjectParticipationRepository(session, registry),
+            )
         finally:
             transactions.close()
 

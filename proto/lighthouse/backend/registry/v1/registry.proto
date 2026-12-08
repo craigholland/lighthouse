@@ -1,0 +1,103 @@
+syntax = "proto3";
+
+package lighthouse.backend.registry.v1;
+
+import "google/protobuf/timestamp.proto";
+import "lighthouse/common/v1/node.proto";
+
+// MVP-02 registration contract. The concrete server is composed by MVP-02B.
+// Owner authority comes from authenticated transport metadata, not a request
+// Boolean. RegistryService stages registration/audit in one transaction.
+service RegistryService {
+  rpc InitializeLocalInstallation(InitializeLocalInstallationRequest) returns (InitializeLocalInstallationResponse);
+  rpc RegisterAgent(RegisterAgentRequest) returns (RegisterAgentResponse);
+  rpc RegisterRuntime(RegisterRuntimeRequest) returns (RegisterRuntimeResponse);
+  rpc GetRegistry(GetRegistryRequest) returns (GetRegistryResponse);
+  rpc SuspendRuntime(SuspendRuntimeRequest) returns (SuspendRuntimeResponse);
+  rpc ReactivateRuntime(ReactivateRuntimeRequest) returns (ReactivateRuntimeResponse);
+  rpc RetireRuntime(RetireRuntimeRequest) returns (RetireRuntimeResponse);
+}
+
+message Machine {
+  string uid = 1;
+  string name = 2;
+}
+
+message LocalInstallation {
+  Machine machine = 1;
+  lighthouse.common.v1.Node node = 2;
+}
+
+message Agent {
+  string uid = 1;
+  string name = 2;
+  string description = 3;
+}
+
+enum RuntimeLifecycle {
+  RUNTIME_LIFECYCLE_ENABLED = 0;
+  RUNTIME_LIFECYCLE_SUSPENDED = 1;
+  RUNTIME_LIFECYCLE_RETIRED = 2;
+}
+
+message AgentRuntime {
+  string uid = 1;
+  string agent_uid = 2;
+  string node_uid = 3;
+  string name = 4;
+  string integration_key = 5;
+  optional RuntimeLifecycle lifecycle = 6;
+  optional string credential_ref = 7;
+  google.protobuf.Timestamp lifecycle_changed_datetime = 8;
+}
+
+message RegistrySnapshot {
+  LocalInstallation installation = 1;
+  repeated Agent agents = 2;
+  repeated AgentRuntime runtimes = 3;
+}
+
+message InitializeLocalInstallationRequest {
+  string machine_name = 1;
+}
+message InitializeLocalInstallationResponse {
+  RegistrySnapshot snapshot = 1;
+}
+message RegisterAgentRequest {
+  string name = 1;
+  string description = 2;
+}
+message RegisterAgentResponse {
+  RegistrySnapshot snapshot = 1;
+}
+message RegisterRuntimeRequest {
+  string agent_uid = 1;
+  string name = 2;
+  string integration_key = 3;
+}
+message RegisterRuntimeResponse {
+  RegistrySnapshot snapshot = 1;
+}
+message GetRegistryRequest {}
+message GetRegistryResponse {
+  RegistrySnapshot snapshot = 1;
+}
+
+message SuspendRuntimeRequest {
+  string runtime_uid = 1;
+}
+message SuspendRuntimeResponse {
+  RegistrySnapshot snapshot = 1;
+}
+message ReactivateRuntimeRequest {
+  string runtime_uid = 1;
+}
+message ReactivateRuntimeResponse {
+  RegistrySnapshot snapshot = 1;
+}
+message RetireRuntimeRequest {
+  string runtime_uid = 1;
+}
+message RetireRuntimeResponse {
+  RegistrySnapshot snapshot = 1;
+}

@@ -5,6 +5,7 @@ from contextlib import contextmanager
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from src.backend.domain.errors import messages as error_messages
 from src.backend.domain.errors.persistence import PersistenceError
 
 
@@ -16,7 +17,7 @@ def operation(session: Session):
     boundary. Remaining driver failures become a non-secret application failure.
     """
     if not session.in_transaction():
-        raise RuntimeError("Repository access requires an explicit transaction")
+        raise RuntimeError(error_messages.REPO_TXN_REQUIRED)
     try:
         yield
     except SQLAlchemyError:

@@ -1,0 +1,15 @@
+syntax = "proto3";
+
+package lighthouse.backend.account_authorization.v1;
+
+import "lighthouse/backend/desktop/v1/desktop.proto";
+
+service AccountAuthorizationService {
+  rpc CheckAuthorization(CheckAuthorizationRequest) returns (CheckAuthorizationResponse);
+}
+message CheckAuthorizationRequest {
+  string repo_account_uid = 1;
+}
+message CheckAuthorizationResponse {
+  lighthouse.backend.desktop.v1.AuthorizationCheck authorization = 1;
+}

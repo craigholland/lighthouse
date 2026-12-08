@@ -1,59 +1,36 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { invoke } from '@tauri-apps/api/core';
 import { cancelAuthorization, eligibleAccounts, githubConfiguration, pollAuthorization, saveAccount, startAuthorization } from './github';
 import { configured, pending, candidate, registration } from '../test/github';
-import { accountJson, personal } from '../test/repoAccounts';
 
-const network = vi.fn();
-beforeEach(async () => {
-  vi.stubGlobal('fetch', network); network.mockReset();
-  network.mockResolvedValueOnce(new Response(JSON.stringify(configured)));
-  await githubConfiguration(); network.mockClear();
-});
-afterEach(() => vi.unstubAllGlobals());
+vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }));
+const ipc = vi.mocked(invoke);
+beforeEach(() => { ipc.mockReset(); });
 
-describe('GitHub local API client', () => {
-  it('obtains configuration without persisting or sending a prior CSRF token', async () => {
-    network.mockResolvedValueOnce(new Response(JSON.stringify(configured)));
-    expect(await githubConfiguration()).toEqual(configured);
-    expect(network.mock.calls[0][1]).toMatchObject({ method: 'GET', cache: 'no-store', headers: {} });
-    expect(localStorage.length).toBe(0); expect(sessionStorage.length).toBe(0);
-  });
-  it('starts and polls through protected JSON POST with no credentials in the browser request', async () => {
-    network.mockImplementation(async () => new Response(JSON.stringify(pending)));
+describe('native GitHub workflow', () => {
+  it('uses named commands without browser credentials', async () => {
+    ipc.mockResolvedValueOnce(configured).mockResolvedValue(pending);
+    await expect(githubConfiguration()).resolves.toEqual(configured);
     await startAuthorization(); await pollAuthorization(pending.attempt_id); await cancelAuthorization(pending.attempt_id);
-    for (const [, options] of network.mock.calls) {
-      expect(options).toMatchObject({ method: 'POST', cache: 'no-store', body: '{}', headers: { 'Content-Type': 'application/json', 'X-Lighthouse-CSRF': configured.csrf_token } });
-      expect(options.headers).not.toHaveProperty('Authorization');
-    }
+    expect(ipc.mock.calls).toEqual([
+      ['get_github_configuration', {}], ['start_github_authorization', {}],
+      ['poll_github_authorization', { attemptId: pending.attempt_id }],
+      ['cancel_github_authorization', { attemptId: pending.attempt_id }],
+    ]);
   });
-  it('reads candidates with CSRF and submits only opaque selection plus label', async () => {
-    network.mockResolvedValueOnce(new Response(JSON.stringify({ candidates: [candidate] })));
+  it('submits only the retained opaque selection and label', async () => {
+    ipc.mockResolvedValueOnce([candidate]).mockResolvedValueOnce(registration);
     expect(await eligibleAccounts(pending.attempt_id)).toEqual([candidate]);
-    expect(network.mock.calls[0][1].method).toBe('GET');
-    const response = JSON.stringify(registration).replace(JSON.stringify(personal), accountJson(personal));
-    network.mockResolvedValueOnce(new Response(response));
     expect(await saveAccount(pending.attempt_id, candidate.candidate_id, 'Work')).toEqual(registration);
-    expect(JSON.parse(network.mock.calls[1][1].body)).toEqual({ candidate_id: candidate.candidate_id, label: 'Work' });
+    expect(ipc).toHaveBeenLastCalledWith('register_repo_account', { attemptId: pending.attempt_id, candidateId: candidate.candidate_id, label: 'Work' });
   });
-  it('rejects unsafe verification and installation URLs', async () => {
-    for (const value of [{ ...pending, verification_uri: 'https://untrusted.example' }, { ...pending, installation_url: 'https://github.com/apps/../settings' }, { ...pending, authorized_user: { id: 10, login: 'fixture' } }]) {
-      network.mockResolvedValueOnce(new Response(JSON.stringify(value)));
-      await expect(startAuthorization()).rejects.toThrow(/invalid/);
-    }
-  });
-  it('sanitizes errors instead of exposing raw provider/credential response text', async () => {
-    network.mockResolvedValueOnce(new Response(JSON.stringify({ detail: 'fixture-private-access-token' }), { status: 503 }));
-    await expect(startAuthorization()).rejects.not.toThrow('fixture-private-access-token');
-    network.mockResolvedValueOnce(new Response(JSON.stringify({ code: 'metadata_conflict', detail: 'fixture-private' }), { status: 409 }));
-    await expect(startAuthorization()).rejects.toThrow(/Stored account type conflicts/);
-  });
-  it('preserves cancellation and maps invalid JSON/network errors', async () => {
-    network.mockResolvedValueOnce(new Response('not JSON'));
+  it.each([{ ...pending, verification_uri: 'https://untrusted.example' }, { ...pending, installation_url: 'https://github.com/apps/../settings' }, { ...pending, authorized_user: { id: 10, login: 'fixture' } }])('rejects unsafe public response fields', async value => {
+    ipc.mockResolvedValue(value);
     await expect(startAuthorization()).rejects.toThrow(/invalid/);
-    network.mockRejectedValueOnce(new TypeError('fixture-private'));
-    await expect(startAuthorization()).rejects.toThrow(/Cannot reach/);
-    const controller = new AbortController(); controller.abort();
-    const error = new DOMException('Aborted', 'AbortError'); network.mockRejectedValueOnce(error);
-    await expect(startAuthorization(controller.signal)).rejects.toBe(error);
+  });
+  it('does not retry a Save when native transport reports an unknown outcome', async () => {
+    ipc.mockRejectedValue({ code: 'registration_uncertain', detail: 'hidden', outcome_unknown: true, retry_after: null });
+    await expect(saveAccount(pending.attempt_id, candidate.candidate_id, 'Work')).rejects.toMatchObject({ message: expect.stringMatching(/could not be confirmed/) });
+    expect(ipc).toHaveBeenCalledTimes(1);
   });
 });

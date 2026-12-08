@@ -1,0 +1,5 @@
+# Development-only Protobuf generation; not a backend/Node runtime lock.
+grpcio-tools==1.86.0
+grpcio==1.86.0
+protobuf==7.36.2
+typing_extensions==4.16.0

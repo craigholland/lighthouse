@@ -102,11 +102,6 @@ export function RepoAccountForm({ cancel, saved, viewAccount }: { cancel: (messa
     try { return await cancelAuthorization(id); }
     catch (reason) {
       if (reason instanceof GithubApiError && reason.status === 410) return null;
-      if (reason instanceof GithubApiError && reason.status === 403) {
-        await githubConfiguration();
-        try { return await cancelAuthorization(id); }
-        catch (retry) { if (retry instanceof GithubApiError && retry.status === 410) return null; throw retry; }
-      }
       throw reason;
     }
   }
@@ -136,9 +131,8 @@ export function RepoAccountForm({ cancel, saved, viewAccount }: { cancel: (messa
           const status = await authorizationStatus(attempt.current);
           observe(status);
           if (status.status === 'completed') {
-            const recovered = await saveAccount(attempt.current, selection, label, controller.signal);
             completed.current = true;
-            if (mounted.current) { setError(''); saved(recovered); }
+            if (mounted.current) cancel('The authorization attempt confirms Save completed. Select the stored account to inspect it.');
           }
         } catch { /* Preserve recovery context without reporting success. */ }
       }

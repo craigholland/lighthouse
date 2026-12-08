@@ -1,495 +1,1088 @@
 # Lighthouse — Agent Registry, Nodes, and Communication Specification
 
-**Specification version:** 3.0 — Draft 1
+**Specification version:** 3.0 — MVP contract draft
 
-**Status:** Open for external architectural review; not implementation-ready
+**Status:** Owner direction consolidated; MVP-01A source contracts proposed for review. Runtime implementation and integration acceptance remain incomplete.
 
-**Date:** 2026-12-04
+**Date:** 2026-12-05
 
 **Project Owner:** Craig
 
 **Architecture authority:** Craig Architecture
 
-This is a fresh architectural draft for a small, useful Lighthouse MVP. It preserves important identity, authority, lifecycle, and recovery principles from [specification 2.5](agent-registry-identity-spec.md), which remains unchanged as a reference. The preservation map in [section 12](#12-preservation-map-from-25) explains the disposition of every major 2.5 section.
+This specification preserves the important principles from [specification 2.5](agent-registry-identity-spec.md), which remains unchanged. [Section 12](#12-preservation-map-from-25) accounts for its major sections. Sections 1–9 describe the architecture; section 10 indexes decisions.
 
-Specification **3.0** is this document's version. **Lighthouse 2.0** and **Lighthouse 3.0** below describe future product stages, not versions of this specification. None of those stage names is a delivery commitment.
+The Owner's later direction recorded in [parent #82](https://github.com/craigholland/lighthouse/issues/82) supersedes the earlier native-process, transport and MessageStatus choices. Lighthouse 2.0/3.0 below are possible future product stages, not specification versions or delivery commitments.
 
-Statements under MVP describe the intended outcome for review, not existing functionality. Items explicitly marked **Open Decision** remain unresolved. A candidate, example, or carried-forward proposal is not a selected implementation. Publishing or merging this draft does not authorize implementation, dependency installation, schema changes, Agent execution, or deployment changes.
-
-Sections 1–9 contain the authoritative architectural specification. Section 10 is a concise decision index; section 12 preserves the historical mapping from 2.5.
+Work proceeds through the approved capability Issues and paired Lead/Implementation assignments. Creating or merging a contract does not claim a running integration. Craig retains approval, acceptance and merge authority.
 
 ## 1. Purpose and scope
 
-Lighthouse enables one human Owner to bring independently operated Agent Runtimes together around a shared Project objective. Runtimes participate through assigned ProjectRoles, exchanging messages between roles and the distinct Owner participant in an understandable conversation through the Lighthouse UI.
+Lighthouse enables one human Owner to coordinate independently operated Agent Runtimes around a shared Project through configurable ProjectRoles.
 
-The MVP is **one Owner, one Machine, one Lighthouse Node, and 3–4 Agent Runtimes**. The Node is an independently operated background process that serves as the communications switchboard for all participating Runtimes on that Machine. It remains separate from the main Lighthouse backend and frontend.
+The MVP is one Owner, one Machine, one independently running Node and this four-Runtime reference scenario:
+
+| Runtime | ProjectRole |
+| --- | --- |
+| Codex Runtime A | Lead Engineer |
+| Dot Runtime | Implementation Engineer 1 |
+| Codex Runtime B | Implementation Engineer 2 |
+| Claude Code Runtime | Architect, or another Owner-selected role |
+
+All four contexts operate/authenticate simultaneously with distinct identities, keys, Sessions and assignments. Two Codex Runtimes may share one logical Agent. Simultaneous participation does not require synchronized reasoning or all reporting BUSY. Role titles confer no Owner or merge authority.
 
 ### 1.1 MVP outcomes
 
-- The Owner can identify logical Agents, register their Runtimes, authorize Runtime participation, and assign ProjectRoles explicitly.
-- The Owner and ProjectRoles can send, receive, and reply to attributable messages through the Node. Runtimes participate through their assigned roles toward the same Project objective.
-- The UI shows conversation history, delivery receipts, role assignments, and honest connectivity and observation information.
-- The Node owns RuntimeSession management, heartbeats, Agent host observation, and the communications journal and delivery recovery.
-- Disconnects, busy Runtimes, restarts, and uncertain acknowledgements have visible delivery states and finite operation waits. Pending Messages have no automatic MVP expiry.
-- Identity, authorization, audit, and recovery safeguards remain proportionate to a trusted, single-user local deployment.
+- Explicit Agent/Runtime registration, credential provisioning and role assignment.
+- Real bidirectional Owner/role and role/role communication, attributable replies and retained history.
+- Honest delivery/read evidence, connectivity and supported observations.
+- Independent Node operation without Backend/frontend when its own dependencies work.
+- Straightforward ordinary restart and documented Owner-operated historical recovery.
 
-Basic bidirectional messaging is therefore **MVP scope**. Specification 2.5 deferred a future Communication Core; this draft deliberately brings the minimum useful communication path forward. Automated work allocation and a general orchestration framework remain post-MVP.
+**Done > Perfect:** this is a functional proof of concept for trusted private use, operated as documented. Prefer simple implementations, existing libraries and manual procedures to speculative frameworks. Verify useful workflows and important invariants with a few meaningful checks, not exhaustive type/edge-case matrices. After three unsuccessful attempts at the same problem, record the unresolved problem, attempts and impact and move to independent work.
+
+The early Codex increment precedes the complete four-Runtime demonstration. MVP-04 establishes common contracts; assembled MVP-12 acceptance follows the required Dot/Claude adapters. Do not introduce a circular dependency by making the early increment wait for its downstream integrations.
 
 ### 1.2 Post-MVP direction
 
-| Product stage | Intended topology | Deferred work |
+| Product stage | Topology | Deferred work |
 | --- | --- | --- |
-| MVP | One Machine, one Node, 3–4 Runtimes | The single Node inherently fulfills Central responsibilities; no explicit designation mechanism or distributed Node directory is needed. |
-| Lighthouse 2.0 | Multiple home-network Machines, each running the same Node software | Owner designates an existing Node as Central; admit Nodes, maintain their directory, and route Runtime communications through Central. All distributed implementation is post-MVP. |
-| Lighthouse 3.0 | Extend that topology to Owner-provisioned cloud VMs and other network boundaries, including VPN-connected Machines | Remote trust, reachability, secure administration, disconnection handling, and operating costs. |
+| MVP | One Machine and Node | Inherently Central; no designation mechanism. |
+| Lighthouse 2.0 | Home-network Machines using the same Node software | Owner-designated Central, admission and centralized routing. |
+| Lighthouse 3.0 | Extend to Owner-provisioned cloud/VPN Machines | Remote trust, reachability, administration and costs. |
 
-Approximately 100 concurrent Runtimes is a possible later capacity target. It is neither an MVP acceptance requirement nor a verified capacity or registration limit.
+A possible later capacity target of 100 Runtimes is not an MVP registration limit, test target or verified claim.
 
 ## 2. Domain vocabulary and relationships
 
-These nouns name distinct responsibilities and identities. They do not each require a database table, service, package, or public API.
+These concepts do not each require a table, Service or public API.
 
-| Term | Meaning |
+| Concept | Meaning |
 | --- | --- |
-| Owner | The single human who controls participation, ProjectRoles, and consequential administrative changes. Owner authority is separate from Agent, Runtime, and Machine identity. |
-| Project | The shared objective and context for collaboration. MVP preserves Release 0.2.0's permanent GitHub repository/Repo Account association. Resolved OD-15 defers general-purpose nonrepository Projects to a future product requirement. |
-| ProjectRole | A configurable Project-scoped domain entity defining role identity, responsibilities, and Permissions, independent of its occupant; not a specialized Python subclass for a named role. |
-| Agent | A logical identity grouping one or more AgentRuntimes, such as Codex or Dot, independent of a provider account, model, Machine, or particular working context. Operational participation and lifecycle belong to its Runtimes. |
-| AgentRuntime, or Runtime | One independently participating Agent working context with its own persistent identity. A reconnect does not itself create another Runtime. |
-| Machine | The host on which software runs. It remains distinct from the Node installed there, even when their MVP relationship is one-to-one. |
-| Node | The independently operated Lighthouse communications component serving locally associated Runtimes. Central is an Owner-designated role of an existing Node running the same software; the single MVP Node inherently fulfills Central responsibilities. |
-| RuntimeSession | Temporary authenticated participation managed through Redis. It is distinct from persistent Runtime identity, an Agent host conversation, an MCP session, and a SQLAlchemy Session. |
-| RoleAssignment | The Runtime-to-ProjectRole relationship, with assignment/release timestamps and preserved history. It establishes occupancy, not a separate Permission grant or unit of work. |
-| Permission | A discrete supported Lighthouse operation from a predefined code catalog. ProjectRoles select Permissions; they do not belong to Agents, Runtimes, or RoleAssignments. |
-| Message | An immutable Project communication with Owner or ProjectRole sender/recipient references, text content, a stable UID, and optional reply correlation. |
-| Envelope | Mutable delivery state around one fixed Message. The Message UID identifies the communication throughout delivery; the Envelope has no independent UUID. |
-| DeliveryReceipt | A lightweight value reporting a communication milestone, correlated by Message UID and reflected in Envelope attributes. No separate persistent Receipt entity is introduced. |
-| WorkAssignment | A future structured unit of work. The MVP can discuss work in messages without implementing a task scheduler or execution engine. |
+| Owner | Single human administrative authority, independent of Runtime identity. |
+| Project | Repository-backed collaboration context with permanent Project UID, Repo Account and GitHub repository association; ACTIVE or INACTIVE. |
+| ProjectRole | Configurable Project-scoped identity, responsibilities and Permissions, independent of occupant; no role-specific subclasses. |
+| Agent | Logical grouping of Runtimes; no Agent-level operational lifecycle or cascade. |
+| AgentRuntime | Independently participating working context with persistent identity and local Node association. |
+| Machine | Stable host identity, independent of address, hostname or container lifetime. |
+| Node | Independent communications component associated with the Machine. |
+| RuntimeSession | Temporary authenticated participation, distinct from Runtime identity, MCP connection, host conversation and SQLAlchemy Session. |
+| RoleAssignment | Runtime/role relationship with retained assignment/release history, not a Permission grant or work unit. |
+| Permission | Supported discrete operation from one authoritative code catalog. |
+| Message | Immutable Project communication between Owner/ProjectRole references. |
+| Envelope | Mutable local delivery evidence around one fixed Message; no independent UID. |
+| DeliveryReceipt | Lightweight correlated evidence value, not a persistent entity. |
+| WorkAssignment | Post-MVP structured work; MVP discusses work in ordinary messages. |
 
-An Agent may have multiple independently operating Runtimes. A Runtime occupies at most one ProjectRole across the installation at a time; a role has at most one Runtime occupant and may be unoccupied. Machine/Node associations do not define permanent Runtime identity; Machine migration is post-MVP. A RuntimeSession belongs to one Runtime and conveys limited, revocable authority, evaluated against current RoleAssignment and ProjectRole Permissions for Project operations.
+Agent may group multiple Runtimes. Each Runtime occupies at most one role across the installation, and each role has at most one occupant. Reconnect, disconnection, Session expiry and suspension do not release occupancy.
 
-Persistent entity identities follow the existing application-generated immutable `uid: UUID` convention, using UUIDv4 and `<entity>_uid` foreign keys. Names, IP addresses, process IDs, model names, provider IDs, and credentials are not substitutes for those identities. Resolved OD-06 defines Message and Envelope in section 4.5; the Envelope is not an independently identified entity. Participant reference representation and persistence mappings remain bounded design.
+Application-generated immutable UUIDv4 identities use `uid` and `<entity>_uid` foreign keys. Addresses, provider/model names, process IDs and credentials are not identities. Machine and Node identities persist across ordinary restart; Runtime migration is deferred.
 
 ### 2.1 Principal verbs
 
-- **Owner:** register, enroll, assign, inspect, send, suspend, reactivate, retire, and explicitly recover participation.
-- **Runtime:** connect, authenticate, report supported observations, send, receive, and reply within its current authority.
-- **Node:** accept, journal, route, deliver, acknowledge, manage RuntimeSessions, collect heartbeats, and report observations and failures.
-- **Main app:** manage administrative state and present the Owner's workspace, conversations, and operational state.
+Owner registers, enrolls, assigns, releases, inspects, sends, suspends, reactivates and retires. Runtimes authenticate, report, send, receive and reply within authority. Node accepts, journals, routes, records evidence and recovers responsibilities. Backend manages administration and presents the workspace.
 
-Neither a capability claim nor a message from another Runtime grants new permissions. Runtimes do not appoint themselves to roles or approve administrative changes.
+Messages and capability claims never grant authority.
 
 ## 3. Component responsibilities and boundaries
 
 ### 3.1 Main Lighthouse app
 
-The Backend owns administrative state: Owner administration and authority, Agent and Runtime registration, Projects and ProjectRoles, RoleAssignments and permissions, and Runtime lifecycle changes. The frontend provides the Owner's workspace: participating Runtimes and roles, conversations, receipts, connectivity, and explicit administrative actions.
+Backend owns Agents/Runtimes, credential authorization, Projects, roles, Permission selections, assignments and administrative lifecycle/audit. Tauri presents Backend through React → IPC → Rust gRPC. It does not manage Docker, speak directly to Node/Redis/MCP, or authenticate as a Runtime.
 
-The existing app remains a single backend process/worker with a loopback UI/API. Adding the separate Node is an intended MVP architecture change that needs its own approved implementation. It does not authorize extra backend workers, remote UI access, or new host listeners now.
+Backend owns external business/knowledge integrations and provider webhooks. Appropriate HTTP clients perform outbound provider calls. Retain FastAPI narrowly for health, transitional routes and actual future webhook ingress; REST is not the target desktop API.
 
 ### 3.2 Lighthouse Node
 
-The Node serves all participating local Runtimes as one background process. It is authoritative for operational and communication state: RuntimeSession management, heartbeats, Agent host observation, Message acceptance/routing/delivery, receipts, and the communications journal and delivery recovery. Its state is not a secondary copy maintained by the Backend. The main app must not need one Connector process per Runtime. This single MVP Node inherently fulfills Central responsibilities without an explicit designation mechanism or distributed functionality.
+Node is a separate Python 3.15+ Docker application hosting internal gRPC and the official Python MCP SDK's supported Agent interface. It owns Sessions, heartbeats, observations, messaging, evidence, journal and recovery. It directly accesses PostgreSQL/Redis and must not depend on Backend availability.
 
-The Node is independently startable and stoppable. It facilitates communication among already authorized Runtimes without the Backend or frontend, using current persisted administrative authority; administrative changes remain Backend-owned. Redis-degraded acceptance requires established sender authority as specified in section 5.3; delivery waits for Redis to return. PostgreSQL unavailability prevents new acceptance and successful durable acceptance receipts. The Node must not infer permission when current authority cannot be established; lost transient Sessions require fresh authentication.
+Compose owns container start/stop/restart. Settings controls operational ENABLED/SUSPENDED, not container lifecycle. Node does not own Agent reasoning, approvals or arbitrary host execution.
 
-The Node does not own an Agent's reasoning loop, approvals, context management, or model execution. It must use a supported integration to feed incoming communication into the intended Runtime. It does not gain authority to launch arbitrary Agent actions merely because it is a background process.
+PostgreSQL is mandatory for every Runtime operation, including authentication, Session renewal, heartbeats, submission, delivery and authoritative acknowledgement. When unavailable, readiness is false and only basic diagnostics remain. Stale Redis state cannot establish authority.
 
 ### 3.3 Agent host integration
 
-An Agent host is the application or environment operating a Runtime. The initial integrations must demonstrate both outgoing communication and an actual incoming path to the correct Agent working context. A model loaded into LM Studio or another inference server does not by itself establish such a participant.
-
-Develop and validate integrations incrementally, beginning with Codex. Maintain a common, provider-independent Node interface, with small, cohesive platform-specific adapters only where necessary; they do not create a process-per-Runtime topology. Prefer existing, officially supported mechanisms. Avoid GUI automation, simulated keyboard input, terminal scraping, and other fragile workarounds.
-
-| Platform | MVP requirement |
+| Platform | Requirement |
 | --- | --- |
-| OpenAI Codex | Required; initial reference integration. |
+| OpenAI Codex | Required reference integration. |
 | OpenAI Dot | Required. |
 | Anthropic Claude Code | Required. |
-| LM Studio | Desirable if integration avoids disproportionate complexity. |
-| General Claude Desktop chat | Post-MVP consideration. |
+| LM Studio | Conditional if an independent Runtime is achievable without disproportionate complexity. |
+| General Claude Desktop chat | Post-MVP. |
 
-Each supported platform must demonstrate outbound communication to Lighthouse, inbound communication reaching the intended Agent working context, attributable replies, reliable Runtime identification, and honest operational observations/limitations. Identical observation capabilities are not required. LM Studio must establish an independently participating Runtime, distinct from an inference API alone.
+Prove actual incoming working-context delivery, outgoing communication, attributable replies, reliable identity and honest observation limits. Model inference alone is not Runtime participation. Prefer official mechanisms; no GUI automation, simulated keys or terminal scraping.
 
-**Open Decision — OD-01 technical feasibility and mechanism selection:** Platform requirements do not establish verified integration support. Supported interfaces, approval/busy behavior, identity binding, observation limits, and actual input/receipt boundaries remain to be validated. Claude Code's Channels mechanism and Agent SDK are candidates; neither is selected.
+**Open Decision — OD-01:** host behavior still requires actual integration evidence. MVP-09 selects the official Python Agent SDK for Claude ([7.11](#711-mvp-09a-claude-integration-handoff)). MVP-10 selects the official MCP SDK's event extension through the Owner-approved existing private tunnel/plugin for Dot ([7.12](#712-mvp-10a-dot-integration-handoff)). Slack and the complete mcp-webhook-events package are not selected. The Dot feasibility probe is not real Node/restart acceptance.
 
-**Dot integration candidates identified by the Owner, not selected or verified:**
-
-- **Option A — MCP webhook events:** the PyPI package `mcp-webhook-events` is a candidate event-driven MCP mechanism that might notify Dot of new Lighthouse events so Dot can retrieve the associated Message.
-- **Option B — Slack Bot Bridge:** a dedicated private Slack workspace/channel, a bridge using the official Slack Python SDK, and potential Socket Mode communication, with Dot participating through its supported Slack integration.
-
-Both Dot alternatives remain future integration experiments under OD-01, not architectural commitments or established feasibility. Do not create/configure a Slack workspace or application, install packages, build a proof of concept, or introduce Slack as a Lighthouse core dependency. Neither candidate authorizes implementation or changes the required platforms.
+Container networking does not provide host executable/stdin access. Node_MS, Node_Mac and Node_Linux share one implementation with actual host-specific adapters/configuration where needed. Do not infer the host OS from a Linux container or introduce a helper without a demonstrated requirement.
 
 ### 3.4 State ownership
 
-| Concern | Authoritative owner | Boundary |
-| --- | --- | --- |
-| Administrative state | Backend | Owns registration, Owner authority, Projects/roles, assignments, role-Permission selections, and lifecycle writes. Lighthouse defines supported Permissions in code; Node reads current administrative state to enforce applicable communication authority. |
-| RuntimeSession and heartbeats | Node | Manages transient Sessions through Redis and retains current connectivity, not heartbeat history. OD-10 sets 15-second heartbeats and 60-second expiry; permanent identity/administrative authority remains PostgreSQL-owned. |
-| Messages, receipts, and communications journal | Node | Owns acceptance, routing, delivery/consumption status, receipt history, and recovery. Custody, receipts, ordering, retries, and cancellation are resolved in OD-07 through OD-09; exact technical parameters remain bounded design. |
-| Agent host observation | Node | Accepts good-faith Runtime reports and supported automatic observations with timestamps/source. Resolved OD-10 keeps operational state independent of connection and administrative participation. |
-| Agent execution | Agent host | Retains its normal execution and approval behavior. Integration mechanisms remain OD-01; delivery/consumption evidence follows resolved OD-08. |
+| State | Writer / authority |
+| --- | --- |
+| Administrative identities, credential authorization, Projects/roles/assignments | Backend / PostgreSQL |
+| Desired Node availability and possession evidence | Node / PostgreSQL |
+| Messages, Envelope/evidence history, pending responsibility | Node / PostgreSQL |
+| Sessions, current heartbeat and latest observations | Node / Redis, subject to current PostgreSQL authority |
+| Queue references and notifications | Node / replaceable Redis |
+| Agent execution and approvals | Agent host |
 
-Both Backend and Node directly access the existing PostgreSQL database using the established persistence architecture. Each process maintains its own database Sessions and transaction scopes, and each component writes only the state it owns. PostgreSQL retains persistent application authority; OD-05 additionally approves Redis for messaging and transient operational responsibilities. Do not duplicate authoritative persistent state or introduce a state synchronization framework. Preserve Craig Architecture conventions and Alembic-managed schema evolution.
-
-OD-02 resolves these architectural boundaries. Exact API contracts, schemas, transaction implementations, and transport mechanisms belong to subsequent design and implementation.
+Backend and Node compose their own worker-local Sessions/transactions. Node reads necessary current administrative records; it does not rewrite them. Backend consumes Node status/history through its approved APIs instead of duplicating the journal.
 
 ## 4. MVP communication contract
 
 ### 4.1 Minimum message flow
 
-1. The Owner submits to a ProjectRole, or an authorized ProjectRole submits to the Owner or a ProjectRole, in one Project. The Node validates the Message and current sender authority, including the sending Runtime's authenticated Session and role permissions; the desktop operator is presumed Owner under OD-03.
-2. The Node durably persists the immutable Message, mutable Envelope, and pending delivery responsibility in PostgreSQL. An unoccupied recipient ProjectRole is a valid destination.
-3. After successful commit, the Node issues the **NODE_ACCEPTED** receipt.
-4. Eligible pending Message UIDs are queued in Redis Streams, without copying complete persistent Message/Envelope records. Unoccupied roles remain pending in PostgreSQL until delivery becomes possible.
-5. The Node retrieves the authoritative Message from PostgreSQL, resolves the current recipient RoleAssignment internally, and checks permissions, participation, and connection eligibility. Do not initiate delivery to a `DISCONNECTING` Runtime. Before external submission, persist attempt information to distinguish unattempted from interrupted/uncertain delivery.
-6. It attempts delivery through the receiving Runtime's supported integration, or the supported Owner input boundary for a ProjectRole-to-Owner Message.
-7. Confirmed recipient acceptance updates the Envelope in PostgreSQL and establishes the **DELIVERED** receipt. Redis consumer acknowledgements are internal queue operations, not recipient-delivery evidence.
+1. Derive Owner/role sender from authenticated authority and validate Project, role and resource scope.
+2. Commit immutable Message, Envelope and responsibility in PostgreSQL.
+3. Return the accepted Envelope with PENDING, or DELIVERED when Owner inbox availability commits with acceptance.
+4. Queue eligible Message UIDs in Redis Streams after commit.
+5. Resolve current recipient, Project state, participation, Permissions and connection. Do not initiate Runtime delivery while Node is suspended or Runtime is DISCONNECTING.
+6. Persist Runtime, RoleAssignment and attempt correlation before host I/O; finish the transaction.
+7. Explicit recipient acceptance establishes DELIVERED in a fresh scope. Explicit active-context consumption establishes READ.
 
-Reliable evidence of active consumption subsequently establishes **READ** and records `read_datetime`. For an Agent, this means entry into its active working context; it does not imply comprehension, agreement, response, or work completion. If consumption cannot be established reliably, retain `DELIVERED`.
-
-A reply is a new Message linked by `reply_to_uid`. The UI exposes history and delivery information; actual Runtime and assignment attribution remain internal and available for Owner inspection.
-
-The three milestones are Node acceptance, recipient integration acceptance, and active consumption. For Owner-directed Messages, `DELIVERED` means durable availability in the Owner's conversation history; `READ` occurs when the Owner views the Message. Platform-specific evidence mechanisms remain integration implementation details under OD-08's resolved rules.
-
-All MVP Project communication passes through the single Node using role-based addressing. Direct Runtime-to-Runtime addressing and Owner-to-Runtime messaging are unsupported. In the future multi-Node topology, communication also passes through Central, including between roles whose occupants share a non-Central Node. Exact remote routing is deferred.
+Redis acknowledgement, HTTP success and adapter invocation alone are not recipient evidence. A reply is a new Message with optional reply correlation.
 
 ### 4.2 Receipt milestones, evidence, and notifications
 
-| Receipt | What it establishes | What remains unknown |
-| --- | --- | --- |
-| Node accepted (`NODE_ACCEPTED`) | The Node has durably journaled the Message and accepted pending delivery responsibility, including for an unoccupied recipient role. | Whether the recipient input boundary has received it. A volatile queue insertion is insufficient. |
-| Recipient integration accepted (`DELIVERED`) | The supported integration accepted the Message into its inbox or working environment; it may still await consumption. For the Owner, the Message is durably available in conversation history. | Whether the recipient has consumed it. |
-| Recipient consumed (`READ`) | The Message entered the Agent's active working context, or the Owner viewed it. | Comprehension, agreement, a response, or completion of requested work. |
+| Status | Meaning |
+| --- | --- |
+| PENDING | Successfully accepted locally in PostgreSQL; no recipient acceptance established. |
+| DELIVERED | Recipient explicitly accepted into its supported inbox/environment, or durable Owner history availability. |
+| READ | Supported explicit evidence of active-context consumption, or explicit Owner viewing. |
 
-Milestones use Envelope attributes and lightweight receipt values identified by Message UID, without a separate persistent Receipt entity. Redis acknowledgements, successful transport requests, and adapter invocation alone establish neither delivery nor consumption. Prefer supported Agent host events; where appropriate, the receiving Runtime may explicitly acknowledge Message consumption through MCP or a native interface. Evidence mechanisms may differ by platform. If consumption cannot be reliably established, retain `DELIVERED`; never infer `READ` solely from elapsed time.
+Progression is monotonic: PENDING → DELIVERED → READ. Valid consumption evidence may establish both later milestones. Repeated evidence is idempotent and preserves established timestamps. READ never regresses and does not imply comprehension, agreement, reply or completion.
 
-Use hybrid push-and-pull notifications: return `NODE_ACCEPTED` after confirmed durable submission, then asynchronously notify the sender of `DELIVERED`, `READ`, `HELD`, `FAILED`, and `CANCELLED` changes. Sender identity is the Owner or originating ProjectRole, not the submitting Runtime. For role-originated Messages, subsequent notifications belong to that role and may reach its current eligible connected occupant after reassignment; never route them to a former Runtime merely because it submitted the Message. If the role is unoccupied or has no eligible connected Runtime, retain PostgreSQL status/receipt information for later retrieval. Eligible current occupants can query their role's sent-Message status through MCP or the native Node interface under current authority. The Owner retains complete status and historical attribution access.
+Use truthful platform-specific evidence; retain DELIVERED when consumption cannot be reliably established. Never infer READ from elapsed time, connectivity, queue retrieval or an unrelated reply.
 
-Reflect changes in the UI in real time where available. Commit status and receipt history to PostgreSQL before publishing transient Redis Pub/Sub notifications. PostgreSQL is authoritative, so missed notifications never lose receipt information.
+Return durable acceptance synchronously; deliver later status notifications asynchronously and allow current status queries. Notifications belong to the Owner or originating role, not a former submitting Runtime. Commit evidence before Pub/Sub; missed notifications recover from PostgreSQL. Streaming is a read/notification interface, not another durable broker.
 
-Routine receipt notifications must not automatically initiate Agent reasoning turns or require acknowledgements of acknowledgements. Preserve ProjectRole-only communication; receipt values and queries must not expose other Runtime identities or internal assignment attribution. Do not introduce a separate receipt subsystem, notification framework, or additional persistent entities. Retry, cancellation, and uncertain delivery follow resolved OD-09.
+Use bounded streaming/reconnect behavior and an authoritative catch-up cursor that does not skip changes committed while disconnected. Slow readers must not create unbounded buffers; exact APIs belong to the conversation/observation capabilities.
 
-An acknowledgement timeout is an uncertain outcome, not proof that acceptance failed. At-least-once delivery preserves Message identity and relies on deterministic recipient-side idempotency. An uncertain handoff may be retried against the same eligible Runtime only when its integration reliably supports idempotent acceptance; otherwise retain `HELD` for reconciliation or Owner intervention. Exactly-once Agent execution is not a promise of this architecture.
+Routine receipts do not initiate reasoning turns or acknowledgement loops.
 
 ### 4.3 Addressing and attribution
 
-All Project messaging uses only these participant paths: **Owner → ProjectRole**, **ProjectRole → Owner**, and **ProjectRole → ProjectRole**. A Runtime knows its own identity, its assigned ProjectRole, and other participating ProjectRoles. Ordinary Runtime-facing communication does not expose which Agents, Runtimes, Machines, providers, or models occupy those roles. Runtime administration and diagnostics remain separate from messaging.
+Allow only Owner → ProjectRole, ProjectRole → Owner and ProjectRole → ProjectRole in one Project. No Runtime-addressed messaging.
 
-The Node resolves recipient RoleAssignments internally and retains actual Runtime identities and assignment attribution for history and Owner inspection. It enforces current role permissions and participation eligibility at Message acceptance and delivery. The immutable sender reference remains the Owner or originating ProjectRole; actual submitting Runtime attribution is historical information, not the notification address. Owner attribution follows OD-03's local desktop assumption; submitting Runtime attribution is established through its authenticated Session and authorized role.
+Node internally resolves occupants and retains submitting/delivery Runtime and assignment attribution for Owner inspection. Runtime-facing messages/receipts reveal roles rather than other Agents, Runtimes, Machines, providers or models.
 
-Messages may target unoccupied roles: the Node accepts and journals these orphan Messages, retaining them pending delivery. Eligible pending Messages that are undelivered or whose previous attempts definitively failed follow the role's current occupant, without changing the Message or UID. An unsuccessful attempt with established non-delivery is distinct from permanent terminal `FAILED`. Uncertain or in-flight delivery stays associated with the attempted Runtime until resolved and is not automatically redirected to a replacement. `DELIVERED` and `READ` Messages retain attribution and are not automatically redelivered. The Node verifies current RoleAssignment and participation eligibility before each attempt; section 4.6 defines safe retries.
-
-Messages convey requests and information; they do not grant authority. Role-scoped consequential operations require current authorization when the operation occurs. Historical attribution must survive later renames, Runtime suspension, reassignment, and Runtime retirement.
+Unoccupied roles are valid destinations. Unattempted or definitively unaccepted pending messages follow the role's current occupant. Uncertain/in-flight handoffs stay bound to their attempted Runtime until resolved; never blindly redirect them. Delivered/read messages retain history and are not automatically redelivered.
 
 ### 4.4 Runtime-facing interfaces and messaging infrastructure
 
-For the MVP, the Node is one independent native Python 3.15+ process under the Owner's ordinary Windows account, hosting FastAPI endpoints and an MCP server through the official Python MCP SDK. Both interfaces consume the same Node application services; do not duplicate business logic, authentication, authorization, or message-processing behavior between them.
+Lighthouse-owned RPC uses gRPC; Agent communication uses MCP/supported adapters. Both Node interfaces consume the same application behavior and authority rules. RuntimeSession is independent of MCP lifecycle.
 
-MCP is the preferred Agent-facing integration mechanism. Native interfaces and small platform-specific adapters may be used where necessary for actual bidirectional communication. Lighthouse RuntimeSessions remain independent of MCP connection or protocol session lifecycles. Tool availability or a protocol notification is not evidence that an idle Agent will handle a Message; actual integration remains OD-01, following OD-08's resolved delivery/consumption evidence rules.
-
-Redis Streams provide asynchronous delivery queues; Redis Pub/Sub provides real-time notifications; RuntimeSessions are managed through Redis, using expiring keys where practical for temporary Session/heartbeat state. PostgreSQL remains authoritative for Messages, Envelopes, receipts, history, and pending delivery responsibilities. Redis is neither their sole custodian nor a competing source of persistent authority. Resolved OD-07 defines acceptance/recovery; OD-13 fixes retention and historical restoration. Redis configuration and Stream organization remain bounded implementation design.
-
-Use established libraries and their native functionality. Do not implement a custom MCP protocol or add a generic transport framework, plugin framework, Redis cluster, or additional worker framework. Verify library compatibility with Python 3.15+ during implementation preparation, and keep deployment/configuration appropriate to the single-Machine MVP. Those checks and implementation have not begun in this draft.
+Use Redis Streams for UID queue references, Pub/Sub for wake-ups and expiring keys for Sessions. PostgreSQL retains accepted data and responsibility. No generic transport/plugin framework, Celery/worker framework, cluster or duplicate authoritative store.
 
 ### 4.5 Message and Envelope domain models
 
-Define two cohesive native domain dataclasses. **Message is immutable upon creation:**
+Message is immutable on creation:
 
 | Attribute | Type |
 | --- | --- |
-| `uid` | UUID |
-| `project_uid` | UUID |
-| `sender` | Owner or ProjectRole reference |
-| `recipient` | Owner or ProjectRole reference |
-| `content` | str |
-| `created_datetime` | UTC datetime |
-| `reply_to_uid` | UUID or None |
+| uid | UUID |
+| project_uid | UUID |
+| sender | Owner or ProjectRole reference |
+| recipient | Owner or ProjectRole reference |
+| content | str: plain text/Markdown |
+| created_datetime | Timezone-aware UTC datetime |
+| reply_to_uid | UUID or None |
 
-**Envelope contains mutable delivery state:**
+Envelope has exactly:
 
 | Attribute | Type |
 | --- | --- |
-| `message` | Message |
-| `status` | MessageStatus enum |
-| `sent_datetime` | UTC datetime or None |
-| `accepted_datetime` | UTC datetime or None |
-| `delivered_datetime` | UTC datetime or None |
-| `read_datetime` | UTC datetime or None; default None |
-| `status_reason` | str |
+| message | Fixed Message |
+| status | MessageStatus |
+| accepted_datetime | UTC datetime |
+| delivered_datetime | UTC datetime or None |
+| read_datetime | UTC datetime or None |
 
-Only the Envelope's delivery attributes may change; its contained Message must never be modified or replaced. The Envelope has no independent UUID: Message UID identifies the communication throughout delivery. Every timestamp is timezone-aware UTC. These objects do not imply separate database tables, repositories, or services.
+MessageStatus contains exactly PENDING, DELIVERED and READ. No sent_datetime, status_reason or independent Envelope UID. Operational diagnostics live in journal metadata; these objects do not require separate tables/Services.
 
-The initial **MessageStatus** vocabulary is:
+prepare_message creates the UUID/time and derives sender without persistent preparation. The sender integration/native client retains the complete immutable value before submit_message. Submission revalidates current sender authority. Exact retries return existing state; conflicting reuse of any immutable field is rejected. Unknown submission retries use the original UID/value, never automatic re-preparation.
 
-| Status | Meaning |
-| --- | --- |
-| `SENT` | Submitted by the sender; Node acceptance is not yet confirmed. Initially a sender-side state. |
-| `NODE_ACCEPTED` | Durably accepted by the Node; the first authoritative Node journal state. |
-| `DELIVERED` | Accepted into the recipient integration's inbox or working environment; may await consumption. |
-| `READ` | Actively consumed: entered the Agent's active working context, or viewed by the Owner. Not comprehension, agreement, response, or work completion. |
-| `HELD` | Awaiting reconciliation or intervention. |
-| `FAILED` | Terminal delivery failure. |
-| `CANCELLED` | Explicitly cancelled before confirmed recipient acceptance, where non-delivery is established. |
-
-Delivery policies are resolved in OD-09 and section 4.6. MVP payloads have one sender, one recipient, one Project, plain text or Markdown content, and optional reply correlation. Broadcasts, group messaging, attachments, specialized Message subclasses, and structured WorkAssignments are outside MVP. Exact persistence mappings, participant reference representation, content limits, and delivery mechanics remain bounded design; do not introduce a generic messaging framework, separate delivery subsystem, or unnecessary domain entities.
+Broadcast, groups, attachments, specialized Message subclasses and structured WorkAssignments are deferred.
 
 ### 4.6 Delivery ordering, retries, and cancellation
 
-Unoccupied roles and disconnected Runtimes are normal conditions, not delivery failures; pending Messages stay durably journaled in PostgreSQL. A busy Runtime may accept into its supported inbox without consuming immediately, preserving the `DELIVERED`/`READ` distinction. Confirmed permanent delivery failures produce terminal `FAILED`; a retryable unsuccessful attempt alone does not.
+Deliver FIFO by acceptance order per recipient role. Roles progress independently; review-required pending messages may be bypassed. Busy/disconnected/unoccupied recipients are normal conditions. Preserve original timestamps.
 
-Deliver FIFO by original Node acceptance order per recipient ProjectRole. Different roles may receive concurrently; a blocked or unavailable role must not impede others. `HELD` Messages may be bypassed by subsequent Messages to the same role. Preserve original Message timestamps regardless of delivery order. These are logical delivery rules, not requirements for separate Redis Streams or worker processes per role, nor promises about Agent consumption or work-completion order.
+Use at-least-once delivery with deterministic integration-layer duplicate suppression surviving reconnect/ordinary restart. Do not rely on model memory or promise exactly-once execution. Retry uncertainty only against the same eligible Runtime with reliable idempotent acceptance. Otherwise keep PENDING and record review/blocked reasons, correlation and outcomes separately. Permanent failure also remains PENDING with honest diagnostics.
 
-Use at-least-once delivery with idempotent consumption. Retries preserve the complete immutable Message and UID. Identical duplicate submissions return existing status; a different Message submitted under an existing UID is rejected. The receiving Runtime integration recognizes previously accepted Message UIDs, suppresses duplicate consumption, and returns the appropriate acknowledgement. Prefer deterministic integration-layer detection over AI memory or reasoning; duplicate detection must survive reconnects and ordinary restarts.
+A former occupant may provide authenticated historical evidence correlated to its recorded Runtime/Message/attempt even after assignment closure. It gains no new Project authority. Revoked/unverifiable credentials cannot supply authoritative evidence.
 
-Uncertain delivery may be retried against the same Runtime only with reliably idempotent acceptance and current assignment/participation eligibility. Otherwise retain `HELD` pending reconciliation or Owner intervention. Never automatically redirect an uncertain handoff to a replacement Runtime. Use finite attempt timeouts and reasonable bounded retry backoff; exact values and integration-specific duplicate detection remain bounded implementation design. Do not guarantee exactly-once Agent execution.
-
-**Late acknowledgements after reassignment:** A former occupant may report historical delivery or consumption evidence only when the Runtime is authenticated under existing Session rules and the acknowledgement reliably correlates to a previously recorded attempt involving that Runtime and Message UID. It may update that Message's existing delivery history while preserving original Runtime attribution; it does not restore RoleAssignment, Project Permissions, or authority to initiate new Project communication. If authentication cannot be established or the credential/Session has been revoked, do not accept the acknowledgement as authoritative; an uncertain outcome remains `HELD` for Owner review. This narrow historical-evidence path requires no new authentication protocol, historical authority framework, or reconciliation subsystem.
-
-Messages do not automatically expire in the MVP: pending Messages may remain undelivered indefinitely. The Owner may explicitly cancel a pending Message only when non-delivery is established. Delivered Messages cannot be recalled. `HELD` Messages remain visible until reconciled or explicitly resolved. Finite operation timeouts/retry delays do not impose a finite Message lifespan; resolved OD-13 retains persistent history indefinitely, without MVP purging infrastructure.
-
-Leverage Redis and existing PostgreSQL Message/Envelope persistence. Do not introduce priority queues, dead-letter infrastructure, configurable retry frameworks, distributed locking systems, or separate delivery entities for the MVP.
+Messages do not expire automatically. Owner cancellation is post-MVP; no cancellation API/UI or additional status is implemented. Future inter-Node SENT/NODE_ACCEPTED custody belongs to a separate post-MVP transport lifecycle.
 
 ## 5. Node operation, presence, and journal
 
 ### 5.1 RuntimeSession lifecycle
 
-The Owner explicitly registers each Runtime with a persistent, unique Lighthouse identity. Lighthouse generates a unique asymmetric public/private key pair, retains the public key, and securely provisions the private key to the intended Runtime integration. Credentials remain distinct from persistent Runtime identity.
+Owner explicitly registers each persistent Runtime. Backend uses cryptography to generate unique keys, initially Ed25519 subject to compatibility. PostgreSQL holds the public key and opaque reference/administrative facts, never a protected-store path or private key.
 
-Use an established cryptographic library, not custom cryptography, and prefer existing authentication/credential-protection mechanisms proportionate to local trust. Library selection, algorithms, provisioning/key protection, and Redis Session representation remain bounded technical design; protected credentials follow section 6.4.
+Rust mediates a one-use, time-bounded, non-cacheable PKCS8 PEM download. Owner manually moves `<runtime_uid>.pem` into:
 
-When establishing a RuntimeSession, the Runtime proves possession of its private key to the Node. The Node verifies that proof using the registered public key and confirms current permission to participate. Subsequent Messages and heartbeats use the authenticated Session, without a new asymmetric challenge for each operation.
+| Host | Runtime credential directory |
+| --- | --- |
+| Windows | %LOCALAPPDATA%\\Lighthouse\\credentials\\ |
+| macOS | ~/Library/Application Support/Lighthouse/credentials/ |
+| Linux | $XDG_DATA_HOME/lighthouse/credentials/, default ~/.local/share/lighthouse/credentials/ |
 
-The Node manages one current authenticated Session per Runtime through Redis. Reconnecting preserves Runtime identity. The Runtime integration sends a valid heartbeat every **15 seconds**, programmatically and independently of Agent reasoning/execution. The Session expires after **60 seconds without a valid heartbeat**; other Message traffic does not substitute for a heartbeat. Expired, revoked, or lost transient Sessions require fresh authentication. Suspension, retirement, or credential revocation invalidates current Session authority. Use Redis expiration where practical, without per-heartbeat asymmetric challenges or separate heartbeat infrastructure.
+Private material is temporary Backend memory and a restrictive local file; never React, PostgreSQL, Redis, the GitHub credential store, logs, audit, prompts, Git or images. Use effective Windows ACLs and private Unix directories/files. Lost/uncertain provisioning revokes and replaces; no recovery or automatic installation.
 
-The Owner may revoke or replace a Runtime key pair: invalidate the previous credential and Session, securely provision a new key pair, and require fresh authentication while preserving Runtime identity. Do not introduce overlapping credential generations, seamless key migration, Runtime certificate authorities, protected authority epochs, or elaborate automated recovery. Do not carry forward 2.5's challenge issuance, proof inventory, or fencing machinery.
+Node issues a fresh short-lived challenge bound to current credentials; the integration signs exact bytes locally. Node verifies proof, freshness and PostgreSQL eligibility, records operational possession evidence and establishes an opaque random Redis Session. Save confirmation alone is not possession proof. Backend owns credential authorization; Node owns proof/Sessions. Exact lifecycle/provisioning mechanics are bounded MVP-02/03 design.
 
-An independent heartbeat path remains responsive when observation is slow or unavailable. Observation failures must not block heartbeat processing or otherwise functional messaging.
+One current Session per Runtime. Heartbeats are programmatic every 15 seconds; 60 seconds without a valid heartbeat expires authority. Reconnect after expiry/revocation requires authentication. No per-heartbeat asymmetric challenge, JWT framework or custom cryptography.
+
+Revocation/replacement invalidates old credentials/Sessions before fresh participation. Preserve Runtime UID; no overlapping generations, CA, protected epochs or seamless migration.
 
 ### 5.2 Connection, operational state, and participation
 
-Keep these three dimensions conceptually independent in domain values and the UI. **ConnectionState** is a native domain enum:
+ConnectionState: CONNECTED, DISCONNECTING, DISCONNECTED. Voluntary disconnect stops new Runtime delivery; bounded outstanding handoffs may finish. Ordinary expiry handles interrupted shutdown.
 
-| State | Meaning |
-| --- | --- |
-| `CONNECTED` | A current authenticated Session with timely heartbeats. |
-| `DISCONNECTING` | The participant explicitly communicated its intention to disconnect. |
-| `DISCONNECTED` | No current valid Session. |
+OperationalState: IDLE, BUSY, AWAITING_INPUT, UNKNOWN. No maximum BUSY duration. It does not determine Session validity, administrative authority or inbox acceptance.
 
-A voluntary intentional-shutdown notification enters `DISCONNECTING`: the Node stops initiating new Message deliveries to that Runtime, while outstanding deliveries may finish gracefully. If shutdown is interrupted, normal Session expiration still applies. Do not introduce elaborate shutdown negotiation or acknowledgement protocols. This connection vocabulary can also describe future non-Central Node connections to Central, without implementing multi-Node functionality now.
+Support supported host observations and good-faith reports with timestamps/source. Stale evidence is not current; use UNKNOWN when unreliable. Observation failure does not block otherwise functional heartbeats/messaging.
 
-**OperationalState** is an independent native domain enum:
+Runtime lifecycle is ENABLED/SUSPENDED/RETIRED. Suspension invalidates Session authority but retains assignments; explicit reactivation requires fresh authentication. Retirement is terminal and closes assignments. No DRAINING mode or Agent-level lifecycle cascade.
 
-| State | Meaning |
-| --- | --- |
-| `IDLE` | Not executing work and available for new work. |
-| `BUSY` | Currently executing work; no maximum BUSY duration. |
-| `AWAITING_INPUT` | Outstanding work is blocked pending input, clarification, or approval. |
-| `UNKNOWN` | Current operational state cannot reliably be established. |
+Desired Node availability is ENABLED/SUSPENDED, initially ENABLED. Readiness follows PostgreSQL/schema/identity, Redis/reconciliation and interface checks; unreadable configuration never authorizes operation. Preserve desired suspension on restart.
 
-Operational state determines neither Session validity nor administrative authority nor whether an integration can accept inbox Messages. Support Agent-/Runtime-reported and Node-observed information; prefer supported automatic host observation where practical and accept good-faith Runtime reports. Retain observation timestamps and basic source attribution. Do not present stale observations as current or refresh their source timestamps merely because heartbeats continue; use `UNKNOWN` when reliable information is unavailable. A live Node or heartbeat does not establish useful work or work completion.
-
-**Administrative participation** has two states, represented within the Runtime's administrative lifecycle if appropriate:
-
-| State | Meaning |
-| --- | --- |
-| `ENABLED` | The Runtime is permitted to participate. |
-| `SUSPENDED` | The Owner temporarily prohibited participation; current Session authority is invalidated. |
-
-Reactivation requires explicit Owner action and fresh Runtime authentication. Participation is independent of connectivity and operational state; reports/heartbeats do not change administrative intent. Do not add `DRAINING` or a separate participation management subsystem. Resolved OD-11 preserves occupancy during suspension/disconnection and closes the assignment on explicit release/replacement or permanent Runtime retirement. Host-specific observation/freshness mechanics remain bounded design; no identical platform capabilities, independent verification of every report, or elaborate 2.5 presence/capability evidence machinery is required.
+Node suspension preserves existing Sessions/heartbeats, authorized submissions, historical acknowledgements and Owner inbox. It refuses new Runtime authentication and Runtime delivery. Already-admitted handoffs finish within bounds or retain uncertainty in journal metadata.
 
 ### 5.3 Local journal and recovery
 
-PostgreSQL is authoritative for immutable Messages, mutable Envelope state, communications history, receipts, pending delivery responsibilities, and persistent administrative/identity records. The Node's logical journal uses that existing persistence, not a separate file database or Backend-maintained copy. Successful PostgreSQL commit precedes `NODE_ACCEPTED`; Redis queue state cannot establish durable custody.
+PostgreSQL retains complete Message/Envelope history, pending responsibility and sufficient Runtime/RoleAssignment/attempt correlation, times, outcomes and retry facts. It is the sole persistent authority. Redis entries reference UIDs rather than duplicate records.
 
-Before external submission, the PostgreSQL communications journal must persist delivery-attempt metadata sufficient to establish the original Message UID, the Runtime involved, the relevant RoleAssignment, and enough attempt-correlation information to validate a subsequent acknowledgement. Retain historical attribution after RoleAssignments close, supporting authenticated historical delivery/consumption evidence under section 4.6 without restoring ProjectRole authority. Keep the Message/Envelope architecture intact; do not introduce a separate delivery-attempt domain entity or subsystem. No specific schema or persistence representation is prescribed; exact mappings remain bounded implementation design.
+Retain the original Message UID, attempted Runtime, RoleAssignment and sufficient attempt correlation to validate later acknowledgements even after assignment closure. This metadata does not require a separate delivery-attempt domain entity or prescribed schema.
 
-Redis manages transient RuntimeSessions; PostgreSQL-backed durable acceptance does not replace Runtime authentication. While Redis is unavailable and PostgreSQL remains available:
+PostgreSQL loss stops all Runtime operations, including heartbeat/Session processing. Redis loss prevents unverifiable Runtime participation/delivery, while authorized Owner acceptance/history may continue through PostgreSQL. Never fail authority checks open.
 
-- Owner-originated Messages may still be accepted and durably journaled through the trusted local application path.
-- Runtime-originated Messages may be accepted only when the Node can establish the Runtime's current authenticated Session and authority. Otherwise temporarily reject or defer submission; never assume authorization.
-- Delivery waits for Redis to return. Do not add an in-memory Session fallback, secondary Session store, redundant authentication mechanism, or additional infrastructure.
+After PostgreSQL recovery, verify schema/identities/authority, reload desired mode and conservatively invalidate the Node's stale Sessions/challenges before requiring fresh authentication. If Redis cannot be reconciled, Runtime admission remains closed. Ordinary restart follows the same conservative pattern. No coordinated Redis backup, distributed transaction or persistent outbox subsystem.
 
-If PostgreSQL is unavailable, new Messages cannot be accepted and successful durable acceptance receipts cannot be issued. Lost transient RuntimeSessions require fresh authentication.
-
-After an ordinary application/Node restart or Redis state loss, the Node recovers eligible pending responsibilities from PostgreSQL Message/Envelope records and reconstructs Redis queues where necessary. Lost RuntimeSessions require fresh authentication. Transport submissions may repeat under OD-09's idempotent-consumption rules; persist attempt information before external submission and retain unsafe uncertain outcomes as `HELD`. Historical restoration is different: restored pending Messages require Owner review before delivery, even when ordinary automatic recovery/retry would otherwise apply.
-
-Orphan Messages stay durably journaled in PostgreSQL. Do not continuously circulate undeliverable Messages through Redis; queue eligible pending UIDs when a recipient role becomes occupied and delivery becomes possible.
-
-Do not require coordinated Redis/PostgreSQL backups, distributed transactions, or a separate persistent outbox subsystem. Favor existing Message/Envelope persistence for pending-delivery recovery without requiring additional domain entities. Redis configuration, Stream organization, database mappings, and recovery scheduling remain bounded implementation design. Delivery policies follow OD-09; retention and manual restoration are resolved in OD-13.
+Recover eligible pending queue work from PostgreSQL. Unknown handoffs retain correlation and require safe retry/review; queue duplication cannot justify duplicate consumption. Do not repeatedly circulate orphan or administratively paused messages.
 
 ### 5.4 Expected failure behavior
 
-| Event | Required outcome for the MVP | Detail still to decide |
-| --- | --- | --- |
-| Frontend closes | Native Node continues independently, subject to OD-02/OD-07 dependency availability. Reopening the UI retrieves retained history and honest state. | CLI and Settings Start/Stop controls are resolved in OD-12; launcher mechanics remain bounded design. |
-| Node is intentionally stopped | Allow outstanding delivery operations to finish within reasonable bounds or preserve recoverable state. Restart recovers pending responsibilities from PostgreSQL; Runtimes reauthenticate where necessary. | Exact stop/launcher/process-management mechanics remain bounded design. |
-| Backend becomes unavailable | Node operates independently under OD-02, respecting current persisted authority. Redis-degraded acceptance follows resolved OD-07; administrative changes remain Backend-owned. | Platform-specific evidence mechanisms remain integration implementation. |
-| Runtime is busy or offline | Normal operation: retain pending Messages without automatic expiry. A busy Runtime may accept inbox delivery before consumption. Other roles keep progressing. | Exact timeouts/backoff and integration mechanisms remain bounded design. |
-| Runtime announces shutdown | Enter `DISCONNECTING` and stop new deliveries to it; outstanding deliveries may finish. Interrupted shutdown still follows 60-second heartbeat expiry. | Voluntary notification; no elaborate shutdown negotiation/acknowledgement protocol. |
-| Observation fails or becomes stale | Report `UNKNOWN` when current operational state cannot be established; keep timestamps/source honest. Heartbeats and otherwise functional messaging continue. | Supported host interfaces and freshness mechanics remain bounded design. |
-| Node restarts | Recover eligible pending responsibilities; preserve integration duplicate detection. Uncertain handoffs use the same-Runtime idempotency rule or stay `HELD`. Lost transient Sessions require fresh authentication. | Recovery scheduling and integration mechanisms remain bounded design. |
-| Historical backup is restored | Keep participation disabled until restored credentials/Sessions are invalidated, authorized Runtimes receive fresh keys, and restored roles/permissions/lifecycle are reviewed. Restored pending Messages stay held for Owner review. | Manual OD-13 procedure; no automatic detection of out-of-band restoration. |
-| Receipt response/notification is missed | Query PostgreSQL-backed status/history by Message UID; timeout alone does not decide acceptance or consumption. Identical Message resubmission returns existing status. | Hybrid querying and safe retry policies are resolved in OD-08/OD-09. |
-| Participation is revoked | Invalidate current Session authority and deny new unauthorized attempts. Recheck RoleAssignment/eligibility before attempting delivery; already delivered input cannot be recalled. | Uncertain/in-flight delivery stays associated with the attempted Runtime until resolved. |
-| PostgreSQL is unavailable or the journal is full | New acceptance fails visibly and finitely; no successful durable acceptance receipt is issued. Existing persistent records are not automatically purged to make room. | Operational capacity and exact recovery mechanics remain bounded design. |
-| Redis is unavailable or loses state | Owner submissions may use the trusted local path; Runtime submissions require established current Session/authority or are rejected/deferred. No Session fallback. Recover eligible pending work and resume delivery when Redis returns; queue acknowledgements are not delivery evidence. | Section 5.3 defines degraded acceptance; Redis configuration/recovery scheduling remain bounded design. |
+| Condition | Behavior |
+| --- | --- |
+| PostgreSQL unavailable | Not ready; diagnostics only, no Runtime operations. |
+| Redis unavailable | Runtime operations requiring unverifiable state unavailable; persistent Owner capabilities may remain. |
+| Node suspended | Healthy control plane and Owner inbox; no new Runtime auth/delivery. |
+| Backend/frontend unavailable | Node continues authorized communication if its own dependencies work. |
+| Integration unavailable/busy | PENDING responsibility and honest observations, without blocking unrelated roles. |
+| Unknown commit/handoff | Query/reconcile original identity; never infer failure or blindly resend. |
+
+Finite operation waits do not impose Message expiry. Readiness, reachability and process liveness are separate facts.
 
 ## 6. Identity, authority, roles, and safeguards
 
 ### 6.1 Proportionate local trust
 
-The MVP is a trusted, single-user, local deployment: the human operating the Lighthouse desktop is presumed to be the Owner, and registered Agents are assumed to act in good faith. Hostile users, malicious local processes, and compromised Machines are outside the MVP threat model. The ordinary workflow, including Codex and Dot sharing a Windows account, is preserved.
+Trusted single-user local deployment assumes good-faith Agents. Hostile local processes, compromised Machines and multi-user threats are outside MVP. No Owner login/password, Windows Hello/WebAuthn, independent Owner Sessions, operation challenges or recovery credentials.
 
-No separate Owner authentication subsystem is required: no Owner login/password, Windows Hello or WebAuthn, independent Owner Sessions, operation-specific authentication challenges, or separate administrative recovery credentials. Administrative functionality remains logically separate from Runtime-facing functionality; registration or Runtime authentication does not grant Owner authority.
+Keep administrative and Runtime interfaces distinct. Runtime registration/authentication never grants Owner authority. Preserve existing security/credential protections.
 
-Existing Host/Origin, session-CSRF, bounded JSON, finite-attempt, no-store, and credential protections remain in force without expansion into a new Owner authentication subsystem. Independent Owner authentication and stronger administrative security may be reconsidered post-MVP when deployment expands beyond this trusted local model.
-
-Runtime authentication remains required and follows resolved OD-04: per-Runtime asymmetric keys establish a temporary authenticated Session, which carries subsequent communication. Library, algorithm, provisioning, key-protection, and Session-representation details remain bounded technical design. A future Machine mTLS channel is transport evidence, not Agent authentication. The existing health-only Caddy surface is not an Agent messaging endpoint and is not expanded by this document.
+For native gRPC, the engineering recommendation is a separate protected installation-scoped client credential held by Rust/Backend with verified TLS and loopback exposure; Backend/Node use a separate private service credential. This authenticates possession, not executable attestation. It is not Runtime authentication or an Owner-login subsystem. Exact provisioning remains bounded interface design.
 
 ### 6.2 Role cardinality, Permissions, and lifecycle
 
-**Cardinality and history:** An Agent may have multiple independently operating Runtimes. A Runtime may occupy at most one ProjectRole across the entire installation at any time; a ProjectRole may have at most one Runtime occupant and may be unoccupied. Enforce these constraints with ordinary application logic, PostgreSQL integrity constraints, and transactions. The Owner assigns roles explicitly; capability matching, automatic role selection, and load balancing are not MVP behavior.
+An enabled Runtime can be assigned while disconnected. Suspended Runtimes cannot receive a new assignment but retain existing occupancy. Retirement closes occupancy; disconnect, observation and Session expiry do not.
 
-**Agent identity versus Runtime lifecycle:** Agent is a lightweight logical grouping. Operational participation, authentication, suspension, reactivation, and retirement are Runtime-level concerns. MVP introduces no independent Agent-level suspension/retirement, cascading transitions across its Runtimes, or Agent lifecycle framework. An Agent with no currently participating Runtimes simply has no active Runtime participation; retain historical Agent/Runtime records under section 6.6.
+Atomic replacement closes and creates assignments in one administrative transaction. Reject an already-occupied replacement without releasing unrelated roles. Keep role Permissions unchanged and history retained.
 
-ProjectRole and RoleAssignment remain distinct. A configurable ProjectRole defines identity, responsibilities, and Permissions within a Project. RoleAssignment records the Runtime relationship and assignment/release timestamps. Close assignments without overwriting their historical Runtime-to-Role relationships. Do not create specialized Python subclasses for individual roles.
+Permissions belong only to ProjectRoles. Use one code catalog with MAJOR_NOUN.MINOR_NOUN.VERB names, defined/approved incrementally per actual capability. Existing declarations are not working enforcement. No wildcard/inheritance/policy-engine framework or Runtime overrides.
 
-**Permission definitions:** Permissions identify discrete supported operations using `MAJOR_NOUN.MINOR_NOUN.VERB`:
+Project operations check authenticated Runtime eligibility, current assignment, Project/resource context, current Permissions and current Project activity. Historical evidence is a narrow recorded-attempt path, not renewed role authority.
 
-| Part | Meaning |
-| --- | --- |
-| `MAJOR_NOUN` | Broader domain or resource context. |
-| `MINOR_NOUN` | Specific resource or functional area. |
-| `VERB` | Permitted operation. |
+**Approved Project inactivity behavior:** soft-delete ACTIVE → INACTIVE, retaining UID, repository association, assignments and history. Refuse new Project Messages, assignments/replacements and delivery. Preserve Runtime lifecycle/keys/Sessions/heartbeats and role occupancy. Permit explicit release and valid historical/read evidence; Owner history remains available. Pending messages remain PENDING with pause diagnostics. Reactivation restores the same identity and resumes only currently eligible safe delivery. Already-admitted handoffs may finish or retain uncertainty; no automatic Runtime suspension/release.
 
-Examples are `PROJECT.DETAILS.READ`, `PROJECT.ROLE.READ`, `PROJECT.MESSAGE.SEND`, `PROJECT.MESSAGE.RECEIVE`, and `PROJECT.MESSAGE.REPLY`. These illustrate naming, not the complete MVP catalog. Lighthouse defines the supported catalog in code and expands it as actual functionality is introduced. During role creation/editing, the Owner selects its Permissions.
-
-Permissions belong to ProjectRoles, not Agents, Runtimes, or RoleAssignments; replacing an occupant does not change them. The conceptual ProjectRole-to-Permission relationship is many-to-many, without prescribing its persistence representation.
-
-**Permission evaluation:** Keep the Permission definition separate from evaluating a Runtime's contextual authority. For an applicable Project/resource operation, evaluate:
-
-1. The Runtime is authenticated and permitted to participate.
-2. It has a current RoleAssignment.
-3. The operation applies to the Project associated with that ProjectRole.
-4. The ProjectRole possesses the required Permission.
-5. The specific resource is within that operation's permitted context.
-
-The Node enforces applicable communication Permissions using current administrative state. Permission names do not grant authority outside their Project/resource context; unassigned Runtimes have no Project communication authority. A stale assignment cannot authorize a new consequential operation.
-
-Authenticated historical acknowledgements under section 4.6 are narrowly scoped evidence about recorded attempts, not new Project communication or restored ProjectRole authority.
-
-Use straightforward contextual checks that can become more granular as functionality requires. Do not introduce a generic policy engine, permission inheritance, wildcard Permissions, per-Runtime overrides, global checker registries, or elaborate contextual authorization frameworks. The precise catalog, persistence mappings, and service interfaces remain bounded implementation design, described in Lighthouse terminology.
-
-**Lifecycle and occupancy:** Disconnection, intentional shutdown, Session expiration, operational state changes, and administrative suspension do not release RoleAssignment occupancy. Suspension prohibits participation and invalidates Session authority; explicit Owner reactivation requires fresh Runtime authentication. Explicit unassignment, reassignment, or permanent Runtime retirement closes the applicable assignment while preserving history. Retirement invalidates Session authority as established in OD-04. Occupancy never implies current eligibility; broader Machine administration remains deferred.
-
-**Atomic role replacement:** The Owner may replace a role's occupant through one administrative operation that closes the previous assignment and creates its replacement atomically. If the proposed replacement Runtime already occupies another ProjectRole, reject the operation without changing the existing assignments. Do not implicitly release unrelated assignments or initiate reassignment cascades. Keep the role's Permissions unchanged and preserve OD-06/OD-09 pending-message behavior and historical delivery attribution.
+Normal workspace queries show active Projects; direct identity/history and explicit inactive views retain access. Discovery checks both states and offers reactivation rather than duplicate repository registration. Application physical Project deletion is removed by MVP-06; no purging service.
 
 ### 6.3 Capabilities and evidence
 
-Record the integration facts needed to operate the chosen MVP hosts: supported send/receive path, available observations, known limitations, and verification status. Declared, observed, verified, and Owner-accepted information are different forms of evidence. None alone grants permission or proves useful work.
-
-The larger immutable/versioned manifest system, capability profiles, acceptance engine, and automated capability-based coordination are post-MVP. Essential host compatibility and receipt evidence cannot be deferred behind those future features.
+A declaration, observed fact, supported host behavior and permission are distinct. Present supported limitations honestly. No elaborate capability manifest/verification/evidence machinery is inherited from 2.5.
 
 ### 6.4 Administrative audit and protected information
 
-Maintain a simple, attributable audit trail for consequential administrative actions:
+Retain attributable action, actor, resource, UTC time and relevant description for consequential registration, credentials, Runtime/role/Project lifecycle, Permission changes, Node mode and restoration. Actual administrative change/audit commit together where applicable. No private credentials in audit.
 
-- Agent registration.
-- Runtime registration, suspension, reactivation, and retirement.
-- Runtime credential generation, replacement, and revocation.
-- Role assignment, release, and reassignment.
-- ProjectRole Permission changes and Owner-initiated Message cancellation.
-- Historical backup restoration and recovery.
+Do not duplicate Message/Envelope/assignment history or permanently audit routine heartbeats, API requests and Redis operations.
 
-A basic record identifies action, actor, affected resource, UTC timestamp, and relevant descriptive information. Successful administrative changes and required audit records commit atomically where applicable; external/protected-store uncertainty remains explicit, without a distributed transaction. Reference retained Message/Envelope/RoleAssignment information rather than duplicating its contents/history. Routine heartbeats, observations, Redis operations, and ordinary API requests do not require permanent Lighthouse administrative audit records. Exact audit persistence mappings remain bounded design.
+**GitHub credentials — Owner-approved MVP simplification (2026-12-07):** retain
+access/refresh pairs in encrypted local files behind the existing `CredentialStore`
+Protocol. Use existing `cryptography.Fernet`, a private persistent Backend-only
+directory/volume and one Owner-provisioned installation key stored separately and
+mounted read-only only into Backend. PostgreSQL retains opaque references and
+administrative metadata, never tokens or the encryption key. Runtime key files
+and Node authentication remain separate. OpenBao is deferred beyond MVP; existing
+Owner vault data is not automatically exported, migrated or deleted. Loss requires
+the existing GitHub reconnect flow. The [credential guide](../credential-storage.md)
+pins the small adapter, ownership, restart evidence and recovery boundary.
 
-Private keys, bearer tokens, passwords, enrollment secrets, and credential-bearing URLs stay outside conversation context, prompts, Git, logs, examples, fixtures, and message/audit payloads. Preserve the existing CredentialStore Protocol and OpenBao protection for GitHub credentials, including manual Shamir unseal and least-privilege AppRole/TLS. Node/Runtime key protection and secure provisioning remain bounded technical design under OD-04; plaintext or platform-store fallback is not implied. Tests must not inspect real protected credentials.
+Backend, Node and Craig use distinct PostgreSQL logins; Alembic uses a separate migration principal:
+
+| Principal | Responsibility |
+| --- | --- |
+| lighthouse_backend | Administrative reads/writes, including Project state; no arbitrary journal writes. |
+| lighthouse_node | Necessary administrative SELECT and Node-owned communication/operational writes. |
+| lighthouse_admin | Craig's manual database administration; never an application credential. |
+| lighthouse_migrate | Explicit Alembic DDL; never a runtime credential. |
+
+These are working names finalized in MVP-02. Applications are nonsuperusers with schema USAGE, narrow table/column grants and no DDL/ownership/migration inheritance. Audit is append-only for application roles; immutable Message columns cannot be updated. Backend reads Node views through approved APIs. No separate database/schema is required. Do not grant administrative UPDATE merely to obtain Node locking reads.
 
 ### 6.5 Ordinary restart versus historical restoration
 
-Ordinary application/Node restart recovers pending responsibilities from PostgreSQL, reconstructs Redis queues where necessary, and requires fresh authentication for lost RuntimeSessions. Resume under established delivery/idempotency rules. Redis operational state is replaceable and does not require coordinated backup with PostgreSQL.
+Ordinary restart recovers pending responsibility and reconstructs replaceable transient state, requiring fresh authentication after lost/reset Sessions.
 
-Historical restoration follows a documented Owner-operated procedure using the existing [PostgreSQL foundation](../postgresql.md) and [PostgreSQL/OpenBao backup and restore foundation](../openbao.md#coordinated-backup-and-restore), preserving existing vault custody/unseal controls:
+Historical restoration uses the PostgreSQL backup and local credential procedures: stop Backend/Node; restore; clear transient Redis; invalidate all restored Runtime credentials/Sessions; review authority/assignments; explicitly authorize fresh keys; mark restored pending responsibility for Owner review before delivery; then resume. Re-establish GitHub authorization through reconnect when restored bindings cannot use the current protected token store. Do not automatically rewind GitHub tokens or require a vault restore. Older snapshots must not resurrect revoked Runtime authority or blindly redeliver potentially completed messages.
 
-1. Stop the Backend and Node.
-2. Restore persistent data through the documented restoration procedure.
-3. Clear Lighthouse's transient Redis state.
-4. Invalidate all restored Runtime credentials and Sessions before permitting participation.
-5. Review restored RoleAssignments, Permissions, and administrative lifecycle states.
-6. Generate/provision fresh key pairs for Runtimes the Owner explicitly authorizes to participate.
-7. Hold restored pending Messages for Owner review before resuming their delivery.
-8. Resume normal operation after recovery is complete.
+For the trusted MVP, keep all Runtime adapters stopped and revoke restored keys
+through Backend administration while Node remains stopped. Then start Node and
+keep it SUSPENDED through review. The Owner must review the entire restored
+pending set before enabling delivery; unresolved Projects stay INACTIVE, or Node
+stays SUSPENDED. These existing coarse brakes implement manual review without a
+per-Message hold/status, fabricated attempt or recovery subsystem. Discard old
+conversation cursors and read restored history afresh. Record the restoration in
+the existing administrative audit through the Owner-operated maintenance procedure.
 
-Previously revoked credentials must not become valid merely because an older snapshot was restored. Do not automatically redeliver restored pending Messages whose subsequent delivery history may have been lost; keep them `HELD` until Owner review/resolution. This manual procedure is the trusted local MVP recovery boundary; automatic detection of unauthorized or out-of-band database restoration is not required.
-
-Do not introduce protected authority epochs, additional Lighthouse recovery credentials, automated trust reconciliation, distributed reconciliation, coordinated Redis backups, automated credential migration, or dedicated recovery services. Existing OpenBao operator controls remain unchanged. Exact recovery command mechanics remain bounded implementation design; this specification does not perform a restoration.
+This is a manual trusted-owner procedure, not automatic detection of out-of-band restoration. No epochs, special recovery credentials or dedicated recovery service.
 
 ### 6.6 Retention and transient operational information
 
-Retain indefinitely for the MVP:
+Retain indefinitely:
 
-- Messages and Envelopes, including delivery/read timestamps and retained communication/receipt information.
+- Messages, Envelopes and retained evidence.
 - Historical RoleAssignments.
 - Historical Agent records.
 - Historical Runtime records, including retired Runtime records.
-- Administrative audit records.
+- Consequential administrative audit records.
 
-Operational information stays transient: RuntimeSessions are managed through Redis; heartbeats retain current connectivity rather than history; observations retain the latest available observation with its timestamp/source; diagnostic logs use ordinary log rotation. Do not introduce configurable retention policies, automatic Message expiration, archival services, database partitioning, or automated purging for the MVP.
+Sessions and heartbeat state are transient; observations retain latest available evidence; diagnostic logs rotate normally. No automated purge, partitioning, archival service or configurable retention framework.
 
 ## 7. Application architecture and persistence
 
-The [Craig Architecture standards](../../architecture/standards/README.md), [Lighthouse bindings](../../architecture/lighthouse-bindings.md), and [development verification contract](../__ai__.md#verification-contract) remain the implementation baseline. This draft proposes new responsibilities without pre-creating a class, table, repository, or package for every noun.
+Native concepts/errors remain in domain; application Protocols in services/contracts; validated representations in services/models; ORM/repositories in infrastructure. Preserve absolute src.backend imports, explicit injection and meaningful docstrings.
 
-- Use native domain values and domain-owned errors; keep domain policy independent of transport, MCP, queue libraries, Pydantic, and SQLAlchemy.
-- Application-owned Protocols describe required behavior and failures, with explicit dependency injection. Service input/output models belong in `services/models`; ORM records and repositories belong in infrastructure.
-- Python 3.15+, absolute `src.backend` imports, and meaningful Google-style production docstrings remain required. OD-05 selects the FastAPI/official Python MCP SDK stack; resolved OD-12 selects native Windows execution and the `lighthouse_node` entry point.
-- PostgreSQL 17, `lighthousedb.public`, SQLAlchemy 2.x, Psycopg 3, and Alembic remain the authoritative application persistence stack. Alembic alone provisions/evolves schema; startup does not. OD-05 permits Redis for messaging/transient responsibilities without another source of persistent authority; OD-13 fixes indefinite retention and Redis-managed Sessions. Exact persistence mappings and Alembic revisions remain bounded implementation design; this documentation creates no schema.
-- Services own short explicit transaction scopes; infrastructure owns Session, commit/rollback, and cleanup. Shared repositories do not commit independently. Preserve nested rollback-only behavior and uncertain-commit recovery.
-- End database reads before external/network/protected-store I/O; revalidate current authority in a fresh final scope. Do not hold a transaction while waiting for an Agent to receive or answer a Message. Do not add a generic UoW, global/current-session lookup, or cross-thread SQLAlchemy Session sharing.
-- Concurrency constraints must protect the selected role cardinality, enrollment binding, current Session, and Message acceptance rules. A request identifier is not by itself durable idempotency or proof of current authorization.
-- Preserve the Release 0.2.0 Project contract: permanent GitHub repository and Repo Account association, existing identity/external numeric IDs, and ordinary name/description-only updates. Keep Agent Registry and communication concepts independent of GitHub-specific implementation details. Resolved OD-15 places nonrepository Projects and additional integrations outside MVP, without new Project types/subclasses, speculative provider/repository frameworks, or generalized content abstractions.
+Services own short scopes; infrastructure owns Sessions, commit/rollback and cleanup. Repositories never commit independently. End reads before Redis/provider/host I/O and revalidate in a fresh final scope. Preserve worker affinity, nested rollback-only behavior and uncertain commit reporting. No generic UoW or global/current Session.
 
-### 7.1 Native Node packaging and lifecycle
+Backend/Node share applicable native definitions/contracts/infrastructure, but each composes its own resources. PostgreSQL 17/lighthousedb.public, SQLAlchemy/Psycopg and Alembic remain; no startup DDL or alternate persistent engine.
 
-Run the MVP Node as an independent native Python 3.15+ process under the Owner's ordinary Windows account, with FastAPI and the official Python MCP SDK in that process. PostgreSQL, Redis, OpenBao, and Caddy are containerized infrastructure. Keep communication local to the Machine without additional LAN exposure.
+Project remains permanently GitHub/Repo Account-associated. Lifecycle extends the existing model; ordinary name/description edits do not reassign it. No speculative Project/provider/content abstractions.
 
-Use `src/backend/services/lighthouse_node/__main__.py` as the application entry point. Name the package `lighthouse_node` rather than `node` to avoid confusion with Node.js. Backend and Node are independent running processes in the same codebase: share applicable domain models, Permission definitions, application contracts, and infrastructure implementations. Each process owns its dependency composition, database Sessions, and transaction scopes; do not duplicate architectural layers to accommodate the second process.
+### 7.1 Node packaging and lifecycle
 
-Provide an independent command-line entry point for starting/stopping the Node, Start/Stop Node controls in Lighthouse Settings, and basic Node health reporting and operational logging. Closing the frontend or Backend must not stop the Node, subject to OD-02/OD-07 dependency availability. During intentional Node shutdown, allow outstanding delivery operations to finish within reasonable bounds or preserve their recoverable state. On restart, recover pending delivery responsibilities from PostgreSQL; Runtimes reauthenticate where necessary.
+Backend and Node are independent Docker containers. Compose manages lifecycle; the Node entry point remains src/backend/services/lighthouse_node/__main__.py. FastAPI health/transitional/webhook and MCP SDK composition do not duplicate application logic. No Windows Service, automatic host helper, process supervisor, LAN expansion or distributed management.
 
-Exclude Windows Service installation, automatic startup at Windows boot/sign-in, automatic process supervision/restart frameworks, containerized Node deployment, distributed Node management, and separate diagnostics infrastructure from the MVP. Exact launcher mechanics, local endpoints, and process-management details remain bounded implementation design. This draft specifies the future entry point and controls; it does not create or launch them.
+The single Node inherently fulfills Central responsibilities; Node_MS/Node_Mac/Node_Linux are deployment targets of the same software. Existing Caddy health-only scope remains. MVP GitHub storage follows section 6.4 without an OpenBao service.
+
+### 7.2 MVP-01A source contract increment
+
+The first proposed increment is intentionally small:
+
+| Source | Purpose / next consumer |
+| --- | --- |
+| domain/registry.py | Stable Machine/Node/Runtime definitions for MVP-02A/B. Agent remains unchanged. |
+| domain/project.py: ProjectState | Initially vocabulary; MVP-02A adds ACTIVE-defaulted Project.state, MVP-02B backfills storage, MVP-06 adds lifecycle. |
+| services/registry_service.py and contracts/registry_repository.py | Initial snapshot and mutation concepts, extended to atomic registration/audit in MVP-02A. |
+| services/models/registry.py | Validated registration inputs and snapshot output for RegistryService. |
+| services/lighthouse_node/availability_service.py and models/node_status.py | Initial preview, replaced by injected readiness/recovery contracts in MVP-03A; actual probes/listeners supplied in MVP-03B. |
+| proto/lighthouse/backend/registry/v1 | Owner registration/snapshot wire boundary. |
+| proto/lighthouse/node/administration/v1 | Internal Backend status consumer. |
+| proto/lighthouse/common/v1/node.proto | Actual shared Node identity representation. |
+
+The Owner explicitly permits documented temporary stubs/faked values for this concept-establishment phase. MVP-01A introduced registration/status concepts, extended to injected application orchestration in MVP-02A/03A. Native save/Node entry-point stubs stop with explicit errors. Concrete adapters and real listener/file/database evidence belong to the B increments; source-contract checks alone do not enroll or authenticate an actual Runtime.
+
+MVP-02A finalizes public mutation, key/download lifecycle, authority/audit and write Protocols; MVP-02B supplies adapters. MVP-03 establishes the actual Node process/checks. Do not build unused contracts for all later Services. Eight working Service responsibilities remain Registry, RuntimeCredential, ProjectParticipation, RuntimeParticipation, Messaging, Delivery, Conversation and NodeAvailability.
+
+Wire UUIDs use canonical strings and are translated at adapters. Absent/invalid fields are rejected, not authority defaults. Map genuine absence to NOT_FOUND, input to INVALID_ARGUMENT, current eligibility to FAILED_PRECONDITION/PERMISSION_DENIED, dependency failure to UNAVAILABLE, and stub methods to UNIMPLEMENTED; preserve uncertain outcomes. No generated type enters Domain/Service code.
+
+Buf v2 STANDARD/FILE checks plus pinned grpcio-tools and tonic/prost generation are the small build direction; no Bazel/registry service. Generated bindings are build output. requirements-contracts.lock and the isolated tools/contract-smoke Cargo lock pin development-only generators; application runtime locks and Tauri dependencies are unchanged.
+
+Run tools/check_contracts.py for an actual Python → Rust → Python synthetic, unready status round trip and generated API compilation. This proves schema/language agreement, not live gRPC/MCP, Docker, durable state or Agent communication.
+
+### 7.3 Bounded Codex readiness evidence
+
+On KEVEN (Windows), installed codex-cli 0.173.0-alpha.4.1 returned a successful
+JSON-RPC `initialize` response to a local `codex app-server --listen stdio://`
+child process with a temporary empty Codex home. The process exited on EOF.
+No account, thread, Agent/model turn, or real Runtime credential was used.
+The MVP-01A generated schemas and [App Server documentation](https://developers.openai.com/codex/app-server/)
+identify `thread/resume`, `turn/start`, and `turn/steer` as candidate operations,
+not evidence that Lighthouse has reached or delivered to an intended context.
+
+**Container-to-Windows-host input remains unresolved.** The supported stdio
+path connects the process that launches Codex to that child, not a separate
+Node container to a Windows Codex process. The documented Unix socket is a
+local endpoint; no supported Windows-container crossing was demonstrated.
+TCP WebSocket is documented as experimental and unsupported, so no listener
+was started or selected. A Docker host address alone would not establish a
+supported App Server transport.
+
+**Runtime-side signing and heartbeats remain unresolved.** The
+[Codex MCP documentation](https://developers.openai.com/codex/mcp/)
+describes Codex as an MCP client and lists transport authentication options;
+it does not establish a built-in Lighthouse challenge signer or a 15-second
+heartbeat independent of reasoning. No signer, host helper, or key transfer
+was implemented or tested. A host-owned integration would need separate
+design and approval if no supported native mechanism can satisfy this gap.
+
+Carry both gaps forward explicitly; do not infer Runtime authentication,
+working-context delivery, attributable reply or DELIVERED/READ from a schema
+build or initialize response. No additional transport or real-turn trial was
+run in MVP-01B.
+
+### 7.4 MVP-02A enrollment handoff
+
+`RegistryService(repository, transactions, audit)` owns `snapshot()`, `initialize_local_installation(request, owner=...)`, `register_agent(request, owner=...)` and `register_runtime(request, owner=...)`. Machine/Node creation is atomic and single-installation; UUIDs are application-generated. Registration and audit share one transaction. Agent remains a logical grouping; a new Runtime is ENABLED with no credential or proven participation.
+
+`RuntimeCredentialService(repository, transactions, audit, keys, downloads, proof=..., clock=...)` owns:
+
+| Operation | Contract |
+| --- | --- |
+| `issue(runtime_uid, owner=...)` | Generate outside SQL; lock/revalidate Runtime; revoke prior credential and atomically save new public authority/audit. Return native-only CredentialIssue. |
+| `redeem(CredentialRedemption, owner=...)` | Consume once, check current Runtime/credential, return CredentialDownload to Rust only. |
+| `confirm_saved(runtime_uid, credential_uid, owner=...)` | Idempotently record native save; never establish possession. |
+| `revoke(runtime_uid, owner=...)` | Revoke current credential and clear its Runtime reference atomically; no Node availability dependency. |
+| `summary(runtime_uid)` | Query Node evidence outside SQL, then revalidate the credential reference. Missing evidence is UNKNOWN/AWAITING_PROOF, never inferred PROVEN. |
+
+Use Ed25519 public SubjectPublicKeyInfo DER and private PKCS8 PEM through the established [cryptography interfaces](https://cryptography.io/en/latest/hazmat/primitives/asymmetric/ed25519/). Composition shares one RuntimeCredentialDownloads execution buffer across worker-local Services: 16 pending slots, five-minute expiry and one-use redemption, with no database Session. Restart, unknown commit, expired/full buffer or interrupted save requires inspection/explicit replacement; never silently repeat issuance or recover a key. Runtime UID remains unchanged.
+
+RegistryService/RuntimeCredentialService consume RegistryRepository and AdministrativeAuditRepository; RuntimeCredentialService also consumes RuntimeKeyGenerator and optional RuntimeProofReader. MVP-02B implements PostgreSQL/cryptography; MVP-03 supplies Backend-to-Node proof queries. Backend owns public credential authority; Node owns proof. Every Runtime operation checks current PostgreSQL credentials/eligibility, so revocation works despite stale Redis entries.
+
+Native gRPC authentication uses an installation-scoped bearer credential over verified TLS, held in protected Rust/Backend configuration. Backend/Node use a distinct service credential. These are infrastructure credentials, not Owner Sessions or Runtime keys. Authority comes from verified metadata, never a request Boolean. Keep existing HTTP protections and Caddy's health-only limit; no real deployment credentials in tests.
+
+`backend.runtime_credentials.v1` exposes the five operations to Rust. The native command contract is `enroll_runtime_credential(runtime_uid: String) -> Result<CredentialSaveResult, String>` (async), currently an explicit error-only stub. Dot implements Issue → Redeem → restrictive save → ConfirmSaved. Handles/private bytes never cross React IPC. Its result is the whitelist in `src-tauri/src/credential_enrollment.rs`: Runtime UID, credential UID, basename and `saved_awaiting_authentication`. No automatic installation or temporary key files; a cancelled/uncertain save requires explicit replacement.
+
+RegistryNotFoundError maps to NOT_FOUND; RegistryConflictError/download unavailability to FAILED_PRECONDITION; key/dependency failures to sanitized UNAVAILABLE. Preserve uncertain commits as `lighthouse-outcome-unknown: true` trailing metadata and disable automatic mutating-RPC retries. Concrete adapters, IPC serialization, effective grants and filesystem protection remain MVP-02B work. The [PostgreSQL handoff](../postgresql.md#mvp-02b-registry-persistence-handoff) defines schema/grant responsibilities. Project.state and ACTIVE backfill leave existing HTTP fields stable; soft-delete operations remain MVP-06.
+
+### 7.5 MVP-03A minimum Node handoff
+
+The Node uses the same native registry/credential definitions. `RuntimeAuthority` is a fresh PostgreSQL projection; `RuntimeChallenge` and `RuntimeSession` are transient values, not SQL entities. Node owns proof timestamps, Sessions and mode; it reads Backend administration without rewriting it.
+
+`RuntimeParticipationService(node_uid, repository, transactions, presence, verifier, availability, clock=...)` provides:
+
+| API | Semantics |
+| --- | --- |
+| `begin_authentication(runtime_uid)` | Current ENABLED Node/Runtime/key; issue a one-use 60-second Redis challenge. |
+| `authenticate(RuntimeAuthentication)` | Consume challenge once; verify Ed25519 outside SQL; revalidate and record current key possession; create one opaque 60-second Session; revalidate after Redis admission. |
+| `get_access(token)` | Check PostgreSQL readiness, resolve this Session, then check current Runtime/key authority. No other Runtime identity or Project authority is granted. |
+| `heartbeat(token)` | Programmatic 15-second client interval; atomically renew only the current token for 60 seconds. Expired/replaced/revoked tokens cannot renew. |
+| `disconnect(token)` | Mark DISCONNECTING without extending expiry; delivery later respects that state. No shutdown negotiation. |
+
+The integration signs the exact challenge payload with its manually provisioned local key. Payload binds the fixed `lighthouse.runtime-auth.v1` context, Runtime/credential/challenge UUID bytes and random nonce. Session tokens stay outside ordinary Agent text/logs. MCP connection IDs never establish Lighthouse Session authority.
+
+`NodeAvailabilityService(repository, transactions, presence, process)` provides read-only `get_status()` and `get_possession(runtime_uid, credential_uid)`, plus explicit `reconcile()` for startup/recovery. Composition shares NodeProcessState, not Sessions. Initial stored mode is ENABLED; missing configuration remains unknown. Healthy SUSPENDED permits existing Session/heartbeat work and denies new authentication. Runtime suspension/retirement/current-key changes deny access; MVP-06 adds administrative lifecycle operations and their required Session invalidation before reactivation.
+
+Startup must verify schema/local identities, clear this Node's stale Redis Sessions/challenges and start actual listeners before readiness. PostgreSQL failure closes all Runtime operations before Redis work. After dependency loss, the simple MVP recovery procedure is restore dependencies, restart Node/reconcile, and freshly authenticate Runtimes. Status queries never reset Sessions. Redis failures are unavailable, not successful empty results. Do not add a recovery daemon, protected epoch, distributed lock or authority fallback.
+
+Consumers/implementations: NodeRepository → NodeAvailabilityService/RuntimeParticipationService (MVP-03B PostgreSQL); RuntimePresence → those same Services (Node-scoped Redis expiry/atomic operations); RuntimeSignatureVerifier → RuntimeParticipationService (established cryptography). No crypto/Redis call holds a database transaction. Node proof updates are conditional on current Runtime/key eligibility, with no administrative UPDATE grant for locking reads. The existing credential proof column and Node mode suffice; no additional tables or persistence framework.
+
+`node.runtime.v1` exposes programmatic authentication/access/heartbeat/disconnect. `node.administration.v1` exposes status/current proof to the protected Backend service, supplying RuntimeProofReader's actual remote implementation. Translate RuntimeAccessDeniedError to UNAUTHENTICATED or PERMISSION_DENIED as appropriate, unavailable dependencies to UNAVAILABLE and malformed values to INVALID_ARGUMENT. Use finite RPC deadlines (five seconds initially), no payload/secret logging and no automatic authentication replay.
+
+The SDK's standard Streamable HTTP interface uses the same RuntimeParticipationService through supported [token-verification hooks](https://py.sdk.modelcontextprotocol.io/run/authorization/); it does not implement custom MCP frames or an Owner/OAuth subsystem. Native gRPC handles programmatic key proof/heartbeats independently of model reasoning. SDK/server composition and Python 3.15 compatibility are bounded MVP-03B checks. This does not resolve the unsupported Codex host path recorded in section 7.3 or implement messaging/observations/Settings controls. The [Docker handoff](../docker.md#mvp-03b-node-composition-handoff) defines the concrete container boundaries.
+
+### 7.6 MVP-04A conversation handoff
+
+This increment supplies native behavior and injected orchestration; MVP-04B
+supplies concrete persistence, adapters, listeners and the working demonstration.
+
+| Source / API | Responsibility / next implementation |
+| --- | --- |
+| domain/message.py | Immutable seven-field Message; Owner/role Participant; fixed-Message Envelope; exactly PENDING/DELIVERED/READ and monotonic idempotent milestone methods. |
+| domain/role_assignment.py; ProjectParticipationService.create_role/assign/snapshot | Retained occupancy; Backend write/audit transaction; reject either occupied side and new inactive/disabled participation. No implicit reassignment or Agent lifecycle. |
+| lighthouse_node/messaging_service.py: prepare_message/submit_message | Derive sender; prepare UUID/time without persistence; retain complete value before submit; fresh authority and exact duplicate equality; confirmed commit precedes queue hint/positive result. Owner inbox acceptance also establishes DELIVERED. |
+| MessagingService.acknowledge/owner_read | Validate current-key historical Runtime/Message/correlation evidence or explicit Owner viewing. Preserve closed assignment attribution and established timestamps without restoring former role authority. |
+| lighthouse_node/delivery_service.py: take_next; deliver_to_host | Commit Runtime/assignment/correlation metadata before returning an outward-polled offer; native host function validates correlated gateway evidence outside SQL. Initially never repeat an attempted handoff; MVP-05 completes retries/recovery. |
+| ConversationService.owner_history/runtime_history/sent_status/project_context | Bounded retained snapshots/status and role directory, with internal attribution only for Owner inspection. Full streaming/catch-up remains MVP-07. |
+| contracts/project_participation.py; contracts/communications.py | Current administrative reads, Backend-only role writes, Node-owned journal, Redis UID hints and supported RuntimeGateway. All SQL ports share the worker's TransactionManager; repositories do not commit. |
+| common.communication.v1; backend.participation.v1; backend.communications.v1; node.messaging.v1 | Concrete shared values, Owner administration/proxy and Runtime messaging. Node Owner RPC requires the Backend service credential; Runtime RPC uses current Session bearer metadata. No request Boolean grants authority. |
+| conversation_contracts.rs; api/communications.ts | Native IPC whitelist and seven typed invoke names for Dot's Rust client/React conversation surface. No key/token reaches React; no UI-to-Node connection. |
+
+Runtime permission checks use the exact current role for sending, reading and
+Project context. Each attempted handoff retains whether `message.acknowledge`
+was granted; later evidence is limited to that authorized recorded attempt. It
+is not a new Project operation. Sender/recipient must belong to one Project;
+Runtime conversation values omit other Runtime/assignment identities. Content
+is limited to 16,384 characters; message-capable RPC/MCP boundaries use a finite
+256 KiB request limit and ordinary finite deadlines (20 seconds initially).
+Carry a finite 16 MiB response limit through Node, Backend, native Rust and the
+Runtime client, configuring both sides of each gRPC hop. Bound MCP output too.
+If a snapshot exceeds the byte cap, return a sanitized read-size error so the
+caller can request fewer records; never silently discard attribution/history.
+These bounds are declared in services/models/communications.py. Use the existing
+prost-types Timestamp Display/FromStr for native RFC3339 conversion.
+The participation port's `get_project_state(project_uid) -> ProjectState | None`
+uses the existing uid/state column grants; Node does not reconstruct a full
+Project or read its repository/account association to check activity.
+Preserve unconfirmed commit/transport outcomes through the Backend proxy and
+native `CommunicationFailure.outcome_unknown`; the Owner retains the original
+Message and uses inspection/identical retry rather than automatic preparation.
+
+The [PostgreSQL handoff](../postgresql.md#mvp-04b-communications-persistence-handoff)
+defines the three new tables, JSONB journal metadata and narrow grants. FIFO is
+the recorded acceptance order, with UID as a stable timestamp tie-breaker.
+One adapter polls serially per Runtime; roles progress independently. Redis
+failure cannot retract committed Owner acceptance. An unoccupied role is durable
+pending responsibility; enqueue when occupied, without circulating orphan UIDs.
+
+**OD-01 bounded implementation direction approved by Craig on December 6, 2026
+(Pacific):** the Codex adapter is manually launched per Runtime on the host, controls its own Codex
+App Server child over supported local stdio, and connects outward to Node TLS
+RPC. It owns local key signing, the single Lighthouse Session and the
+programmatic heartbeat; an official-SDK stdio MCP bridge shares that
+authority for Agent-facing tools. No host listener, automatic helper/service,
+desktop-chat attachment or experimental WebSocket is selected.
+
+The adapter starts/resumes a dedicated, retained Codex thread. Poll only while
+that context is idle; otherwise leave input pending and continue heartbeats.
+Submit input with `turn/start`, including the original immutable Message and
+opaque correlation. A successful request alone is not DELIVERED: establish the
+exact UID/value in that intended thread's supported user-input event/history.
+READ requires the Agent's explicit `lighthouse_acknowledge_read` tool call from
+active context. Never infer consumption from a reply. Busy/approval handling is
+bounded deferral, not automatic approval or turn steering.
+
+Use official-SDK tools `lighthouse_project_context`, `lighthouse_prepare_message`,
+`lighthouse_submit_message`, `lighthouse_acknowledge_read`,
+`lighthouse_sent_status` and `lighthouse_conversation`. Node HTTP calls the same
+Services; the host stdio bridge only translates to authenticated Node gRPC.
+Preparation/submission tools expose the complete immutable value, never Session
+tokens. The bridge does not authenticate a second Session. Pass its token through
+the child environment and an allowlisted MCP `env_vars` name, never inline in
+App Server config, prompts, tool arguments/results or persisted logs. The private
+key stays in the native adapter; it is not passed to Codex or its MCP child.
+
+Retain the thread identifier in private operator configuration and use that same
+thread on ordinary restart. Deterministically inspect supported retained input
+history for the exact Message UID/value before another host submission. Missing,
+incomplete or unreadable history is uncertainty, not permission to repeat.
+Do not reset, revert or share the managed context behind the adapter. Session
+loss uses the existing restart/reauthentication procedure; start the child with
+the fresh Session environment and resume the retained context. No automatic
+host supervisor or additional local message datastore is required.
+After reconnect, historical acknowledgement uses that new current authenticated
+Session plus the original Message UID/attempt correlation; it creates no new
+handoff, role assignment or Project authority.
+
+A disposable, empty-home probe on December 6, 2026 (Pacific), using installed
+Codex 0.173.0-alpha.4.1 and official Python MCP SDK 2.3.0, created an isolated
+ephemeral context and discovered the SDK tool catalog over local stdio. No
+account, model turn or Runtime key was used. This narrows local protocol wiring;
+it does not establish container-to-host delivery, signing, heartbeat, receipt
+evidence or a working collaboration. The earlier evidence limits in Section 7.3
+remain applicable until MVP-04B provides real evidence. Use normal Codex account
+authentication through Codex itself for the live demonstration; never inspect or
+copy protected account credentials into automated fixtures. Use disposable
+Lighthouse keys/data and read-only demonstration workspaces. Dot consumes the
+exact merged #102 inventory and the [capability acceptance outline](https://github.com/craigholland/lighthouse/issues/86);
+#104/105 retain the working MVP-04 prerequisite.
+
+### 7.7 MVP-05A delivery reliability handoff
+
+This consumed increment follows merged MVP-04 (`f3a0167`). It preserves the
+immutable Message, mutable Envelope and exactly PENDING/DELIVERED/READ. It adds
+operational metadata and bounded recovery, not an Attempt entity or retry framework.
+
+| Source / consumer | Contract and responsibility |
+| --- | --- |
+| `domain/communication.py` | `HandoffOutcome` is UNCERTAIN, NOT_ACCEPTED or PERMANENT_FAILURE metadata. `DeliveryAttribution` retains original identity/correlation and opaque host context, plus idempotency declaration, offer count, latest offer time, retry time and one explicit retry request. `can_retry`, `reported` and `reoffered` own deterministic policy. |
+| `lighthouse_node/delivery_service.py` | `report_outcome(HandoffReport, token=...) -> Envelope` validates current authenticated Runtime and the exact latest correlation/count; stale negative evidence cannot describe a later offer. `request_retry(UUID, owner=...) -> Envelope` durably requests one safe extra offer. `recover(limit=100) -> int` rebuilds eligible hints after its SQL scope ends. Supply the existing `MessageQueue` through keyword injection. |
+| `services/contracts/communications.py` | Existing journal adds `pending(role_uid, limit=100, after=None)`, `pending_recovery(limit=100)` and `save_delivery(JournalEntry)`. Existing queue adds `take_hints(limit=100)` and `rebuild(tuple[UUID, ...])`. SQLAlchemy and Redis adapters implement these in B; no new Protocol or entity. |
+| Protobuf / native | Runtime `TakeNextRequest.idempotent_acceptance` is a programmatic integration guarantee, default false. `DeliveryOffer.offer_count` and authenticated `ReportOutcome` correlate current negative evidence. Owner-only Node `RequestOwnerRetry` and Backend `RequestRetry` return Envelope; native `request_project_message_retry(String)` is an explicit error-only placeholder for B to wire/register. No Agent retry tool or internal worker RPC. |
+
+An outstanding handoff has a 120-second deadline. Known non-acceptance uses fixed
+5/15/60-second retry delays; uncertainty never shortens its current deadline.
+Allow three automatic offers. At that bound keep PENDING with visible review
+diagnostics; an explicit Owner request may authorize one further **safe** offer.
+That request is consumed by the next offer; a later distinct Owner request may
+authorize another safe offer, without restarting an automatic loop. This is not
+a lifetime four-offer limit or automatic Message expiration.
+Permanent failure, missing idempotency, changed uncertain occupancy, active
+handoff/deadline or current administrative ineligibility cannot be overridden.
+These are ordinary MVP defaults, not a configurable retry framework.
+
+**Exact input and attribution:** an uncertain retry retains the original Message,
+Runtime, RoleAssignment, original host context and correlation. The integration's changing `offer_count`
+is bookkeeping only: B must exclude it from the canonical `LIGHTHOUSE_INPUT`
+text so retained input comparison is stable. Its RuntimeGateway recognizes the
+exact existing input without starting another Agent turn. Negative reports echo
+the counter and are rejected if stale; valid positive late acknowledgements keep
+their original contract. Definitive non-acceptance can follow a role to a new
+occupant, adding attribution without erasing earlier history. Carry the bounded
+offer count forward when creating that new correlation.
+
+The adapter supplies its actual `host_context_ref` programmatically on TakeNext;
+Codex uses its dedicated retained thread identifier. This opaque journal fact is
+internal/Owner-only, not a new identity, credential or authority mechanism. An
+uncertain retry requires a nonempty match to the original context. A newly
+created context's empty history cannot prove that the previous context never
+accepted input, even when Runtime and RoleAssignment are unchanged.
+
+**B implementation:** change `take_next` from unattempted-only selection to a
+bounded, locked `pending` batch in acceptance/UID order. Evaluate native policy,
+bypass review-required rows, revalidate current Session/role/Project/Node authority
+and read permission, then commit attribution before returning an offer. Current
+TakeNext idempotency declaration must agree before retrying uncertainty. Keep
+different roles independent. Advance past review-only pages with the exclusive
+`after=(accepted_datetime, uid)` keyset boundary; row 101 must not be stranded
+behind a full held-only page. This internal selection is not MVP-07's public
+conversation cursor. `requires_review` distinguishes bypassable review work from
+an ordinary outstanding/backoff wait: the latter waits at the head of its role
+until eligible, preserving FIFO without impeding other roles. Do not infer
+capability from provider/model labels.
+
+Persist the added fields inside the existing PostgreSQL journal JSONB, with
+conservative defaults for old records (UNCERTAIN, no idempotency guarantee,
+count one, missing host context, deadline derived from original time). Preserve milestones and all
+previous correlations/closed assignments. No additional tables, schema ownership,
+database role or transaction manager is introduced. B replaces initial-only
+`record_handoff`/`next_unattempted` consumption as needed, preserving their callers
+until the new path is wired.
+
+Consume bounded Redis Stream UID hints outside SQL. Hint acknowledgement is
+internal observation, never delivery evidence; polling still consults PostgreSQL
+when hints are empty, duplicated, trimmed or consumed by another role. Rebuild
+bounded eligible hints at explicit startup/recovery. Keep orphans in PostgreSQL;
+newly occupied roles discover them through authenticated polling. Do not add a
+background recovery service or continually circulate unavailable work. Existing
+dependency-loss recovery remains restore dependencies, restart/reconcile Node,
+and fresh Runtime authentication.
+
+A implements native policy, report/retry/recovery orchestration and synthetic
+checks. B supplies journal mappings/conditional writes, actual eligible handoff,
+queue consumption/reconstruction, integration result reporting, safe fixed
+diagnostics and minimal native Owner retry UI. B must not change the six approved
+Agent tools or MessageStatus. Scope/expected observations are the finalized
+[MVP-05 acceptance outline](https://github.com/craigholland/lighthouse/issues/87).
+Run the existing contract checker and focused delivery/communication tests;
+actual PostgreSQL/Redis/interrupted-host demonstrations belong to B.
+
+### MVP-05B operation and verification boundary
+
+- The Owner can open **Message details** on an attempted PENDING message to
+  inspect the latest outcome, offer count and retry time. **Request delivery
+  retry** asks the Node for one safe offer; it does not resubmit the Message.
+  The server can refuse while a handoff is active, the current assignment is
+  unsafe, or eligibility cannot be proved. If the request outcome is unknown,
+  refresh history before requesting another offer.
+- Start/reconcile Node using the existing pilot configuration. It reconstructs
+  a bounded UID-only hint batch. Polling always checks PostgreSQL for the
+  current role, so a missing hint does not discard custody or reorder work.
+  Orphans remain pending and become discoverable when assigned.
+- Reopen the same dedicated Codex context for an uncertain reoffer. A new
+  context cannot prove acceptance for the original one. Exact retained input
+  can establish DELIVERED without a new turn; it cannot establish READ.
+  No claim of exactly-once model execution is made.
+
+### 7.8 MVP-06A lifecycle handoff
+
+Complete lifecycle through existing Services; preserve the approved inactive-Project
+policy and Runtime identity/Session/working-context distinction. No Agent cascade,
+physical Project removal, extra entity or authentication framework is introduced.
+
+| Source | Consumed contract |
+| --- | --- |
+| `domain/registry.py`, `project.py`, `role_assignment.py` | Native idempotent lifecycle transitions; terminal Runtime retirement; retained Project deactivate/reactivate and assignment release. Runtime `lifecycle_changed_datetime` is an ordinary administrative change/CAS fact, not an authentication epoch or identity. |
+| `RegistryService` | `suspend_runtime(UUID, owner=...)`, `reactivate_runtime(UUID, owner=...)`, `retire_runtime(UUID, owner=...)` return RegistryView. Suspension retains key/occupancy; retirement revokes the key and closes occupancy with atomic audit. Reactivation requires confirmed Node cleanup. |
+| `ProjectService` | `delete(UUID, owner=...) -> None` soft-deactivates; `reactivate(UUID, owner=...) -> ProjectModel` restores the same identity. Inject the shared audit port for lifecycle; repeat desired state is a no-op, missing identity remains ProjectNotFoundError. ProjectModel retains state internally while existing HTTP metadata output stays unchanged. |
+| `ProjectParticipationService` | `release(assignment_uid, owner=...) -> RoleAssignment` is idempotent, including inactive Projects. `replace_assignment(RoleAssignmentReplace, owner=...)` validates expected_assignment_uid and free ENABLED candidate before atomic close/insert/audit. Stale replacement conflicts; inspect the snapshot. |
+| Existing persistence ports | ProjectRepository adds locking `get(..., for_update=True)` and `save_state(Project)`; the physical delete port is retired. ProjectParticipationRepository adds Backend-only locking reads, retained `get_assignment` and `save_assignment` closure. Repositories share the Service transaction and never commit or perform external I/O. |
+| Node application/ports | RuntimeSessionControl.clear_runtime_authority(UUID, suspended_datetime) is consumed by RegistryService outside SQL. RuntimePresence.clear_runtime(UUID) removes only that Runtime's transient Session/challenges. One shared NodeProcessState.authentication_lock serializes BeginAuthentication/Authenticate and clearing; ordinary messaging/heartbeats use no such guard. |
+| Protobuf/native | Existing registry service adds Suspend/Reactivate/RetireRuntime. Participation service adds Release/ReplaceRole and GetProjectLifecycle/DeactivateProject/ReactivateProject. Protected Node administration adds ClearRuntimeAuthority with exact Runtime/transition echo; stale transition is FAILED_PRECONDITION. Rust ProjectLifecycle and typed communications IPC command names are the next native consumers; B wires/registers them. |
+
+**Reactivation sequence:** Backend commits SUSPENDED/audit before optional
+post-commit cleanup. Before enabling, it requires Node to verify the exact
+SUSPENDED transition and clear old Sessions/challenges under the shared guard,
+draining earlier authentication. Backend then locks/rechecks the same transition
+and current credential in a fresh scope before ENABLED/audit commits. Unavailable
+Node leaves it SUSPENDED; a changed transition conflicts. Repeated activation of
+ENABLED must not clear its new Session. A delayed clear against ENABLED or a
+different transition is refused. get_access confirms the same token is current
+in Redis again after its SQL authority check; no SQL scope spans Redis or Node I/O.
+Each actual transition timestamp must advance under the Runtime row lock; a
+repeated/backward clock value conflicts rather than reusing a transition identity.
+Repeated desired state remains a no-op. B's migration backfills a timestamp for
+existing SUSPENDED rows without changing their lifecycle, enabling ordinary recovery.
+
+Backend assignment locking order is candidate Runtime, Project, expected assignment.
+Immutable retained roles need only a read. Retirement takes Runtime then assignment.
+Node retains narrow read grants on
+administration. Communication/delivery admission is its fresh current-authority
+check in the finite journal transaction; an administrative change after admission
+does not undo already admitted work. Inactivity is explained from current Project
+state without bulk rewriting Node-owned journals. Existing exact historical
+acknowledgements after role closure retain attribution and confer no new role authority.
+
+A implements native policy/orchestration, Project state persistence and compatible
+locking reads, with focused checks. B adds
+the Alembic-managed `agent_runtimes.lifecycle_changed_datetime` column and all
+registry/participation/Node mappings; retained assignment closure persistence; targeted
+Redis clearing; protected Node/Backend/native wiring and minimum Owner controls.
+Use existing key issue/revoke mechanisms. Application physical Project deletion
+is removed; preserve repository uniqueness and administrative audit atomicity.
+The [MVP-06 outline](https://github.com/craigholland/lighthouse/issues/88) defines
+actual disposable PostgreSQL/Redis/TLS and relevant native evidence. No repeat
+model turn is needed to prove unchanged Codex integration; broader workspace
+transport migration remains MVP-11.
+
+### 7.9 MVP-07A conversation replay handoff
+
+Use latest-record upserts from the existing journal, not a second event log.
+The PostgreSQL adapter assigns a fresh BIGINT sequence revision to every persisted
+Message/Envelope or operational-metadata change. Every journal-write transaction
+first calls `serialize_changes()` to take one native PostgreSQL transaction-scoped
+advisory lock, **before any Message row lock**. Allocate revisions under that lock;
+release only at commit/rollback. Rollback gaps are valid; later revisions cannot
+commit past earlier work. This serializes short database writes, not delivery or
+host I/O. Reads/waits hold no such lock. No locking framework or new table is needed.
+
+| Source | Consumed contract |
+| --- | --- |
+| `domain/communication.py` | JournalChange(revision, entry) and JournalPage(changes, next_revision, has_more) are lightweight native query values, not persistent entities. Message/Envelope and monotonic PENDING/DELIVERED/READ remain unchanged. |
+| `CommunicationsJournal` | `serialize_changes() -> None` is consumed first by every MessagingService/DeliveryService write scope. `changes(project_uid, participant_or_None, after_revision, limit) -> JournalPage` is consumed by ConversationService in read-only scopes. Failure is PersistenceError; absence is an empty page only for an existing authorized Project. |
+| `ConversationService` | `owner_changes(project_uid, owner=..., cursor="", limit=50) -> OwnerConversationChanges`; `runtime_changes(project_uid, token=..., cursor="", limit=50) -> RuntimeConversationChanges`; `wait_for_changes(project_uid, timeout_seconds=5) -> None` runs outside SQL. Existing snapshots/status/context remain usable. |
+| `ConversationWakeups` | `publish(project_uid) -> None` after confirmed commit, consumed by MessagingService/DeliveryService; `wait(project_uid, timeout_seconds) -> None` consumed by ConversationService. Redis Pub/Sub contains only Project UID hints. DeliveryUnavailableError never loses journal state; wait failure has bounded backoff before another poll. |
+| Protobuf/native | Existing Node messaging adds role-safe GetChanges and protected GetOwnerChanges/WatchOwnerChanges. Backend communications adds GetChanges/WatchChanges. Common OwnerConversationChanges contains attributed entries; Runtime responses contain only Envelopes. Rust ConversationChanges and TS getProjectChanges/watchProjectConversation/stopProjectConversationWatch declare the next IPC consumers; B registers/wires them. |
+
+**Page/cursor:** read a committed Project high-water revision, then select matching
+current rows above `after` through that boundary in revision order, at most limit+1.
+While more remain, advance only through returned rows; otherwise advance through
+the high-water. A row updated beyond that boundary appears next time. No Message
+is physically deleted. Empty cursor starts complete bounded replay, including
+inactive history. Apply upserts by Message UID before retaining `next_cursor`;
+intermediate updates may coalesce because current rows preserve all milestones.
+
+The opaque `1.<view fingerprint>.<decimal revision>` query cursor binds to Project
+and Owner/current assignment without exposing assignment identity. Revalidate current
+Session/role/permissions on each Runtime page. Changed view or future revision raises
+ConversationResetRequiredError, mapped to FAILED_PRECONDITION; replay from empty.
+Malformed input is INVALID_ARGUMENT. A cursor is never authority. Missing Project
+is NOT_FOUND; unverifiable access/storage is never an empty successful page.
+
+Bound each Owner stream to 60 seconds or its earlier deadline, one bounded page
+in flight, and at most five seconds between authoritative polls. End SQL before
+Pub/Sub/network waits; propagate cancellation. Native keeps one selected-Project
+watch, cancels on navigation, and reconnects with the last applied cursor. Lossy
+wake-ups recover by polling/replay; no automatic Agent reasoning or receipt loops.
+The native IPC bridge relays at most one page per watch invocation, then closes
+that stream. React applies the page before rearming with its retained cursor;
+successful Channel.send alone must not advance the UI's applied cursor. This
+keeps IPC backpressure explicit without another acknowledgement protocol.
+The Backend must serve an admitted idle watch without occupying the serialized
+unary path needed to send, mark read or administer lifecycle. Two existing gRPC
+serving threads, a plain unary guard and one admitted watch are sufficient; never
+hold that unary guard across watch/network waits. B verifies an idle watch stays
+open while an Owner mutation completes and its update reaches the watch.
+
+A supplies native policy/query orchestration, post-commit notification sequencing,
+compatible write locking and wire/IPC declarations. B supplies Alembic revision
+backfill/sequence, journal mappings/query, Redis Pub/Sub, composition/protected
+stream adapters and native/UI application/reconnect. Keep Node grants narrow.
+Discovery already checks all retained Project identities; preserve inactive
+registration/repository uniqueness and use existing lifecycle controls rather than
+re-registering. Broader workspace transport migration remains MVP-11. The
+[MVP-07 outline](https://github.com/craigholland/lighthouse/issues/89) defines actual
+commit-order, lost-wake-up/reconnect and privacy evidence; fakes do not prove these.
+
+### 7.10 MVP-08A operation and observation handoff
+
+Complete the existing Node foundation; no process-management or observation
+subsystem is added. Settings delegates operational ENABLED/SUSPENDED through the
+protected Backend facade; Compose alone starts/stops containers. Initial mode
+remains ENABLED. Readiness/dependency failure is independent of persisted intent;
+an unavailable gRPC reply is never proof that the Node process stopped.
+
+| Source | Consumed contract |
+| --- | --- |
+| `NodeAvailabilityService` | `set_mode(NodeAvailability, owner=...) -> NodeStatus` serializes with the existing authentication guard and commits desired mode/audit together; identical desired mode is a no-op. It never clears Sessions, reconciles implicitly or owns Docker. Existing get_status/reconcile retain their responsibilities. |
+| `NodeRepository` | `get_configuration(for_update=True)` locks the Node-owned mode row; `save_mode(node_uid, mode) -> None` stages only that field in the shared transaction. Missing identity is RegistryNotFoundError; PersistenceError/unknown commit is preserved. Node composition injects its shared audit port. |
+| Native observation | OperationalState is IDLE/BUSY/AWAITING_INPUT/UNKNOWN; ObservationSource is RUNTIME_REPORTED/HOST_OBSERVED. RuntimeObservation(runtime_uid, state, observed_datetime, source) is a latest immutable value with Node-stamped UTC receipt time, not an entity or host attestation. RuntimeObservationSnapshot relates it to the current Session slot without exposing bearer/digest. |
+| `RuntimeParticipationService` | `report_observation(RuntimeObservationReport, token=...) -> RuntimeObservation` derives identity/time and requires the exact current Redis token at write. `observations(tuple[UUID, ...], owner=...) -> tuple[RuntimeOperationalView, ...]` rechecks local identities/current PG eligibility, then reads at most 100 Owner snapshots outside SQL. Missing identities are NOT_FOUND, not empty data. |
+| `RuntimePresence` | `put_observation(token, observation) -> bool` atomically compares the existing current token slot; false is replaced/expired authority. `observation_snapshot(runtime_uid, eligible_credential_uid_or_None)` atomically reads latest value/current-slot relation. Retain the token digest internally only. ObservationUnavailableError is separate from Session/readiness failure. |
+| Wire/native | Node administration adds SetMode/GetObservations; Runtime participation adds integration-only ReportObservation. Backend node_administration/v1 proxies GetStatus/SetMode/GetObservations through the existing verified service channel. Rust node_contracts and TS getNodeStatus/setNodeMode/getRuntimeObservations declare the next Settings/Owner consumers; B registers/wires them. No extra Agent tools are required. |
+
+Healthy Node suspension preserves existing Sessions/heartbeats, authorized Message
+acceptance, historical evidence and Owner inbox access, while refusing new Runtime
+authentication and handoffs. The shared guard drains earlier authentication before
+the mode changes. Already-admitted finite handoffs may finish. Enable does not
+reset dependencies or fabricate readiness. Ordinary restart/recovery retains mode,
+reconciles stale transient authority and requires fresh authentication as before.
+
+An observation is current only for its exact current eligible Session and for
+60 seconds after its Node receipt time. An old Session cannot overwrite newer
+evidence or make a newly authenticated Session appear BUSY. Retain old source/time
+diagnostically, but present effective UNKNOWN; missing data is also UNKNOWN.
+Fresh repeated BUSY observations have no maximum work duration. Heartbeats do not
+refresh observation time. Connection state, operational state and participation
+remain independent; unverifiable connection is absent rather than falsely
+DISCONNECTED. Observation-only failure must not stop otherwise valid messaging or
+heartbeats, reset Sessions or trigger reconciliation. Reports are good-faith
+integration declarations; platforms need not provide identical automatic support.
+Within one current Session, the atomic put replaces evidence only for a strictly
+newer Node timestamp at full native precision. Older/equal reports succeed without
+replacing the latest value; false remains reserved for lost Session authority.
+A new current Session's first report replaces prior-Session evidence regardless
+of its timestamp. Report responses acknowledge the submitted report; Owner
+snapshots supply latest effective state. Unavailable reads invent no source/time.
+
+A supplies native policy/orchestration, compatible Node mode repository operations
+and wire/IPC declarations. B grants the Node only desired_mode UPDATE and required
+audit INSERT through Alembic, implements Session-bound latest Redis observations,
+protected adapters/composition, supported host reporting and minimum Settings/Owner
+display. Preserve narrow Backend/Node privileges and uncertain-commit metadata.
+Transient presence refreshes through bounded snapshots; durable Message updates
+retain the MVP-07 feed. No observation history table, capability verification,
+automatic supervisor or separate diagnostics infrastructure is introduced. The
+[MVP-08 outline](https://github.com/craigholland/lighthouse/issues/90) defines the
+small actual pause/restart/dependency/observation demonstration and evidence limits.
+
+### 7.11 MVP-09A Claude integration handoff
+
+Consume accepted MVP-04–08 at integration `65ef619761465c01d1a27642caf9c14a143a0778`.
+Select the official Python `claude-agent-sdk==0.2.190`, using its bundled Claude
+Code process and a dedicated retained context. The optional host-only
+[requirements-claude.lock](../../../requirements-claude.lock) reuses the existing
+runtime closure and adds the SDK/sniffio; Node/Backend images gain no dependency.
+Claude API authentication is separate from the Runtime's Lighthouse key/Session.
+Use the Owner-provisioned protected API credential only in the integration process;
+the Windows MVP uses its existing Owner-operated DPAPI provisioning. No key or
+Session token enters prompts, tool arguments, history, logs or source control.
+
+| Consumed source | Contract / responsibility |
+| --- | --- |
+| `infrastructure/adapters/claude_context.py` | `context_reference(session_uid) -> str` names an already verified actual SDK context as `claude:<UUID>`; `input_text(DeliveryOffer) -> str` preserves the immutable Message/correlation and omits offer_count; `retained_receipt(offer, session_uid, history) -> HostReceipt or None` supplies only exact positive user-input evidence. |
+| `services/contracts/communications.py::RuntimeGateway.accept` and `lighthouse_node/delivery_service.py::deliver_to_host` | Reuse the existing native delivery contract without another Service/Protocol/Domain entity. The host boundary owns SDK I/O; no SQL scope spans it. |
+| `infrastructure/adapters/runtime_node_client.py::RuntimeNodeClient` | Reuse authenticate, heartbeat, observation, take_next, acknowledgement/outgoing messaging and disconnect over verified Node TLS. Runtime identity survives fresh authentication. |
+| `services/api/communication_tools.py::install_tools` | Register the same six role-safe MCP schemas/handlers on the official MCP Server, supplied through the SDK's supported in-process MCP configuration. Tool callbacks delegate to RuntimeNodeClient; no credentials are model arguments or CLI configuration strings. |
+
+Establish and verify the actual retained SDK session before TakeNext. Preserve its
+context reference for retry/restart; a new or missing context cannot resolve an
+old handoff. Before any reoffer reaches Claude, check exact canonical user input
+in that same context. Positive matches return DELIVERED without a new model turn;
+assistant text, tool results and subagent messages do not count. The SDK history
+reader can return no messages or skip malformed lines: absence never proves
+non-acceptance. An uncertain reoffer without positive evidence stays uncertain,
+without resubmitting input. Declare idempotent acceptance only when the adapter
+implements this deterministic suppression, including ordinary restart. READ still
+requires the explicit correlated MCP acknowledgement; a reply is a separate Message.
+Every Claude reoffer (`offer_count > 1`) is history-only: the offer does not expose
+the previous outcome. Missing evidence therefore leaves even genuinely unsubmitted
+retries uncertain for review; it never permits another query.
+
+Dot implements a manually started adapter with private explicit configuration,
+SDK/context bootstrap and resume, protected credential loading, the gateway loop,
+and programmatic 15-second heartbeats independent of SDK/model/tool waits. Polling
+may wait for an idle context while pending work remains in PostgreSQL. Report only
+supported operational events and label unavailable information UNKNOWN. The first
+reference profile enables the six Lighthouse tools; unrelated host execution is
+not added by this increment. No public API, schema, persistent entity, distributed
+locking, plugin framework or additional infrastructure is required.
+
+Bounded evidence already establishes a live authenticated two-turn context,
+supported session/history lookup, and each of the six unchanged MCP tools called
+once by Claude against synthetic RPC responses. These checks prove SDK/MCP
+compatibility, not actual Node persistence, heartbeats, receipt authority or
+collaboration. B demonstrates those with actual disposable PostgreSQL/Redis/TLS,
+one small Codex exchange, and ordinary same-context restart/duplicate handling
+under the [MVP-09 acceptance outline](https://github.com/craigholland/lighthouse/issues/91).
+Claude Channels is not selected. Dot's selected boundary follows in 7.12;
+full four-Runtime acceptance remains MVP-12.
+
+### 7.12 MVP-10A Dot integration handoff
+
+Consume accepted MVP-04–09 at integration `ad79caf9046c32b17c5947b1416c8aa2e7fbcb78`.
+Select the official Python MCP SDK 2.3.0 with its supported event extension,
+the existing Owner-approved Platform tunnel and private Lighthouse test plugin.
+One manually started native adapter serves one registered Dot Runtime and one
+approved existing chat. The optional [requirements-dot.lock](../../../requirements-dot.lock)
+adds only `standardwebhooks==1.4.2`; Node/Backend images are unchanged. Do not
+instantiate mcp-webhook-events, SQLite, another journal or a generic event framework.
+
+| Consumed source | Contract / responsibility |
+| --- | --- |
+| `infrastructure/adapters/dot_context.py` | `context_reference(context_uid: UUID) -> str` names the private operator-bound chat; `delivery_event(offer: DeliveryOffer, context_uid: UUID) -> dict` emits `lighthouse.message_available`, original Message UID/time, full role-safe immutable Message and original correlation. No offer count, other Runtime identity or internal assignment enters the payload. |
+| `RuntimeGateway.accept` / `deliver_to_host` | Send a first offer once; transport-only success returns None. Never automatically resend ambiguous handoffs or any reoffer. Declare `idempotent_acceptance=False`; PostgreSQL retains uncertain responsibility for review. No callback response creates a HostReceipt. |
+| `RuntimeNodeClient` / `install_tools` | Reuse Runtime key proof, verified Node TLS, fresh Session, independent 15-second heartbeat and six existing role-safe MCP operations. The adapter keeps signing key/Session custody; tools never receive credentials or Owner authority. |
+| Official MCP Server | Host the six tools and `events/list`, `events/subscribe`, `events/unsubscribe` on the same private authenticated loopback endpoint. One selected context filter and one active verified subscription; a different destination must not silently replace it. No custom MCP transport. |
+
+Keep Runtime UID, temporary Lighthouse Session, configured context UID and
+subscription/callback identity distinct. The context UID is private configuration,
+not proof of a provider conversation. Each start requires an explicitly authorized
+fresh subscription from the intended existing chat before TakeNext. Verify the
+signed callback challenge and subscription readiness; a new callback alone does
+not prove the same chat. Grant at most ten minutes (and no longer than requested).
+Keep callback URL/signing secret in memory, absent from logs, prompts and source;
+unsubscribe before planned restart and re-subscribe afterward. Do not claim
+subscription survival. Keep the local transport principal separate from Runtime
+authentication and the provider tunnel key; reuse protected operator provisioning.
+
+Use established Standard Webhooks signing and bounded HTTPS with current public
+address validation, DNS pinning, TLS hostname verification and no redirects.
+Do not log payloads, raw provider failures or secrets. A callback 2xx acknowledges
+transport custody only. DELIVERED/READ require positive intended-context evidence;
+the existing explicit correlated READ tool can establish both. Observations stay
+UNKNOWN unless supported evidence exists; bridge heartbeat is not Dot activity.
+
+Node journal policy prevents unsafe uncertain reoffers across restart. It does not
+prevent two newly prepared replies to the same input. Retrying an outgoing
+submission must preserve the exact prepared Message; do not prepare a new UID to
+hide an uncertain result. No provider exactly-once guarantee is asserted. If two
+consuming turns appear, stop that path and report the gap rather than add a cache.
+
+The bounded A probe established six-tool/event discovery, signed callback
+verification, one event reaching the intended chat, explicit READ and an exact
+reply using synthetic RPCs. One repeated same-ID event produced no second observed
+event turn/reply before unsubscribe; this is not deterministic provider proof.
+B must demonstrate actual PostgreSQL/Redis/TLS authority and attribution, one
+Owner–Dot exchange, a small Codex exchange and ordinary restart: same Runtime and
+configured chat, fresh authentication/subscription, completed input not reoffered,
+never-attempted pending input resumed and uncertain input held. Verify the new
+subscription's chat through fresh input/correlated READ. Follow [#92](https://github.com/craigholland/lighthouse/issues/92)
+and the three-attempt rule; no ordinary deployment or new tunnel/public ingress.
+No new Domain entity, Service Protocol, database mapping, gRPC or IPC operation
+is required. B supplies only the native adapter, bounded callback I/O, launcher
+configuration and operating evidence against these existing contracts.
+
+### 7.13 MVP-11A desktop migration handoff
+
+Consume accepted MVP-01–10 at `5b42f69cdf32747218583828a3833537443aa375`.
+Reuse existing native Domain values/errors, application-owned ports, PostgreSQL
+repositories, CredentialStore and business Services. No new Domain entity,
+Service, Protocol, schema, dependency or alternate execution path is required.
+
+| Existing Service / versioned Backend package | RPCs → named IPC commands |
+| --- | --- |
+| ProjectService / `projects.v1` | ListProjects → `list_projects(state)`; GetProject → `get_project(projectUid)` |
+| RepoAccountService / `repo_accounts.v1` | ListRepoAccounts → `list_repo_accounts`; GetRepoAccount → `get_repo_account(repoAccountUid)` |
+| GithubAuthorizationService / `github_authorization.v1` | GetConfiguration → `get_github_configuration`; StartAuthorization → `start_github_authorization`; GetAuthorization → `get_github_authorization(attemptId)`; PollAuthorization → `poll_github_authorization(attemptId)`; CancelAuthorization → `cancel_github_authorization(attemptId)`; GetCandidates → `get_github_candidates(attemptId)`; RefreshCandidates → `refresh_github_candidates(attemptId)` |
+| RepoAccountRegistrationService / `repo_account_registration.v1` | RegisterAccount → `register_repo_account(attemptId, candidateId, label)` |
+| AccountAuthorizationService / `account_authorization.v1` | CheckAuthorization → `check_repo_account_authorization(repoAccountUid)` |
+| RepositoryDiscoveryService / `repository_discovery.v1` | DiscoverRepositories → `discover_repositories(repoAccountUid)` |
+| ProjectRegistrationService / `project_registration.v1` | RegisterProject → `register_project(input)` |
+
+`backend/desktop/v1/desktop.proto` owns shared public projections, reusing the
+existing participation wire ProjectState. Rust `desktop_contracts.rs` and
+TypeScript `api/desktopContracts.ts` define the next actual consumer's values.
+No arbitrary-RPC bridge is introduced. External IDs use positive signed-64-bit
+wire integers, translated directly to/from canonical decimal strings in Rust/JS;
+never pass through JS Number. Public configuration excludes browser CSRF, provider
+credentials and native bearers. Attempt/candidate identities and current-provider
+checks retain their existing semantics. Account type/state strings retain the
+existing finite vocabulary; unsupported responses are invalid, not invented data.
+
+`ProjectService.list(*, state: ProjectState | None = None)` returns a tuple of
+ProjectModel in a short read-only scope. None means ALL; ACTIVE/INACTIVE explicitly
+filter, and get(uid) returns either state or None. The repository contract and
+default all-state behavior are unchanged. Wire omission means ALL; named IPC takes
+ACTIVE/INACTIVE/ALL and the ordinary workspace explicitly defaults ACTIVE.
+Reconciliation must request ALL and compare the exact repository ID. An INACTIVE
+match is an existing Project to inspect/reactivate, never a new Save; failed reads
+are not absence. Discovery's native RepositorySelection now includes project_state
+beside project_uid, including inactive registrations. Legacy HTTP serialization
+remains unchanged during staging. State changes refresh workspace projections;
+inactive history remains navigable. Owner Message details show submission
+attribution separately from delivery attempts, including replies with no attempt.
+
+Reuse NativeClient's verified loopback TLS/CA/localhost and private bearer gate.
+Only the authenticated native Backend boundary constructs OwnerAuthority; React
+never obtains credentials. Ordinary metadata, attempt status and cancel use 20s;
+other GitHub configuration/provider/discovery/registration calls use 75s on BOTH
+the channel Endpoint and RPC Request, with the existing 5s connection bound.
+NativeClient.connect_with_timeout/request_with_timeout implement the explicit
+budget choice without changing current enrollment calls. Reject expired/cancelled
+requests before admission. After admission, cancellation invalidates local display
+or calls the existing explicit cancel operation; it cannot promise rollback or
+interrupt provider I/O. Never automatically replay mutations.
+
+B composes one process-owned GitHub workflow graph, retaining attempts/candidates/refresh
+guards; each native call still creates its
+own worker-local repositories/Sessions and Services retain transaction boundaries.
+No SQL scope spans provider/credential-store/Node I/O. Do not hold the enrollment unary guard
+across desktop provider calls: the existing Services own attempt/refresh admission,
+and status/cancel must remain usable while a provider operation or conversation
+watch waits. Use four native serving threads/eight admitted RPCs and nonblocking
+admission for at most two concurrent slow desktop calls (the 75s category above).
+Reject a third before credential probes, SQL or Service admission with
+RESOURCE_EXHAUSTED, code=busy and outcome_unknown=false; never wait for a permit
+on a serving thread. Release the permit in finally on every outcome. Short
+metadata/status/cancel bypass this gate, preserving capacity alongside the single
+conversation watch. No worker framework or additional Backend process. Bound desktop
+requests to 4KiB and retain the existing bounded responses and sanitized failures.
+
+Desktop RPC failures carry curated `lighthouse-code`, explicit
+`lighthouse-outcome-unknown` true/false and optional bounded integer
+`lighthouse-retry-after` trailing metadata. Map invalid input to INVALID_ARGUMENT,
+missing records to NOT_FOUND, duplicate repository to ALREADY_EXISTS, rejected
+current workflow/attempt state to FAILED_PRECONDITION, rejected native identity to
+UNAUTHENTICATED, and unavailable provider/store/storage to UNAVAILABLE. Preserve
+existing useful FlowError codes, provider rate-limit delay and PersistenceError's
+uncertain outcome. Use `registration_uncertain` with unknown=true where applicable.
+Rust returns only DesktopFailure(code, detail, outcome_unknown, retry_after), never
+raw provider/status/exception details. Without an explicit classified server
+outcome, transport UNAVAILABLE/DEADLINE_EXCEEDED/CANCELLED/UNKNOWN during a mutation
+is uncertain; no response proves rollback. Definite pre-admission failures stay
+definite. Reuse existing UI recovery owners; readback must not attribute a competing
+registration to this request or automatically resubmit it.
+
+A supplies these consumed wire/native definitions, compatible state query and
+discovery projection, explicit native timeout methods and generated-contract
+checks. A leaves the existing routes in place until the B cutover. B implements Backend
+translation/composition, named Rust commands, React call-site/state changes and
+the loopback Compose native listener/secrets/port configuration. Container bind may
+be 0.0.0.0 internally with host publication restricted to 127.0.0.1; native remains
+loopback. Preserve Node separation, private networks and Caddy's two health GETs.
+Retire the 15 replaced metadata/GitHub/discovery/registration HTTP routes after
+native replacement works; keep narrow health and actual ingress boundaries.
+No retained desktop HTTP fallback or new webhook deployment is required.
+
+The [MVP-11 outline](https://github.com/craigholland/lighthouse/issues/93) requires
+actual Tauri-to-Compose native metadata and protected workflow evidence, exact
+large IDs, inactive re-entry, a lost-result readback and responsive cancellation.
+With two slow calls held and one idle watch, an excess slow call is refused
+definitely and status/cancel still completes through the native boundary.
+Synthetic GitHub/store fixtures establish wiring only; live authorization/Save
+remain explicit Owner actions. B supplies the operational proof; wire compilation
+and source contracts alone do not establish it.
+
+### 7.14 MVP-12A assembled acceptance handoff
+
+Finish MVP-11's actual native desktop migration before assembled acceptance.
+Reuse the existing application/Compose, four manually started adapters and active
+operator guides; no new Domain, Service, Protocol, schema or production RPC is
+needed. `tools/check_mvp_collaboration.py::check_collaboration` consumes captured
+OwnerJournalEntry and RuntimeOperationalView values from existing native RPCs.
+Its participant map binds codex_a/dot/codex_b/claude to actual distinct Runtime,
+ProjectRole, RoleAssignment and retained host-context identities. It checks one
+Owner input, three Lead requests, three peer replies and one Lead report, exact
+reply links, submission/recipient attribution, positive Runtime READ milestones,
+durable Owner receipt and contemporaneous CONNECTED evidence for all four. No
+extra Messages may be filtered out. Synthetic helper tests establish discrimination
+only; B must capture real RPC responses while the four real processes operate.
+
+The [existing pilot guide](mvp-04b-conversation-pilot.md#assembled-mvp-acceptance-mvp-12)
+and [MVP-12 outline](https://github.com/craigholland/lighthouse/issues/94) define
+the small collaboration, restart/independence, pause/Project lifecycle and separate
+historical-restore demonstrations. Use fresh disposable data/volumes; never restore
+or seed the ordinary Owner deployment. Reuse unchanged upstream proof and correct
+demonstrated blockers in their owning capabilities. Record exact checked source,
+actual host targets, process liveness, captured evidence and scoped cleanup. A
+Linux container alone is not a native Linux host demonstration. Craig deferred
+macOS host acceptance on 2026-12-07 and retained Linux/Ubuntu host acceptance;
+record actual host execution and the Ubuntu/WSL environment limits. macOS remains
+deferred and unverified. Craig retains final assembled acceptance. MVP-13 remains deferred.
 
 ## 8. Bounded MVP acceptance
 
-The MVP finish line is a usable local collaboration workflow among 3–4 independently operating Runtimes, covering the required platforms in OD-01. It does not require the future 100-Runtime architecture or every 2.5 administrative mechanism.
+Use the four named contexts in section 1. Register/manual-provision/authenticate each and assign distinct roles. Owner sends to Lead; Lead communicates with both Implementers and Architect; each returns an attributable reply; Lead reports to Owner. All four remain independently operating/authenticated during the demonstration.
 
-| Acceptance area | Required evidence |
-| --- | --- |
-| Identity and enrollment | Owner registers/enrolls the selected Runtimes, each has a distinct identity, and reconnect preserves the intended working-context binding. Unauthorized or suspended participation is rejected. |
-| Runtime authentication and Sessions | Demonstrate private-key possession at Session establishment, one current Session per Runtime, Session reuse for Messages/heartbeats, and expiry/revocation/key replacement requiring fresh authentication. Private keys never enter conversation context, prompts, logs, or Git. |
-| Node interfaces and infrastructure | Verify Python 3.15+ library compatibility during implementation preparation. Demonstrate FastAPI and official-SDK MCP interfaces in one Node process using shared services and consistent authentication/authorization/message behavior, Redis Streams delivery, and Pub/Sub notifications. |
-| Role cardinality and lifecycle | Verify multiple Runtimes per Agent, installation-wide one-role-per-Runtime and one-occupant-per-role constraints, and unoccupied roles. Participation/authentication/lifecycle are Runtime-level, without Agent-level suspension/retirement or cascades. Disconnection, expiry, operational changes, and suspension preserve occupancy; explicit release/replacement/Runtime retirement closes assignments with timestamps/history retained. |
-| Permissions | Owner selects from the supported code catalog during role creation/editing. Verify authentication, participation, current assignment, Project, required Permission, and resource scope. Unassigned Runtimes cannot perform Project communication; occupant replacement preserves role Permissions. |
-| Atomic role replacement | Close the previous assignment and create its replacement atomically. A replacement Runtime occupying another role causes rejection without assignment changes or cascades. Preserve Message/receipt history and pending-role routing. |
-| Bidirectional collaboration | Demonstrate Owner-to-ProjectRole, ProjectRole-to-Owner, and ProjectRole-to-ProjectRole messages and linked replies in actual Agent contexts. Runtime-facing views expose roles; the Owner can inspect internal Runtime/assignment attribution. Direct Runtime addressing is unsupported. |
-| Role reassignment and history | Journal unoccupied-role Messages. Eligible undelivered Messages and definitively unsuccessful attempts follow the current occupant. Uncertain/in-flight handoffs stay with the attempted Runtime until resolved; `DELIVERED`/`READ` history is retained without automatic redelivery. Recheck current assignment/eligibility before delivery. Verify narrowly authenticated, attempt-correlated late acknowledgements under section 4.6 without restoring former ProjectRole authority. |
-| Receipt evidence | Distinguish durable Node acceptance, integration acceptance, and active consumption. Verify Owner history availability versus actual viewing. Reliable Agent consumption evidence yields `READ`; without it retain `DELIVERED`. Queue/transport success or elapsed time alone cannot establish reading or completion. |
-| Sender notifications | Return durable acceptance; subsequent status notifications/queries belong to the originating ProjectRole, following its current eligible occupant rather than its former submitter. Preserve PostgreSQL status/history when no eligible connected occupant exists, Owner historical access, and real-time UI updates where available. Routine receipts trigger neither Agent reasoning turns nor acknowledgement loops, and expose no other Runtime identities. |
-| Node packaging and independence | Start/stop the native Windows Node independently through CLI and Lighthouse Settings. Verify its single FastAPI/MCP process, basic health/logging, and continued operation when the frontend or Backend closes, subject to dependency availability. Share applicable layers while keeping process composition/Sessions/transactions separate. |
-| Node shutdown and restart | Outstanding deliveries finish within reasonable bounds or retain recoverable state. Restart recovers pending responsibilities from PostgreSQL and reauthenticates Runtimes where necessary. Verify the MVP does not depend on Windows Services, boot/sign-in startup, supervision/restart frameworks, containerized Node deployment, distributed management, or separate diagnostics infrastructure. |
-| Connection and shutdown | Verify programmatic 15-second heartbeats, expiry after 60 seconds without a valid heartbeat, and fresh authentication after expiration. `DISCONNECTING` stops new deliveries while outstanding deliveries may finish; interrupted shutdown still expires normally, without elaborate negotiation. |
-| Honest observation | Display independent connection/operational/participation states with timestamps/source. Support good-faith reports and available host observation; stale/unavailable state yields `UNKNOWN`. BUSY has no maximum duration and does not invalidate Sessions or determine inbox acceptance. Observation failure cannot block heartbeats or otherwise functional messaging. |
-| Participation | Suspension invalidates current Session authority while preserving occupancy. Explicit Owner reactivation requires fresh Runtime authentication; reports/heartbeats cannot enable participation. Permanent retirement closes the applicable assignment without losing history. |
-| Delivery custody and recovery | Verify commit before `NODE_ACCEPTED`, UID queue references, Redis-outage Owner acceptance versus Runtime Session/authority checks under section 5.3, PostgreSQL-outage rejection, and restart recovery. Repeated submissions/queue entries must not cause duplicate consumption; detection survives reconnects/restarts. Reject changed Messages under an existing UID. Verify same-Runtime idempotent retry versus `HELD` fallback. Lost transient Sessions require fresh authentication. |
-| Ordering and cancellation | Verify per-role acceptance-order FIFO, concurrency across roles, and `HELD` bypass without blocking other roles. Pending Messages do not auto-expire; finite attempts/backoff do not shorten their lifespan. Only established non-delivery permits Owner cancellation; delivered input cannot be recalled. |
-| Retention and audit | Retain the required persistent records indefinitely while Session/heartbeat/observation state stays transient and logs rotate. Verify minimal attributable audits for consequential actions, atomicity where applicable, record references without duplication, and credential exclusion. No routine-event permanent audit, configurable retention, or automated purging is required. |
-| Historical restoration | Exercise the Owner-operated procedure: stop Backend/Node, restore through the existing foundation, clear Lighthouse Redis state, invalidate restored credentials/Sessions, review administrative state, and provision fresh authorized Runtime keys. Hold restored pending Messages for Owner review before delivery; no automatic out-of-band restore detection or coordinated Redis backup is required. |
-| Existing boundaries | Preserve Release 0.2.0 Project identity and permanent GitHub repository/Repo Account association, current provider/credential behavior, local security, transaction ownership, and loopback deployment. The single Node requires no explicit Central designation or distributed functionality. No real protected credentials are inspected by automated tests. |
+Verify role-only addressing/current authority, retained history and honest supported PENDING/DELIVERED/READ evidence. Demonstrate ordinary restart, Backend-independent Node, operational pause/resume, approved Project inactivity/reactivation and straightforward recovery. Record actual platforms and unverified limits. LM Studio remains optional.
 
-Use focused automated checks for domain, transaction, delivery, security, and failure behavior, plus actual selected-host integration and Owner UI observations. Synthetic adapters establish only their stated test scope. An API accepting a Message does not prove a real Runtime consumed it or replied.
+Use small relevant checks and real functional evidence. Fakes, schema generation and container health cannot establish actual working-context delivery. No 100-Runtime load campaign, adversarial threat program, exhaustive type validation, cancellation or production-polish requirement.
 
-Record the exact checked commit, commands, tool versions, environments, skips, results, and independent review under the repository verification contract. Earlier G1 results, archived checklists, load results, and health-only mTLS evidence do not prove this new Node architecture. Passing tests alone is not Owner acceptance of a comprehensible collaboration workflow.
+Craig accepts the assembled result. Required unresolved capabilities remain visibly unresolved rather than marked passed. A Lead issue completes after required contracts/checks are approved and merged into the authorized base (the scoped integration branch for the Owner-released tranche); its Dot sibling then consumes those exact contracts subject to genuine upstream prerequisites.
+
 
 ## 9. Post-MVP expansion and deliberate exclusions
 
@@ -545,7 +1138,7 @@ See [5.1 RuntimeSession lifecycle](#51-runtimesession-lifecycle) and [6.4 Admini
 
 ### OD-05 — Resolved: MCP and Runtime-facing transport [MVP architecture]
 
-See [4.4 Runtime-facing interfaces and messaging infrastructure](#44-runtime-facing-interfaces-and-messaging-infrastructure), [5.3 Local journal and recovery](#53-local-journal-and-recovery), and [7.1 Native Node packaging and lifecycle](#71-native-node-packaging-and-lifecycle).
+See [4.4 Runtime-facing interfaces and messaging infrastructure](#44-runtime-facing-interfaces-and-messaging-infrastructure), [5.3 Local journal and recovery](#53-local-journal-and-recovery), and [7.1 Node packaging and lifecycle](#71-node-packaging-and-lifecycle).
 
 ### OD-06 — Resolved: Message envelope and addressing [MVP architecture]
 
@@ -573,7 +1166,7 @@ See [2 Domain vocabulary and relationships](#2-domain-vocabulary-and-relationshi
 
 ### OD-12 — Resolved: Node packaging and lifecycle [MVP architecture]
 
-See [3.2 Lighthouse Node](#32-lighthouse-node) and [7.1 Native Node packaging and lifecycle](#71-native-node-packaging-and-lifecycle).
+See [3.2 Lighthouse Node](#32-lighthouse-node) and [7.1 Node packaging and lifecycle](#71-node-packaging-and-lifecycle).
 
 ### OD-13 — Resolved: retention, audit, and restore procedure [MVP architecture]
 
@@ -589,11 +1182,11 @@ See [7 Application architecture and persistence](#7-application-architecture-and
 
 ## 11. Review and readiness
 
-External review should first test whether the local end-to-end workflow is useful and understandable, whether the app/Node/Runtime boundaries are coherent, and whether each proposed safeguard addresses an actual MVP failure. Then review the receipt boundaries, real Agent host integrations, state ownership, and the cost of future expansion.
+Review the local functional workflow, clear ownership and real integration evidence. Contracts are established incrementally by Codex, approved/merged by Craig and consumed by Dot. Temporary prototypes authorized for MVP-01A are explicitly marked and not runtime acceptance. Outstanding OD-01 mechanisms require bounded evidence, not a global future architecture phase. Keep the three-attempt stop rule and report unresolved gaps.
 
-Before implementation planning, resolve or explicitly narrow/delegate the MVP Open Decisions and publish the resulting choices with acceptance evidence requirements. Delegated questions need a bounded owner and acceptance condition and remain visibly pending until their results are incorporated; delegation alone does not establish an implementation contract. Incorporate resolutions or approved scope narrowing before declaring the specification implementation-ready. Record post-MVP exclusions so they cannot reappear as silent MVP prerequisites; they need clear boundaries, not distributed implementation decisions to finish the MVP specification.
+The paired Issues under #82 govern the handoff. For MVP-01 through MVP-03, the Owner authorized `agent_registry_development` as the integration base: Codex may merge A contracts under advance approval and Dot's B PRs after independent review. This does not authorize promotion to development/main or later MVP work. Release each sibling against exact merged contracts and report remaining implementation/evidence gaps. No production cutover or external account setup is implied.
 
-The approved specification should support a small reviewable implementation plan tied to [section 8](#8-bounded-mvp-acceptance), rather than a service inventory or a copied historical checklist. Craig retains architectural acceptance and merge authority. This Draft 1 and its review PR solicit feedback; they do not claim architecture readiness or operational acceptance.
+On December 6, 2026 (Pacific), Craig extended that arrangement to MVP-04/05 (#102–#105), using #82's capability acceptance outlines. On December 7 he extended it through MVP-12 on the same integration branch. Craig retains final assembled and ordinary Owner deployment acceptance; MVP-13 and development/main promotion remain unreleased.
 
 ## 12. Preservation map from 2.5
 
@@ -601,7 +1194,7 @@ The unchanged [2.5 document](agent-registry-identity-spec.md) remains the detail
 
 | 2.5 section | Disposition | 3.0 treatment |
 | --- | --- | --- |
-| 1. Executive Summary | Retain; simplify | Section 1 makes actual local collaboration the purpose, with one Machine/Node and 3–4 Runtimes. |
+| 1. Executive Summary | Retain; simplify | Section 1 makes actual local collaboration the purpose, with one Machine/Node and the four-Runtime reference scenario. |
 | 2. Application Ownership and Authority | Retain authority separation; simplify trust | Section 6.1 and resolved OD-03 presume the local desktop operator is Owner, without independent Owner authentication. Stronger administrative security is post-MVP. |
 | 3. Identity Architecture | Retain; reconsider topology | Sections 2–3 keep separate Agent/Runtime/Session/Machine identities and an autonomous background component, now one Node for the local MVP. |
 | 4. Identity and Authority Relationships | Retain; extend vocabulary | Sections 2–3 distinguish Node from Machine and policy from transport, without prescribing a table for every noun. |
@@ -614,13 +1207,13 @@ The unchanged [2.5 document](agent-registry-identity-spec.md) remains the detail
 | 11. ProjectRole Assignment Architecture | Retain; resolve constraints | Sections 2 and 6.2 keep assignment history distinct from work. Resolved OD-11 fixes global cardinality, configurable role Permissions, occupancy preservation, and atomic replacement without cascades. |
 | 12. Agent, Runtime and Machine Lifecycle | Retain outcomes; stage breadth | Resolved OD-10 defines suspension/reactivation independently of observation; OD-11 defines occupancy and permanent Runtime retirement. Full Machine administration remains deferred. |
 | 13. Application-Level Audit Architecture | Retain; narrow scope | Section 6.4 and resolved OD-13 retain minimal consequential administrative audits indefinitely, atomically where applicable, without duplicating retained records or permanently auditing routine events. Protected credentials are excluded. |
-| 14. Backup Restoration and Authorization Recovery | Retain outcome; resolve manual procedure | Section 6.5 and resolved OD-13 reuse PostgreSQL/OpenBao restoration, invalidate restored Runtime credentials/Sessions, provision fresh authorized keys, and hold restored pending Messages for Owner review. No elaborate recovery infrastructure. |
-| 15. Domain Architecture and Craig Architecture Placement | Retain; resolve entry point | Sections 2 and 7 preserve native domain types, contracts, injection, and shared layers. Resolved OD-12 selects `lighthouse_node/__main__.py` with separate process composition and Sessions. |
+| 14. Backup Restoration and Authorization Recovery | Retain outcome; resolve manual procedure | Section 6.5 and resolved OD-13 use PostgreSQL/manual credential recovery, invalidate restored Runtime credentials/Sessions, provision fresh authorized keys, and hold restored pending Messages for Owner review. No elaborate recovery infrastructure. |
+| 15. Domain Architecture and Craig Architecture Placement | Retain; resolve entry point | Sections 2 and 7 preserve native domain types, contracts, injection, and shared layers. Later Owner direction retains `lighthouse_node/__main__.py` in an independent container, with separate composition and Sessions. |
 | 16. Application Service Responsibilities | Retain cohesion; simplify inventory | Sections 3 and 7 assign behavior before services/packages. OD-02 separates administrative/operational state; OD-12 shares applicable implementations without duplicating layers or process-owned resources. |
 | 17. Role-Scoped Authorization and Concurrency | Retain; simplify enforcement | Sections 4.3/4.6, 6.2, and 7 require current assignment, Project/Permission/resource checks, and ordinary transactional constraints. OD-09 defines delivery concurrency; OD-11 resolves cardinality and atomic replacement. |
 | 18. PostgreSQL Persistence Architecture | Retain persistent authority; extend infrastructure | Sections 3.4 and 7 preserve PostgreSQL 17, UUIDs, Alembic, repositories, and transactions. Resolved OD-07 uses commit-first PostgreSQL custody and existing-record recovery with replaceable Redis Streams/Pub/Sub infrastructure. |
 | 19. Backup Restoration and Authority Reconciliation | Retain; consolidate | Section 6.5/OD-13 distinguish ordinary restart from historical recovery. Restored records alone cannot restore authority; manual key replacement and Message review replace automated reconciliation/detection. |
-| 20. Interaction with the Future Communication Core | Reconsider scope | Section 4 brings role-addressed messaging, Message/Envelope values, three receipt milestones, and hybrid status notification/querying into MVP. Runtime attribution stays internal; structured WorkAssignments and scheduling remain post-MVP. |
+| 20. Interaction with the Future Communication Core | Reconsider scope | Section 4 brings role-addressed messaging, Message/Envelope values, local PENDING/DELIVERED/READ milestones, and hybrid status notification/querying into MVP. Runtime attribution stays internal; structured WorkAssignments and scheduling remain post-MVP. |
 | 21. Bounded Autonomy and Operational Guardrails | Retain authority limits; defer advanced coordination | Sections 3.3 and 6 prevent messages/capabilities granting authority. Section 9 defers autonomous orchestration and Agent launching. |
 | 22. Operational and Frontend Requirements | Retain; simplify | Sections 1, 4, 5, and 8 require local conversations, roles, honest state, real-time status where available, and Owner viewing evidence for `READ`. Distributed inventory/control is future work. |
 | 23. Explicit Scope Boundaries | Reconsider staging; resolve Project scope | Sections 1, 7, and 9 preserve Release 0.2.0's repository-backed MVP Projects and separate future topology, general-purpose Projects, and optional integrations under resolved OD-14/OD-15. |

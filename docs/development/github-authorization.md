@@ -32,10 +32,9 @@ change permissions, or require an App private key or client secret.
    $env:LIGHTHOUSE_GITHUB_APP_SLUG = "<app-slug>"
    ```
 
-5. Provision PostgreSQL through Alembic and follow [OpenBao operations](openbao.md)
-   for manual unseal, restricted AppRole and protected TLS/identity files. Native
-   and container composition use the same GitHub-specific CredentialStore adapter.
-   Metadata/DB readiness work sealed; protected operations fail without fallback.
+5. Provision PostgreSQL through Alembic and follow the [credential storage guide](credential-storage.md).
+   Native and container composition use the same GitHub-specific CredentialStore.
+   Metadata and DB readiness still work when protected storage is unavailable.
 6. In Add Repo Account, click Connect GitHub and complete the displayed code at
    `https://github.com/login/device` in the system browser. Lighthouse verifies
    the actual GitHub user, then paginates accessible App installations.
@@ -90,10 +89,10 @@ PostgreSQL enforces the existing binding/owner foreign key; see [Project persist
 
 ## Credential retention, rotation and recovery
 
-The GitHub-specific OpenBao adapter validates caller UUIDs and stores only the
-access/refresh pair and expiries in KV-v2. PostgreSQL contains references, not tokens.
-Restricted AppRole cannot enumerate entries or administer the vault. Permanent
-metadata deletion removes all versions. See [policy/lifecycle](openbao.md).
+The [encrypted local adapter](credential-storage.md) validates caller UUIDs.
+It retains only encrypted token pairs and expiries. PostgreSQL holds references,
+not tokens. Delete removes only the selected local record; it does not revoke
+the provider grant.
 
 Save checks fresh user and installation evidence, writes a new credential entry
 and verifies readback before using RepoAccountService to create/reuse metadata
@@ -108,7 +107,7 @@ failures are reconciled by exact reference readback in a fresh scope before
 declaring success or deleting the new key. If unreadable/unknown, retain the entry
 and freeze the attempt; it cannot bind the same pair to another owner. Only after
 confirmed commit may an obsolete reference be deleted. Cleanup failure is reported.
-No database/vault atomic commit, broad credential deletion or remote revocation
+No database/store atomic commit, broad credential deletion or remote revocation
 is claimed. Use a fresh authorization after an unresolved attempt.
 
 
@@ -136,40 +135,29 @@ and cancels a late returned startup ID without rendering it. A lost startup
 transport relies on server expiry; the UI reports unconfirmed cancellation.
 Once an explicit Save is committing, Cancel cannot promise to undo its writes
 and is disabled until the outcome is known. Lost Save responses recover through
-the same consumed attempt/candidate result, without another registration.
+read-only attempt status and explicit stored-account navigation, without another registration.
 
 ## Local API and state ownership
 
-New operations are local to the configured loopback API:
+The desktop uses named Tauri IPC commands through the Rust client and verified
+loopback gRPC Owner listener. The browser never receives the Owner bearer,
+provider device code, access token or refresh token. The earlier desktop HTTP
+routes and process-session CSRF transport are retired. Backend HTTP is health-only.
 
-| Method/path | Purpose |
+| Native operation | Purpose |
 | --- | --- |
-| GET `/api/github/configuration` | Public readiness and session CSRF bootstrap. |
-| POST `/api/github/authorizations` | Start a short-lived device attempt. |
-| GET `/api/github/authorizations/{attempt}` | Non-secret status. |
-| POST `/api/github/authorizations/{attempt}/poll` | One interval-checked exchange/verification step. |
-| POST `/api/github/authorizations/{attempt}/cancel` | Discard temporary state. |
-| GET `/api/github/authorizations/{attempt}/candidates` | Current verified candidate generation. |
-| POST `/api/github/authorizations/{attempt}/candidates/refresh` | Explicit provider refresh, invalidating previous candidates. |
-| POST `/api/github/authorizations/{attempt}/registration` | One opaque candidate ID and optional label only. |
-| POST `/api/repo-accounts/{UUID}/authorization/check` | Explicit current check/secure refresh if needed. |
-| POST `/api/repo-accounts/{UUID}/repositories` | Current owner-scoped eligible repository observations; may refresh credentials. |
-| POST `/api/projects` | Fresh verified repository registration through ProjectService. |
+| GetConfiguration | Protected workflow readiness, not live access. |
+| StartAuthorization / GetAuthorization | Start a device attempt or read its non-secret status. |
+| PollAuthorization / CancelAuthorization | One interval-checked provider step or local cancellation. |
+| GetCandidates / RefreshCandidates | Current verified choices or an explicit refresh. |
+| RegisterAccount / CheckAuthorization | Save the selected owner or explicitly verify an existing account. |
+| DiscoverRepositories / RegisterProject | Current owner-scoped discovery and fresh verified Project Save. |
 
-The host allowlist and exact existing Vite/Tauri origins remain. Every protected
-read/provider-changing action requires the process CSRF header. Mutations also
-require an exact allowed Origin, JSON and a streamed-body limit of 4096 bytes.
-Same-origin browser GETs may use browser-controlled Sec-Fetch-Site evidence plus
-CSRF when Origin is absent. Bootstrap is available only to those trusted clients.
-Trusted-origin rejection responses remain readable through narrowly scoped CORS.
-Authorization responses are no-store and never contain provider secrets, paths,
-raw exceptions or echoed invalid request bodies.
+Use the verified Owner gate, 4 KiB request limit and curated failure codes.
+Provider-backed calls have a 75-second client bound; status/cancel use 20 seconds.
+Attempt/candidate IDs, at most 16 attempts, expiry, interval/slow-down,
+one-use selection and temporary tokens remain Backend-owned.
 
-The frontend keeps CSRF only in memory. It receives the user verification code,
-official URL, expiry, non-secret status and opaque candidates; never a device
-code or token. Local requests have time bounds and cancellation has a shorter
-bound. The backend owns unpredictable attempt/candidate IDs, at most 16 attempts,
-expiry, interval/slow_down enforcement, one-use selection and temporary tokens.
 One-shot expiry timers clear secrets; no permanent network polling worker exists.
 Polling/discovery errors are distinct from successful empty installation results.
 
@@ -180,13 +168,13 @@ Installation discovery retains its older before-page checks; repository discover
 additionally checks after the final response and complete application classification.
 These cannot interrupt blocking I/O or establish hard execution deadlines.
 Metadata and binding commit together. Protected tokens persist separately; there
-is no joint database/vault atomic commit or automatic crash reconciliation. In-flight attempts, replay results and CSRF are process-local
+is no joint database/store atomic commit or automatic crash reconciliation. In-flight attempts and replay results are process-local
 and provide no restart/multi-worker continuity. Stronger timing, durable coordination
 or automatic recovery needs separately authorized work.
 
 GitHub HTTP/translation and protected storage live in infrastructure. Narrow
-ports and registration policy live with services; FastAPI composes request-owned
-PostgreSQL capabilities and translates transport. No generic OAuth, identity or credential framework
+ports and registration policy live with services; native handlers compose
+worker-local PostgreSQL capabilities and translate transport. No generic OAuth, identity or credential framework
 is introduced. HTTP calls use fixed HTTPS hosts, no redirects, bounded response
 size/time, paginated installations and explicit rate-limit backoff. Candidate
 owners come only from accessible installations for the verified App; foreign or
@@ -209,14 +197,14 @@ disabled setup states, no secret rendering and list/detail navigation.
 
 Native evidence and exact counts/versions/commit belong in the PR. Any synthetic
 provider/native credential fixture must be explicitly identified, use a temporary
-database and unique test-owned vault entries, clean up those entries, and restore
+database and a separate encrypted store, clean up those fixtures, and restore
 the ordinary preview. It is not live GitHub authorization evidence. Production
 code provides no fake-success mode. No CI or installer proof is claimed.
 
 ### Retired implementation: earlier native Windows fixture observations
 
 These captures concern the retired SQLite/Windows-store implementation and do not
-prove current PG/OpenBao behavior. No old runtime/migration is supported.
+prove current PostgreSQL/credential-store behavior. No old runtime/migration is supported.
 
 The screenshots below were captured from the real Tauri/WebView2 window at
 1280 by 800 content size. Its title explicitly identifies a **SYNTHETIC GitHub

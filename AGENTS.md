@@ -16,7 +16,7 @@ limits in the [verification contract](docs/development/__ai__.md#verification-co
   application-owned Protocols and explicit injection. Pydantic models belong in
   services/models; SQLAlchemy records/repositories in infrastructure. Use absolute
   `src.backend` imports and meaningful Google-style production docstrings.
-- PostgreSQL 17 is the sole runtime store: `lighthousedb.public`, SQLAlchemy 2.x,
+- PostgreSQL 17 is the sole persistent application authority: `lighthousedb.public`, SQLAlchemy 2.x,
   Psycopg 3, Alembic. No alternate store or database-selection switch. Alembic
   alone creates/evolves schemas, never startup. Legacy persistence is retired.
 - Services own short explicit transaction scopes; infrastructure owns Session,
@@ -29,19 +29,25 @@ limits in the [verification contract](docs/development/__ai__.md#verification-co
   permanent Project repository/owner association. Ordinary Project updates change
   only name/description. No extra entity tables without approved requirements.
 - Keep credentials, URLs with passwords and machine configuration outside Git,
-  logs, examples and fixtures. OpenBao retains GitHub pairs behind the
-  unchanged CredentialStore Protocol. Manual Shamir unseal and least-privilege
-  AppRole/TLS are mandatory; no plaintext or platform-store fallback. Never inspect real protected credentials
+  logs, examples and fixtures. Craig selected encrypted local GitHub token files
+  for the trusted MVP on 2026-12-07, behind the unchanged CredentialStore Protocol.
+  Use existing cryptography.Fernet, a private Backend-only persistent directory,
+  and one separately provisioned protected key mounted read-only only to Backend.
+  No plaintext fallback, automatic startup key generation or provider switch.
+  OpenBao is deferred beyond MVP; leave the existing Owner vault/data untouched.
+  Follow the [credential storage contract](docs/development/credential-storage.md).
+  Never inspect real protected credentials
   in automated tests. Keep the Lighthouse integration App separate from agent Apps.
-- Preserve Host/Origin/session-CSRF, bounded JSON, no-store, finite attempts,
+- Preserve the native Owner gate, bounded requests, health Host/no-store, finite attempts,
   refresh claims and exact external IDs. Metadata GETs stay read-only; protected
   workflows require verified current provider evidence. Stored metadata is not
   connection health. Each live authorization/installation change and Project Save
   requires Owner authority; synthetic results are not live proof.
 - One backend process/worker and loopback UI/API remain the current deployment
-  limit. Local Compose uses db/migrate/backend/openbao with private file secrets, separate
-  database/secrets/outbound networks and loopback-only API publication. Follow the
-  [Docker guide](docs/development/docker.md) and [vault guide](docs/development/openbao.md).
+  limit. The MVP base Compose target uses db/migrate/backend; the Agent Registry
+  pilot adds an independent Node and transient Redis. Preserve private file secrets,
+  separate private database/Node networks, outbound scope and loopback-only API publication. Follow the
+  [Docker guide](docs/development/docker.md) and [credential guide](docs/development/credential-storage.md).
   The [Caddy candidate](docs/development/caddy.md) exposes only two bare health
   GETs after client-CA and explicit-leaf verification. It retains the mandated
   internal proxy network plus the Owner-approved separate Caddy ingress bridge.
@@ -49,7 +55,43 @@ limits in the [verification contract](docs/development/__ai__.md#verification-co
   the approved private binding has physical-client and permanent-stack recovery
   evidence. Follow the [evidence and limits](docs/development/caddy-pass4-verification.md).
   Native Tauri remains loopback, without client certificates. Machine mTLS is
-  not Agent authentication. The permanent vault and native GitHub workflow have
-  passed restart verification; Craig retains final operational acceptance.
-  Agents, messaging and automatic orchestration remain unimplemented.
+  not Agent authentication. Earlier permanent-vault/native GitHub evidence is
+  historical and does not establish the replacement store. Craig retains final operational acceptance.
+  Runtime authentication and role-based messaging are implemented on the integration
+  branch described below. The disposable four-Runtime engineering evidence does
+  not establish Craig's final assembled acceptance or ordinary Owner deployment.
+  Automatic orchestration remains unimplemented.
   Stop at the authorized milestone.
+
+- Agent Registry MVP-01 through MVP-08 implement enrollment, Node/Redis operation,
+  IPC/native gRPC, a manually started Codex adapter, delivery recovery, lifecycle,
+  conversation updates and operational observations. Follow the active
+  specification, paired Issues and their checked-source acceptance limits.
+  Saving a credential is not authentication; desired Node mode is not readiness.
+  Claude Code/Dot integration work and the MVP-11 desktop migration are complete
+  within their checked-source evidence limits. MVP-12 engineering review is
+  complete; Craig retains assembled and deployment acceptance.
+
+## Owner-authorized integration branch
+
+Craig authorized `agent_registry_development` as the shared integration base for
+MVP-01–03 on 2026-12-05 and extended the same arrangement through MVP-12 on
+2026-12-07. MVP-01-12 engineering work and independent review are complete.
+Authorization remains integration-only through MVP-12.
+The scoped arrangement permits Codex
+to merge its A contract PRs under Craig's advance approval and Dot's B PRs after
+independent Lead review; it does not release later MVPs or deployment/promotion.
+Use separate feature branches, checkouts and GitHub identities, consuming exact
+merged contracts and genuine prerequisites. Apply #82's acceptance outlines,
+existing working conventions and three-unsuccessful-attempt rule. Record
+unverified capabilities honestly; a merged contract is not a Runtime demonstration.
+For a blocker needing Craig, post in chat first; after 15 minutes without a reply,
+Codex may ask Dot to text Craig's configured phone. MVP-13 is explicitly deferred
+until afterwards. No promotion or ordinary Owner deployment is authorized by this tranche.
+
+Claude SDK live tests use Craig's privately provisioned API credential and a
+$20 aggregate testing allowance authorized on 2026-12-07. Keep the credential
+outside Git/prompts/logs and track live runs within that total. Dot's private
+test plugin and existing tunnel are Owner-approved and the bounded
+existing-chat event/READ/reply probe passed with synthetic RPCs. MVP-10 now covers
+real Node integration and restart evidence; no new ingress or account is authorized.

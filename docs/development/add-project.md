@@ -85,12 +85,9 @@ is claimed.
 
 ## Ownership and transport
 
-- `api/localSession.ts`: the existing shared backend configuration, bounded
-  protected transport and one in-memory CSRF cache. A session rejection clears
-  the cache for the next explicit action; POSTs are never replayed automatically.
 - `api/projectRegistration.ts`: exact wire validation and curated registration/
   discovery errors. `api/projects.ts` remains the owner of Project output parsing
-  and metadata GETs. External IDs stay canonical decimal strings throughout.
+  and metadata IPC reads. External IDs stay canonical decimal strings throughout.
 - `hooks/useProjectRegistration.ts`: account/discovery lifecycle, selected numeric
   identity, editable draft, admission, uncertainty and recovery. It lives for the
   App lifetime so ordinary navigation cannot silently discard an uncertain Save.
@@ -99,9 +96,9 @@ is claimed.
 - `App.tsx`: Workspace list refresh, navigation, confirmed selection and focus.
   No sidebar entry is manufactured independently of a successful list read.
 
-The [backend contract](repository-registration.md#protected-http-contract) defines
-POST paths, payloads, statuses and numeric precision. Discovery and registration
-reuse existing Origin, CSRF, JSON/body bounds and no-store protections. There are
+The [backend contract](repository-registration.md#native-desktop-contract) defines native
+requests, curated outcomes and numeric precision. Discovery and registration
+use verified local Owner authority and bounded requests. There are
 no direct frontend GitHub calls or provider credentials in browser state/storage.
 Metadata/recovery requests are also bounded and cancellable. UID relationships
 remain distinct from external numeric identifiers; no legacy identity aliases.
@@ -110,7 +107,7 @@ remain distinct from external numeric identifiers; no legacy identity aliases.
 
 Use [PostgreSQL provisioning](postgresql.md#provisioning) for the selected
 PostgreSQL 17 database. Alembic evolves schema explicitly; startup never migrates.
-Configure protected TLS/AppRole files and manually unseal [OpenBao](openbao.md).
+Provision the private key and directory per the [credential storage guide](credential-storage.md).
 Follow [GitHub setup](github-authorization.md); do not reconnect or expand
 installation access unnecessarily. No SQLite data migration is part of this pass.
 

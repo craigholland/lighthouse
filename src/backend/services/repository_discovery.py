@@ -63,8 +63,15 @@ class RepositoryDiscoveryService:
         """
         started = self._monotonic()
         access, repositories = self.observe(repo_account_uid, accounts, bindings, transactions=transactions)
-        registered = {project.github_repository_id: project.uid for project in projects.list()}
+        registered = {project.github_repository_id: project for project in projects.list()}
         self._authorization.ensure_current(access, accounts, bindings, transactions=transactions)
-        result = tuple(RepositorySelection(github_repository_id=row.github_repository_id, github_owner_id=row.github_owner_id, name=row.name, full_name=row.full_name, description=row.description, private=row.private, already_registered=row.github_repository_id in registered, project_uid=registered.get(row.github_repository_id)) for row in sorted(repositories, key=lambda row: (row.name.casefold(), row.name, row.github_repository_id)) if not row.archived)
+        result = tuple(RepositorySelection(
+            github_repository_id=row.github_repository_id, github_owner_id=row.github_owner_id,
+            name=row.name, full_name=row.full_name, description=row.description, private=row.private,
+            already_registered=row.github_repository_id in registered,
+            project_uid=registered[row.github_repository_id].uid if row.github_repository_id in registered else None,
+            project_state=registered[row.github_repository_id].state if row.github_repository_id in registered else None,
+        ) for row in sorted(repositories, key=lambda row: (row.name.casefold(), row.name, row.github_repository_id))
+                       if not row.archived)
         self._check_budget(started)
         return result

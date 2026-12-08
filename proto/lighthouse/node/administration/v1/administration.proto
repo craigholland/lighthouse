@@ -1,0 +1,83 @@
+syntax = "proto3";
+
+package lighthouse.node.administration.v1;
+
+import "google/protobuf/timestamp.proto";
+import "lighthouse/common/v1/node.proto";
+import "lighthouse/node/runtime/v1/runtime.proto";
+
+// Internal Backend consumer; this capability neither manages Docker nor
+// authenticates Agent Runtimes. Caller is the protected Backend service identity.
+service NodeAdministrationService {
+  rpc GetStatus(GetStatusRequest) returns (GetStatusResponse);
+  rpc GetPossession(GetPossessionRequest) returns (GetPossessionResponse);
+  rpc ClearRuntimeAuthority(ClearRuntimeAuthorityRequest) returns (ClearRuntimeAuthorityResponse);
+  rpc SetMode(SetModeRequest) returns (SetModeResponse);
+  rpc GetObservations(GetObservationsRequest) returns (GetObservationsResponse);
+}
+
+enum NodeAvailability {
+  NODE_AVAILABILITY_ENABLED = 0;
+  NODE_AVAILABILITY_SUSPENDED = 1;
+}
+
+message GetStatusRequest {}
+message GetStatusResponse {
+  lighthouse.common.v1.Node node = 1;
+  optional NodeAvailability desired_mode = 2;
+  bool ready = 3;
+  bool postgres_ready = 4;
+  bool redis_ready = 5;
+  string detail = 6;
+  bool interfaces_ready = 7;
+}
+
+message GetPossessionRequest {
+  string runtime_uid = 1;
+  string credential_uid = 2;
+}
+message RuntimePossession {
+  string runtime_uid = 1;
+  string credential_uid = 2;
+  google.protobuf.Timestamp established_datetime = 3;
+}
+message GetPossessionResponse {
+  // Absence means no current recorded proof, not a successful Runtime Session.
+  RuntimePossession possession = 1;
+}
+
+// Authenticated Backend only. Node verifies the exact persisted SUSPENDED
+// transition, drains prior authentication, and clears this Runtime's transient
+// Session/challenges. No token is exposed. Unavailable confirmation keeps Backend
+// reactivation suspended; stale transition is FAILED_PRECONDITION.
+message ClearRuntimeAuthorityRequest {
+  string runtime_uid = 1;
+  google.protobuf.Timestamp suspended_datetime = 2;
+}
+message ClearRuntimeAuthorityResponse {
+  string runtime_uid = 1;
+  google.protobuf.Timestamp suspended_datetime = 2;
+}
+
+message SetModeRequest {
+  optional NodeAvailability desired_mode = 1;
+}
+message SetModeResponse {
+  GetStatusResponse status = 1;
+}
+message RuntimeOperationalView {
+  string runtime_uid = 1;
+  // Absent means unverifiable, never falsely DISCONNECTED.
+  optional lighthouse.node.runtime.v1.ConnectionState connection_state = 2;
+  optional lighthouse.common.v1.OperationalState operational_state = 3;
+  // Retain source/time diagnostically even when stale or from an old Session.
+  lighthouse.common.v1.RuntimeObservation observation = 4;
+  bool stale = 5;
+}
+message GetObservationsRequest {
+  // At most 100 registered local Runtime identities; Owner inspection only.
+  repeated string runtime_uids = 1;
+}
+message GetObservationsResponse {
+  repeated RuntimeOperationalView runtimes = 1;
+}
