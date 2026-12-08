@@ -1,6 +1,6 @@
 import { Channel, invoke } from '@tauri-apps/api/core';
 import { flushSync } from 'react-dom';
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useEffectEvent, useRef, useState, type FormEvent } from 'react';
 import {
   assignProjectRole, createProjectRole, deactivateProject, getProjectConversation, getProjectLifecycle, getProjectParticipation,
   getProjectChanges, reactivateProject, releaseProjectRole, replaceProjectRole,
@@ -50,6 +50,7 @@ export function ProjectConversation({ projectUid, onLifecycleChange }: { project
   const [requestedLimit, requestLoad] = useState({ limit: 50 });
   const [loading, setLoading] = useState(true);
   const [feedNotice, setFeedNotice] = useState('');
+  const reportLifecycleReadback = useEffectEvent((next: ProjectLifecycle) => onLifecycleChange?.(next.state));
 
   useEffect(() => {
     let current = true;
@@ -76,7 +77,10 @@ export function ProjectConversation({ projectUid, onLifecycleChange }: { project
         setRuntimeOptions(registry.runtimes);
       });
       await read(() => getProjectConversation(projectUid, requestedLimit.limit), setHistory);
-      await read(() => getProjectLifecycle(projectUid), setLifecycle);
+      await read(() => getProjectLifecycle(projectUid), next => {
+        setLifecycle(next);
+        reportLifecycleReadback(next);
+      });
       if (current) {
         setError(firstError);
         setLoading(false);
@@ -254,7 +258,7 @@ export function ProjectConversation({ projectUid, onLifecycleChange }: { project
         <details>
           <summary>Message details</summary>
           <p className="break-all">{envelope.message.uid}{envelope.message.reply_to_uid && ' · Reply to ' + envelope.message.reply_to_uid}</p>
-          {diagnostic && <p>{diagnostic}</p>}
+          {diagnostic && <p>{envelope.status !== 'PENDING' && 'Historical delivery diagnostic: '}{diagnostic}</p>}
           {submission && <p className="break-all">Submitted by Runtime {submission.runtime_uid}; Role Assignment {submission.role_assignment_uid}</p>}
           {attempts.map(attempt => <p className="break-all" key={attempt.correlation_uid}>
             Attempt {attempt.correlation_uid} · Runtime {attempt.runtime_uid} · Assignment {attempt.role_assignment_uid}

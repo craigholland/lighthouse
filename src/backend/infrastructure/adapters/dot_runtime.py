@@ -30,6 +30,7 @@ from src.backend.infrastructure.adapters.dot_context import (
 )
 from src.backend.infrastructure.adapters.dot_webhook import post_signed
 from src.backend.infrastructure.adapters.node_proof import read_configuration_file, read_service_token
+from src.backend.infrastructure.adapters.runtime_tool_errors import tool_failure
 from src.backend.infrastructure.adapters.runtime_node_client import RuntimeNodeClient, node_channel
 from src.backend.services.api.communication_tools import install_tools
 from src.backend.services.api.communication_wire import identity, read_message
@@ -209,14 +210,7 @@ def _app(events, client, token, transport_token):
         try:
             return await client.call(method, request, token)
         except grpc.RpcError as error:
-            code = error.code()
-            if code == grpc.StatusCode.ALREADY_EXISTS:
-                return {"error": error_messages.MSG_UID_CONFLICT_RESP}
-            uncertain = method == "SubmitMessage" and code in (
-                grpc.StatusCode.UNAVAILABLE, grpc.StatusCode.DEADLINE_EXCEEDED,
-                grpc.StatusCode.CANCELLED, grpc.StatusCode.UNKNOWN,
-            )
-            return {"error": error_messages.COMM_UNCONFIRMED, "outcome_unknown": uncertain}
+            return tool_failure(method, error)
 
     install_tools(server, execute)
     for name, handler in (("events/list", events.list_events), ("events/subscribe", events.subscribe),

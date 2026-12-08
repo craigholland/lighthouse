@@ -16,7 +16,6 @@ DELIVERY_METADATA_MISMATCH = (
 )
 MSG_EVIDENCE_UNAVAILABLE = "Message evidence is no longer available"
 MSG_RETRY_INELIGIBLE = "Message is not eligible for a safe retry"
-MSG_HANDOFF_INELIGIBLE = "Message is no longer eligible for an initial handoff"
 MSG_SENDER_MISMATCH = "Message sender does not match current authority"
 MSG_MILESTONE_MISMATCH = (
     "New evidence does not preserve the retained Message milestones"
@@ -237,6 +236,7 @@ STDIO_AUTHORITY_UNAVAILABLE = (
 CALLBACK_TIMEOUT = "Callback deadline elapsed"
 
 # Transport errors
+RPC_CAPACITY_LIMIT = "Concurrent RPC limit exceeded!"
 NODE_CONV_WATCH_UNAVAILABLE = "Node conversation watch is unavailable"
 CONV_WATCH_ACTIVE = "Another conversation watch is already active"
 BACKEND_AUTH_REQUIRED = "Backend service authentication required"

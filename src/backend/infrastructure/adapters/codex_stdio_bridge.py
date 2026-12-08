@@ -10,6 +10,7 @@ from mcp.server.stdio import stdio_server
 
 from src.backend.domain.errors import messages as error_messages
 from src.backend.infrastructure.adapters.node_proof import read_configuration_file
+from src.backend.infrastructure.adapters.runtime_tool_errors import tool_failure
 from src.backend.infrastructure.adapters.runtime_node_client import HOST_TOKEN_ENV, RuntimeNodeClient, node_channel
 from src.backend.services.api.communication_tools import install_tools
 
@@ -28,16 +29,7 @@ async def _run(target: str, ca_file: str) -> None:
             try:
                 return await runtime.call(method, request, token)
             except grpc.RpcError as error:
-                code = error.code()
-                if code == grpc.StatusCode.RESOURCE_EXHAUSTED:
-                    return {"error": error_messages.HISTORY_RESP_EXCEED_LIMIT}
-                if code == grpc.StatusCode.ALREADY_EXISTS:
-                    return {"error": error_messages.MSG_UID_CONFLICT_RESP}
-                uncertain = method == "SubmitMessage" and code in (
-                    grpc.StatusCode.UNAVAILABLE, grpc.StatusCode.DEADLINE_EXCEEDED, grpc.StatusCode.CANCELLED,
-                    grpc.StatusCode.UNKNOWN,
-                )
-                return {"error": error_messages.COMM_UNCONFIRMED, "outcome_unknown": uncertain}
+                return tool_failure(method, error)
 
         server = Server("Lighthouse Runtime")
         install_tools(server, execute)

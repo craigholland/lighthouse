@@ -3,7 +3,7 @@
 use tonic::{transport::Channel, Status};
 use uuid::Uuid;
 
-use crate::native_enrollment::{lighthouse, NativeClient};
+use crate::native_backend::{lighthouse, NativeClient};
 use crate::node_contracts as view;
 use lighthouse::backend::node_administration::v1 as backend;
 use lighthouse::common::v1 as common;

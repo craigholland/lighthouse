@@ -160,28 +160,6 @@ class CommunicationsRepository:
                 raise MessageConflictError(error_messages.MSG_UID_CONFLICT)
             return existing
 
-    def next_unattempted(self, role_uid: UUID) -> JournalEntry | None:
-        """Read the oldest role-specific unattempted PENDING row under lock."""
-        with operation(self._session):
-            row = self._session.scalar(
-                select(MessageRecord).where(
-                    MessageRecord.recipient_role_uid == role_uid,
-                    MessageRecord.status == MessageStatus.PENDING.value, MessageRecord.attempts == [],
-                ).order_by(MessageRecord.accepted_datetime, MessageRecord.uid).limit(1)
-                .with_for_update().execution_options(populate_existing=True)
-            )
-            return _entry(row) if row is not None else None
-
-    def record_handoff(self, attribution: DeliveryAttribution) -> None:
-        """Stage original handoff evidence only once in this increment."""
-        with operation(self._session):
-            row = self._row(attribution.message_uid, lock=True)
-            if row is None or row.status != MessageStatus.PENDING.value or row.attempts:
-                raise CommunicationDeniedError(error_messages.MSG_HANDOFF_INELIGIBLE)
-            row.attempts = [_encoded_attempt(attribution)]
-            row.change_revision = self._next_revision()
-            self._session.flush()
-
     def pending(
         self, role_uid: UUID, limit: int = 100, *, after: tuple[datetime, UUID] | None = None,
     ) -> tuple[JournalEntry, ...]:

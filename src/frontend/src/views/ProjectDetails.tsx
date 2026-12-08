@@ -53,7 +53,9 @@ export function ProjectDetails({ uid, viewAccount, onLifecycleChange }: { uid: s
     </div>
     {isTauri()
       ? <ProjectConversation key={project.uid} projectUid={project.uid} onLifecycleChange={next => {
-          setState(current => current.status === 'ready' ? { status: 'ready', project: { ...current.project, state: next } } : current);
+          if (next === project.state) return;
+          setState(current => current.status === 'ready' && current.project.uid === project.uid
+            ? { status: 'ready', project: { ...current.project, state: next } } : current);
           onLifecycleChange?.();
         }} />
       : <div className="mt-8 flex items-center gap-2 text-xs text-slate-500"><span className="size-1.5 rounded-full bg-teal-500/70" />You’re viewing this project in read-only mode.</div>}
