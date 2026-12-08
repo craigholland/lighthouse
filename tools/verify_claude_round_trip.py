@@ -91,15 +91,16 @@ def _child(args):
                 delayed = True
                 await asyncio.sleep(17)
             if args.session_uid is None and (request.message_uid, request.correlation_uid) == cut_identity:
-                if request.milestone == 1:
-                    withheld_read_calls += 1
-                    return {"error": "Receipt intentionally withheld in disposable fixture"}
-                print(f"Receipt cut: {request.message_uid}", flush=True)
-                cut = True
-                _write(args.artifacts, "receipt-cut.json", {"uid": request.message_uid,
-                       "correlation_uid": request.correlation_uid, "withheld_read_calls": withheld_read_calls,
-                       "withheld_delivered_calls": 1})
-                raise RuntimeError("Fixture withheld one positive delivery receipt")
+                withheld_read_calls += 1
+                return {"error": "Receipt intentionally withheld in disposable fixture"}
+        if (method == "ConfirmDelivery" and args.session_uid is None
+                and (request.message_uid, request.correlation_uid) == cut_identity):
+            print(f"Receipt cut: {request.message_uid}", flush=True)
+            cut = True
+            _write(args.artifacts, "receipt-cut.json", {"uid": request.message_uid,
+                   "correlation_uid": request.correlation_uid, "withheld_read_calls": withheld_read_calls,
+                   "withheld_delivered_calls": 1})
+            raise RuntimeError("Fixture withheld one positive delivery receipt")
         if pending and cut_identity is not None:
             return {"error": "Tools are not executed during the disposable receipt cut"}
         return await call(client, method, request, token)

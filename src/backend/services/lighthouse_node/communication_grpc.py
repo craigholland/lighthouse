@@ -147,6 +147,17 @@ class RuntimeCommunicationsRPC(rpc.RuntimeMessagingServiceServicer):
         """Report an exact authenticated negative or uncertain offer result."""
         return self._call(context, "ReportOutcome", request)
 
+    def ConfirmDelivery(self, request, context):
+        """Record native host acceptance without exposing a tool or milestone choice."""
+        token = _bearer(context)
+        return _result(context, lambda: self._workers.communications_call(
+            lambda graph: wire.ConfirmDeliveryResponse(envelope=write_envelope(
+                graph.messaging.confirm_delivery(
+                    identity(request.message_uid), identity(request.correlation_uid), token=token,
+                ),
+            )),
+        ))
+
     def Acknowledge(self, request, context):
         """Record explicit evidence using the original attempt."""
         return self._call(context, "Acknowledge", request)

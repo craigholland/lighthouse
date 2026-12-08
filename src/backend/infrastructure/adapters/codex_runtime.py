@@ -126,13 +126,15 @@ async def _read_thread(app: AppServer, thread_uid: str, *, history: bool) -> dic
 async def _deliver(app: AppServer, thread_uid: str, workspace: Path, offer, *, fresh: bool) -> bool:
     """Submit once and return positive only for supported matching input evidence."""
     exact = _text(offer)
-    prior = await _read_thread(app, thread_uid, history=not fresh)
-    if not fresh and _history(prior, offer.message.uid, exact):
-        return True
+    prior = await _read_thread(app, thread_uid, history=not fresh or offer.offer_count > 1)
+    if not fresh or offer.offer_count > 1:
+        retained = _history(prior, offer.message.uid, exact)
+        # Reoffers can follow an accepted input whose confirmation failed. The
+        # offer does not distinguish that case from known non-acceptance.
+        if retained or offer.offer_count > 1:
+            return retained
     if prior.get("status", {}).get("type") != "idle":
-        if offer.offer_count <= 1:
-            raise DeliveryUnavailableError(error_messages.HOST_BUSY_BEFORE_HANDOFF)
-        return False  # A busy context does not resolve an earlier uncertain offer.
+        raise DeliveryUnavailableError(error_messages.HOST_BUSY_BEFORE_HANDOFF)
     app.watch_input(thread_uid, exact)
     try:
         await app.call("turn/start", {
@@ -259,13 +261,13 @@ async def _serve(client: RuntimeNodeClient, token: str, config: Configuration) -
                         message_uid=offer.message.uid, correlation_uid=offer.correlation_uid,
                         offer_count=offer.offer_count, outcome=outcome,
                     ), token)
-                    if outcome == common_wire.HANDOFF_OUTCOME_UNCERTAIN:
+                    if outcome == common_wire.HANDOFF_OUTCOME_UNCERTAIN and offer.offer_count == 1:
                         raise AppServerUnavailable("Host input acceptance is uncertain; the original attempt remains pending")
                     continue
-                await client.call("Acknowledge", wire.AcknowledgeRequest(
-                    message_uid=str(receipt.message_uid), correlation_uid=str(receipt.correlation_uid), milestone=0,
-                ), token)
-                print(f"Confirmed input acceptance: {offer.message.uid}", flush=True)
+                if await client.confirm_delivery(str(receipt.message_uid), str(receipt.correlation_uid), token):
+                    print(f"Confirmed input acceptance: {offer.message.uid}", flush=True)
+                else:
+                    print(error_messages.HOST_DELIVERY_UNCONFIRMED, file=sys.stderr, flush=True)
         finally:
             if report_task is not None:
                 report_task.cancel()
