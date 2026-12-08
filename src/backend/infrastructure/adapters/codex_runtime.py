@@ -240,7 +240,11 @@ async def _serve(client: RuntimeNodeClient, token: str, config: Configuration) -
                 if thread.get("status", {}).get("type") != "idle":
                     await asyncio.sleep(1)
                     continue
-                offer = await client.take_next(token, host_context_ref=thread_uid, idempotent_acceptance=True)
+                try:
+                    offer = await client.take_next(token, host_context_ref=thread_uid, idempotent_acceptance=True)
+                except DeliveryUnavailableError:
+                    print(error_messages.DELIVERY_CLAIM_UNCONFIRMED, file=sys.stderr, flush=True)
+                    raise
                 if offer is None:
                     await asyncio.sleep(1)
                     continue
