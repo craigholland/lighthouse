@@ -86,8 +86,9 @@ merged contracts and genuine prerequisites. Apply #82's acceptance outlines,
 existing working conventions and three-unsuccessful-attempt rule. Record
 unverified capabilities honestly; a merged contract is not a Runtime demonstration.
 For a blocker needing Craig, post in chat first; after 15 minutes without a reply,
-Codex may ask Dot to text Craig's configured phone. MVP-13 is explicitly deferred
-until afterwards. No promotion or ordinary Owner deployment is authorized by this tranche.
+Codex may ask Dot to text Craig's configured phone. MVP-13 was deferred until
+afterwards and is now separately released below. No promotion or ordinary Owner
+deployment is authorized by this tranche.
 
 Claude SDK live tests use Craig's privately provisioned API credential and a
 $20 aggregate testing allowance authorized on 2026-12-07. Keep the credential
@@ -95,3 +96,16 @@ outside Git/prompts/logs and track live runs within that total. Dot's private
 test plugin and existing tunnel are Owner-approved and the bounded
 existing-chat event/READ/reply probe passed with synthetic RPCs. MVP-10 now covers
 real Node integration and restart evidence; no new ingress or account is authorized.
+
+## Owner-authorized MVP-13 feature
+
+After the 0.3.0 release, Craig authorized Codex and Dot to begin optional LM Studio
+integration under #95 on `codex/mvp-13-lm-studio`, branched from `development` at
+`6e5a4dd7f8b64ca03352c10048c96d8b7e0d6908`. This supersedes MVP-13's prior deferral.
+Codex bounds the supported contract and acceptance evidence; Dot implements after
+that handoff in a separate checkout/identity. Reuse existing Node responsibilities
+and the six Runtime tools, preserving Runtime identity versus retained host context.
+Establish actual local tool/continuation feasibility before implementation; an
+inference response alone is insufficient. Keep the existing MVP conventions and
+three-attempt stop rule. Final PR targets `development`; Craig retains merge and
+ordinary-deployment authority. No main promotion or new public ingress is released.

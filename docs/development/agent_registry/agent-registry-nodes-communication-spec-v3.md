@@ -1071,7 +1071,38 @@ actual host targets, process liveness, captured evidence and scoped cleanup. A
 Linux container alone is not a native Linux host demonstration. Craig deferred
 macOS host acceptance on 2026-12-07 and retained Linux/Ubuntu host acceptance;
 record actual host execution and the Ubuntu/WSL environment limits. macOS remains
-deferred and unverified. Craig retains final assembled acceptance. MVP-13 remains deferred.
+deferred and unverified. Craig retains final assembled acceptance. MVP-13 is a
+separate optional capability; see [7.15](#715-mvp-13-bounded-integration-preparation).
+
+### 7.15 MVP-13 bounded integration preparation
+
+After release 0.3.0, Craig authorized Codex and Dot to begin optional LM Studio
+integration on `codex/mvp-13-lm-studio`, from `development` at
+`6e5a4dd7f8b64ca03352c10048c96d8b7e0d6908`. Use [#95](https://github.com/craigholland/lighthouse/issues/95)
+for the acceptance outline and current feasibility evidence.
+
+The candidate is one manually started host adapter using LM Studio's supported
+stateful REST interface and the existing six MCP tools. Before implementation,
+prove an actual allowlisted tool call and retained continuation with an installed
+model. Local MCP configuration and actual receipt/restart support remain pending
+feasibility; this preparation does not claim a working integration.
+
+Reuse Runtime authentication, programmatic heartbeats, role addressing and Node
+journal authority. Keep persistent Runtime identity and stable host-context
+reference distinct from changing provider continuation IDs. A private atomic
+continuation checkpoint may retain context/model binding and an in-flight marker;
+it is neither a transcript store nor another authoritative delivery ledger.
+Declare `idempotent_acceptance=false` unless stronger host evidence is established.
+Do not replay reoffers or resume from an older continuation after an uncertain
+turn. Stop new offers when continuation is uncertain. Positive stored-input
+evidence supports DELIVERED; explicit authenticated correlated consumption owns
+READ. Unsupported observations remain UNKNOWN. Reuse existing Services and
+contracts; no inference/orchestration framework or new Domain entity is required.
+
+Demonstrate Owner-to-Runtime-to-Owner participation, role privacy and attributable
+replies, ordinary adapter restart with retained context, and safe interrupted-turn
+behavior. Record LM Studio server-restart persistence separately rather than
+assuming it from adapter restart. Keep existing core MVP acceptance independent.
 
 ## 8. Bounded MVP acceptance
 
@@ -1186,7 +1217,7 @@ Review the local functional workflow, clear ownership and real integration evide
 
 The paired Issues under #82 govern the handoff. For MVP-01 through MVP-03, the Owner authorized `agent_registry_development` as the integration base: Codex may merge A contracts under advance approval and Dot's B PRs after independent review. This does not authorize promotion to development/main or later MVP work. Release each sibling against exact merged contracts and report remaining implementation/evidence gaps. No production cutover or external account setup is implied.
 
-On December 6, 2026 (Pacific), Craig extended that arrangement to MVP-04/05 (#102–#105), using #82's capability acceptance outlines. On December 7 he extended it through MVP-12 on the same integration branch. Craig retains final assembled and ordinary Owner deployment acceptance; MVP-13 and development/main promotion remain unreleased.
+On December 6, 2026 (Pacific), Craig extended that arrangement to MVP-04/05 (#102–#105), using #82's capability acceptance outlines. On December 7 he extended it through MVP-12 on the same integration branch. Those tranche authorizations did not release MVP-13 or development/main promotion. Craig subsequently authorized promotion through PRs #153/#154 and the 0.3.0 tag, then separately released MVP-13 under [7.15](#715-mvp-13-bounded-integration-preparation). Craig retains final assembled and ordinary Owner deployment acceptance; no further promotion is implied.
 
 ## 12. Preservation map from 2.5
 
