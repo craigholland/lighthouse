@@ -44,7 +44,7 @@ class PostgresTestCase(unittest.TestCase):
         self._scope = self.database.open()
         self.resources = self._scope.__enter__()
         self.accounts = RepoAccountService(self.resources.accounts, self.resources.transactions)
-        self.projects = ProjectService(self.resources.projects, self.resources.transactions)
+        self.projects = ProjectService(self.resources.projects, self.resources.transactions, self.resources.audit)
 
     def migrate(self, revision="head"):
         engine = create_engine(self.url, hide_parameters=True)

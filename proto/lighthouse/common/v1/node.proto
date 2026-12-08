@@ -1,0 +1,30 @@
+syntax = "proto3";
+
+package lighthouse.common.v1;
+
+import "google/protobuf/timestamp.proto";
+
+// Shared by Backend registration and Node administration. UUID strings use the
+// canonical hyphenated representation; adapters translate to native UUIDs.
+message Node {
+  string uid = 1;
+  string machine_uid = 2;
+}
+
+enum OperationalState {
+  OPERATIONAL_STATE_UNKNOWN = 0;
+  OPERATIONAL_STATE_IDLE = 1;
+  OPERATIONAL_STATE_BUSY = 2;
+  OPERATIONAL_STATE_AWAITING_INPUT = 3;
+}
+enum ObservationSource {
+  OBSERVATION_SOURCE_RUNTIME_REPORTED = 0;
+  OBSERVATION_SOURCE_HOST_OBSERVED = 1;
+}
+message RuntimeObservation {
+  string runtime_uid = 1;
+  optional OperationalState state = 2;
+  google.protobuf.Timestamp observed_datetime = 3;
+  // Declared by the integration; not independent host verification.
+  optional ObservationSource source = 4;
+}

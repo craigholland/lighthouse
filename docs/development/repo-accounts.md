@@ -41,23 +41,14 @@ PostgreSQL 17 database. Startup/queries never provision or repair tables. Missin
 or mismatched schema is a sanitized storage failure; a valid empty table returns
 an empty list. No table-by-table SQLite setup or legacy data conversion is active.
 
-## Read-only HTTP and UI
+## Read-only native metadata and UI
 
-The metadata query operations are:
-
-- GET `/api/repo-accounts`: persisted records, or `[]` for a valid empty table.
-- GET `/api/repo-accounts/{repo_account_uid}`: one record by local UUID, or 404.
-
-JSON uses RepoAccountModel, including numeric github_id. Malformed UUIDs return
-422. Unavailable storage, missing tables, invalid records or schema revision
-mismatch produce sanitized 503 errors. Mutation methods remain unavailable (405)
-on these metadata paths. Verified selection uses a separate protected registration
-endpoint. Each synchronous request owns its Session on one worker; the service
-ends its READ ONLY scope and releases the connection before returning. Project
-GET wire/status contracts are unchanged; see the
-[workspace workflow](workspace-ui.md#boundaries-and-lifecycle).
-
-
+ListRepoAccounts and GetRepoAccount use the verified local Owner listener. A
+valid empty store returns an empty list, an absent UUID returns NOT_FOUND, and a
+malformed UUID returns INVALID_ARGUMENT. Storage/schema failures are sanitized.
+Rust preserves exact GitHub IDs as decimal strings. Read-only metadata never
+establishes current authorization. Registration and checks use their separate
+protected native commands.
 
 Settings → Repo Account loads the account list on its first expansion. It caches
 that list for the App lifetime; folding navigation does not refetch it or Projects.

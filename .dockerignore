@@ -1,6 +1,11 @@
 # Allowlisted production build context. No archive, tests, env, credentials or output.
 **
 !requirements-runtime.lock
+!requirements-contracts.lock
+!proto/
+!proto/**
+!tools/
+!tools/generate_native_bindings.py
 !pyproject.toml
 !alembic.ini
 !migrations/

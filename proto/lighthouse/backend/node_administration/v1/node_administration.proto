@@ -1,0 +1,30 @@
+syntax = "proto3";
+
+package lighthouse.backend.node_administration.v1;
+
+import "lighthouse/node/administration/v1/administration.proto";
+
+// Protected native Owner facade. Node owns mode/audit/observations; Backend
+// delegates over its existing verified Node service channel, never writes SQL.
+// Settings controls operational intent; Compose alone controls containers.
+service NodeAdministrationService {
+  rpc GetStatus(GetStatusRequest) returns (GetStatusResponse);
+  rpc SetMode(SetModeRequest) returns (SetModeResponse);
+  rpc GetObservations(GetObservationsRequest) returns (GetObservationsResponse);
+}
+message GetStatusRequest {}
+message GetStatusResponse {
+  lighthouse.node.administration.v1.GetStatusResponse status = 1;
+}
+message SetModeRequest {
+  optional lighthouse.node.administration.v1.NodeAvailability desired_mode = 1;
+}
+message SetModeResponse {
+  lighthouse.node.administration.v1.GetStatusResponse status = 1;
+}
+message GetObservationsRequest {
+  repeated string runtime_uids = 1;
+}
+message GetObservationsResponse {
+  repeated lighthouse.node.administration.v1.RuntimeOperationalView runtimes = 1;
+}

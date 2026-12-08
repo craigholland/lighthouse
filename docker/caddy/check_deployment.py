@@ -37,7 +37,7 @@ def check(configuration):
         raise ValueError('Caddy must use proxy isolation, never storage or backend outbound networks')
     if networks['proxy'].get('internal') is not True:
         raise ValueError('The dedicated proxy network must remain internal')
-    if any(members.intersection(services[name].get('networks', {})) for name in ('db', 'openbao')):
+    if any(members.intersection(services[name].get('networks', {})) for name in ('db', 'openbao') if name in services):
         raise ValueError('Caddy must share no network with storage services')
     if all(networks[name].get('internal', False) for name in members):
         raise ValueError('Internal-only Caddy cannot publish a host listener; an Owner-approved topology adjustment is required')
@@ -54,7 +54,7 @@ def check(configuration):
             continue
         raise ValueError('Caddy mounts are restricted to public allowlist/config and its log volume')
     for name in ('db', 'openbao'):
-        if services[name].get('ports'):
+        if services.get(name, {}).get('ports'):
             raise ValueError('Storage services must not publish host ports')
     local = backend.get('ports', [])
     if len(local) != 1 or local[0].get('host_ip') != '127.0.0.1' or int(local[0]['published']) != 8000 or int(local[0]['target']) != 8000:

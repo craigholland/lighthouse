@@ -1,7 +1,7 @@
 ---
 title: "Craig Architecture AI Contributor Guidance"
 created_date: 2026-11-21
-update_date: 2026-11-30
+update_date: 2026-12-07
 status: APPROVED
 tags: [ai-contributors, architectural-review, local-contracts, task-intake, evidence, scope-discipline]
 ---
@@ -26,6 +26,14 @@ Use chat context to assist orientation. Preserve durable scope, decisions, accep
 - Inspect target modules for size, cohesion, helper depth, and dependency problems.
 - Surface conflicting requirements and genuinely missing decisions; continue independent authorized work when possible.
 
+Agree on a bounded outcome and finish line within the approved milestone, operating assumptions and quality target. Keep required behavior distinct from optional hardening while preserving applicable project verification requirements.
+
+Delegate cohesive outcomes with a clear owner, scope, prerequisite contracts and review responsibility. Coordinate questions and revisions directly within existing authority; reserve Owner decisions for the Owner.
+
+At genuinely new technical boundaries, the responsible contributors briefly challenge ownership, assumptions, dependencies and failure behavior, then agree on observable acceptance evidence. Establish contracts incrementally before consumption.
+
+Keep acceptance expectations in existing task and PR records. These practices introduce no separate process specifications, mandatory checklists or report templates, or additional approval stages.
+
 ## During Implementation
 
 Preserve inward dependency direction and translate external representations at boundaries. Keep stable rules and authoritative state with their owners. Supply required dependencies explicitly.
@@ -48,13 +56,25 @@ Delete or move stale statements. Keep unresolved present limitations in Known Ga
 
 Run the actual project verification contract. Record exact commands, working directory, results, and the checked commit when available. Explain skipped or blocked checks without relabeling them as passes.
 
+Cover applicable setup, configuration/wiring, representative operation and recovery for the capability being claimed. Explain inapplicable areas briefly; do not invent functionality or tests to fill them. Confirm the actual consumer's readiness before timed acceptance work.
+
 Inspect changed behavior and relevant neighboring context. Tests and generated artifacts can support a review, but do not replace reasoning about invariants, public contracts, or actual caller-to-implementation wiring.
 
-After changes following review, assess evidence freshness and rerun the affected checks. Do not attribute readiness to a commit that was not checked.
+Complete the agreed acceptance pass before returning consolidated required corrections tied to approved requirements or concrete operating problems.
+
+Following revisions, inspect the changed source and refresh affected checks. Reuse applicable evidence for unchanged behavior after checking its source and assumptions. Do not attribute readiness to a commit that was not checked.
+
+## Diagnostics and Blocked Work
+
+State what is paused, what independent authorized work can continue, and the evidence required to resume. Preserve minimal safe evidence before teardown; keep credentials and protected data out of diagnostic artifacts.
+
+Distinguish product failures from fixture, tooling, configuration or process-lifetime failures before choosing a correction. Test one concrete hypothesis with a bounded change and an observed result.
+
+Unless the project explicitly sets another limit, after three unsuccessful attempts at the same problem, stop work on that problem; record the attempts, unresolved cause and impact, and continue independent work where possible. Renaming the problem does not reset the count. Revisit with new evidence or a change of approach agreed within existing authority. Required unresolved behavior remains visible and cannot be marked complete.
 
 ## Handoff
 
-State the objective, actual changes, PR and head, verification performed, unresolved findings, next actor, and expected action. Keep review, merge execution, release, and Owner decisions distinct according to the project binding.
+State the objective, actual changes, PR and checked head, verification performed, next actor, and authorized next action. Distinguish what worked, what failed, what was cleaned up and what remains unknown. Keep review, merge execution, release, and Owner decisions distinct according to the project binding.
 
 Do not claim independent QA for self-review. If the same person or agent holds several responsibilities, make the active responsibility and verification limits explicit.
 

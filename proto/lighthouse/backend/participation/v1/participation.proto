@@ -1,0 +1,84 @@
+syntax = "proto3";
+
+package lighthouse.backend.participation.v1;
+
+import "lighthouse/common/v1/communication.proto";
+
+// Native Owner metadata is authenticated before constructing OwnerAuthority.
+// No Runtime may call administrative methods using its Session token.
+service ProjectParticipationService {
+  rpc CreateRole(CreateRoleRequest) returns (CreateRoleResponse);
+  rpc AssignRole(AssignRoleRequest) returns (AssignRoleResponse);
+  rpc GetParticipation(GetParticipationRequest) returns (GetParticipationResponse);
+  rpc ReleaseRole(ReleaseRoleRequest) returns (ReleaseRoleResponse);
+  rpc ReplaceRole(ReplaceRoleRequest) returns (ReplaceRoleResponse);
+  rpc GetProjectLifecycle(GetProjectLifecycleRequest) returns (GetProjectLifecycleResponse);
+  rpc DeactivateProject(DeactivateProjectRequest) returns (DeactivateProjectResponse);
+  rpc ReactivateProject(ReactivateProjectRequest) returns (ReactivateProjectResponse);
+}
+
+message CreateRoleRequest {
+  string project_uid = 1;
+  string name = 2;
+  string description = 3;
+  repeated string responsibilities = 4;
+  repeated string permissions = 5;
+}
+message CreateRoleResponse {
+  lighthouse.common.v1.ProjectRole role = 1;
+}
+message AssignRoleRequest {
+  string project_role_uid = 1;
+  string runtime_uid = 2;
+}
+message AssignRoleResponse {
+  lighthouse.common.v1.RoleAssignment assignment = 1;
+}
+message GetParticipationRequest {
+  string project_uid = 1;
+}
+message GetParticipationResponse {
+  string project_uid = 1;
+  repeated lighthouse.common.v1.ProjectRole roles = 2;
+  repeated lighthouse.common.v1.RoleAssignment assignments = 3;
+}
+
+message ReleaseRoleRequest {
+  string assignment_uid = 1;
+}
+message ReleaseRoleResponse {
+  lighthouse.common.v1.RoleAssignment assignment = 1;
+}
+message ReplaceRoleRequest {
+  string project_role_uid = 1;
+  string runtime_uid = 2;
+  string expected_assignment_uid = 3;
+}
+message ReplaceRoleResponse {
+  lighthouse.common.v1.RoleAssignment assignment = 1;
+}
+enum ProjectState {
+  PROJECT_STATE_ACTIVE = 0;
+  PROJECT_STATE_INACTIVE = 1;
+}
+message GetProjectLifecycleRequest {
+  string project_uid = 1;
+}
+message GetProjectLifecycleResponse {
+  string project_uid = 1;
+  optional ProjectState state = 2;
+}
+message DeactivateProjectRequest {
+  string project_uid = 1;
+}
+message DeactivateProjectResponse {
+  string project_uid = 1;
+  optional ProjectState state = 2;
+}
+message ReactivateProjectRequest {
+  string project_uid = 1;
+}
+message ReactivateProjectResponse {
+  string project_uid = 1;
+  optional ProjectState state = 2;
+}

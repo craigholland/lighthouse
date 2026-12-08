@@ -1,0 +1,157 @@
+syntax = "proto3";
+
+package lighthouse.node.messaging.v1;
+
+import "lighthouse/common/v1/communication.proto";
+
+// Integration -> Node over verified TLS, with current Lighthouse Session in
+// authorization: Bearer metadata. Secrets never enter Agent-facing tool inputs.
+service RuntimeMessagingService {
+  rpc PrepareMessage(PrepareMessageRequest) returns (PrepareMessageResponse);
+  rpc SubmitMessage(SubmitMessageRequest) returns (SubmitMessageResponse);
+  rpc TakeNext(TakeNextRequest) returns (TakeNextResponse);
+  rpc Acknowledge(AcknowledgeRequest) returns (AcknowledgeResponse);
+  rpc GetConversation(GetConversationRequest) returns (GetConversationResponse);
+  rpc GetSentStatus(GetSentStatusRequest) returns (GetSentStatusResponse);
+  rpc GetProjectContext(GetProjectContextRequest) returns (GetProjectContextResponse);
+  rpc ReportOutcome(ReportOutcomeRequest) returns (ReportOutcomeResponse);
+  rpc GetChanges(GetChangesRequest) returns (GetChangesResponse);
+}
+
+// Backend service credential only, independent of Runtime authentication.
+service OwnerCommunicationsService {
+  rpc PrepareOwnerMessage(PrepareOwnerMessageRequest) returns (PrepareOwnerMessageResponse);
+  rpc SubmitOwnerMessage(SubmitOwnerMessageRequest) returns (SubmitOwnerMessageResponse);
+  rpc GetOwnerConversation(GetOwnerConversationRequest) returns (GetOwnerConversationResponse);
+  rpc MarkOwnerRead(MarkOwnerReadRequest) returns (MarkOwnerReadResponse);
+  rpc RequestOwnerRetry(RequestOwnerRetryRequest) returns (RequestOwnerRetryResponse);
+  rpc GetOwnerChanges(GetOwnerChangesRequest) returns (GetOwnerChangesResponse);
+  rpc WatchOwnerChanges(WatchOwnerChangesRequest) returns (stream WatchOwnerChangesResponse);
+}
+
+message PrepareMessageRequest {
+  lighthouse.common.v1.MessageDraft draft = 1;
+}
+message PrepareMessageResponse {
+  lighthouse.common.v1.Message message = 1;
+}
+message SubmitMessageRequest {
+  lighthouse.common.v1.Message message = 1;
+}
+message SubmitMessageResponse {
+  lighthouse.common.v1.Envelope envelope = 1;
+}
+message TakeNextRequest {
+  // Programmatic integration guarantee, not model/provider capability inference.
+  bool idempotent_acceptance = 1;
+  // Actual dedicated host context, supplied programmatically, never by the Agent.
+  string host_context_ref = 2;
+}
+message TakeNextResponse {
+  // Absent means no currently eligible work, not lost accepted responsibility.
+  lighthouse.common.v1.DeliveryOffer offer = 1;
+}
+message AcknowledgeRequest {
+  string message_uid = 1;
+  string correlation_uid = 2;
+  optional lighthouse.common.v1.ReceiptMilestone milestone = 3;
+}
+message AcknowledgeResponse {
+  lighthouse.common.v1.Envelope envelope = 1;
+}
+message GetConversationRequest {
+  string project_uid = 1;
+  uint32 limit = 2;
+}
+message GetConversationResponse {
+  repeated lighthouse.common.v1.Envelope messages = 1;
+}
+
+message GetChangesRequest {
+  string project_uid = 1;
+  string cursor = 2;
+  uint32 limit = 3;
+}
+message GetChangesResponse {
+  string project_uid = 1;
+  // No Runtime, assignment or delivery-attempt identity is exposed.
+  repeated lighthouse.common.v1.Envelope messages = 2;
+  string next_cursor = 3;
+  bool has_more = 4;
+}
+message GetOwnerChangesRequest {
+  string project_uid = 1;
+  string cursor = 2;
+  uint32 limit = 3;
+}
+message GetOwnerChangesResponse {
+  lighthouse.common.v1.OwnerConversationChanges page = 1;
+}
+// Bound stream to 60 seconds or the earlier caller deadline. Recheck authority
+// on every page; end SQL before waiting at most five seconds on Pub/Sub.
+// One bounded page in flight; no unbounded slow-reader buffer. Reconnect from
+// last applied cursor. Changed view/future cursor is FAILED_PRECONDITION and
+// requires empty-cursor replay; malformed input remains INVALID_ARGUMENT.
+message WatchOwnerChangesRequest {
+  string project_uid = 1;
+  string cursor = 2;
+  uint32 limit = 3;
+}
+message WatchOwnerChangesResponse {
+  lighthouse.common.v1.OwnerConversationChanges page = 1;
+}
+message GetSentStatusRequest {
+  string message_uid = 1;
+}
+message GetSentStatusResponse {
+  lighthouse.common.v1.Envelope envelope = 1;
+}
+message GetProjectContextRequest {
+  string project_uid = 1;
+}
+message GetProjectContextResponse {
+  string project_uid = 1;
+  string own_role_uid = 2;
+  repeated lighthouse.common.v1.ProjectRole roles = 3;
+}
+message PrepareOwnerMessageRequest {
+  lighthouse.common.v1.MessageDraft draft = 1;
+}
+message PrepareOwnerMessageResponse {
+  lighthouse.common.v1.Message message = 1;
+}
+message SubmitOwnerMessageRequest {
+  lighthouse.common.v1.Message message = 1;
+}
+message SubmitOwnerMessageResponse {
+  lighthouse.common.v1.Envelope envelope = 1;
+}
+message GetOwnerConversationRequest {
+  string project_uid = 1;
+  uint32 limit = 2;
+}
+message GetOwnerConversationResponse {
+  repeated lighthouse.common.v1.OwnerJournalEntry entries = 1;
+}
+message MarkOwnerReadRequest {
+  string message_uid = 1;
+}
+message MarkOwnerReadResponse {
+  lighthouse.common.v1.Envelope envelope = 1;
+}
+
+message ReportOutcomeRequest {
+  string message_uid = 1;
+  string correlation_uid = 2;
+  uint32 offer_count = 3;
+  optional lighthouse.common.v1.HandoffOutcome outcome = 4;
+}
+message ReportOutcomeResponse {
+  lighthouse.common.v1.Envelope envelope = 1;
+}
+message RequestOwnerRetryRequest {
+  string message_uid = 1;
+}
+message RequestOwnerRetryResponse {
+  lighthouse.common.v1.Envelope envelope = 1;
+}

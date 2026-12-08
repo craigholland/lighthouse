@@ -5,6 +5,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, field_serializer
 
 from src.backend.services.models.project import ProjectUpdate
+from src.backend.domain.project import ProjectState
 
 
 class RepositorySelection(BaseModel):
@@ -26,6 +27,8 @@ class RepositorySelection(BaseModel):
     private: bool = Field(strict=True)
     already_registered: bool
     project_uid: UUID | None
+    # Native discovery offers same-UID reactivation for an inactive Project.
+    project_state: ProjectState | None = Field(default=None, exclude=True)
 
     @field_serializer("github_repository_id", "github_owner_id", when_used="json")
     def decimal_identity(self, value: int) -> str:

@@ -1,0 +1,53 @@
+syntax = "proto3";
+
+package lighthouse.backend.github_authorization.v1;
+
+import "lighthouse/backend/desktop/v1/desktop.proto";
+
+service GithubAuthorizationService {
+  rpc GetConfiguration(GetConfigurationRequest) returns (GetConfigurationResponse);
+  rpc StartAuthorization(StartAuthorizationRequest) returns (StartAuthorizationResponse);
+  rpc GetAuthorization(GetAuthorizationRequest) returns (GetAuthorizationResponse);
+  rpc PollAuthorization(PollAuthorizationRequest) returns (PollAuthorizationResponse);
+  rpc CancelAuthorization(CancelAuthorizationRequest) returns (CancelAuthorizationResponse);
+  rpc GetCandidates(GetCandidatesRequest) returns (GetCandidatesResponse);
+  rpc RefreshCandidates(RefreshCandidatesRequest) returns (RefreshCandidatesResponse);
+}
+message GetConfigurationRequest {}
+message GetConfigurationResponse {
+  lighthouse.backend.desktop.v1.GithubConfiguration configuration = 1;
+}
+message StartAuthorizationRequest {}
+message StartAuthorizationResponse {
+  lighthouse.backend.desktop.v1.AuthorizationState authorization = 1;
+}
+message GetAuthorizationRequest {
+  string attempt_id = 1;
+}
+message GetAuthorizationResponse {
+  lighthouse.backend.desktop.v1.AuthorizationState authorization = 1;
+}
+message PollAuthorizationRequest {
+  string attempt_id = 1;
+}
+message PollAuthorizationResponse {
+  lighthouse.backend.desktop.v1.AuthorizationState authorization = 1;
+}
+message CancelAuthorizationRequest {
+  string attempt_id = 1;
+}
+message CancelAuthorizationResponse {
+  lighthouse.backend.desktop.v1.AuthorizationState authorization = 1;
+}
+message GetCandidatesRequest {
+  string attempt_id = 1;
+}
+message GetCandidatesResponse {
+  repeated lighthouse.backend.desktop.v1.AccountCandidate candidates = 1;
+}
+message RefreshCandidatesRequest {
+  string attempt_id = 1;
+}
+message RefreshCandidatesResponse {
+  repeated lighthouse.backend.desktop.v1.AccountCandidate candidates = 1;
+}

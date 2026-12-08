@@ -45,27 +45,15 @@ the same attempt/candidate. Existing metadata is preserved on explicit reconnect
 
 ## Boundaries and lifecycle
 
-Projects: React → typed client → FastAPI → ProjectService → ProjectRepository
-Protocol → PostgreSQL repository/SQLAlchemy Session → Psycopg 3 → PostgreSQL 17.
-RepoAccount reads follow the same boundaries. The API composes repositories and
-the explicit transaction capability on each request's worker. Services own short
-scopes; repositories never independently commit. Metadata reads use READ ONLY.
+Projects and Repo Accounts use React -> named Tauri IPC -> Rust client ->
+verified local gRPC -> application Services -> worker-local PostgreSQL. Services
+own short transactions; repositories do not commit independently. Metadata reads
+are read-only and no SQL scope spans provider/credential-store I/O.
 
-The backend reads LIGHTHOUSE_DATABASE_URL from private process configuration,
-without file-path selection, database discovery or fallback. Alembic provisions
-schema explicitly; startup never creates/modifies it. Missing/mismatched storage
-returns sanitized 503, missing records 404 and malformed UUID 422. Valid empty
-tables yield empty lists. Sessions close/release connections on success/failure.
-No database transaction spans provider/vault I/O.
-
-GET `/api/projects`, `/api/projects/{UUID}`, `/api/repo-accounts` and
-`/api/repo-accounts/{UUID}` retain their wire contracts. Project output includes
-owner UUID and exact repository ID decimal string. Python/PostgreSQL use native
-UUID/BIGINT. Account github_id keeps its exact numeric-token client parser.
-Protected workflows preserve Origin/session-CSRF, bounded JSON and no-store;
-see the [endpoint/security contract](github-authorization.md#local-api-and-state-ownership).
-
-
+Alembic provisions schema explicitly. Valid empty tables return empty lists;
+missing records, malformed UUID and unavailable storage remain distinct. Tauri
+retains UUIDs, Project state and exact decimal provider IDs. The browser does not
+use desktop HTTP routes. See the [native endpoint contract](github-authorization.md#local-api-and-state-ownership).
 
 ## Dependencies and prerequisites
 
@@ -99,27 +87,18 @@ requirements and resolution. No dependency grants approval for deferred features
 
 ## Local workflow and security
 
-Use the [root README](../../README.md#run-locally) commands from their documented
-directories. Provision PostgreSQL with Alembic and start Python separately using private
-LIGHTHOUSE_DATABASE_URL configuration, then
-`npm run tauri -- dev`. Alternatively start the [Compose API](docker.md), then
-the same native Tauri command. Use one backend on port 8000. Linux metadata is
-functional while a sealed/unavailable OpenBao vault disables protected operations.
-Stop the chosen runtime when done. No sidecar, installer or Windows startup task
-is introduced.
+Use the [root README](../../README.md#run-locally) and the [desktop listener
+setup](docker.md#native-desktop-transport-mvp-11). Start a single separately
+configured Backend and run `npm run tauri -- dev`. Use the same native port in
+the Backend listener and Tauri launcher. Vite serves assets on 127.0.0.1:1420 in
+development; there is no application API proxy. HTTP 8000 is for health only.
+An unavailable protected store disables GitHub operations, not healthy metadata.
+No sidecar, installer, autostart or remote desktop access is introduced.
 
-Vite dev/preview proxy `/api` to `http://127.0.0.1:8000`. Built desktop assets use
-that same absolute API address. The backend CLI accepts `--port`, default 8000;
-other ports require updating vite.config.ts, src/api/projects.ts and Tauri CSP.
-Changing Vite's port also requires matching the FastAPI origin allowlist and
-Tauri dev URL. No automatic port fallback or remote endpoint exists.
-
-CSP remains enabled with same-origin scripts, no objects/frames and specific
-loopback API/IPC connections, plus Vite's development websocket. The main-window
-capability allows only HTTPS GitHub URLs through the opener plugin; no shell or
-filesystem permission is granted. FastAPI allows explicit local hosts and
-Vite/Tauri origins, without credentials or CORS wildcards. Project text is plain
-React text; encoded repository path segments cannot select the protocol/host.
+CSP retains local IPC and the development websocket; it no longer allows the
+old HTTP application endpoint. FastAPI retains the local Host allowlist.
+The scoped opener allows only approved HTTPS GitHub URLs. No shell or arbitrary
+filesystem permissions are granted to React.
 
 ## Verification and limits
 

@@ -7,7 +7,7 @@ from uuid import UUID
 
 from src.backend.domain.agent import Agent
 from src.backend.domain.permissions import Message, Permission
-from src.backend.domain.project import Project
+from src.backend.domain.project import Project, ProjectState
 from src.backend.domain.project_role import ProjectRole
 
 
@@ -29,10 +29,11 @@ class DomainModelTests(unittest.TestCase):
         self.assertEqual(project.description, "A sample project")
         self.assertEqual(project.github_repository, "owner/repo")
 
-    def test_all_six_project_fields_are_required_without_native_validation(self):
+    def test_six_project_fields_remain_required_and_lifecycle_defaults_active(self):
         definitions = fields(Project)
-        self.assertEqual([field.name for field in definitions], ["uid", "repo_account_uid", "github_repository_id", "github_repository", "name", "description"])
-        self.assertTrue(all(field.default is MISSING and field.default_factory is MISSING for field in definitions))
+        self.assertEqual([field.name for field in definitions], ["uid", "repo_account_uid", "github_repository_id", "github_repository", "name", "description", "state"])
+        self.assertTrue(all(field.default is MISSING and field.default_factory is MISSING for field in definitions[:6]))
+        self.assertIs(definitions[-1].default, ProjectState.ACTIVE)
         values = dict(uid=UUID(int=1), repo_account_uid=UUID(int=2), github_repository_id=1, github_repository="owner/repo", name="Example", description="")
         for field in values:
             with self.subTest(field=field), self.assertRaises(TypeError):

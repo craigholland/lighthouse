@@ -1,0 +1,5 @@
+# Optional manually started Claude host adapter; never installed in Node/Backend images.
+# Reuse the existing pinned runtime closure, adding only the selected official SDK closure.
+-r requirements-runtime.lock
+claude-agent-sdk==0.2.190
+sniffio==1.3.1

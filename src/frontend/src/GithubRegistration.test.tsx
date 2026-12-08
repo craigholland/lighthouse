@@ -145,14 +145,15 @@ describe('GitHub registration form', () => {
     expect(screen.queryByText(/No accessible Lighthouse/)).not.toBeInTheDocument();
     expect(screen.queryByRole('radio')).not.toBeInTheDocument();
   });
-  it('recovers an acknowledged completed Save after its response was lost', async () => {
-    vi.mocked(saveAccount).mockRejectedValueOnce(new Error('Fixture acknowledgement lost')).mockResolvedValueOnce(registration);
+  it('reads completed status after a lost response without replaying Save', async () => {
+    vi.mocked(saveAccount).mockRejectedValueOnce(new Error('Fixture acknowledgement lost'));
     vi.mocked(authorizationStatus).mockResolvedValue({ ...authorized, status: 'completed', can_save: false });
     const u = user(), props = await form(); await authorize(u);
     await u.click(screen.getByRole('radio', { name: /synthetic-user/ }));
     await u.click(screen.getByRole('button', { name: 'Save Account' }));
-    expect(saveAccount).toHaveBeenCalledTimes(2);
-    expect(props.saved).toHaveBeenCalledWith(registration);
+    expect(saveAccount).toHaveBeenCalledTimes(1);
+    expect(props.saved).not.toHaveBeenCalled();
+    expect(props.cancel).toHaveBeenCalledWith(expect.stringMatching(/confirms Save completed/));
   });
   it('discards the local draft and reports unconfirmed cancellation if the backend is unavailable', async () => {
     const u = user(), props = await form(); await authorize(u);

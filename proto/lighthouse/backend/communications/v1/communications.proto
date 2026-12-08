@@ -1,0 +1,71 @@
+syntax = "proto3";
+
+package lighthouse.backend.communications.v1;
+
+import "lighthouse/common/v1/communication.proto";
+
+// Owner -> Backend -> Node. Backend proxies these operations; it never writes
+// Node journal records directly. Native mutations have no automatic RPC retry.
+service CommunicationsService {
+  rpc PrepareMessage(PrepareMessageRequest) returns (PrepareMessageResponse);
+  rpc SubmitMessage(SubmitMessageRequest) returns (SubmitMessageResponse);
+  rpc GetConversation(GetConversationRequest) returns (GetConversationResponse);
+  rpc MarkRead(MarkReadRequest) returns (MarkReadResponse);
+  rpc RequestRetry(RequestRetryRequest) returns (RequestRetryResponse);
+  rpc GetChanges(GetChangesRequest) returns (GetChangesResponse);
+  rpc WatchChanges(WatchChangesRequest) returns (stream WatchChangesResponse);
+}
+
+message PrepareMessageRequest {
+  lighthouse.common.v1.MessageDraft draft = 1;
+}
+message PrepareMessageResponse {
+  lighthouse.common.v1.Message message = 1;
+}
+message SubmitMessageRequest {
+  lighthouse.common.v1.Message message = 1;
+}
+message SubmitMessageResponse {
+  lighthouse.common.v1.Envelope envelope = 1;
+}
+message GetConversationRequest {
+  string project_uid = 1;
+  // 1..100; caller explicitly supplies its bounded snapshot size.
+  uint32 limit = 2;
+}
+message GetConversationResponse {
+  repeated lighthouse.common.v1.OwnerJournalEntry entries = 1;
+}
+message MarkReadRequest {
+  string message_uid = 1;
+}
+message MarkReadResponse {
+  lighthouse.common.v1.Envelope envelope = 1;
+}
+
+message RequestRetryRequest {
+  string message_uid = 1;
+}
+message RequestRetryResponse {
+  lighthouse.common.v1.Envelope envelope = 1;
+}
+
+message GetChangesRequest {
+  string project_uid = 1;
+  string cursor = 2;
+  uint32 limit = 3;
+}
+message GetChangesResponse {
+  lighthouse.common.v1.OwnerConversationChanges page = 1;
+}
+// Proxy the protected Node feed without another journal or authority cache.
+// Propagate cancellation/deadlines; limit streams to 60 seconds and one page
+// in flight. Native consumers reconnect using their last applied cursor.
+message WatchChangesRequest {
+  string project_uid = 1;
+  string cursor = 2;
+  uint32 limit = 3;
+}
+message WatchChangesResponse {
+  lighthouse.common.v1.OwnerConversationChanges page = 1;
+}

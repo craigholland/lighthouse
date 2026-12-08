@@ -11,7 +11,7 @@ live deployment. No CA signing key enters a container.
 export LIGHTHOUSE_CADDY_TEST_PKI=/absolute/new/private/lighthouse-test-pki
 export LIGHTHOUSE_CADDY_TEST_NETWORK=lighthouse-caddy-proof
 export LIGHTHOUSE_CADDY_TEST_IMAGE=lighthouse-caddy:2.11.9-pass4
-export LIGHTHOUSE_CADDY_TEST_BACKEND=lighthouse-backend:0.1.0-openbao-pass3
+export LIGHTHOUSE_CADDY_TEST_BACKEND=lighthouse-backend:local-mvp
 sh tests/caddy_certificates.sh "$LIGHTHOUSE_CADDY_TEST_PKI"
 sudo chown 10002:10002 "$LIGHTHOUSE_CADDY_TEST_PKI/server.key"
 docker network create --internal "$LIGHTHOUSE_CADDY_TEST_NETWORK"

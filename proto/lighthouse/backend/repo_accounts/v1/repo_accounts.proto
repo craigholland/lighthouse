@@ -1,0 +1,20 @@
+syntax = "proto3";
+
+package lighthouse.backend.repo_accounts.v1;
+
+import "lighthouse/backend/desktop/v1/desktop.proto";
+
+service RepoAccountService {
+  rpc ListRepoAccounts(ListRepoAccountsRequest) returns (ListRepoAccountsResponse);
+  rpc GetRepoAccount(GetRepoAccountRequest) returns (GetRepoAccountResponse);
+}
+message ListRepoAccountsRequest {}
+message ListRepoAccountsResponse {
+  repeated lighthouse.backend.desktop.v1.RepoAccount accounts = 1;
+}
+message GetRepoAccountRequest {
+  string repo_account_uid = 1;
+}
+message GetRepoAccountResponse {
+  lighthouse.backend.desktop.v1.RepoAccount account = 1;
+}

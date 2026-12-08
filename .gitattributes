@@ -1,3 +1,6 @@
 # PostgreSQL init hooks execute inside Linux even from a Windows checkout.
 docker/**/*.sh text eol=lf
 tests/**/*.sh text eol=lf
+
+# Buf's formatter uses LF; keep authored Protobuf identical on Windows checkouts.
+*.proto text eol=lf

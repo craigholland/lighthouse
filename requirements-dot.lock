@@ -1,0 +1,4 @@
+# Optional manually started Dot host adapter; no Node/Backend image additions.
+# Official MCP SDK and HTTP primitives come from the existing runtime closure.
+-r requirements-runtime.lock
+standardwebhooks==1.4.2
