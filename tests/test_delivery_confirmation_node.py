@@ -1,10 +1,11 @@
 """Verify host and Agent receipts through actual Node TLS, PostgreSQL, and Redis."""
 
 import asyncio
+from contextlib import contextmanager, suppress
 from dataclasses import replace
 from datetime import UTC, datetime
 import os
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
@@ -16,9 +17,12 @@ from redis import Redis
 from sqlalchemy import text
 
 from src.backend.domain.administration import OwnerAuthority
+from src.backend.domain.errors.messaging import DeliveryUnavailableError, SubmissionUncertainError
 from src.backend.domain.permissions.message import Message as Permission
 from src.backend.domain.runtime_credential import RuntimeCredential
+from src.backend.infrastructure.adapters.codex_runtime import _heartbeat
 from src.backend.infrastructure.adapters.runtime_node_client import RuntimeNodeClient, node_channel
+from src.backend.infrastructure.database.sqlalchemy.session import Database
 from src.backend.services.lighthouse_node.composition import NodeWorkers
 from src.backend.services.lighthouse_node.grpc_api import grpc_listener
 from src.backend.services.models.project_participation import ProjectRoleCreate, RoleAssignmentCreate, RoleAssignmentReplace
@@ -32,8 +36,9 @@ from tests.test_registry_enrollment_pg import _certificate
 class DeliveryConfirmationNodeTests(PostgresTestCase):
     """Own an isolated database, Redis namespace, and ephemeral TLS listener."""
 
-    def test_host_and_agent_authority_remain_distinct_with_historical_attribution(self):
-        """Use real collected attempts and reauthentication, and verify retained rows."""
+    @contextmanager
+    def _node(self, *, separate_database=False):
+        """Compose the existing TLS Node against this test's isolated stores."""
         redis_url = os.getenv("LIGHTHOUSE_TEST_REDIS_URL")
         if not redis_url:
             self.skipTest("Set LIGHTHOUSE_TEST_REDIS_URL to disposable Redis")
@@ -70,13 +75,24 @@ class DeliveryConfirmationNodeTests(PostgresTestCase):
 
         limited = enroll("Limited", {Permission.read, Permission.send})
         ordinary = enroll("Ordinary", {Permission.read, Permission.send, Permission.acknowledge})
-        workers = NodeWorkers.discover(self.database, redis)
+        database = self.database
+        if separate_database:
+            database = Database(self.url)
+            self.addCleanup(database.dispose)
+        workers = NodeWorkers.discover(database, redis)
         workers.reconcile_startup()
         workers.set_interfaces_ready(True)
 
         cert, key = _certificate()
         owner_token = uuid4().hex
         with grpc_listener(workers, "127.0.0.1:0", certificate=cert, key=key, token=owner_token.encode()) as port:
+            yield workers, roles, limited, ordinary, project, owner, owner_token, cert, port
+
+    def test_host_and_agent_authority_remain_distinct_with_historical_attribution(self):
+        """Use real collected attempts and reauthentication, and verify retained rows."""
+        with self._node() as (_, roles, limited, ordinary, project, owner, owner_token, cert, port):
+            scope = self.resources
+
             async def exercise():
                 """Drive the production Runtime and Owner RPCs without an Agent host."""
                 async with node_channel(f"localhost:{port}", cert) as channel:
@@ -163,5 +179,137 @@ class DeliveryConfirmationNodeTests(PostgresTestCase):
                         scope.registry.save_credential(replace(limited[2], revoked_datetime=datetime.now(UTC)))
                     await refuse(grpc.StatusCode.UNAUTHENTICATED, "ConfirmDelivery", hist_request, fresh)
                     self.assertEqual((await entries())[historical_uid], stored)
+
+            asyncio.run(exercise())
+
+    def test_rolled_back_journal_lock_does_not_latch_and_exact_submit_recovers(self):
+        """Real lock timeout, bounded lost replies and manual dependency recovery."""
+        with self._node(separate_database=True) as (workers, _, limited, ordinary, project, _, owner_token, cert, port):
+            async def exercise():
+                async with node_channel(f"localhost:{port}", cert) as channel:
+                    client = RuntimeNodeClient(channel)
+                    owner_stub = OwnerCommunicationsServiceStub(channel)
+                    md = (("authorization", f"Bearer {owner_token}"),)
+                    token = await client.authenticate(str(limited[0]), limited[1])
+                    other = await client.authenticate(str(ordinary[0]), ordinary[1])
+                    target = common.Participant(project_role_uid=str(limited[3]))
+                    draft = common.MessageDraft(project_uid=str(project), recipient=target, content="Pending claim")
+                    prepared = await owner_stub.PrepareOwnerMessage(
+                        wire.PrepareOwnerMessageRequest(draft=draft), timeout=4, metadata=md,
+                    )
+                    await owner_stub.SubmitOwnerMessage(wire.SubmitOwnerMessageRequest(message=prepared.message),
+                                                        timeout=4, metadata=md)
+                    pending_uid = prepared.message.uid
+                    to_owner = common.MessageDraft(project_uid=str(project), recipient=common.Participant(owner=common.Owner()),
+                                                   content="Exact submit")
+                    prepared = await client.call("PrepareMessage", wire.PrepareMessageRequest(draft=to_owner), token)
+                    submit = wire.SubmitMessageRequest(message=prepared.message)
+                    submit_rpc = client._messages.SubmitMessage
+                    writes = []
+
+                    async def capture(request, **kwargs):
+                        writes.append(request.SerializeToString())
+                        return await submit_rpc(request, **kwargs)
+
+                    client._messages.SubmitMessage = capture
+                    with self.database.open() as locks, locks.transactions.transaction():
+                        locks.communications.serialize_changes()
+                        with self.assertRaises(DeliveryUnavailableError):
+                            await client.take_next(token)
+                        with self.assertRaises(grpc.aio.AioRpcError) as rolled_back:
+                            await client.call("SubmitMessage", submit, token)
+                        self.assertEqual(rolled_back.exception.code(), grpc.StatusCode.UNAVAILABLE)
+                        self.assertIn(("lighthouse-outcome-unknown", "false"), tuple(rolled_back.exception.trailing_metadata()))
+                        self.assertEqual(writes, [submit.SerializeToString()])
+                        self.assertTrue(workers.status().ready)
+                        with self.resources.transactions.transaction(read_only=True):
+                            self.assertEqual(self.resources.communications.get(UUID(prepared.message.uid)), None)
+                            self.assertFalse(self.resources.communications.get(UUID(pending_uid)).attempts)
+                    offer = await client.take_next(token)
+                    self.assertEqual(offer.message.uid, pending_uid)
+
+                    writes.clear()
+                    committed = None
+
+                    async def drop_first_reply(request, **kwargs):
+                        nonlocal committed
+                        response = await capture(request, **kwargs)
+                        if len(writes) == 1:
+                            committed = response.envelope
+                            raise grpc.aio.AioRpcError(grpc.StatusCode.UNAVAILABLE, (), ())
+                        return response
+
+                    client._messages.SubmitMessage = drop_first_reply
+                    retried = await client.call("SubmitMessage", submit, token)
+                    self.assertEqual(retried.envelope, committed)
+                    self.assertEqual(writes, [submit.SerializeToString()] * 2)
+
+                    refused = await client.call("PrepareMessage", wire.PrepareMessageRequest(draft=to_owner), other)
+                    refused_request = wire.SubmitMessageRequest(message=refused.message)
+                    writes.clear()
+
+                    async def drop_then_revoke(request, **kwargs):
+                        response = await capture(request, **kwargs)
+                        if len(writes) == 1:
+                            with self.resources.transactions.transaction():
+                                self.resources.registry.save_credential(replace(ordinary[2], revoked_datetime=datetime.now(UTC)))
+                            raise grpc.aio.AioRpcError(grpc.StatusCode.UNAVAILABLE, (), ())
+                        return response
+
+                    client._messages.SubmitMessage = drop_then_revoke
+                    with self.assertRaises(SubmissionUncertainError):
+                        await client.call("SubmitMessage", refused_request, other)
+                    self.assertEqual(writes, [refused_request.SerializeToString()] * 2)
+                    with self.connection() as connection:
+                        for recorded in (submit, refused_request):
+                            self.assertEqual(connection.scalar(text("SELECT count(*) FROM messages WHERE uid=:uid"),
+                                                               {"uid": recorded.message.uid}), 1)
+
+                    heartbeat = client._participation.Heartbeat
+                    started, renewed, host_finish = asyncio.Event(), asyncio.Event(), asyncio.Event()
+                    attempts = []
+
+                    async def transient_heartbeat(request, **kwargs):
+                        attempts.append(request.session_token == token)
+                        if len(attempts) == 1:
+                            started.set()
+                            raise grpc.aio.AioRpcError(grpc.StatusCode.UNAVAILABLE, (), ())
+                        result = await heartbeat(request, **kwargs)
+                        renewed.set()
+                        return result
+
+                    client._participation.Heartbeat = transient_heartbeat
+                    host = asyncio.create_task(host_finish.wait())
+                    beat = asyncio.create_task(_heartbeat(client, token, asyncio.get_running_loop().time() - 15))
+                    try:
+                        await asyncio.wait_for(started.wait(), 2)
+                        await asyncio.wait_for(renewed.wait(), 3)
+                        self.assertFalse(host.done())
+                        self.assertEqual(attempts, [True, True])
+                    finally:
+                        beat.cancel()
+                        host_finish.set()
+                        with suppress(asyncio.CancelledError):
+                            await beat
+                        await host
+
+                    # This disposable database alone refuses new connections. A healthy
+                    # follow-up probe cannot clear the dependency-loss latch.
+                    workers.database.engine.dispose()
+                    with self._admin.connect() as maintenance:
+                        maintenance.exec_driver_sql(f'ALTER DATABASE "{self.database_name}" ALLOW_CONNECTIONS false')
+                        try:
+                            self.assertFalse(workers.status().ready)
+                            self.assertTrue(workers.process.reconciliation_required)
+                        finally:
+                            maintenance.exec_driver_sql(f'ALTER DATABASE "{self.database_name}" ALLOW_CONNECTIONS true')
+                    self.assertFalse(workers.status().ready)
+                    workers.reconcile_startup()
+                    self.assertTrue(workers.status().ready)
+                    with self.assertRaises(grpc.aio.AioRpcError) as old:
+                        await client.heartbeat(token)
+                    self.assertEqual(old.exception.code(), grpc.StatusCode.UNAUTHENTICATED)
+                    fresh = await client.authenticate(str(limited[0]), limited[1])
+                    await client.heartbeat(fresh)
 
             asyncio.run(exercise())
