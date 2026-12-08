@@ -54,9 +54,10 @@ class MessageStatus(StrEnum):
 class Message:
     """The complete immutable communication retained across retries and routing.
 
-    UUID/time are application-generated before submission. Equality covers all
+    The caller retains UUID/creation time before submission. Equality covers all
     seven fields, including participants, Project and optional reply correlation.
     A value is not durably accepted until its Envelope transaction commits.
+    Creation time is not verified Node chronology; accepted_datetime owns that.
     """
 
     uid: UUID
