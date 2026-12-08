@@ -259,7 +259,8 @@ acceptance on 2026-12-07 and retained Linux/Ubuntu host acceptance. Exercise the
 actual Ubuntu host enrollment/Runtime paths; Linux-container checks alone do not
 establish host acceptance. Record the Ubuntu/WSL environment and its limits.
 macOS remains deferred and unverified.
-Craig retains final assembled acceptance. MVP-13 remains deferred.
+Craig retains final assembled acceptance. LM Studio was deferred from the MVP-12
+assembled check; the later AR-02 integration and its evidence limits are described below.
 
 Native Runtime key save uses the existing Windows protection and a Linux path
 that checks the selected private directory before issue, creates an owner-only
