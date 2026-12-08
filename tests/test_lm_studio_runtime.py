@@ -1,0 +1,205 @@
+"""Check LM Studio continuation and turn boundaries without a running model."""
+
+from contextlib import asynccontextmanager
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+import unittest
+from unittest.mock import AsyncMock, Mock, patch
+from uuid import uuid4
+
+import httpx2 as httpx
+from lighthouse.common.v1 import communication_pb2 as wire
+from mcp.types import CallToolResult, TextContent, Tool
+
+from src.backend.infrastructure.adapters import lm_studio_runtime as lm
+from src.backend.infrastructure.adapters.lm_studio_context import (
+    Checkpoint, ContextUnavailable, InFlight, checkpoint_writer, offer_input,
+)
+
+
+def response(uid, *items):
+    """Return the minimum Responses shape used by the adapter."""
+    return httpx.Response(200, json={"id": uid, "status": "completed", "output": list(items)})
+
+
+def call(name, uid, arguments):
+    """Build one synthetic LM function call."""
+    return {"type": "function_call", "name": name, "call_id": uid, "arguments": json.dumps(arguments)}
+
+
+class CheckpointTests(unittest.TestCase):
+    """Use a private temporary directory and the installed host lock."""
+
+    def test_checkpoint_writer_survives_replace_and_refuses_dirty_restart(self):
+        """Another writer is refused even after checkpoint inode replacement."""
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "checkpoint.json"
+            binding = (str(uuid4()), "fixture", "http://127.0.0.1:1234/v1/responses")
+            with checkpoint_writer(path) as checkpoint:
+                with self.assertRaises(ContextUnavailable):
+                    checkpoint.open(*binding, initialize=False)
+                first = checkpoint.open(*binding, initialize=True)
+                marked = checkpoint.begin(first, InFlight("bootstrap"))
+                with self.assertRaises(ContextUnavailable), checkpoint_writer(path):
+                    self.fail("The sibling lock admitted a second writer")
+                saved = checkpoint.complete(marked, "resp_initial")
+            with checkpoint_writer(path) as checkpoint:
+                context = checkpoint.open(*binding, initialize=False)
+                self.assertEqual(context, saved)
+                self.assertEqual(context.reference, first.reference)
+                with self.assertRaises(ContextUnavailable):
+                    checkpoint.open(binding[0], "changed-model", binding[2], initialize=False)
+                checkpoint.begin(context, InFlight("resume"))
+            with checkpoint_writer(path) as checkpoint:
+                with self.assertRaisesRegex(ContextUnavailable, "uncertain"):
+                    checkpoint.open(*binding, initialize=False)
+
+    def test_loopback_origin_cannot_redirect_initial_request(self):
+        """Reject public, ambiguous and non-root origins before authority setup."""
+        self.assertEqual(lm.local_endpoint("http://127.0.0.1:1234"), "http://127.0.0.1:1234/v1/responses")
+        for value in ("http://example.com:1234", "http://127.0.0.1:1234/other",
+                      "http://user@127.0.0.1:1234", "http://127.0.0.1:1234?q=x", "https://127.0.0.1:1234"):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                lm.local_endpoint(value)
+
+
+class TurnTests(unittest.IsolatedAsyncioTestCase):
+    """Drive the real turn/checkpoint loop with test-only HTTP and tool results."""
+
+    def setUp(self):
+        directory = TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.path = Path(directory.name) / "checkpoint.json"
+        self.config = lm.Configuration(str(uuid4()), "localhost:50052", self.path, self.path,
+                                       lm.local_endpoint("http://127.0.0.1:1234"), "fixture", self.path, True)
+        self.offer = wire.DeliveryOffer(message=wire.Message(
+            uid=str(uuid4()), project_uid=str(uuid4()), content="fixture message",
+            sender=wire.Participant(owner={}),
+            recipient=wire.Participant(project_role_uid=str(uuid4()))),
+            correlation_uid=str(uuid4()), offer_count=1)
+        self.marker, _ = offer_input(self.offer)
+        self.arguments = {"message_uid": self.marker.message_uid, "correlation_uid": self.marker.correlation_uid}
+        self.tools = [{"type": "function", "name": lm._READ, "parameters": {
+            "properties": dict.fromkeys(self.arguments, {}), "required": list(self.arguments),
+        }}]
+
+    def initial(self, checkpoint):
+        """Save a completed synthetic bootstrap before testing an offer."""
+        first = checkpoint.open(self.config.runtime_uid, self.config.model, self.config.endpoint, initialize=True)
+        return checkpoint.complete(checkpoint.begin(first, InFlight("bootstrap")), "resp_prior")
+
+    async def test_original_tool_call_result_and_checkpoint_before_confirmation(self):
+        """READ dispatch is explicit; host DELIVERED follows the final saved response."""
+        sent = []
+        replies = iter((response("resp_tool", call(lm._READ, "call_exact", self.arguments)),
+                        response("resp_final", {"type": "message", "status": "completed", "content": [{"type": "output_text", "text": "done"}]})))
+
+        def handle(request):
+            sent.append(json.loads(request.content))
+            marker = json.loads(self.path.read_text())["in_flight"]
+            self.assertEqual(marker["correlation_uid"], self.offer.correlation_uid)
+            return next(replies)
+
+        async def confirm(message_uid, correlation_uid, _token):
+            self.assertEqual((message_uid, correlation_uid), (self.offer.message.uid, self.offer.correlation_uid))
+            context = json.loads(self.path.read_text())
+            self.assertIsNone(context["in_flight"])
+            self.assertEqual(context["previous_response_id"], "resp_final")
+            return True
+
+        mcp = SimpleNamespace(call_tool=AsyncMock(return_value=CallToolResult(
+            content=[TextContent(type="text", text='{"read":true}')], is_error=False)))
+        client = SimpleNamespace(confirm_delivery=AsyncMock(side_effect=confirm))
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as http:
+            with checkpoint_writer(self.path) as checkpoint:
+                context = self.initial(checkpoint)
+                new = await lm.accept_offer(checkpoint, context, self.offer, http, mcp,
+                                            self.config, self.tools, client, "fixture-token")
+        self.assertEqual(new.reference, context.reference)
+        self.assertEqual(sent[0]["previous_response_id"], "resp_prior")
+        self.assertNotIn("offer_count", sent[0]["input"])
+        self.assertNotIn("fixture-token", str(sent))
+        self.assertEqual(sent[1]["previous_response_id"], "resp_tool")
+        self.assertEqual(sent[1]["input"], [
+            {"type": "function_call_output", "call_id": "call_exact", "output": '{"read":true}'},
+        ])
+        mcp.call_tool.assert_awaited_once_with(lm._READ, self.arguments)
+        client.confirm_delivery.assert_awaited_once()
+
+    async def test_repeated_call_is_not_executed_again(self):
+        """A repeated call ID stops the turn at the private marker."""
+        dispatched = call(lm._READ, "call_same", self.arguments)
+        replies = iter((response("resp_tool1", dispatched), response("resp_tool2", dispatched)))
+        mcp = SimpleNamespace(call_tool=AsyncMock(return_value=CallToolResult(
+            content=[TextContent(type="text", text="{}")], is_error=False)))
+        async with httpx.AsyncClient(transport=httpx.MockTransport(lambda _: next(replies))) as http:
+            with self.assertRaises(ContextUnavailable):
+                await lm.turn(http, mcp, self.config, self.marker, "fixture", "resp_prior", self.tools)
+        mcp.call_tool.assert_awaited_once()
+
+    async def test_tool_side_effect_survives_checkpoint_failure_without_replay(self):
+        """If actual READ-like evidence exists, a final save failure cannot undo it."""
+        replies = iter((response("resp_tool", call(lm._READ, "call_exact", self.arguments)),
+                        response("resp_final", {"type": "message", "content": [{"type": "output_text", "text": "done"}]})))
+        journal = []
+
+        async def execute(name, args):
+            journal.append((name, args))
+            return CallToolResult(content=[TextContent(type="text", text="{}")], is_error=False)
+
+        mcp = SimpleNamespace(call_tool=AsyncMock(side_effect=execute))
+        client = SimpleNamespace(confirm_delivery=AsyncMock())
+        async with httpx.AsyncClient(transport=httpx.MockTransport(lambda _: next(replies))) as http:
+            with checkpoint_writer(self.path) as checkpoint:
+                context = self.initial(checkpoint)
+                original = Checkpoint.save
+
+                def fail_final(target, state):
+                    if state.previous_response_id == "resp_final":
+                        raise OSError("synthetic checkpoint write fault")
+                    original(target, state)
+
+                with patch.object(Checkpoint, "save", fail_final), self.assertRaises(OSError):
+                    await lm.accept_offer(checkpoint, context, self.offer, http, mcp, self.config,
+                                          self.tools, client, "fixture-token")
+            with checkpoint_writer(self.path) as checkpoint:
+                with self.assertRaisesRegex(ContextUnavailable, "uncertain"):
+                    checkpoint.open(self.config.runtime_uid, self.config.model, self.config.endpoint,
+                                    initialize=False)
+        self.assertEqual(journal, [(lm._READ, self.arguments)])
+        client.confirm_delivery.assert_not_awaited()
+
+    async def test_rejected_resume_refuses_claim_without_fallback(self):
+        """Use one prior-ID no-tools request; a rejected ID never claims Node work."""
+        sent = []
+
+        def handle(request):
+            sent.append(json.loads(request.content))
+            return httpx.Response(404)
+
+        @asynccontextmanager
+        async def fake_stdio(_params):
+            yield None, None
+
+        @asynccontextmanager
+        async def fake_session(*_):
+            yield mcp
+
+        mcp = SimpleNamespace(initialize=AsyncMock(), list_tools=AsyncMock(return_value=SimpleNamespace(
+            tools=[Tool(name=name, inputSchema={"type": "object"}) for name in lm._TOOL_NAMES],
+            next_cursor=None)), call_tool=AsyncMock())
+        client = SimpleNamespace(take_next=AsyncMock())
+        http = httpx.AsyncClient(transport=httpx.MockTransport(handle))
+        with (checkpoint_writer(self.path) as checkpoint,
+              patch.object(lm.httpx, "AsyncClient", Mock(return_value=http)),
+              patch.object(lm, "stdio_client", fake_stdio), patch.object(lm, "ClientSession", fake_session)):
+            context = self.initial(checkpoint)
+            with self.assertRaisesRegex(ContextUnavailable, "404"):
+                await lm.serve(checkpoint, context, self.config, client, "fixture-token")
+        self.assertEqual(len(sent), 1)
+        self.assertEqual(sent[0]["previous_response_id"], "resp_prior")
+        self.assertNotIn("tools", sent[0])
+        client.take_next.assert_not_awaited()
+        mcp.call_tool.assert_not_awaited()
