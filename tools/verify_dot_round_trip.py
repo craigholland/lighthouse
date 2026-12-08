@@ -3,7 +3,6 @@
 import argparse
 import asyncio
 from contextlib import ExitStack, suppress
-from datetime import UTC, datetime
 import hashlib
 import logging
 from pathlib import Path
@@ -15,9 +14,19 @@ import tempfile
 from unittest.mock import patch
 from urllib.request import urlopen
 
+import grpc
+from lighthouse.backend.communications.v1.communications_pb2_grpc import CommunicationsServiceStub
+from lighthouse.backend.participation.v1.participation_pb2_grpc import ProjectParticipationServiceStub
+from lighthouse.backend.registry.v1.registry_pb2_grpc import RegistryServiceStub
+
 from src.backend.infrastructure.adapters import dot_runtime as adapter
-from tools import verify_claude_round_trip as evidence
-from tools import verify_codex_round_trip as f
+from src.backend.infrastructure.database.sqlalchemy.session import Database
+from src.backend.services.api.communication_wire import CLIENT_SIZES
+from src.backend.services.api.native_communications import NodeOwnerClient
+from src.backend.services.api.native_grpc import enrollment_server
+from tests.test_registry_enrollment_pg import _certificate
+from tools import round_trip_evidence as evidence
+from tools import round_trip_fixture as f
 
 
 _CUT = "Lighthouse disposable Dot callback cut"
@@ -204,7 +213,7 @@ def _phase(args, root, pg, redis, pg_password, redis_password, http):
     keys, workspace = (root / name for name in ("runtime-keys", "workspace"))
     keys.mkdir()
     workspace.mkdir()
-    cert, private = f._certificate()
+    cert, private = _certificate()
     ca, key, owner_file, node_file, redis_file = (root / n for n in ("ca.pem", "tls-key", "owner", "node", "redis"))
     ca.write_bytes(cert)
     key.write_bytes(private)
@@ -222,22 +231,22 @@ def _phase(args, root, pg, redis, pg_password, redis_password, http):
     backend_env = env | {"LIGHTHOUSE_ENROLLMENT_PORT": "50051", "LIGHTHOUSE_ENROLLMENT_CA_FILE": str(ca),
                          "LIGHTHOUSE_ENROLLMENT_TOKEN_FILE": str(owner_file)}
     md = (("authorization", "Bearer " + owner_token),)
-    tls = f.grpc.ssl_channel_credentials(root_certificates=cert)
-    backend = f.Database(urls["lighthouse_backend"])
+    tls = grpc.ssl_channel_credentials(root_certificates=cert)
+    backend = Database(urls["lighthouse_backend"])
     try:
         with ExitStack() as stack:
-            node_channel = stack.enter_context(f.grpc.secure_channel("localhost:50052", tls, options=f.CLIENT_SIZES))
-            stack.enter_context(f.enrollment_server(backend, "127.0.0.1:50051", certificate=cert,
-                private_key=private, token=owner_token.encode("ascii"), node_owner=f.NodeOwnerClient(node_channel, node_token)))
-            owner = stack.enter_context(f.grpc.secure_channel("localhost:50051", tls, options=f.CLIENT_SIZES))
-            reg = f.RegistryServiceStub(owner)
-            roles, messages = f.ProjectParticipationServiceStub(owner), f.CommunicationsServiceStub(owner)
+            node_channel = stack.enter_context(grpc.secure_channel("localhost:50052", tls, options=CLIENT_SIZES))
+            stack.enter_context(enrollment_server(backend, "127.0.0.1:50051", certificate=cert,
+                private_key=private, token=owner_token.encode("ascii"), node_owner=NodeOwnerClient(node_channel, node_token)))
+            owner = stack.enter_context(grpc.secure_channel("localhost:50051", tls, options=CLIENT_SIZES))
+            reg = RegistryServiceStub(owner)
+            roles, messages = ProjectParticipationServiceStub(owner), CommunicationsServiceStub(owner)
             f._rpc(reg.InitializeLocalInstallation, f.registry.InitializeLocalInstallationRequest(machine_name="MVP-10 fixture"), md)
             agents = f._rpc(reg.RegisterAgent, f.registry.RegisterAgentRequest(name="Dot"), md).snapshot
-            dot = evidence._role(reg, roles, project, next(a.uid for a in agents.agents if a.name == "Dot"),
+            dot = f._role(reg, roles, project, next(a.uid for a in agents.agents if a.name == "Dot"),
                                  "Dot disposable", "dot", md)
             agents = f._rpc(reg.RegisterAgent, f.registry.RegisterAgentRequest(name="Codex"), md).snapshot
-            codex = evidence._role(reg, roles, project, next(a.uid for a in agents.agents if a.name == "Codex"),
+            codex = f._role(reg, roles, project, next(a.uid for a in agents.agents if a.name == "Codex"),
                                    "Codex disposable", "codex", md)
             dkey = f._save_key(args.native_enrollment_exe, dot[0], keys, backend_env)
             ckey = f._save_key(args.native_enrollment_exe, codex[0], keys, backend_env)
@@ -346,7 +355,7 @@ def main():
                                   env, image_args=("redis-server", "/etc/fixture-redis.conf")) as redis:
                     _phase(args, Path(home), pg, redis, pg_password, redis_password, http)
     except Exception as error:
-        detail = error.code().name if isinstance(error, f.grpc.RpcError) else None
+        detail = error.code().name if isinstance(error, grpc.RpcError) else None
         if isinstance(error, RuntimeError) and str(error).startswith("Disposable "):
             detail = str(error)
         evidence._write(args.artifacts, "result.json", {"error_type": type(error).__name__, "detail": detail})
