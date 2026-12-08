@@ -2,6 +2,7 @@
 
 Keep exception classes in their concept-owned modules. Machine-readable codes,
 status enums and transport metadata remain owned by their existing contracts.
+Messages describe failure conditions, never implementation task or PR identifiers.
 Templates use named placeholders and accept only already-approved safe context;
 never include credentials or raw provider/storage diagnostics.
 """
@@ -137,7 +138,7 @@ RUNTIME_SIGNATURE_VERIFICATION_IS_UNAVAILABLE = "Runtime signature verification 
 SUSPENDED_RUNTIME_CLEANUP_IS_NOT_CONFIGURED = "Suspended Runtime cleanup is not configured"
 
 # NotImplementedError
-MVP_05B_MUST_COMPOSE_THE_DELIVERY_QUEUE = "MVP-05B must compose the delivery queue"
+DELIVERY_QUEUE_NOT_CONFIGURED = "Message delivery queue is not configured"
 
 # ObservationInvariantError
 OBSERVATION_REQUIRES_TIMEZONE_AWARE_UTC = "Observation requires timezone-aware UTC"

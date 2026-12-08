@@ -130,7 +130,7 @@ class DeliveryService:
         this existing safe-retry operation.
         """
         if self._queue is None:
-            raise NotImplementedError(error_messages.MVP_05B_MUST_COMPOSE_THE_DELIVERY_QUEUE)
+            raise NotImplementedError(error_messages.DELIVERY_QUEUE_NOT_CONFIGURED)
         with self._transactions.transaction():
             self._journal.serialize_changes()
             entry = self._journal.get(message_uid, for_update=True)
@@ -155,7 +155,7 @@ class DeliveryService:
         hints cannot strand work. No SQL scope spans Redis I/O.
         """
         if self._queue is None:
-            raise NotImplementedError(error_messages.MVP_05B_MUST_COMPOSE_THE_DELIVERY_QUEUE)
+            raise NotImplementedError(error_messages.DELIVERY_QUEUE_NOT_CONFIGURED)
         if not 1 <= limit <= 100:
             raise ValueError(error_messages.RECOVERY_BATCH_MUST_CONTAIN_1_100_RECORDS)
         with self._transactions.transaction(read_only=True):
