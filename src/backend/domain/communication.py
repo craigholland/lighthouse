@@ -136,8 +136,9 @@ class JournalEntry:
     """A native snapshot of one journal record; attribution is Owner/internal only.
 
     Attempts are immutable metadata values within existing Message persistence,
-    not repositories/entities of their own. Unresolved attempts prevent the first
-    slice from automatically re-handing a Message to any occupant.
+    not repositories/entities of their own. Uncertain retries require the original
+    Runtime, assignment and retained context with declared idempotent acceptance;
+    they never automatically transfer to a replacement occupant.
     """
 
     envelope: Envelope

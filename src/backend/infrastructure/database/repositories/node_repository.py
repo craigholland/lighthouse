@@ -5,6 +5,7 @@ from uuid import UUID
 from sqlalchemy import exists, select, update
 from sqlalchemy.orm import Session
 
+from src.backend.domain.errors import messages as error_messages
 from src.backend.domain.node_status import NodeAvailability
 from src.backend.domain.errors.registry import RegistryNotFoundError
 from src.backend.domain.registry import Node
@@ -38,7 +39,7 @@ class NodeRepository:
             result = self._session.execute(update(NodeRecord).where(NodeRecord.uid == node_uid)
                                            .values(desired_mode=mode.value).returning(NodeRecord.uid))
             if result.scalar_one_or_none() is None:
-                raise RegistryNotFoundError("Node does not exist")
+                raise RegistryNotFoundError(error_messages.NODE_NOT_FOUND)
 
     def get_authority(self, runtime_uid: UUID) -> RuntimeAuthority | None:
         """Assemble fresh Runtime and public credential facts in the caller's scope."""

@@ -23,6 +23,7 @@ from pydantic import ConfigDict
 from starlette.responses import JSONResponse
 import uvicorn
 
+from src.backend.domain.errors import messages as error_messages
 from src.backend.domain.communication import DeliveryOffer
 from src.backend.infrastructure.adapters.dot_context import (
     EVENT_NAME, SUBSCRIPTION_SECONDS, context_reference, delivery_event,
@@ -122,7 +123,7 @@ class DotEvents:
         ttl = p.get("ttlMs", SUBSCRIPTION_SECONDS * 1000)
         if (not self._matches(p) or not isinstance(delivery, dict) or delivery.get("mode") != "webhook"
                 or type(ttl) is not int or ttl < 1):
-            raise _denied("Unsupported Dot subscription")
+            raise _denied(error_messages.DOT_SUB_UNSUPPORTED)
         url, secret = delivery.get("url"), delivery.get("secret")
         try:
             if not isinstance(url, str) or not isinstance(secret, str) or len(secret) > 94 or not secret.startswith("whsec_"):
@@ -130,11 +131,11 @@ class DotEvents:
             if not 24 <= len(base64.b64decode(secret[6:], validate=True)) <= 64:
                 raise ValueError
         except ValueError:
-            raise _denied("Invalid Dot callback credentials") from None
+            raise _denied(error_messages.DOT_CALLBACK_CRED_INVALID) from None
         async with self._lock:
             active = self.current()
             if active is not None and active.url != url:
-                raise _denied("A different Dot callback is already active")
+                raise _denied(error_messages.DOT_CALLBACK_CONFLICT)
             uid = "sub_" + sha256(f"{context_reference(self.context_uid)}:{url}".encode()).hexdigest()[:24]
             challenge = secrets.token_urlsafe(24)
             expires = datetime.now(UTC) + timedelta(milliseconds=min(ttl, SUBSCRIPTION_SECONDS * 1000))
@@ -148,7 +149,7 @@ class DotEvents:
                 if datetime.now(UTC) >= expires:
                     raise TimeoutError
             except Exception:
-                raise _denied("Dot callback challenge could not be verified") from None
+                raise _denied(error_messages.DOT_CHALLENGE_UNVERIFIED) from None
             self._selected = _Subscription(uid, url, secret, expires)
             return {"id": uid, "refreshBefore": expires.isoformat(), "cursor": None, "truncated": False}
 
@@ -157,7 +158,7 @@ class DotEvents:
         p = params.model_dump(by_alias=True, exclude_none=True)
         delivery = p.get("delivery")
         if not self._matches(p) or not isinstance(delivery, dict) or delivery.get("mode") != "webhook":
-            raise _denied("Unsupported Dot subscription")
+            raise _denied(error_messages.DOT_SUB_UNSUPPORTED)
         async with self._lock:
             active = self.current()
             if active is not None and active.url == delivery.get("url"):
@@ -191,7 +192,7 @@ class _PrivateAccess:
         if scope["type"] == "http":
             values = [value for name, value in scope["headers"] if name == b"authorization"]
             if len(values) != 1 or not hmac.compare_digest(values[0], self._expected):
-                await JSONResponse({"error": "Private Dot transport required"}, status_code=401)(scope, receive, send)
+                await JSONResponse({"error": error_messages.DOT_PRIVATE_TRANSPORT_REQUIRED}, status_code=401)(scope, receive, send)
                 return
         await self.app(scope, receive, send)
 
@@ -204,18 +205,18 @@ def _app(events, client, token, transport_token):
     async def execute(method, request):
         """Translate through the same current Node Session; hide raw RPC failures."""
         if events.current() is None:
-            return {"error": "Dot subscription is not active"}
+            return {"error": error_messages.DOT_SUB_INACTIVE}
         try:
             return await client.call(method, request, token)
         except grpc.RpcError as error:
             code = error.code()
             if code == grpc.StatusCode.ALREADY_EXISTS:
-                return {"error": "Message UID identifies a different Message"}
+                return {"error": error_messages.MSG_UID_CONFLICT_RESP}
             uncertain = method == "SubmitMessage" and code in (
                 grpc.StatusCode.UNAVAILABLE, grpc.StatusCode.DEADLINE_EXCEEDED,
                 grpc.StatusCode.CANCELLED, grpc.StatusCode.UNKNOWN,
             )
-            return {"error": "Communication could not be confirmed", "outcome_unknown": uncertain}
+            return {"error": error_messages.COMM_UNCONFIRMED, "outcome_unknown": uncertain}
 
     install_tools(server, execute)
     for name, handler in (("events/list", events.list_events), ("events/subscribe", events.subscribe),
@@ -252,10 +253,10 @@ async def _poll(client, token, events):
 async def _run(config):
     """Sign once, serve loopback, and supervise polling and heartbeat as peers."""
     if config.key_file.is_relative_to(_ROOT) or config.transport_token_file.is_relative_to(_ROOT):
-        raise ValueError("Store credentials outside the checkout")
+        raise ValueError(error_messages.CRED_PATH_IN_CHECKOUT)
     key = load_pem_private_key(read_configuration_file(str(config.key_file), 4096), password=None)
     if not isinstance(key, Ed25519PrivateKey):
-        raise ValueError("An Ed25519 Runtime key is required")
+        raise ValueError(error_messages.ED25519_KEY_REQUIRED)
     transport_token = read_service_token(str(config.transport_token_file))
     ca = read_configuration_file(str(config.ca_file), 65536)
     async with node_channel(config.target, ca) as channel:
@@ -297,7 +298,7 @@ def main():
     except KeyboardInterrupt:
         return
     except (Exception, SystemExit):
-        raise SystemExit("Dot Runtime stopped: local startup or Node participation could not be confirmed") from None
+        raise SystemExit(error_messages.DOT_RUNTIME_STOPPED) from None
 
 
 if __name__ == "__main__":

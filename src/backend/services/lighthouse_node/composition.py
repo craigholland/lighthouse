@@ -7,6 +7,7 @@ from uuid import UUID
 
 from redis import Redis
 
+from src.backend.domain.errors import messages as error_messages
 from src.backend.domain.errors.messaging import DeliveryUnavailableError
 from src.backend.domain.errors.persistence import PersistenceError
 from src.backend.domain.errors.registry import NodeUnavailableError
@@ -51,7 +52,7 @@ class NodeWorkers:
         with database.open() as scope, scope.transactions.transaction(read_only=True):
             configured = scope.node.get_configuration()
         if configured is None:
-            raise NodeUnavailableError("Local Node must be initialized before startup")
+            raise NodeUnavailableError(error_messages.LOCAL_NODE_START_UNINITIALIZED)
         uid = configured.node.uid
         return cls(database, RedisRuntimePresence(client, uid), uid, RedisMessageHints(client, uid),
                    wakeups=RedisConversationWakeups(client, uid))
@@ -112,7 +113,7 @@ class NodeWorkers:
         status = self.availability_call(lambda service: service.reconcile())
         if not (status.postgres_ready and status.redis_ready and status.node is not None
                 and status.node.uid == self.node_uid and not self.process.reconciliation_required):
-            raise NodeUnavailableError("Node startup reconciliation could not be confirmed")
+            raise NodeUnavailableError(error_messages.NODE_RECONCILE_UNCONFIRMED)
         try:
             self.communications_call(lambda graph: graph.delivery.recover())
         except DeliveryUnavailableError:

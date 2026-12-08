@@ -12,6 +12,8 @@ from pathlib import Path
 from sqlalchemy.engine import URL, make_url
 from sqlalchemy.exc import ArgumentError
 
+from src.backend.domain.errors import messages as error_messages
+
 
 @dataclass(frozen=True, slots=True)
 class CredentialStoreSettings:
@@ -82,7 +84,7 @@ class RuntimeSettings:
                            directory=source.get("LIGHTHOUSE_CREDENTIAL_DIRECTORY", ""),
                            key_file=source.get("LIGHTHOUSE_CREDENTIAL_KEY_FILE", "")))
         except (ValueError, TypeError, OSError, UnicodeError, ArgumentError):
-            raise ValueError("Lighthouse runtime configuration is missing or invalid") from None
+            raise ValueError(error_messages.RUNTIME_CONFIG_INVALID) from None
 
 
 def _database_url(override: str | URL | None, source: Mapping[str, str]) -> URL:
@@ -91,7 +93,7 @@ def _database_url(override: str | URL | None, source: Mapping[str, str]) -> URL:
         url = make_url(override)
     elif source.get("LIGHTHOUSE_DATABASE_URL"):
         if any(source.get("LIGHTHOUSE_DATABASE_" + name) for name in ("HOST", "PORT", "USER", "PASSWORD_FILE")):
-            raise ValueError("Ambiguous database source")
+            raise ValueError(error_messages.DB_SOURCE_AMBIGUOUS)
         url = make_url(source["LIGHTHOUSE_DATABASE_URL"])
     else:
         password_file = Path(source.get("LIGHTHOUSE_DATABASE_PASSWORD_FILE", ""))
@@ -99,18 +101,18 @@ def _database_url(override: str | URL | None, source: Mapping[str, str]) -> URL:
         with password_file.open("rb") as stream:
             raw = stream.read(4099)
         if len(raw) > 4098:
-            raise ValueError("Database password file exceeds its bound")
+            raise ValueError(error_messages.DB_PASSWORD_FILE_LIMIT)
         password = raw.decode("utf-8").rstrip("\r\n")
         if not password or len(password.encode()) > 4096 or any(c in password for c in "\x00\r\n"):
-            raise ValueError("Invalid database password file")
+            raise ValueError(error_messages.DB_PASSWORD_FILE_INVALID)
         host, user = source.get("LIGHTHOUSE_DATABASE_HOST"), source.get("LIGHTHOUSE_DATABASE_USER")
         if not host or not user:
-            raise ValueError("Missing database target")
+            raise ValueError(error_messages.DB_TARGET_MISSING)
         port = int(source.get("LIGHTHOUSE_DATABASE_PORT", "5432"))
         if not 1 <= port <= 65535:
-            raise ValueError("Invalid database port")
+            raise ValueError(error_messages.DB_PORT_INVALID)
         url = URL.create("postgresql+psycopg", username=user, password=password,
                          host=host, port=port, database="lighthousedb")
     if url.drivername != "postgresql+psycopg" or not url.database:
-        raise ValueError("Unsupported database target")
+        raise ValueError(error_messages.DB_TARGET_UNSUPPORTED)
     return url

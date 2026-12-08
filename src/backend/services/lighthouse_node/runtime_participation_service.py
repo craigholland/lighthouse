@@ -7,6 +7,7 @@ from secrets import token_bytes, token_urlsafe
 from threading import RLock
 from uuid import UUID, uuid4
 
+from src.backend.domain.errors import messages as error_messages
 from src.backend.domain.errors.persistence import PersistenceError
 from src.backend.domain.errors.registry import NodeUnavailableError, RegistryConflictError, RegistryNotFoundError
 from src.backend.domain.errors.runtime_participation import ObservationUnavailableError, RuntimeAccessDeniedError
@@ -53,20 +54,20 @@ class RuntimeParticipationService:
         """Require current dependencies; only new authentication requires ENABLED."""
         status = self._availability.get_status()
         if not status.ready or status.node is None or status.node.uid != self._node_uid:
-            raise NodeUnavailableError("Node is not ready for Runtime operations")
+            raise NodeUnavailableError(error_messages.NODE_NOT_READY)
         if admission and status.desired_mode is not NodeAvailability.ENABLED:
-            raise RuntimeAccessDeniedError("new Runtime authentication is suspended")
+            raise RuntimeAccessDeniedError(error_messages.RUNTIME_AUTH_SUSPENDED)
 
     def _current(self, runtime_uid: UUID, credential_uid: UUID | None = None, *, admission: bool = False) -> RuntimeAuthority:
         """Evaluate freshly read authority within the caller's existing SQL scope."""
         configuration = self._repository.get_configuration()
         authority = self._repository.get_authority(runtime_uid)
         if configuration is None or configuration.node.uid != self._node_uid:
-            raise NodeUnavailableError("local Node identity is unavailable")
+            raise NodeUnavailableError(error_messages.RUNTIME_NODE_ID_UNAVAILABLE)
         if admission and configuration.desired_mode is not NodeAvailability.ENABLED:
-            raise RuntimeAccessDeniedError("new Runtime authentication is suspended")
+            raise RuntimeAccessDeniedError(error_messages.RUNTIME_AUTH_SUSPENDED)
         if authority is None or not authority.permits(self._node_uid, credential_uid):
-            raise RuntimeAccessDeniedError("Runtime credential or participation is not current")
+            raise RuntimeAccessDeniedError(error_messages.RUNTIME_AUTHORITY_STALE)
         return authority
 
     def _authority(self, runtime_uid: UUID, credential_uid: UUID | None = None, *, admission: bool = False) -> RuntimeAuthority:
@@ -76,7 +77,7 @@ class RuntimeParticipationService:
                 return self._current(runtime_uid, credential_uid, admission=admission)
         except PersistenceError:
             self._availability.invalidate()
-            raise NodeUnavailableError("PostgreSQL authority is unavailable") from None
+            raise NodeUnavailableError(error_messages.PG_AUTHORITY_UNAVAILABLE) from None
 
     def begin_authentication(self, runtime_uid: UUID) -> RuntimeChallengeView:
         """Serialize challenge creation with targeted suspended-Runtime cleanup."""
@@ -116,21 +117,21 @@ class RuntimeParticipationService:
         self._authority(request.runtime_uid, admission=True)
         challenge = self._presence.take_challenge(request.challenge_uid)
         if challenge is None or challenge.runtime_uid != request.runtime_uid or challenge.expires_datetime <= self._clock():
-            raise RuntimeAccessDeniedError("authentication challenge is unavailable")
+            raise RuntimeAccessDeniedError(error_messages.AUTH_CHALLENGE_UNAVAILABLE)
         authority = self._authority(request.runtime_uid, challenge.credential_uid, admission=True)
         if not self._verifier.verify(authority.credential.public_key, challenge.payload, request.signature):
-            raise RuntimeAccessDeniedError("Runtime proof could not be verified")
+            raise RuntimeAccessDeniedError(error_messages.RUNTIME_PROOF_UNVERIFIED)
         now = self._clock()
         if challenge.expires_datetime <= now:
-            raise RuntimeAccessDeniedError("authentication challenge expired")
+            raise RuntimeAccessDeniedError(error_messages.AUTH_CHALLENGE_EXPIRED)
         try:
             with self._transactions.transaction():
                 self._current(request.runtime_uid, challenge.credential_uid, admission=True)
                 if not self._repository.record_possession(RuntimePossession(request.runtime_uid, challenge.credential_uid, now)):
-                    raise RuntimeAccessDeniedError("credential changed during authentication")
+                    raise RuntimeAccessDeniedError(error_messages.AUTH_CRED_CHANGED)
         except PersistenceError:
             self._availability.invalidate()
-            raise NodeUnavailableError("Runtime possession commit could not be confirmed") from None
+            raise NodeUnavailableError(error_messages.RUNTIME_PROOF_COMMIT_UNCONFIRMED) from None
         session = RuntimeSession(request.runtime_uid, challenge.credential_uid, token_urlsafe(32), now + timedelta(seconds=60))
         self._presence.replace_session(session)
         try:
@@ -158,7 +159,7 @@ class RuntimeParticipationService:
         access = self.get_access(token)
         observation = RuntimeObservation(access.runtime_uid, report.state, self._clock(), report.source)
         if not self._presence.put_observation(token, observation):
-            raise RuntimeAccessDeniedError("Runtime Session changed before observation storage")
+            raise RuntimeAccessDeniedError(error_messages.OBS_SESSION_CHANGED)
         return observation
 
     def observations(self, runtime_uids: tuple[UUID, ...], *, owner: OwnerAuthority) -> tuple[RuntimeOperationalView, ...]:
@@ -171,16 +172,16 @@ class RuntimeParticipationService:
         false disconnected observation or an otherwise unnecessary Session reset.
         """
         if len(runtime_uids) > 100:
-            raise ValueError("At most 100 Runtime observation snapshots may be requested")
+            raise ValueError(error_messages.OBS_LIMIT_100)
         with self._transactions.transaction(read_only=True):
             configuration = self._repository.get_configuration()
             if configuration is None or configuration.node.uid != self._node_uid:
-                raise NodeUnavailableError("Local Node identity is unavailable")
+                raise NodeUnavailableError(error_messages.LOCAL_NODE_ID_UNAVAILABLE)
             eligible = []
             for uid in runtime_uids:
                 authority = self._repository.get_authority(uid)
                 if authority is None or authority.runtime.node_uid != self._node_uid:
-                    raise RegistryNotFoundError("Runtime does not belong to the local Node")
+                    raise RegistryNotFoundError(error_messages.RUNTIME_NODE_MISMATCH)
                 eligible.append((uid, authority.credential.uid if authority.permits(self._node_uid) else None))
         result = []
         for uid, credential_uid in eligible:
@@ -215,7 +216,7 @@ class RuntimeParticipationService:
                 if (authority is None or authority.runtime.node_uid != self._node_uid
                         or authority.runtime.lifecycle is not RuntimeLifecycle.SUSPENDED
                         or authority.runtime.lifecycle_changed_datetime != suspended_datetime):
-                    raise RegistryConflictError("Runtime suspended transition changed")
+                    raise RegistryConflictError(error_messages.RUNTIME_SUSPENSION_STALE)
             self._presence.clear_runtime(runtime_uid)
 
     def get_access(self, token: str) -> RuntimeAccessView:
@@ -230,11 +231,11 @@ class RuntimeParticipationService:
         self._require_ready()
         session = self._presence.get_session(token)
         if session is None or not session.valid_at(self._clock()):
-            raise RuntimeAccessDeniedError("Runtime Session is expired or unavailable")
+            raise RuntimeAccessDeniedError(error_messages.SESSION_EXPIRED)
         self._authority(session.runtime_uid, session.credential_uid)
         current = self._presence.get_session(token)
         if current is None or not current.valid_at(self._clock()):
-            raise RuntimeAccessDeniedError("Runtime Session changed during access admission")
+            raise RuntimeAccessDeniedError(error_messages.ACCESS_SESSION_CHANGED)
         return RuntimeAccessView.model_validate(current)
 
     def heartbeat(self, token: str) -> RuntimeAccessView:
@@ -242,7 +243,7 @@ class RuntimeParticipationService:
         access = self.get_access(token)
         session = self._presence.renew_session(token, self._clock() + timedelta(seconds=60))
         if session is None or not session.valid_at(self._clock()):
-            raise RuntimeAccessDeniedError("Runtime Session cannot be renewed")
+            raise RuntimeAccessDeniedError(error_messages.SESSION_RENEW_DENIED)
         self._authority(access.runtime_uid, access.credential_uid)
         return RuntimeAccessView.model_validate(session)
 
@@ -251,6 +252,6 @@ class RuntimeParticipationService:
         access = self.get_access(token)
         session = self._presence.mark_disconnecting(token)
         if session is None:
-            raise RuntimeAccessDeniedError("Runtime Session is no longer current")
+            raise RuntimeAccessDeniedError(error_messages.SESSION_NOT_CURRENT)
         self._authority(access.runtime_uid, access.credential_uid)
         return RuntimeAccessView.model_validate(session)

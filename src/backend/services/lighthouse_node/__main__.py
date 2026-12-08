@@ -8,6 +8,7 @@ from redis.backoff import NoBackoff
 from redis.retry import Retry
 import uvicorn
 
+from src.backend.domain.errors import messages as error_messages
 from src.backend.domain.errors.persistence import PersistenceError
 from src.backend.domain.errors.registry import NodeUnavailableError
 from src.backend.infrastructure.adapters.node_proof import read_configuration_file, read_service_token
@@ -48,15 +49,15 @@ def _run(environment: Mapping[str, str]) -> None:
                                read_configuration_file(key_path, 65_536), read_service_token(token_path))
     password = read_configuration_file(redis_path, 258).rstrip(b"\r\n").decode("ascii")
     if not 32 <= len(password) <= 256 or not password.isalnum():
-        raise ValueError("Invalid Redis credential")
+        raise ValueError(error_messages.REDIS_CRED_INVALID)
     bind = environment.get("LIGHTHOUSE_NODE_BIND", "127.0.0.1")
     if bind not in ("127.0.0.1", "0.0.0.0"):
-        raise ValueError("Invalid Node bind")
+        raise ValueError(error_messages.NODE_BIND_INVALID)
     grpc_port, http_port = (int(environment.get("LIGHTHOUSE_NODE_" + name, default)) for name, default in (
         ("GRPC_PORT", "50052"), ("HTTP_PORT", "8001"),
     ))
     if not (1 <= grpc_port <= 65535 and 1 <= http_port <= 65535 and grpc_port != http_port):
-        raise ValueError("Invalid Node listener ports")
+        raise ValueError(error_messages.NODE_PORTS_INVALID)
     client = Redis(host=environment.get("LIGHTHOUSE_NODE_REDIS_HOST", "redis"),
                    port=int(environment.get("LIGHTHOUSE_NODE_REDIS_PORT", "6379")),
                    password=password, socket_connect_timeout=2, socket_timeout=2,
@@ -75,7 +76,7 @@ def _run(environment: Mapping[str, str]) -> None:
                 server = _NodeHTTP(config, workers)
                 server.run()
                 if not server.started:
-                    raise NodeUnavailableError("Node HTTP listener did not start")
+                    raise NodeUnavailableError(error_messages.NODE_HTTP_START_FAILED)
             finally:
                 workers.set_interfaces_ready(False)
     finally:
@@ -88,7 +89,7 @@ def main() -> None:
     try:
         _run(os.environ)
     except (KeyError, ValueError, OSError, PersistenceError, NodeUnavailableError, RuntimeError):
-        raise SystemExit("Lighthouse Node could not start: check private configuration, schema, Redis and listeners") from None
+        raise SystemExit(error_messages.NODE_STARTUP_FAILED) from None
 
 
 if __name__ == "__main__":

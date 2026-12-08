@@ -4,6 +4,7 @@ from cryptography.exceptions import UnsupportedAlgorithm
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
+from src.backend.domain.errors import messages as error_messages
 from src.backend.domain.errors.registry import RuntimeKeyGenerationError
 from src.backend.domain.runtime_credential import GeneratedRuntimeKey
 
@@ -24,4 +25,4 @@ class Ed25519RuntimeKeyGenerator:
                 ),
             )
         except (UnsupportedAlgorithm, ValueError, OSError):
-            raise RuntimeKeyGenerationError("Runtime key generation unavailable") from None
+            raise RuntimeKeyGenerationError(error_messages.RUNTIME_KEY_GEN_UNAVAILABLE) from None

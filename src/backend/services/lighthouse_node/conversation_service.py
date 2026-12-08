@@ -4,6 +4,7 @@ from hashlib import sha256
 from time import sleep
 from uuid import UUID
 
+from src.backend.domain.errors import messages as error_messages
 from src.backend.domain.administration import OwnerAuthority
 from src.backend.domain.communication import JournalEntry
 from src.backend.domain.errors.messaging import (
@@ -33,15 +34,15 @@ def _revision(cursor: str, scope: str) -> int:
     if not cursor:
         return 0
     if len(cursor) > 100:
-        raise ValueError("Invalid conversation cursor")
+        raise ValueError(error_messages.CONV_CURSOR_INVALID)
     parts = cursor.split(".")
     if len(parts) != 3 or parts[0] != "1" or not parts[2].isascii() or not parts[2].isdecimal():
-        raise ValueError("Invalid conversation cursor")
+        raise ValueError(error_messages.CONV_CURSOR_INVALID)
     if parts[1] != scope:
-        raise ConversationResetRequiredError("Conversation view changed; replay from an empty cursor")
+        raise ConversationResetRequiredError(error_messages.CONV_VIEW_RESET_REQUIRED)
     value = int(parts[2])
     if value > 2**63 - 1:
-        raise ValueError("Invalid conversation revision")
+        raise ValueError(error_messages.CONV_REVISION_INVALID)
     return value
 
 
@@ -74,7 +75,7 @@ class ConversationService:
         Projects raise CommunicationNotFoundError, not an empty successful feed.
         """
         if not 1 <= limit <= MAX_HISTORY_MESSAGES:
-            raise ValueError("Change limit must be between 1 and 100")
+            raise ValueError(error_messages.CHANGE_LIMIT_RANGE_1_100)
         scope = _cursor_scope(project_uid)
         with self._transactions.transaction(read_only=True):
             project_scope(self._roles, project_uid, active=False)
@@ -93,7 +94,7 @@ class ConversationService:
         reconnect within the same retained assignment without inventing identity.
         """
         if not 1 <= limit <= MAX_HISTORY_MESSAGES:
-            raise ValueError("Change limit must be between 1 and 100")
+            raise ValueError(error_messages.CHANGE_LIMIT_RANGE_1_100)
         access = self._runtime.get_access(token)
         with self._transactions.transaction(read_only=True):
             role, assignment = current_role(self._roles, self._nodes, access, project_uid,
@@ -113,9 +114,9 @@ class ConversationService:
         Agent turns for routine receipts. A wake-up is never access or READ proof.
         """
         if not 0 < timeout_seconds <= 5:
-            raise ValueError("Conversation wait must be greater than zero and at most five seconds")
+            raise ValueError(error_messages.CONV_WAIT_RANGE_0_5)
         if self._wakeups is None:
-            raise DeliveryUnavailableError("Conversation wake-ups are not configured")
+            raise DeliveryUnavailableError(error_messages.CONV_WAKEUP_NOT_CONFIGURED)
         try:
             self._wakeups.wait(project_uid, timeout_seconds)
         except DeliveryUnavailableError:
@@ -124,7 +125,7 @@ class ConversationService:
     def owner_history(self, project_uid: UUID, *, owner: OwnerAuthority, limit: int = 50) -> tuple[JournalEntry, ...]:
         """Read retained Project history/attribution even while inactive or Node-suspended."""
         if not 1 <= limit <= MAX_HISTORY_MESSAGES:
-            raise ValueError("History limit must be between 1 and 100")
+            raise ValueError(error_messages.HISTORY_LIMIT_RANGE_1_100)
         with self._transactions.transaction(read_only=True):
             project_scope(self._roles, project_uid, active=False)
             return self._journal.conversation(project_uid, None, limit)
@@ -132,7 +133,7 @@ class ConversationService:
     def runtime_history(self, project_uid: UUID, *, token: str, limit: int = 50) -> ConversationView:
         """Read only the current role's sent/received Messages, without attribution."""
         if not 1 <= limit <= MAX_HISTORY_MESSAGES:
-            raise ValueError("History limit must be between 1 and 100")
+            raise ValueError(error_messages.HISTORY_LIMIT_RANGE_1_100)
         access = self._runtime.get_access(token)
         with self._transactions.transaction(read_only=True):
             role, _ = current_role(self._roles, self._nodes, access, project_uid, MessagePermission.read, active=False)
@@ -154,9 +155,9 @@ class ConversationService:
         with self._transactions.transaction(read_only=True):
             entry = self._journal.get(message_uid)
             if entry is None:
-                raise CommunicationNotFoundError("Sent Message does not exist")
+                raise CommunicationNotFoundError(error_messages.SENT_MSG_NOT_FOUND)
             role, _ = current_role(self._roles, self._nodes, access, entry.envelope.message.project_uid,
                                    MessagePermission.read, active=False)
             if entry.envelope.message.sender != Participant(ParticipantKind.PROJECT_ROLE, role.uid):
-                raise CommunicationNotFoundError("Sent Message is not visible to this role")
+                raise CommunicationNotFoundError(error_messages.SENT_MSG_NOT_VISIBLE)
             return entry.envelope

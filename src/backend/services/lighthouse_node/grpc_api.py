@@ -18,6 +18,7 @@ from lighthouse.node.runtime.v1 import runtime_pb2 as runtime
 from lighthouse.node.runtime.v1 import runtime_pb2_grpc as runtime_rpc
 from pydantic import ValidationError
 
+from src.backend.domain.errors import messages as error_messages
 from src.backend.domain.administration import OwnerAuthority
 from src.backend.domain.errors.persistence import PersistenceError
 from src.backend.domain.errors.registry import NodeUnavailableError, RegistryConflictError, RegistryNotFoundError
@@ -36,14 +37,14 @@ def _uid(value: str) -> UUID:
     """Require canonical UUID wire encoding."""
     parsed = UUID(value)
     if str(parsed) != value:
-        raise ValueError("Invalid identity")
+        raise ValueError(error_messages.ID_INVALID)
     return parsed
 
 
 def _token(value: str) -> str:
     """Place a finite bound on native Session bearer inputs."""
     if not 1 <= len(value) <= 256 or not value.isascii():
-        raise ValueError("Invalid token")
+        raise ValueError(error_messages.TOKEN_INVALID)
     return value
 
 
@@ -68,21 +69,21 @@ def _call(context, operation: Callable, *, mutation: bool = False):
     try:
         return operation()
     except (ValidationError, ValueError):
-        context.abort(grpc.StatusCode.INVALID_ARGUMENT, "Malformed Node request")
+        context.abort(grpc.StatusCode.INVALID_ARGUMENT, error_messages.NODE_REQ_MALFORMED)
     except RuntimeAccessDeniedError:
-        context.abort(grpc.StatusCode.UNAUTHENTICATED, "Current Runtime authority could not be established")
+        context.abort(grpc.StatusCode.UNAUTHENTICATED, error_messages.RUNTIME_AUTHORITY_UNCONFIRMED)
     except RegistryConflictError:
-        context.abort(grpc.StatusCode.FAILED_PRECONDITION, "Runtime suspended transition changed")
+        context.abort(grpc.StatusCode.FAILED_PRECONDITION, error_messages.RUNTIME_SUSPENSION_STALE)
     except RegistryNotFoundError:
-        context.abort(grpc.StatusCode.NOT_FOUND, "Registered local identity not found")
+        context.abort(grpc.StatusCode.NOT_FOUND, error_messages.LOCAL_ID_NOT_FOUND)
     except ObservationUnavailableError:
-        context.abort(grpc.StatusCode.UNAVAILABLE, "Runtime observation is unavailable")
+        context.abort(grpc.StatusCode.UNAVAILABLE, error_messages.RUNTIME_OBS_UNAVAILABLE)
     except PersistenceError as error:
         if mutation and error.outcome_unknown:
             context.set_trailing_metadata((("lighthouse-outcome-unknown", "true"),))
-        context.abort(grpc.StatusCode.UNAVAILABLE, "Node authority is unavailable")
+        context.abort(grpc.StatusCode.UNAVAILABLE, error_messages.NODE_AUTHORITY_UNAVAILABLE)
     except NodeUnavailableError:
-        context.abort(grpc.StatusCode.UNAVAILABLE, "Node authority is unavailable")
+        context.abort(grpc.StatusCode.UNAVAILABLE, error_messages.NODE_AUTHORITY_UNAVAILABLE)
 
 
 def _status(value) -> admin.GetStatusResponse:
@@ -128,7 +129,7 @@ class _RuntimeRPC(runtime_rpc.RuntimeParticipationServiceServicer):
         def authenticate():
             """Validate and translate the Runtime proof response on this worker."""
             if len(request.signature) != 64:
-                raise ValueError("Invalid Ed25519 signature length")
+                raise ValueError(error_messages.ED25519_SIGNATURE_LEN_INVALID)
             value = self.workers.runtime_call(lambda service: service.authenticate(RuntimeAuthentication(
                 runtime_uid=_uid(request.runtime_uid), challenge_uid=_uid(request.challenge_uid),
                 signature=request.signature,
@@ -157,7 +158,7 @@ class _RuntimeRPC(runtime_rpc.RuntimeParticipationServiceServicer):
         def report():
             """Resolve Node-stamped values; the caller supplies only state and source."""
             if not request.HasField("state") or not request.HasField("source"):
-                raise ValueError("Observation state/source are required")
+                raise ValueError(error_messages.OBS_STATE_SOURCE_REQUIRED)
             state = OperationalState(node_wire.OperationalState.Name(request.state).removeprefix("OPERATIONAL_STATE_"))
             source = ObservationSource(node_wire.ObservationSource.Name(request.source).removeprefix("OBSERVATION_SOURCE_"))
             value = self.workers.runtime_call(lambda service: service.report_observation(
@@ -186,7 +187,7 @@ class _BackendRPC(admin_rpc.NodeAdministrationServiceServicer):
         """Verify exactly one Backend bearer before any external I/O."""
         values = [value for key, value in context.invocation_metadata() if key == "authorization"]
         if len(values) != 1 or not compare_digest(values[0].encode(), self._authorization):
-            context.abort(grpc.StatusCode.UNAUTHENTICATED, "Backend service authentication required")
+            context.abort(grpc.StatusCode.UNAUTHENTICATED, error_messages.BACKEND_AUTH_REQUIRED)
 
     def GetStatus(self, request, context):
         """Return read-only availability diagnostics to the Backend service."""
@@ -200,7 +201,7 @@ class _BackendRPC(admin_rpc.NodeAdministrationServiceServicer):
         def set_mode():
             """Apply the authorized intent and project the independent readiness result."""
             if not request.HasField("desired_mode"):
-                raise ValueError("Desired mode is required")
+                raise ValueError(error_messages.NODE_MODE_REQUIRED)
             mode = NodeAvailability(admin.NodeAvailability.Name(request.desired_mode).removeprefix("NODE_AVAILABILITY_"))
             result = self.workers.availability_call(lambda service: service.set_mode(mode, owner=OwnerAuthority()))
             return admin.SetModeResponse(status=_status(result))
@@ -214,7 +215,7 @@ class _BackendRPC(admin_rpc.NodeAdministrationServiceServicer):
         def read():
             """Convert optional connection and evidence without filling missing values."""
             if len(request.runtime_uids) > 100:
-                raise ValueError("Too many Runtime identities")
+                raise ValueError(error_messages.RUNTIME_ID_LIMIT)
             values = self.workers.runtime_call(lambda service: service.observations(
                 tuple(_uid(uid) for uid in request.runtime_uids), owner=OwnerAuthority(),
             ))
@@ -255,7 +256,7 @@ class _BackendRPC(admin_rpc.NodeAdministrationServiceServicer):
             """Validate the exact transition and echo it only after cleanup."""
             runtime_uid = _uid(request.runtime_uid)
             if not request.HasField("suspended_datetime") or request.suspended_datetime.nanos % 1000:
-                raise ValueError("Invalid suspended transition time")
+                raise ValueError(error_messages.SUSPENSION_TIME_INVALID)
             stamp = request.suspended_datetime.ToDatetime(tzinfo=UTC)
             self.workers.runtime_call(lambda service: service.clear_runtime_authority(runtime_uid, stamp))
             return admin.ClearRuntimeAuthorityResponse(runtime_uid=str(runtime_uid), suspended_datetime=_stamp(stamp))

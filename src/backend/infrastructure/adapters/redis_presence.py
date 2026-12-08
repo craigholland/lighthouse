@@ -9,6 +9,7 @@ from uuid import UUID
 from redis import Redis
 from redis.exceptions import RedisError
 
+from src.backend.domain.errors import messages as error_messages
 from src.backend.domain.errors.registry import NodeUnavailableError
 from src.backend.domain.errors.runtime_participation import ObservationUnavailableError
 from src.backend.domain.runtime_observation import ObservationSource, OperationalState, RuntimeObservation, RuntimeObservationSnapshot
@@ -101,7 +102,7 @@ class RedisRuntimePresence:
     def check_ready(self) -> None:
         """Verify actual Redis responsiveness."""
         if not self._request(self._client.ping):
-            raise NodeUnavailableError("Redis presence unavailable")
+            raise NodeUnavailableError(error_messages.REDIS_PRESENCE_UNAVAILABLE)
 
     def reset(self) -> None:
         """Remove only this Node's stale presence before interface admission."""
@@ -111,7 +112,7 @@ class RedisRuntimePresence:
             for key in self._client.scan_iter(match=self._prefix + "*", count=128):
                 self._client.delete(key)
         except RedisError:
-            raise NodeUnavailableError("Redis presence reconciliation failed") from None
+            raise NodeUnavailableError(error_messages.REDIS_RECONCILE_FAILED) from None
 
     def put_challenge(self, challenge: RuntimeChallenge) -> None:
         """Store exact bytes until expiry without establishing authority."""
@@ -125,7 +126,7 @@ class RedisRuntimePresence:
             _milliseconds(datetime.now(UTC)),
         )
         if not inserted:
-            raise NodeUnavailableError("Challenge could not be stored")
+            raise NodeUnavailableError(error_messages.CHALLENGE_STORE_FAILED)
 
     def take_challenge(self, challenge_uid: UUID) -> RuntimeChallenge | None:
         """Consume the challenge atomically, whether or not the proof matches."""
@@ -137,7 +138,7 @@ class RedisRuntimePresence:
             return RuntimeChallenge(challenge_uid, UUID(runtime), UUID(credential),
                                     b64decode(payload, validate=True), _instant(expiry))
         except (TypeError, ValueError, OverflowError):
-            raise NodeUnavailableError("Redis challenge state is invalid") from None
+            raise NodeUnavailableError(error_messages.REDIS_CHALLENGE_INVALID) from None
 
     def _challenge_index(self, runtime_uid: UUID) -> str:
         """Name this Runtime's expiring index of its own challenge keys."""
@@ -191,7 +192,7 @@ class RedisRuntimePresence:
                 observation.state.value, observation.source.value,
             ))
         except RedisError:
-            raise ObservationUnavailableError("Runtime observation could not be stored") from None
+            raise ObservationUnavailableError(error_messages.RUNTIME_OBS_STORE_FAILED) from None
 
     def observation_snapshot(self, runtime_uid: UUID, credential_uid: UUID | None) -> RuntimeObservationSnapshot:
         """Relate one retained diagnostic to the current eligible token without returning its digest."""
@@ -206,9 +207,9 @@ class RedisRuntimePresence:
                 if observed else None)
             if observed or not (operation or source):
                 return RuntimeObservationSnapshot(observation, ConnectionState(state.decode("ascii")), bool(current))
-            raise ValueError("Incomplete observation")
+            raise ValueError(error_messages.OBS_INCOMPLETE)
         except (RedisError, AttributeError, TypeError, ValueError, OverflowError):
-            raise ObservationUnavailableError("Runtime observation is unverifiable") from None
+            raise ObservationUnavailableError(error_messages.RUNTIME_OBS_UNVERIFIABLE) from None
 
     def _current(self, token: str, action: str, expiry: int = 0) -> RuntimeSession | None:
         """Run the compare/action atomically and reconstruct detached native values."""
@@ -221,7 +222,7 @@ class RedisRuntimePresence:
             runtime, credential, expires, state = (value.decode("ascii") for value in raw)
             return RuntimeSession(UUID(runtime), UUID(credential), token, _instant(expires), ConnectionState(state))
         except (AttributeError, UnicodeError, TypeError, ValueError, OverflowError):
-            raise NodeUnavailableError("Redis Session state is invalid") from None
+            raise NodeUnavailableError(error_messages.REDIS_SESSION_INVALID) from None
 
     @staticmethod
     def _request(method, *args, **kwargs):
@@ -229,7 +230,7 @@ class RedisRuntimePresence:
         try:
             return method(*args, **kwargs)
         except RedisError:
-            raise NodeUnavailableError("Redis presence unavailable") from None
+            raise NodeUnavailableError(error_messages.REDIS_PRESENCE_UNAVAILABLE) from None
 
 
 def _digest(token: str) -> str:

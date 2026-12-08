@@ -11,6 +11,7 @@ from google.protobuf.timestamp_pb2 import Timestamp
 from lighthouse.node.administration.v1 import administration_pb2 as wire
 from lighthouse.node.administration.v1.administration_pb2_grpc import NodeAdministrationServiceStub
 
+from src.backend.domain.errors import messages as error_messages
 from src.backend.domain.errors.registry import NodeUnavailableError, RegistryConflictError
 from src.backend.domain.runtime_credential import RuntimePossession
 
@@ -38,12 +39,12 @@ class GrpcNodeProofReader:
                 return None
             proof = value.possession
             if (proof.runtime_uid, proof.credential_uid) != (str(runtime_uid), str(credential_uid)):
-                raise ValueError("Mismatched proof")
+                raise ValueError(error_messages.PROOF_MISMATCH)
             if not proof.HasField("established_datetime"):
-                raise ValueError("Missing proof time")
+                raise ValueError(error_messages.PROOF_TIME_MISSING)
             return RuntimePossession(runtime_uid, credential_uid, proof.established_datetime.ToDatetime(tzinfo=UTC))
         except (grpc.RpcError, ValueError, OverflowError):
-            raise NodeUnavailableError("Node proof query is unavailable") from None
+            raise NodeUnavailableError(error_messages.NODE_PROOF_UNAVAILABLE) from None
 
     def clear_runtime_authority(self, runtime_uid: UUID, suspended_datetime: datetime) -> None:
         """Require verified confirmation for precisely the requested transition."""
@@ -55,10 +56,10 @@ class GrpcNodeProofReader:
             ), metadata=self._metadata, timeout=5)
         except grpc.RpcError as error:
             if error.code() == grpc.StatusCode.FAILED_PRECONDITION:
-                raise RegistryConflictError("Runtime suspended transition changed") from None
-            raise NodeUnavailableError("Node authority clearing could not be confirmed") from None
+                raise RegistryConflictError(error_messages.RUNTIME_SUSPENSION_STALE) from None
+            raise NodeUnavailableError(error_messages.NODE_AUTHORITY_CLEAR_UNCONFIRMED) from None
         if result.runtime_uid != str(runtime_uid) or not result.HasField("suspended_datetime") or result.suspended_datetime != stamp:
-            raise NodeUnavailableError("Node authority clearing could not be confirmed")
+            raise NodeUnavailableError(error_messages.NODE_AUTHORITY_CLEAR_UNCONFIRMED)
 
 
 @contextmanager
@@ -70,7 +71,7 @@ def node_proof_reader(environment: Mapping[str, str]) -> Iterator[GrpcNodeProofR
         yield None
         return
     if not all((target, ca, token_file)) or "/" in target or ":" not in target:
-        raise ValueError("Incomplete Node proof configuration")
+        raise ValueError(error_messages.NODE_PROOF_CONFIG_INCOMPLETE)
     trust = read_configuration_file(ca, 65_536)
     token = read_service_token(token_file).decode("ascii")
     with grpc.secure_channel(target, grpc.ssl_channel_credentials(trust), options=(
@@ -85,9 +86,9 @@ def read_configuration_file(path: str, limit: int) -> bytes:
         with Path(path).open("rb") as stream:
             value = stream.read(limit + 1)
     except OSError:
-        raise ValueError("Required Node configuration file is unavailable") from None
+        raise ValueError(error_messages.NODE_CONFIG_UNAVAILABLE) from None
     if not 0 < len(value) <= limit:
-        raise ValueError("Invalid Node configuration file size")
+        raise ValueError(error_messages.NODE_CONFIG_FILE_SIZE_INVALID)
     return value
 
 
@@ -95,5 +96,5 @@ def read_service_token(path: str) -> bytes:
     """Read a separately scoped ASCII bearer from a private native file."""
     value = read_configuration_file(path, 258).rstrip(b"\r\n")
     if not 32 <= len(value) <= 256 or any(not 33 <= byte <= 126 for byte in value):
-        raise ValueError("Invalid Node service credential")
+        raise ValueError(error_messages.NODE_SERVICE_CRED_INVALID)
     return value

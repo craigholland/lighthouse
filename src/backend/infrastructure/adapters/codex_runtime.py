@@ -16,6 +16,7 @@ import grpc
 from lighthouse.common.v1 import communication_pb2 as common_wire
 from lighthouse.node.messaging.v1 import messaging_pb2 as wire
 
+from src.backend.domain.errors import messages as error_messages
 from src.backend.domain.communication import DeliveryOffer, HostReceipt, ReceiptMilestone
 from src.backend.domain.errors.messaging import AppServerUnavailable, DeliveryUnavailableError
 from src.backend.domain.runtime_observation import ObservationSource, OperationalState
@@ -130,7 +131,7 @@ async def _deliver(app: AppServer, thread_uid: str, workspace: Path, offer, *, f
         return True
     if prior.get("status", {}).get("type") != "idle":
         if offer.offer_count <= 1:
-            raise DeliveryUnavailableError("Host busy before accepting its first offer")
+            raise DeliveryUnavailableError(error_messages.HOST_BUSY_BEFORE_HANDOFF)
         return False  # A busy context does not resolve an earlier uncertain offer.
     app.watch_input(thread_uid, exact)
     try:
@@ -276,10 +277,10 @@ async def _run(config: Configuration) -> None:
     """Load key only in the host parent and never initiate another Session."""
     if (config.key_file.is_relative_to(config.workspace) or config.home.is_relative_to(config.workspace)
             or config.workspace == _ROOT):
-        raise ValueError("Use a disposable workspace separate from credentials and checkout")
+        raise ValueError(error_messages.DISPOSABLE_WORKSPACE_REQUIRED)
     key = load_pem_private_key(read_configuration_file(str(config.key_file), 8192), password=None)
     if not isinstance(key, Ed25519PrivateKey):
-        raise ValueError("Runtime key type is unsupported")
+        raise ValueError(error_messages.RUNTIME_KEY_TYPE_UNSUPPORTED)
     trust = read_configuration_file(str(config.ca_file), 65_536)
     async with node_channel(config.target, trust) as channel:
         client = RuntimeNodeClient(channel)
@@ -323,10 +324,10 @@ def main() -> None:
         while isinstance(reason, ExceptionGroup) and reason.exceptions:
             reason = reason.exceptions[0]
         if isinstance(reason, AppServerUnavailable):
-            raise SystemExit(f"Codex Runtime stopped: {reason}") from None
+            raise SystemExit(error_messages.CODEX_RUNTIME_STOPPED.format(reason=reason)) from None
         if isinstance(reason, grpc.RpcError):
-            raise SystemExit(f"Codex Runtime stopped at Node RPC: {reason.code().name}") from None
-        raise SystemExit("Codex Runtime stopped: check local provisioning and verified TLS") from None
+            raise SystemExit(error_messages.CODEX_NODE_RPC_STOPPED.format(status=reason.code().name)) from None
+        raise SystemExit(error_messages.CODEX_STARTUP_FAILED) from None
 
 
 if __name__ == "__main__":

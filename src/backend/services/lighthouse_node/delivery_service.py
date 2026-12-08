@@ -5,6 +5,7 @@ from dataclasses import replace
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
+from src.backend.domain.errors import messages as error_messages
 from src.backend.domain.administration import OwnerAuthority
 from src.backend.domain.communication import DeliveryAttribution, DeliveryOffer, HostReceipt, JournalEntry
 from src.backend.domain.message import Envelope, MessageStatus
@@ -34,7 +35,7 @@ def deliver_to_host(offer: DeliveryOffer, gateway: RuntimeGateway) -> HostReceip
     receipt = gateway.accept(offer)
     if receipt is not None and (receipt.message_uid != offer.message.uid
                                 or receipt.correlation_uid != offer.correlation_uid):
-        raise MessageInvariantError("Host evidence does not correlate to this offered Message")
+        raise MessageInvariantError(error_messages.HOST_RECEIPT_MISMATCH)
     return receipt
 
 
@@ -82,11 +83,11 @@ class DeliveryService:
             attempt = entry.attempts[-1] if entry is not None and entry.attempts else None
             if (attempt is None or attempt.runtime_uid != access.runtime_uid
                     or attempt.correlation_uid != request.correlation_uid):
-                raise CommunicationDeniedError("Outcome does not match the Runtime's retained handoff")
+                raise CommunicationDeniedError(error_messages.OUTCOME_HANDOFF_MISMATCH)
             if entry.envelope.status is not MessageStatus.PENDING:
                 return entry.envelope
             if attempt.offer_count != request.offer_count:
-                raise CommunicationDeniedError("Outcome describes an earlier offer")
+                raise CommunicationDeniedError(error_messages.OUTCOME_OFFER_STALE)
             updated = attempt.reported(request.outcome, self._clock())
             self._journal.save_delivery(replace(entry, attempts=(*entry.attempts[:-1], updated),
                                                 diagnostic=updated.outcome.value))
@@ -125,15 +126,16 @@ class DeliveryService:
         Runtime idempotency are still required for uncertainty. Permanent failures
         cannot be overridden. Preserve all Message/Envelope identity and history.
         Queue I/O follows commit; queue failure does not undo the durable request.
-        MVP-05B supplies the journal adapter, queue wiring and native retry UI.
+        Node composition supplies the journal adapter and queue; native UI exposes
+        this existing safe-retry operation.
         """
         if self._queue is None:
-            raise NotImplementedError("MVP-05B must compose the delivery queue")
+            raise NotImplementedError(error_messages.DELIVERY_QUEUE_NOT_CONFIGURED)
         with self._transactions.transaction():
             self._journal.serialize_changes()
             entry = self._journal.get(message_uid, for_update=True)
             if entry is None or not entry.attempts or self._eligible_assignment(entry, manual=True) is None:
-                raise CommunicationDeniedError("Message is not eligible for a safe retry")
+                raise CommunicationDeniedError(error_messages.MSG_RETRY_INELIGIBLE)
             last = replace(entry.attempts[-1], retry_requested=True)
             self._journal.save_delivery(replace(entry, attempts=(*entry.attempts[:-1], last),
                                                 diagnostic="Owner requested a safe retry"))
@@ -153,9 +155,9 @@ class DeliveryService:
         hints cannot strand work. No SQL scope spans Redis I/O.
         """
         if self._queue is None:
-            raise NotImplementedError("MVP-05B must compose the delivery queue")
+            raise NotImplementedError(error_messages.DELIVERY_QUEUE_NOT_CONFIGURED)
         if not 1 <= limit <= 100:
-            raise ValueError("Recovery batch must contain 1..100 records")
+            raise ValueError(error_messages.RECOVERY_BATCH_RANGE_1_100)
         with self._transactions.transaction(read_only=True):
             uids = tuple(entry.envelope.message.uid for entry in self._journal.pending_recovery(limit)
                          if self._eligible_assignment(entry) is not None)
@@ -203,7 +205,7 @@ class DeliveryService:
             if state is not ProjectState.ACTIVE:
                 return None
             if MessagePermission.read not in role.permissions:
-                raise CommunicationDeniedError("ProjectRole does not permit reading Messages")
+                raise CommunicationDeniedError(error_messages.ROLE_READ_DENIED)
             now = self._clock()
             policy = {"idempotent_acceptance": idempotent_acceptance, "host_context_ref": host_context_ref}
             after = None

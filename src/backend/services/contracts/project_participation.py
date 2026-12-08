@@ -16,7 +16,7 @@ class ProjectParticipationRepository(Protocol):
     Services consume reads only. Reads return None for genuine absence and raise
     PersistenceError for unavailable storage. Backend writes share the injected
     TransactionManager and audit Session; no method commits or performs host I/O.
-    MVP-04B supplies the SQLAlchemy implementation and Alembic mapping.
+    Infrastructure supplies the SQLAlchemy implementation and Alembic mapping.
 
     Open assignments are unique by role and globally by Runtime, enforced
     atomically in PostgreSQL. Historical references cannot be erased or rewritten.

@@ -20,6 +20,7 @@ from lighthouse.backend.runtime_credentials.v1 import runtime_credentials_pb2 as
 from lighthouse.backend.runtime_credentials.v1 import runtime_credentials_pb2_grpc as credential_rpc
 from pydantic import ValidationError
 
+from src.backend.domain.errors import messages as error_messages
 from src.backend.domain.administration import OwnerAuthority
 from src.backend.domain.errors.persistence import PersistenceError
 from src.backend.domain.errors.project import ProjectNotFoundError
@@ -67,7 +68,7 @@ class _NativeServices:
             if desktop:
                 context.set_trailing_metadata((("lighthouse-code", "unauthenticated"),
                                                ("lighthouse-outcome-unknown", "false")))
-            context.abort(grpc.StatusCode.UNAUTHENTICATED, "Native client authentication is required")
+            context.abort(grpc.StatusCode.UNAUTHENTICATED, error_messages.NATIVE_AUTH_REQUIRED)
 
     def call(self, context: grpc.ServicerContext, operation: Callable):
         """Run an authenticated RPC and map failures without diagnostic secrets."""
@@ -76,23 +77,23 @@ class _NativeServices:
             with self.unary_guard, self.database.open() as scope:
                 return operation(scope, OwnerAuthority())
         except (ValidationError, ValueError):
-            context.abort(grpc.StatusCode.INVALID_ARGUMENT, "Invalid enrollment input")
+            context.abort(grpc.StatusCode.INVALID_ARGUMENT, error_messages.ENROLL_INPUT_INVALID)
         except CommunicationDeniedError:
-            context.abort(grpc.StatusCode.PERMISSION_DENIED, "Participation is not authorized")
+            context.abort(grpc.StatusCode.PERMISSION_DENIED, error_messages.PARTICIPATION_UNAUTHORIZED)
         except (RegistryNotFoundError, CommunicationNotFoundError, ProjectNotFoundError):
-            context.abort(grpc.StatusCode.NOT_FOUND, "Registry identity not found")
+            context.abort(grpc.StatusCode.NOT_FOUND, error_messages.REGISTRY_ID_NOT_FOUND)
         except (RegistryConflictError, CredentialDownloadUnavailableError):
-            context.abort(grpc.StatusCode.FAILED_PRECONDITION, "Refresh registry state before deciding whether to replace")
+            context.abort(grpc.StatusCode.FAILED_PRECONDITION, error_messages.REGISTRY_REFRESH_REQUIRED)
         except PersistenceError as error:
             if error.outcome_unknown:
                 context.set_trailing_metadata((("lighthouse-outcome-unknown", "true"),))
-            context.abort(grpc.StatusCode.UNAVAILABLE, "Registry write or read could not be confirmed")
+            context.abort(grpc.StatusCode.UNAVAILABLE, error_messages.REGISTRY_IO_UNCONFIRMED)
         except NodeUnavailableError:
-            context.abort(grpc.StatusCode.UNAVAILABLE, "Node authority clearing could not be confirmed")
+            context.abort(grpc.StatusCode.UNAVAILABLE, error_messages.NODE_AUTHORITY_CLEAR_UNCONFIRMED)
         except RuntimeKeyGenerationError:
-            context.abort(grpc.StatusCode.UNAVAILABLE, "Runtime key generation is unavailable")
+            context.abort(grpc.StatusCode.UNAVAILABLE, error_messages.RUNTIME_KEY_GEN_UNAVAILABLE_RESP)
         except Exception:
-            context.abort(grpc.StatusCode.INTERNAL, "Native enrollment operation failed")
+            context.abort(grpc.StatusCode.INTERNAL, error_messages.ENROLL_OP_FAILED)
 
     def registry(self, scope: RepositoryScope) -> RegistryService:
         """Compose registry behavior from this synchronous call's capabilities."""
@@ -323,26 +324,26 @@ class _NodeAdministrationRPC(node_owner_rpc.NodeAdministrationServiceServicer):
         """Forward finite protected calls and keep unconfirmed mutations uncertain."""
         self.services.authorize(context)
         if self.node is None:
-            context.abort(grpc.StatusCode.UNAVAILABLE, "Node administration is not configured")
+            context.abort(grpc.StatusCode.UNAVAILABLE, error_messages.NODE_ADMIN_NOT_CONFIGURED)
         remaining = context.time_remaining()
         timeout = min(5, remaining) if remaining is not None else 5
         if timeout <= 0:
-            context.abort(grpc.StatusCode.DEADLINE_EXCEEDED, "Node administration deadline elapsed")
+            context.abort(grpc.StatusCode.DEADLINE_EXCEEDED, error_messages.NODE_ADMIN_TIMEOUT)
         try:
             with self.services.unary_guard:
                 return self.node.call_administration(method, request, timeout=timeout)
         except grpc.RpcError as error:
             status = error.code()
             safe = {
-                grpc.StatusCode.INVALID_ARGUMENT: "Invalid Node administration input",
-                grpc.StatusCode.NOT_FOUND: "Registered local identity not found",
-                grpc.StatusCode.FAILED_PRECONDITION: "Refresh Node status before changing mode",
+                grpc.StatusCode.INVALID_ARGUMENT: error_messages.NODE_ADMIN_INPUT_INVALID,
+                grpc.StatusCode.NOT_FOUND: error_messages.LOCAL_ID_NOT_FOUND,
+                grpc.StatusCode.FAILED_PRECONDITION: error_messages.NODE_MODE_REFRESH_REQUIRED,
             }
             if status in safe:
                 context.abort(status, safe[status])
             if mutation:
                 context.set_trailing_metadata((("lighthouse-outcome-unknown", "true"),))
-            context.abort(grpc.StatusCode.UNAVAILABLE, "Node administration outcome is unconfirmed")
+            context.abort(grpc.StatusCode.UNAVAILABLE, error_messages.NODE_ADMIN_OUTCOME_UNCONFIRMED)
 
     def GetStatus(self, request, context):
         """Read the persisted mode and separately measured dependency readiness."""
@@ -370,7 +371,7 @@ def _uid(value: str) -> UUID:
     """Reject noncanonical wire identities."""
     uid = UUID(value)
     if str(uid) != value:
-        raise ValueError("Noncanonical UUID")
+        raise ValueError(error_messages.UUID_NOT_CANONICAL)
     return uid
 
 
@@ -428,7 +429,7 @@ def enrollment_server(
     watch and at most two slow desktop calls without owning a shared Session.
     """
     if not 32 <= len(token) <= 256 or any(not 33 <= value <= 126 for value in token):
-        raise ValueError("Invalid native client credential")
+        raise ValueError(error_messages.NATIVE_CRED_INVALID)
     services = _NativeServices(database, b"Bearer " + token, proof, sessions)
     with ThreadPoolExecutor(max_workers=4) as workers:
         server = grpc.server(workers, maximum_concurrent_rpcs=8, options=(
@@ -458,15 +459,15 @@ def serve_from_config(database: Database, environment: Mapping[str, str], *, des
     names = ("TLS_CERT_FILE", "TLS_KEY_FILE", "TOKEN_FILE")
     paths = [environment.get("LIGHTHOUSE_ENROLLMENT_" + name, "") for name in names]
     if not all(paths):
-        raise ValueError("Incomplete native enrollment configuration")
+        raise ValueError(error_messages.ENROLL_CONFIG_INCOMPLETE)
     certificate, key, token = (_config_file(path, limit) for path, limit in
                                zip(paths, (65_536, 65_536, 258), strict=True))
     port = int(environment.get("LIGHTHOUSE_ENROLLMENT_PORT", "8001"))
     if not 1 <= port <= 65535:
-        raise ValueError("Invalid native enrollment port")
+        raise ValueError(error_messages.ENROLL_PORT_INVALID)
     host = environment.get("LIGHTHOUSE_ENROLLMENT_HOST", "127.0.0.1")
     if host != "127.0.0.1" and not (host == "0.0.0.0" and environment.get("LIGHTHOUSE_ENVIRONMENT") == "deployment"):
-        raise ValueError("Invalid native enrollment bind address")
+        raise ValueError(error_messages.ENROLL_BIND_INVALID)
     from src.backend.infrastructure.adapters.node_proof import node_proof_reader
 
     with node_proof_reader(environment) as proof, node_owner_client(environment) as node_owner, enrollment_server(
@@ -482,7 +483,7 @@ def _config_file(path: str, limit: int) -> bytes:
         with Path(path).open("rb") as stream:
             data = stream.read(limit + 1)
     except OSError:
-        raise ValueError("Native enrollment configuration file is unavailable") from None
+        raise ValueError(error_messages.ENROLL_CONFIG_UNAVAILABLE) from None
     if not 0 < len(data) <= limit:
-        raise ValueError("Invalid native enrollment configuration file size")
+        raise ValueError(error_messages.ENROLL_CONFIG_FILE_SIZE_INVALID)
     return data

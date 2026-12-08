@@ -12,6 +12,7 @@ from mcp.server.lowlevel import Server
 from mcp.server.transport_security import TransportSecuritySettings
 from pydantic import AnyHttpUrl
 
+from src.backend.domain.errors import messages as error_messages
 from src.backend.domain.errors.messaging import CommunicationDeniedError, CommunicationNotFoundError, MessageConflictError
 from src.backend.domain.errors.persistence import PersistenceError
 from src.backend.domain.errors.registry import NodeUnavailableError
@@ -69,17 +70,17 @@ def make_http_app(workers: NodeWorkers) -> FastAPI:
         """Run the same worker-local Service operation as Runtime gRPC."""
         token = get_access_token()
         if token is None:
-            return {"error": "Current Runtime authority is required"}
+            return {"error": error_messages.RUNTIME_AUTHORITY_REQUIRED}
         try:
             return await anyio.to_thread.run_sync(
                 workers.communications_call, lambda graph: runtime_operation(graph, method, request, token.token),
             )
         except MessageConflictError:
-            return {"error": "Message UID identifies a different Message"}
+            return {"error": error_messages.MSG_UID_CONFLICT_RESP}
         except (CommunicationDeniedError, CommunicationNotFoundError, RuntimeAccessDeniedError, ValueError):
-            return {"error": "Communication request is invalid or not authorized"}
+            return {"error": error_messages.COMM_REQ_DENIED}
         except (PersistenceError, NodeUnavailableError):
-            return {"error": "Communication outcome could not be confirmed", "outcome_unknown": method == "SubmitMessage"}
+            return {"error": error_messages.COMM_OUTCOME_UNCONFIRMED, "outcome_unknown": method == "SubmitMessage"}
 
     install_tools(server, execute)
     sdk = server.streamable_http_app(

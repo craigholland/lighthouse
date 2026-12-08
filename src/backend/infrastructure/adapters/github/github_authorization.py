@@ -15,6 +15,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode, urlsplit, parse_qs
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
+from src.backend.domain.errors import messages as error_messages
 from src.backend.domain.github.authorization import DeviceGrant, GithubTokens
 from src.backend.domain.github.identity import GithubApp, GithubOwner, GithubUser
 from src.backend.domain.github.repository import GithubRepository
@@ -55,7 +56,7 @@ class GithubAuthorization:
         A lock protects shared adapter backoff state, not an entire network call.
         """
         if not re.fullmatch(r"[A-Za-z0-9._-]{1,100}", client_id) or not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", slug):
-            raise ValueError("Invalid public GitHub App configuration")
+            raise ValueError(error_messages.GITHUB_APP_CONFIG_INVALID)
         self.client_id = client_id
         self.slug = slug
         self._opener = opener or build_opener(_NoRedirect())

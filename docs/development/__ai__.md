@@ -34,8 +34,9 @@ containers use isolated project/volume/data, never the Owner deployment.
 
 ## Public API / Key Exports
 
-These guides document the current native UI, readonly metadata APIs, protected
-GitHub/account/Project workflow and PostgreSQL operator/verification steps.
+These guides document the native UI/IPC and gRPC contracts, protected
+GitHub/account/Project workflows, Node/Runtime messaging and PostgreSQL
+operator/verification steps. HTTP routes expose health only.
 
 ## File Index
 

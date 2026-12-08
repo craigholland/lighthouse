@@ -4,6 +4,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from uuid import UUID
 
+from src.backend.domain.errors import messages as error_messages
 from src.backend.domain.errors.messaging import MessageInvariantError
 
 
@@ -26,9 +27,9 @@ class RoleAssignment:
         """Retain UTC association history with a nonnegative occupancy interval."""
         for at in (self.assigned_datetime, self.released_datetime):
             if at is not None and (at.tzinfo is None or at.utcoffset() != timedelta(0)):
-                raise MessageInvariantError("Assignment timestamps must be timezone-aware UTC")
+                raise MessageInvariantError(error_messages.ASSIGN_TIME_UTC_REQUIRED)
         if self.released_datetime is not None and self.released_datetime < self.assigned_datetime:
-            raise MessageInvariantError("Role release cannot predate assignment")
+            raise MessageInvariantError(error_messages.RELEASE_BEFORE_ASSIGN)
 
     @property
     def active(self) -> bool:

@@ -7,6 +7,7 @@ there is deliberately no distributed transaction or hidden infrastructure lookup
 import time
 from uuid import uuid4
 
+from src.backend.domain.errors import messages as error_messages
 from src.backend.domain.errors.github import CredentialError, FlowError, ProviderError
 from src.backend.domain.github.authorization import AuthorizationBinding
 from src.backend.services.contracts.authorization_binding_repository import AuthorizationBindingRepository
@@ -61,11 +62,11 @@ class RepoAccountRegistrationService:
             FlowError: Selection/conflicting metadata or uncertain persistence needs attention.
             CredentialError: Protected retention cannot be confirmed.
 
-        A new vault reference is written/read back before the atomic account/binding
+        A new protected-store reference is written/read back before the atomic account/binding
         transaction. Failed writes roll back both records. Ambiguous commit is read
         back in a fresh transaction, or freezes the attempt while retaining a possibly
         active credential. Reconnect commits before old protected-entry cleanup.
-        Vault and database remain separate; crashes can leave unused protected entries.
+        CredentialStore and database remain separate; crashes can leave unused protected entries.
         """
         saved = self._authorization.saved_result(attempt_id, candidate_id)
         if saved is not None:
@@ -77,7 +78,7 @@ class RepoAccountRegistrationService:
             try:
                 store.put(key, evidence.tokens)
                 if store.get(key) != evidence.tokens:
-                    raise CredentialError("Protected credential retention could not be confirmed")
+                    raise CredentialError(error_messages.CRED_RETAIN_UNCONFIRMED)
                 for admission in range(2):
                     binding = None
                     adding_account = False

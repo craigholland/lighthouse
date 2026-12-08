@@ -5,13 +5,14 @@ from datetime import datetime, timedelta
 from enum import StrEnum
 from uuid import UUID
 
+from src.backend.domain.errors import messages as error_messages
 from src.backend.domain.errors.messaging import MessageInvariantError
 
 
 def require_utc(value: datetime) -> None:
     """Reject a naive or non-UTC domain timestamp without silently converting it."""
     if value.tzinfo is None or value.utcoffset() != timedelta(0):
-        raise MessageInvariantError("Communication timestamps must be timezone-aware UTC")
+        raise MessageInvariantError(error_messages.MSG_TIME_UTC_REQUIRED)
 
 
 class ParticipantKind(StrEnum):
@@ -38,7 +39,7 @@ class Participant:
         if ((self.kind is ParticipantKind.OWNER and self.project_role_uid is not None)
                 or (self.kind is ParticipantKind.PROJECT_ROLE and self.project_role_uid is None)
                 or not isinstance(self.kind, ParticipantKind)):
-            raise MessageInvariantError("Participant must identify Owner or one ProjectRole")
+            raise MessageInvariantError(error_messages.PARTICIPANT_INVALID)
 
 
 class MessageStatus(StrEnum):
@@ -70,7 +71,7 @@ class Message:
         """Require UTC and the approved Owner/role communication paths."""
         require_utc(self.created_datetime)
         if self.sender.kind is ParticipantKind.OWNER and self.recipient.kind is ParticipantKind.OWNER:
-            raise MessageInvariantError("Owner-to-Owner Project messaging is unsupported")
+            raise MessageInvariantError(error_messages.OWNER_TO_OWNER_UNSUPPORTED)
 
 
 @dataclass(slots=True)
@@ -92,12 +93,12 @@ class Envelope:
     def __setattr__(self, name: str, value: object) -> None:
         """Allow construction; protect the fixed Message and domain transitions."""
         if hasattr(self, name):
-            raise MessageInvariantError("Use Envelope milestone methods; its Message is fixed")
+            raise MessageInvariantError(error_messages.ENVELOPE_MUTATION_DENIED)
         object.__setattr__(self, name, value)
 
     def __delattr__(self, name: str) -> None:
         """Keep ordinary deletion from removing a milestone or unfixing the Message."""
-        raise MessageInvariantError("Envelope fields cannot be deleted")
+        raise MessageInvariantError(error_messages.ENVELOPE_DELETE_DENIED)
 
     def __post_init__(self) -> None:
         """Reject inconsistent reconstituted status or chronological evidence."""
@@ -106,13 +107,13 @@ class Envelope:
             if at is not None:
                 require_utc(at)
                 if at < self.accepted_datetime:
-                    raise MessageInvariantError("Receipt cannot predate Node acceptance")
+                    raise MessageInvariantError(error_messages.RECEIPT_BEFORE_ACCEPT)
         expected = (MessageStatus.READ if self.read_datetime is not None else
                     MessageStatus.DELIVERED if self.delivered_datetime is not None else MessageStatus.PENDING)
         if (self.status is not expected
                 or (self.read_datetime is not None and self.delivered_datetime is None)
                 or (self.read_datetime is not None and self.read_datetime < self.delivered_datetime)):
-            raise MessageInvariantError("Envelope status and milestone timestamps disagree")
+            raise MessageInvariantError(error_messages.ENVELOPE_MILESTONE_MISMATCH)
 
     def mark_delivered(self, at: datetime) -> None:
         """Record supported recipient acceptance once without regressing READ."""
@@ -120,7 +121,7 @@ class Envelope:
         if self.delivered_datetime is not None:
             return
         if at < self.accepted_datetime:
-            raise MessageInvariantError("Delivery cannot predate Node acceptance")
+            raise MessageInvariantError(error_messages.DELIVERY_BEFORE_ACCEPT)
         object.__setattr__(self, "delivered_datetime", at)
         object.__setattr__(self, "status", MessageStatus.DELIVERED)
 
@@ -130,7 +131,7 @@ class Envelope:
         if self.read_datetime is not None:
             return
         if at < (self.delivered_datetime or self.accepted_datetime):
-            raise MessageInvariantError("Read cannot predate established delivery")
+            raise MessageInvariantError(error_messages.READ_BEFORE_DELIVERY)
         self.mark_delivered(at)
         object.__setattr__(self, "read_datetime", at)
         object.__setattr__(self, "status", MessageStatus.READ)

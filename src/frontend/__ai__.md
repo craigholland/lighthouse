@@ -29,13 +29,13 @@ Runtime. No new frontend capability or runtime dependency is needed.
 
 MVP-02A's `src-tauri/src/credential_enrollment.rs` defines the native result
 whitelist: Runtime UID, credential UID, basename and saved-awaiting-authentication
-outcome. The isolated smoke compiles it; MVP-02B supplies the actual IPC command,
+outcome. The isolated smoke compiles it; MVP-02B implements the actual IPC command,
 serde mapping, authenticated gRPC and restrictive file save. Handles/private bytes
 never enter React. A failed/uncertain save requires explicit revoke-and-replace.
 
 MVP-04A's conversation_contracts.rs and api/communications.ts establish the typed
-Owner role/conversation IPC whitelist and command names; they are not yet wired
-to a desktop view. MVP-04B implements the Rust Backend client and minimum React
+Owner role/conversation IPC whitelist and command names. MVP-04B implements the
+Rust Backend client and React
 surface. Keep complete prepared Message values for submission/explicit retry;
 unknown outcomes never automatically prepare another UID. Only explicit viewing
 marks Owner input READ. Runtime keys/tokens and direct Node access remain absent
@@ -43,8 +43,9 @@ from React. See specification 7.6 for authority, receipt and handoff boundaries.
 
 ## Architectural Rules
 
-MVP-11A's `desktop_contracts.rs` and `api/desktopContracts.ts` define the next
-consumed native desktop projections/commands in specification 7.13. B wires them and removes desktop HTTP fallback. NativeClient supports
+MVP-11's `desktop_contracts.rs` and `api/desktopContracts.ts` define the
+consumed native desktop projections/commands in specification 7.13. The desktop
+uses those commands without an HTTP fallback. NativeClient supports
 explicit Endpoint and Request budgets; existing enrollment still uses 20 seconds.
 Provider-backed desktop calls use 75 seconds without automatic mutation replay.
 Use ALL-state exact-ID readback for an uncertain Save, even when workspace defaults
@@ -116,7 +117,9 @@ MSVC and WebView2. No dependency, packaging or permission expansion.
 - The Projects, Repo Accounts, device flow and registration clients use named
   Tauri commands and preserve exact decimal external IDs, retained Project state
   and curated errors, including uncertain outcomes.
-- `Placeholder`: browser Agents and Settings overview only; Add Project is functional.
+- `AgentRegistry`, `NodeSettings` and `ProjectConversation`: native enrollment,
+  lifecycle/observation snapshots, Node mode and role-addressed conversation.
+  Browser-only Agent/Settings previews remain placeholders.
 
 ## File Index
 
@@ -125,6 +128,8 @@ MSVC and WebView2. No dependency, packaging or permission expansion.
 | `src/App.tsx`, `src/main.tsx` | React composition, Workspace projection/navigation. |
 | `src/hooks/useProjectRegistration.ts` | App-lifetime workflow/recovery state. |
 | `src/views/AddProject.tsx` | Add Project screen presentation. |
+| `src/views/AgentRegistry.tsx`, `src/views/NodeSettings.tsx` | Native Runtime enrollment/lifecycle, observation snapshots and Node controls. |
+| `src/views/ProjectConversation.tsx`, `src/api/communications.ts` | Role administration, prepared Message submission/recovery and live history. |
 | `src/components/RepositoryChoices.tsx` | Search, scrollable exact-ID radios/status. |
 | `src/components/`, `src/views/` | Navigation, existing account/Project views and placeholders. |
 | `src/api/desktopNative.ts` | Typed IPC failure projection. |

@@ -4,6 +4,7 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
+from src.backend.domain.errors import messages as error_messages
 from src.backend.domain.administration import OwnerAuthority
 from src.backend.domain.communication import ReceiptMilestone, SubmissionAttribution
 from src.backend.domain.errors.messaging import (
@@ -53,7 +54,7 @@ class MessagingService:
     def _access(self, owner: OwnerAuthority | None, token: str | None) -> RuntimeAccessView | None:
         """Resolve one authority source before opening any communication transaction."""
         if (owner is None) == (token is None):
-            raise CommunicationDeniedError("Supply one authenticated authority")
+            raise CommunicationDeniedError(error_messages.AUTHORITY_SOURCE_REQUIRED)
         return self._runtime.get_access(token) if token is not None else None
 
     def _sender(
@@ -73,7 +74,7 @@ class MessagingService:
         if recipient.kind is ParticipantKind.PROJECT_ROLE:
             role = self._roles.get_role(recipient.project_role_uid)
             if role is None or role.project_uid != project_uid:
-                raise CommunicationNotFoundError("Recipient role does not belong to this Project")
+                raise CommunicationNotFoundError(error_messages.RECIPIENT_PROJECT_MISMATCH)
 
     def _reply(self, message: Message) -> None:
         """Keep reply correlation in Project scope and within the sender's visibility."""
@@ -83,7 +84,7 @@ class MessagingService:
         if (prior is None or prior.envelope.message.project_uid != message.project_uid
                 or (message.sender.kind is ParticipantKind.PROJECT_ROLE
                     and message.sender not in (prior.envelope.message.sender, prior.envelope.message.recipient))):
-            raise CommunicationNotFoundError("Reply target is not visible in this Project")
+            raise CommunicationNotFoundError(error_messages.REPLY_NOT_VISIBLE)
 
     def prepare_message(
         self, request: MessageDraft, *, owner: OwnerAuthority | None = None, token: str | None = None,
@@ -120,11 +121,11 @@ class MessagingService:
             self._journal.serialize_changes()
             sender, attribution = self._sender(message.project_uid, access, active=False)
             if message.sender != sender:
-                raise CommunicationDeniedError("Message sender does not match current authority")
+                raise CommunicationDeniedError(error_messages.MSG_SENDER_MISMATCH)
             existing = self._journal.get(message.uid)
             if existing is not None:
                 if existing.envelope.message != message:
-                    raise MessageConflictError("Message UID already identifies different content")
+                    raise MessageConflictError(error_messages.MSG_UID_CONTENT_CONFLICT)
                 return existing.envelope
             project_scope(self._roles, message.project_uid)
             self._destination(message.project_uid, message.recipient)
@@ -162,7 +163,7 @@ class MessagingService:
                             if a.correlation_uid == request.correlation_uid and a.runtime_uid == access.runtime_uid),
                            None) if entry is not None else None
             if attempt is None or not attempt.acknowledgement_allowed:
-                raise CommunicationDeniedError("Receipt does not match an authorized recorded attempt")
+                raise CommunicationDeniedError(error_messages.RECEIPT_ATTEMPT_MISMATCH)
             envelope = entry.envelope
             if request.milestone is ReceiptMilestone.READ:
                 envelope.mark_read(self._clock())
@@ -178,7 +179,7 @@ class MessagingService:
             self._journal.serialize_changes()
             entry = self._journal.get(message_uid, for_update=True)
             if entry is None or entry.envelope.message.recipient.kind is not ParticipantKind.OWNER:
-                raise CommunicationNotFoundError("Owner inbox Message does not exist")
+                raise CommunicationNotFoundError(error_messages.OWNER_INBOX_MSG_NOT_FOUND)
             entry.envelope.mark_read(self._clock())
             self._journal.save_envelope(entry.envelope)
         self._notify(entry.envelope.message.project_uid)

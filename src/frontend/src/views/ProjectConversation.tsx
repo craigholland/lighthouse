@@ -14,11 +14,24 @@ const permissions = ['message.send', 'message.read', 'message.acknowledge'];
 // Keep the original value available across project navigation in this window; no persistent client datastore.
 const pending = new Map<string, Message>();
 
+function confirmedRejection(error: unknown): error is CommunicationFailure {
+  return !!error && typeof error === 'object' && 'detail' in error &&
+    typeof error.detail === 'string' && error.detail.trim() !== '' &&
+    'outcome_unknown' in error && error.outcome_unknown === false;
+}
+
 function errorDetail(error: unknown): string {
-  if (error && typeof error === 'object' && 'detail' in error && typeof error.detail === 'string') {
+  if (error && typeof error === 'object' && 'detail' in error && typeof error.detail === 'string' && error.detail.trim() !== '') {
     return (error as CommunicationFailure).detail;
   }
   return 'Communication unavailable. Verify the disposable native Backend and Node.';
+}
+
+// Native IPC emits UTC with 0, 3, 6 or 9 fractional digits. Pad without Date.parse,
+// which would discard precision below milliseconds before the UUID tiebreaker.
+function acceptedOrderKey(timestamp: string): string {
+  const [seconds, fraction = ''] = timestamp.slice(0, -1).split('.');
+  return seconds + '.' + fraction.padEnd(9, '0');
 }
 
 export function ProjectConversation({ projectUid, onLifecycleChange }: { projectUid: string; onLifecycleChange?: (state: 'ACTIVE' | 'INACTIVE') => void }) {
@@ -74,10 +87,11 @@ export function ProjectConversation({ projectUid, onLifecycleChange }: { project
     function apply(page: ConversationChanges, prior: OwnerJournalEntry[]) {
       const byUid = new Map(prior.map(entry => [entry.envelope.message.uid, entry]));
       for (const entry of page.entries) byUid.set(entry.envelope.message.uid, entry);
-      return Array.from(byUid.values()).sort((a, b) =>
-        a.envelope.accepted_datetime.localeCompare(b.envelope.accepted_datetime) ||
-        a.envelope.message.uid.localeCompare(b.envelope.message.uid),
-      ).slice(-requestedLimit.limit);
+      return Array.from(byUid.values()).sort((a, b) => {
+        const left = acceptedOrderKey(a.envelope.accepted_datetime);
+        const right = acceptedOrderKey(b.envelope.accepted_datetime);
+        return left < right ? -1 : left > right ? 1 : a.envelope.message.uid.localeCompare(b.envelope.message.uid);
+      }).slice(-requestedLimit.limit);
     }
 
     async function watch() {
@@ -188,13 +202,26 @@ export function ProjectConversation({ projectUid, onLifecycleChange }: { project
   function send(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     void run(async () => {
-      const message = pending.get(projectUid) ?? await prepareProjectMessage({
+      const retained = pending.get(projectUid);
+      const message = retained ?? await prepareProjectMessage({
         project_uid: projectUid, recipient: { kind: 'PROJECT_ROLE', project_role_uid: recipient },
         content, reply_to_uid: null,
       });
       pending.set(projectUid, message);
       setPrepared(message);
-      await submitProjectMessage(message);
+      try {
+        const receipt = await submitProjectMessage(message);
+        if (receipt?.message?.uid !== message.uid) {
+          throw new Error('Submission not confirmed. Refresh history or retry the original Message.');
+        }
+      } catch (cause) {
+        // A rejection of a retry cannot rule out acceptance of the earlier attempt.
+        if (!retained && confirmedRejection(cause)) {
+          pending.delete(projectUid);
+          setPrepared(undefined);
+        }
+        throw cause;
+      }
       pending.delete(projectUid);
       setPrepared(undefined);
       setContent('');

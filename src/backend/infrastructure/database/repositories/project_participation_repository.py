@@ -7,6 +7,7 @@ from sqlalchemy import insert, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from src.backend.domain.errors import messages as error_messages
 from src.backend.domain.errors.messaging import CommunicationNotFoundError
 from src.backend.domain.errors.registry import RegistryConflictError
 from src.backend.domain.permissions.message import Message as MessagePermission
@@ -99,7 +100,7 @@ class ProjectParticipationRepository:
                 ))
             except IntegrityError as error:
                 if getattr(getattr(error.orig, "diag", None), "constraint_name", None) == "pk_project_roles":
-                    raise RegistryConflictError("ProjectRole identity is already present") from None
+                    raise RegistryConflictError(error_messages.ROLE_ID_EXISTS) from None
                 raise
 
     def add_assignment(self, assignment: RoleAssignment) -> None:
@@ -115,7 +116,7 @@ class ProjectParticipationRepository:
                 constraint = getattr(getattr(error.orig, "diag", None), "constraint_name", None)
                 if constraint in ("uq_role_assignments_open_role", "uq_role_assignments_open_runtime",
                                   "pk_role_assignments"):
-                    raise RegistryConflictError("Role or Runtime already has an open assignment") from None
+                    raise RegistryConflictError(error_messages.ROLE_OR_RUNTIME_ASSIGNED) from None
                 raise
 
     def get_assignment(self, assignment_uid: UUID, *, for_update: bool = False) -> RoleAssignment | None:
@@ -140,5 +141,5 @@ class ProjectParticipationRepository:
             ).values(released_datetime=assignment.released_datetime).returning(row.uid))
             if result.scalar_one_or_none() is None:
                 if self.get_assignment(assignment.uid) is None:
-                    raise CommunicationNotFoundError("RoleAssignment does not exist")
-                raise RegistryConflictError("RoleAssignment is no longer open")
+                    raise CommunicationNotFoundError(error_messages.ROLE_ASSIGN_NOT_FOUND)
+                raise RegistryConflictError(error_messages.ROLE_ASSIGN_CLOSED)

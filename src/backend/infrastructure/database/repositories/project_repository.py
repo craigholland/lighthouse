@@ -6,6 +6,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from src.backend.domain.errors import messages as error_messages
 from src.backend.domain.project import Project, ProjectState
 from src.backend.domain.errors.project import DuplicateRepositoryError, ProjectAssociationError, ProjectNotFoundError, ProjectRepoAccountNotFoundError
 from src.backend.infrastructure.database.models.project_record import ProjectRecord
@@ -42,7 +43,7 @@ class ProjectRepository:
                 if constraint == "fk_projects_repo_account_uid_repo_accounts":
                     raise ProjectRepoAccountNotFoundError(project.repo_account_uid) from None
                 if constraint == "pk_projects":
-                    raise ValueError("Project local identity already exists") from None
+                    raise ValueError(error_messages.PROJECT_ID_EXISTS) from None
                 raise
 
     def get(self, project_uid: UUID, *, for_update: bool = False) -> Project | None:
@@ -93,7 +94,7 @@ class ProjectRepository:
 def _require_repository_id(repository_id: int) -> None:
     """Preserve the strict positive signed-64-bit input rule before driver coercion."""
     if type(repository_id) is not int or not 0 < repository_id <= 2**63 - 1:
-        raise ValueError("GitHub repository ID must be a positive signed-64-bit integer")
+        raise ValueError(error_messages.GITHUB_REPO_ID_RANGE)
 
 
 def _native(row: ProjectRecord) -> Project:

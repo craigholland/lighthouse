@@ -13,9 +13,10 @@ Legacy persistence and platform credential implementations are retired.
 
 ## Purpose
 
-Serve one owner's Workspace metadata and protected GitHub Repo Account / Project
-registration. Preserve immutable identity and associations, exact provider IDs,
-authorization freshness and safe uncertain-outcome recovery.
+Serve one owner's Workspace, protected GitHub Repo Account / Project workflows
+and Runtime administration. The independent Node owns authenticated participation,
+observations and role-addressed communications. Preserve immutable identity and
+associations, exact provider IDs, authorization freshness and safe recovery.
 
 ## Architectural Rules
 
@@ -24,6 +25,10 @@ authorization freshness and safe uncertain-outcome recovery.
 - Domain values/errors have no framework or infrastructure dependencies. Service
   Protocols live in contracts; Pydantic models in models. Use absolute imports and
   meaningful Google-style docstrings for modules/classes/all explicit callables.
+- Keep human-readable Python exception and sanitized failure-response text in
+  `domain/errors/messages.py`, grouped by failure area/type. Preserve existing
+  wording and machine-readable codes. Use named placeholders for safe context;
+  never interpolate credentials or raw provider/storage diagnostics.
 - Services receive repositories and the transaction capability explicitly. The
   API is the outer wiring boundary; no concrete storage dependencies in services.
 - Services own transaction boundaries. Infrastructure shares one injected Session
@@ -50,7 +55,7 @@ authorization freshness and safe uncertain-outcome recovery.
   Agent remains the existing logical grouping. domain/node_status.py owns desired
   availability; models/node_status.py separates it from observed readiness.
   Project.state is backfilled and reconstituted as ACTIVE for existing Projects;
-  MVP-06 supplies lifecycle operations. The native desktop exposes retained state.
+  MVP-06 implements lifecycle operations. The native desktop exposes retained state.
 - RegistryService uses RegistryRepository, AdministrativeAuditRepository and the
   existing TransactionManager for atomic administrative registration.
 - RuntimeCredentialService uses those same worker-local ports, RuntimeKeyGenerator
@@ -66,7 +71,7 @@ authorization freshness and safe uncertain-outcome recovery.
   self-access and voluntary disconnect. No Redis/crypto call occurs in a SQL scope.
   PostgreSQL loss blocks all Runtime operations. The Node __main__ entry
   point composes real SDK/gRPC/health interfaces with worker-local SQL scopes.
-- proto/ contains wire contracts for the next registry/status consumers.
+- proto/ contains wire contracts consumed by registry/status and desktop clients.
   Generated Python/Rust classes are build artifacts and never enter Domain or
   Service imports. HTTP serves health; the configured native TLS listener
   translates the published contracts. Four serving threads and eight admitted
@@ -121,8 +126,8 @@ controls use authenticated Backend RPCs. No physical Project removal or Agent ca
 MVP-11A adds the consumed desktop wire/native projections in specification 7.13.
 ProjectService.list defaults ALL and optionally filters an explicit ProjectState;
 native discovery retains Project state for same-UID reactivation.
-Existing Services/ports, authority and transaction ownership remain. B supplies
-native adapters and retires the replaced HTTP routes.
+Existing Services/ports, authority and transaction ownership remain. Native
+adapters implement those contracts; replaced HTTP business routes are retired.
 Provider calls must not hold the enrollment unary guard or SQL across external I/O.
 
 Python >=3.15, Pydantic 2.14.4, FastAPI 0.165.0, Uvicorn 0.55.0,

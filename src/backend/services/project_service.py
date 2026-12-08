@@ -5,6 +5,7 @@ from datetime import UTC, datetime
 from typing import overload
 from uuid import UUID, uuid4
 
+from src.backend.domain.errors import messages as error_messages
 from src.backend.domain.errors.project import ProjectNotFoundError
 from src.backend.domain.administration import AdministrativeAudit, OwnerAuthority
 from src.backend.domain.errors.registry import RegistryConflictError
@@ -73,9 +74,9 @@ class ProjectService:
         if project is None:
             return self.create(ProjectCreate(**fields))
         if fields:
-            raise TypeError("provide either ProjectCreate or individual fields")
+            raise TypeError(error_messages.PROJECT_CREATE_INPUT_CONFLICT)
         if not isinstance(project, ProjectCreate):
-            raise TypeError("project must be a ProjectCreate")
+            raise TypeError(error_messages.PROJECT_CREATE_TYPE_REQUIRED)
 
         domain_project = Project(
             uid=uuid4(),
@@ -109,7 +110,7 @@ class ProjectService:
         query language, pagination or transaction ownership.
         """
         if state is not None and not isinstance(state, ProjectState):
-            raise TypeError("state must be a ProjectState or None")
+            raise TypeError(error_messages.PROJECT_STATE_TYPE_REQUIRED)
         with self._transactions.transaction(read_only=True):
             return tuple(ProjectModel.model_validate(project) for project in self._repository.list()
                          if state is None or project.state is state)
@@ -131,7 +132,7 @@ class ProjectService:
         Read and save share the application's transaction; storage failures roll back.
         """
         if type(project) is not ProjectUpdate:
-            raise TypeError("project must be a ProjectUpdate")
+            raise TypeError(error_messages.PROJECT_UPDATE_TYPE_REQUIRED)
         with self._transactions.transaction():
             existing = self._repository.get(project_uid)
             if existing is None:
@@ -157,7 +158,7 @@ class ProjectService:
         its shared audit dependency is supplied by the native lifecycle boundary.
         """
         if self._audit is None:
-            raise RegistryConflictError("Project lifecycle audit is not configured")
+            raise RegistryConflictError(error_messages.PROJECT_AUDIT_MISSING)
         with self._transactions.transaction():
             project = self._repository.get(project_uid, for_update=True)
             if project is None:

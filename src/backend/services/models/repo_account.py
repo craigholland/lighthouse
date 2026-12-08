@@ -5,6 +5,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from src.backend.domain.errors import messages as error_messages
+
 
 class RepoAccountCreate(BaseModel):
     """Frozen metadata input for an individual or organization repository owner.
@@ -37,7 +39,7 @@ class RepoAccountCreate(BaseModel):
             ValueError: The supplied login contains no non-whitespace text.
         """
         if not value:
-            raise ValueError("login must contain non-whitespace text")
+            raise ValueError(error_messages.LOGIN_EMPTY)
         return value
 
 

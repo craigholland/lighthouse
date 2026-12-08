@@ -108,12 +108,20 @@ it.each(['get_project_participation', 'registry_snapshot'])(
 );
 
 
-it('keeps the pending draft and retries the same prepared Message after Refresh', async () => {
-  const prepared = {
-    uid: 'fixture-message', project_uid: projectUid, sender: { kind: 'OWNER' },
+function preparedMessage(content: string, uid = 'fixture-message') {
+  return {
+    uid, project_uid: projectUid, sender: { kind: 'OWNER' },
     recipient: { kind: 'PROJECT_ROLE', project_role_uid: 'fixture-role' },
-    content: 'Keep this exact draft', reply_to_uid: null, created_datetime: '2026-12-06T00:00:00Z',
+    content, reply_to_uid: null, created_datetime: '2026-12-06T00:00:00Z',
   };
+}
+
+it.each([
+  { detail: 'Outcome unknown.', outcome_unknown: true },
+  { detail: 'Outcome unknown.', outcome_unknown: 'not-a-boolean' },
+  { detail: '', outcome_unknown: false },
+])('keeps the pending draft after unknown or malformed failure %#', async failure => {
+  const prepared = preparedMessage('Keep this exact draft');
   let submissions = 0;
   call.mockImplementation(async command => {
     if (command === 'get_project_participation') return participation;
@@ -124,8 +132,9 @@ it('keeps the pending draft and retries the same prepared Message after Refresh'
     if (command === 'get_project_conversation') return [];
     if (command === 'prepare_project_message') return prepared;
     if (command === 'submit_project_message') {
-      if (++submissions === 1) throw { detail: 'Outcome unknown.', outcome_unknown: true };
-      return {};
+      if (++submissions === 1) throw failure;
+      if (submissions === 2) throw { detail: 'This retry was rejected.', outcome_unknown: false };
+      return { message: prepared };
     }
     throw new Error(command);
   });
@@ -135,18 +144,60 @@ it('keeps the pending draft and retries the same prepared Message after Refresh'
   fireEvent.change(screen.getByLabelText('To'), { target: { value: 'fixture-role' } });
   fireEvent.change(screen.getByLabelText('Message'), { target: { value: prepared.content } });
   fireEvent.click(screen.getByRole('button', { name: 'Send' }));
-  expect(await screen.findByRole('alert')).toHaveTextContent('Outcome unknown.');
+  expect(await screen.findByRole('alert')).toBeVisible();
 
   fireEvent.click(screen.getByRole('button', { name: 'Refresh history' }));
   await waitFor(() => expect(screen.getByRole('button', { name: 'Retry original message' })).toBeEnabled());
   expect(screen.getByLabelText('Message')).toHaveValue(prepared.content);
   expect(submissions).toBe(1);
   fireEvent.click(screen.getByRole('button', { name: 'Retry original message' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('This retry was rejected.');
+  // A rejected retry does not settle the original submission.
+  fireEvent.click(screen.getByRole('button', { name: 'Retry original message' }));
   await screen.findByRole('button', { name: 'Send' });
   expect(call.mock.calls.filter(([command]) => command === 'prepare_project_message')).toHaveLength(1);
   expect(call.mock.calls.filter(([command]) => command === 'submit_project_message')).toEqual([
     ['submit_project_message', { message: prepared }],
     ['submit_project_message', { message: prepared }],
+    ['submit_project_message', { message: prepared }],
+  ]);
+});
+
+it('unlocks editing and prepares a new Message after a confirmed first rejection', async () => {
+  const first = preparedMessage('Original draft');
+  const second = preparedMessage('Edited draft', 'second-message');
+  call.mockImplementation(async (command, args) => {
+    if (command === 'get_project_participation') return participation;
+    if (command === 'registry_snapshot') return registry;
+    if (command === 'get_project_conversation') return [];
+    if (command === 'get_project_lifecycle') return lifecycle;
+    if (command === 'get_project_changes') return feed();
+    if (command === 'watch_project_conversation') return parked;
+    if (command === 'prepare_project_message') {
+      return (args as { draft: { content: string } }).draft.content === first.content ? first : second;
+    }
+    if (command === 'submit_project_message') {
+      const { message } = args as { message: typeof first };
+      if (message.uid === first.uid) throw { detail: 'Message UID conflict.', outcome_unknown: false };
+      return { message };
+    }
+    throw new Error(command);
+  });
+  render(conversation);
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Refresh history' })).toBeEnabled());
+  fireEvent.change(screen.getByLabelText('To'), { target: { value: 'fixture-role' } });
+  fireEvent.change(screen.getByLabelText('Message'), { target: { value: first.content } });
+  fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('Message UID conflict.');
+  expect(screen.getByLabelText('Message')).toHaveValue(first.content);
+  expect(screen.getByLabelText('Message')).not.toHaveAttribute('readonly');
+  fireEvent.change(screen.getByLabelText('Message'), { target: { value: second.content } });
+  fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+  await waitFor(() => expect(screen.getByLabelText('Message')).toHaveValue(''));
+  expect(call.mock.calls.filter(([command]) => command === 'prepare_project_message')).toHaveLength(2);
+  expect(call.mock.calls.filter(([command]) => command === 'submit_project_message')).toEqual([
+    ['submit_project_message', { message: first }],
+    ['submit_project_message', { message: second }],
   ]);
 });
 
@@ -200,6 +251,36 @@ it('applies the original retained UID retry update before rearming its cursor', 
     || command === 'submit_project_message')).toBe(false);
   view.unmount();
   expect(call).toHaveBeenCalledWith('stop_project_conversation_watch');
+});
+
+it.each([
+  ['2026-12-07T00:00:00Z', '2026-12-07T00:00:00.100Z', 'z', 'a'],
+  ['2026-12-07T00:00:00.123Z', '2026-12-07T00:00:00.123001Z', 'z', 'a'],
+  ['2026-12-07T00:00:00.123001Z', '2026-12-07T00:00:00.123001Z', 'a', 'z'],
+])('trims live history by full timestamp precision, then UID %#', async (earlier, later, firstUid, secondUid) => {
+  const entry = (accepted_datetime: string, uid: string, content: string) => ({
+    attempts: [], envelope: {
+      accepted_datetime, status: 'READ',
+      message: preparedMessage(content, uid),
+    },
+  });
+  const rows = [entry(later, secondUid, 'Keep this row'), entry(earlier, firstUid, 'Drop this row')];
+  call.mockImplementation(async (command, args) => {
+    if (command === 'get_project_participation') return participation;
+    if (command === 'registry_snapshot') return registry;
+    if (command === 'get_project_conversation') return [];
+    if (command === 'get_project_lifecycle') return lifecycle;
+    if (command === 'get_project_changes') return feed((args as { limit: number }).limit === 1 ? rows : []);
+    if (command === 'watch_project_conversation') return parked;
+    if (command === 'stop_project_conversation_watch') return;
+    throw new Error(command);
+  });
+  render(conversation);
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Refresh history' })).toBeEnabled());
+  fireEvent.change(screen.getByLabelText('History limit'), { target: { value: '1' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh history' }));
+  expect(await screen.findByText('Keep this row')).toBeVisible();
+  expect(screen.queryByText('Drop this row')).not.toBeInTheDocument();
 });
 
 it('pauses new work in an inactive Project but retains history and explicit release', async () => {
