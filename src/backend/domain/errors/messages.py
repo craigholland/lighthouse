@@ -111,6 +111,7 @@ HOST_RECEIPT_MISMATCH = (
 OWNER_TO_OWNER_UNSUPPORTED = "Owner-to-Owner Project messaging is unsupported"
 PARTICIPANT_INVALID = "Participant must identify Owner or one ProjectRole"
 READ_BEFORE_DELIVERY = "Read cannot predate established delivery"
+HOST_DELIVERY_UNCONFIRMED = "Host accepted input; Node delivery confirmation was not established"
 RECEIPT_BEFORE_ACCEPT = "Receipt cannot predate Node acceptance"
 RELEASE_BEFORE_ASSIGN = "Role release cannot predate assignment"
 ENVELOPE_MUTATION_DENIED = "Use Envelope milestone methods; its Message is fixed"
