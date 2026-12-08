@@ -1321,20 +1321,24 @@ new dependency, model download or generic execution/recovery framework.
 
 AR-07 (#161; A #181, B #182) selects the installed Codex App Server's supported
 `thread/items/list` API for positive input lookup. A metadata-only `thread/read`
-must first verify the exact retained thread. Fetch at most four descending pages
-of 16 items within a ten-second lookup budget, following only returned cursors.
+must first verify the exact retained thread. Metadata and at most four descending
+pages of 16 items share one ten-second lookup budget. Follow only valid returned
+cursors; repeated cursors or malformed pages make the lookup uncertain.
 Retain the existing 16 MiB frame limit. Do not use full-history reads as a fallback,
 including on resumed first offers, timeouts or oversized responses.
 
 The existing Codex infrastructure adapter owns this change; no Domain value,
 Service, Node API, checkpoint or history store is added. Match the original
 canonical Lighthouse user input, Message UID and correlation in that verified
-context. Inspect the returned window for conflicting values; a conflict cannot
-be overridden by another matching row. Wrong-context, malformed, unavailable or
-out-of-window evidence stays uncertain. A positive lookup never starts a turn;
+context. Finish the selected window before returning a match, including when
+an earlier page matched; a conflicting later row overrides that match.
+Wrong-context, malformed, unavailable or out-of-window evidence stays uncertain.
+A positive lookup never starts a turn;
 `clientUserMessageId` remains correlation, not a provider duplicate-suppression
-guarantee. A genuinely new first admission retains the existing submit-once rule;
-missing history never authorizes resubmitting an uncertain/reoffered input.
+guarantee. A clean completed or capped-window miss permits a genuinely new Node
+first offer to submit once, including after resume; an invalid or unfinished
+lookup does not. Every reoffer remains history-only, even after Node allowed it
+following definite NOT_ACCEPTED. Missing history never authorizes resubmission.
 
 This bounds fetched pages and local inspection, with the unchanged frame cap and
 a finite lookup deadline. It does not guarantee a small individual item, constant
