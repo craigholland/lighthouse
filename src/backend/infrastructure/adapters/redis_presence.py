@@ -112,7 +112,7 @@ class RedisRuntimePresence:
             for key in self._client.scan_iter(match=self._prefix + "*", count=128):
                 self._client.delete(key)
         except RedisError:
-            raise NodeUnavailableError(error_messages.REDIS_PRESENCE_RECONCILIATION_FAILED) from None
+            raise NodeUnavailableError(error_messages.REDIS_RECONCILE_FAILED) from None
 
     def put_challenge(self, challenge: RuntimeChallenge) -> None:
         """Store exact bytes until expiry without establishing authority."""
@@ -126,7 +126,7 @@ class RedisRuntimePresence:
             _milliseconds(datetime.now(UTC)),
         )
         if not inserted:
-            raise NodeUnavailableError(error_messages.CHALLENGE_COULD_NOT_BE_STORED)
+            raise NodeUnavailableError(error_messages.CHALLENGE_STORE_FAILED)
 
     def take_challenge(self, challenge_uid: UUID) -> RuntimeChallenge | None:
         """Consume the challenge atomically, whether or not the proof matches."""
@@ -138,7 +138,7 @@ class RedisRuntimePresence:
             return RuntimeChallenge(challenge_uid, UUID(runtime), UUID(credential),
                                     b64decode(payload, validate=True), _instant(expiry))
         except (TypeError, ValueError, OverflowError):
-            raise NodeUnavailableError(error_messages.REDIS_CHALLENGE_STATE_IS_INVALID) from None
+            raise NodeUnavailableError(error_messages.REDIS_CHALLENGE_INVALID) from None
 
     def _challenge_index(self, runtime_uid: UUID) -> str:
         """Name this Runtime's expiring index of its own challenge keys."""
@@ -192,7 +192,7 @@ class RedisRuntimePresence:
                 observation.state.value, observation.source.value,
             ))
         except RedisError:
-            raise ObservationUnavailableError(error_messages.RUNTIME_OBSERVATION_COULD_NOT_BE_STORED) from None
+            raise ObservationUnavailableError(error_messages.RUNTIME_OBS_STORE_FAILED) from None
 
     def observation_snapshot(self, runtime_uid: UUID, credential_uid: UUID | None) -> RuntimeObservationSnapshot:
         """Relate one retained diagnostic to the current eligible token without returning its digest."""
@@ -207,9 +207,9 @@ class RedisRuntimePresence:
                 if observed else None)
             if observed or not (operation or source):
                 return RuntimeObservationSnapshot(observation, ConnectionState(state.decode("ascii")), bool(current))
-            raise ValueError(error_messages.INCOMPLETE_OBSERVATION)
+            raise ValueError(error_messages.OBS_INCOMPLETE)
         except (RedisError, AttributeError, TypeError, ValueError, OverflowError):
-            raise ObservationUnavailableError(error_messages.RUNTIME_OBSERVATION_IS_UNVERIFIABLE) from None
+            raise ObservationUnavailableError(error_messages.RUNTIME_OBS_UNVERIFIABLE) from None
 
     def _current(self, token: str, action: str, expiry: int = 0) -> RuntimeSession | None:
         """Run the compare/action atomically and reconstruct detached native values."""
@@ -222,7 +222,7 @@ class RedisRuntimePresence:
             runtime, credential, expires, state = (value.decode("ascii") for value in raw)
             return RuntimeSession(UUID(runtime), UUID(credential), token, _instant(expires), ConnectionState(state))
         except (AttributeError, UnicodeError, TypeError, ValueError, OverflowError):
-            raise NodeUnavailableError(error_messages.REDIS_SESSION_STATE_IS_INVALID) from None
+            raise NodeUnavailableError(error_messages.REDIS_SESSION_INVALID) from None
 
     @staticmethod
     def _request(method, *args, **kwargs):

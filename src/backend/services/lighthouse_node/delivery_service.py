@@ -35,7 +35,7 @@ def deliver_to_host(offer: DeliveryOffer, gateway: RuntimeGateway) -> HostReceip
     receipt = gateway.accept(offer)
     if receipt is not None and (receipt.message_uid != offer.message.uid
                                 or receipt.correlation_uid != offer.correlation_uid):
-        raise MessageInvariantError(error_messages.HOST_EVIDENCE_DOES_NOT_CORRELATE_TO_THIS_OFFERED_MESSAGE)
+        raise MessageInvariantError(error_messages.HOST_RECEIPT_MISMATCH)
     return receipt
 
 
@@ -83,11 +83,11 @@ class DeliveryService:
             attempt = entry.attempts[-1] if entry is not None and entry.attempts else None
             if (attempt is None or attempt.runtime_uid != access.runtime_uid
                     or attempt.correlation_uid != request.correlation_uid):
-                raise CommunicationDeniedError(error_messages.OUTCOME_DOES_NOT_MATCH_THE_RUNTIME_S_RETAINED_HANDOFF)
+                raise CommunicationDeniedError(error_messages.OUTCOME_HANDOFF_MISMATCH)
             if entry.envelope.status is not MessageStatus.PENDING:
                 return entry.envelope
             if attempt.offer_count != request.offer_count:
-                raise CommunicationDeniedError(error_messages.OUTCOME_DESCRIBES_AN_EARLIER_OFFER)
+                raise CommunicationDeniedError(error_messages.OUTCOME_OFFER_STALE)
             updated = attempt.reported(request.outcome, self._clock())
             self._journal.save_delivery(replace(entry, attempts=(*entry.attempts[:-1], updated),
                                                 diagnostic=updated.outcome.value))
@@ -135,7 +135,7 @@ class DeliveryService:
             self._journal.serialize_changes()
             entry = self._journal.get(message_uid, for_update=True)
             if entry is None or not entry.attempts or self._eligible_assignment(entry, manual=True) is None:
-                raise CommunicationDeniedError(error_messages.MESSAGE_IS_NOT_ELIGIBLE_FOR_A_SAFE_RETRY)
+                raise CommunicationDeniedError(error_messages.MSG_RETRY_INELIGIBLE)
             last = replace(entry.attempts[-1], retry_requested=True)
             self._journal.save_delivery(replace(entry, attempts=(*entry.attempts[:-1], last),
                                                 diagnostic="Owner requested a safe retry"))
@@ -157,7 +157,7 @@ class DeliveryService:
         if self._queue is None:
             raise NotImplementedError(error_messages.DELIVERY_QUEUE_NOT_CONFIGURED)
         if not 1 <= limit <= 100:
-            raise ValueError(error_messages.RECOVERY_BATCH_MUST_CONTAIN_1_100_RECORDS)
+            raise ValueError(error_messages.RECOVERY_BATCH_RANGE_1_100)
         with self._transactions.transaction(read_only=True):
             uids = tuple(entry.envelope.message.uid for entry in self._journal.pending_recovery(limit)
                          if self._eligible_assignment(entry) is not None)
@@ -205,7 +205,7 @@ class DeliveryService:
             if state is not ProjectState.ACTIVE:
                 return None
             if MessagePermission.read not in role.permissions:
-                raise CommunicationDeniedError(error_messages.PROJECTROLE_DOES_NOT_PERMIT_READING_MESSAGES)
+                raise CommunicationDeniedError(error_messages.ROLE_READ_DENIED)
             now = self._clock()
             policy = {"idempotent_acceptance": idempotent_acceptance, "host_context_ref": host_context_ref}
             after = None

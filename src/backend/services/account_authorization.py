@@ -88,7 +88,7 @@ class AccountAuthorizationService:
                     rotated = provider.refresh(current_tokens.refresh_token)
                     store.put(binding.credential_key, rotated)
                     if store.get(binding.credential_key) != rotated:
-                        raise CredentialError(error_messages.CREDENTIAL_ROTATION_RETENTION_FAILED)
+                        raise CredentialError(error_messages.CRED_ROTATION_RETAIN_FAILED)
                 else:
                     rotated = current_tokens
                 with transactions.transaction():

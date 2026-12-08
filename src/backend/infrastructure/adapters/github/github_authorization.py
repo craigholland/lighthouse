@@ -56,7 +56,7 @@ class GithubAuthorization:
         A lock protects shared adapter backoff state, not an entire network call.
         """
         if not re.fullmatch(r"[A-Za-z0-9._-]{1,100}", client_id) or not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", slug):
-            raise ValueError(error_messages.INVALID_PUBLIC_GITHUB_APP_CONFIGURATION)
+            raise ValueError(error_messages.GITHUB_APP_CONFIG_INVALID)
         self.client_id = client_id
         self.slug = slug
         self._opener = opener or build_opener(_NoRedirect())

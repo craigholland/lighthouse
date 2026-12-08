@@ -15,5 +15,5 @@ class PersistenceError(Exception):
 
     def __init__(self, *, outcome_unknown: bool = False):
         """Retain commit uncertainty without exposing infrastructure diagnostics."""
-        super().__init__(error_messages.PERSISTENCE_COULD_NOT_BE_CONFIRMED)
+        super().__init__(error_messages.PERSISTENCE_UNCONFIRMED)
         self.outcome_unknown = outcome_unknown

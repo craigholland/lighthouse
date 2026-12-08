@@ -24,7 +24,7 @@ def identity(value: str) -> UUID:
     """Parse one canonical UUID from external wire text."""
     result = UUID(value)
     if str(result) != value:
-        raise ValueError(error_messages.IDENTITY_IS_NOT_CANONICAL)
+        raise ValueError(error_messages.ID_NOT_CANONICAL)
     return result
 
 
@@ -38,7 +38,7 @@ def stamp(value: datetime) -> Timestamp:
 def _when(value: Timestamp) -> datetime:
     """Reject unrepresentable sub-microsecond input instead of aliasing retries."""
     if value.nanos % 1000:
-        raise ValueError(error_messages.TIMESTAMP_EXCEEDS_NATIVE_PRECISION)
+        raise ValueError(error_messages.TIMESTAMP_PRECISION_EXCEEDED)
     return value.ToDatetime(tzinfo=UTC)
 
 
@@ -49,7 +49,7 @@ def _native_participant(value: wire.Participant) -> Participant:
         return Participant(ParticipantKind.OWNER)
     if kind == "project_role_uid":
         return Participant(ParticipantKind.PROJECT_ROLE, identity(value.project_role_uid))
-    raise ValueError(error_messages.MISSING_COMMUNICATION_PARTICIPANT)
+    raise ValueError(error_messages.COMM_PARTICIPANT_MISSING)
 
 
 def _wire_participant(value: Participant) -> wire.Participant:
@@ -70,7 +70,7 @@ def read_draft(value: wire.MessageDraft) -> MessageDraft:
 def read_message(value: wire.Message) -> Message:
     """Preserve all immutable fields for confirmed acceptance and exact retry."""
     if not value.HasField("created_datetime"):
-        raise ValueError(error_messages.MESSAGE_CREATION_TIMESTAMP_IS_REQUIRED)
+        raise ValueError(error_messages.MSG_TIME_REQUIRED)
     return Message(
         identity(value.uid), identity(value.project_uid), _native_participant(value.sender),
         _native_participant(value.recipient), value.content, _when(value.created_datetime),

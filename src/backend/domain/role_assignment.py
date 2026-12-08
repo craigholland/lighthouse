@@ -27,9 +27,9 @@ class RoleAssignment:
         """Retain UTC association history with a nonnegative occupancy interval."""
         for at in (self.assigned_datetime, self.released_datetime):
             if at is not None and (at.tzinfo is None or at.utcoffset() != timedelta(0)):
-                raise MessageInvariantError(error_messages.ASSIGNMENT_TIMESTAMPS_MUST_BE_TIMEZONE_AWARE_UTC)
+                raise MessageInvariantError(error_messages.ASSIGN_TIME_UTC_REQUIRED)
         if self.released_datetime is not None and self.released_datetime < self.assigned_datetime:
-            raise MessageInvariantError(error_messages.ROLE_RELEASE_CANNOT_PREDATE_ASSIGNMENT)
+            raise MessageInvariantError(error_messages.RELEASE_BEFORE_ASSIGN)
 
     @property
     def active(self) -> bool:

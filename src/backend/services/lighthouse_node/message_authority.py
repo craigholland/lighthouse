@@ -16,9 +16,9 @@ def project_scope(roles: ProjectParticipationRepository, project_uid: UUID, *, a
     """Validate existence/activity without reading the Project's repository association."""
     state = roles.get_project_state(project_uid)
     if state is None:
-        raise CommunicationNotFoundError(error_messages.PROJECT_DOES_NOT_EXIST)
+        raise CommunicationNotFoundError(error_messages.PROJECT_NOT_FOUND)
     if active and state is not ProjectState.ACTIVE:
-        raise CommunicationDeniedError(error_messages.PROJECT_IS_INACTIVE)
+        raise CommunicationDeniedError(error_messages.PROJECT_INACTIVE)
 
 
 def current_runtime(nodes: NodeRepository, access: RuntimeAccessView) -> None:
@@ -46,5 +46,5 @@ def current_role(
     role = roles.get_role(assignment.project_role_uid) if assignment is not None else None
     if (assignment is None or role is None or role.project_uid != project_uid
             or permission not in role.permissions):
-        raise CommunicationDeniedError(error_messages.CURRENT_PROJECTROLE_DOES_NOT_PERMIT_THIS_OPERATION)
+        raise CommunicationDeniedError(error_messages.ROLE_OP_DENIED)
     return role, assignment

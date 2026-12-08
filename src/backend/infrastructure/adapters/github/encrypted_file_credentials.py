@@ -54,7 +54,7 @@ class EncryptedFileCredentialStore:
                 _tokens(data)
                 ciphertext = cipher.encrypt(json.dumps(data, separators=(",", ":")).encode("utf-8"))
                 if len(ciphertext) > _MAX_RECORD_BYTES:
-                    raise CredentialError(error_messages.PROTECTED_CREDENTIAL_VALUE_IS_INVALID)
+                    raise CredentialError(error_messages.CRED_VALUE_INVALID)
                 with tempfile.NamedTemporaryFile(dir=directory, prefix=".write-", delete=False) as stream:
                     temporary = Path(stream.name)
                     # On Windows the temporary file inherits the operator's private directory ACL.
@@ -64,7 +64,7 @@ class EncryptedFileCredentialStore:
                 os.replace(temporary, directory / reference)
                 temporary = None
             except (OSError, UnicodeError, ValueError):
-                raise CredentialError(error_messages.PROTECTED_CREDENTIAL_WRITE_COULD_NOT_BE_CONFIRMED) from None
+                raise CredentialError(error_messages.CRED_WRITE_UNCONFIRMED) from None
             finally:
                 if temporary is not None:
                     try:
@@ -90,7 +90,7 @@ class EncryptedFileCredentialStore:
                 self._configured()
                 return None
             except (InvalidToken, OSError, ValueError, RecursionError):
-                raise CredentialError(error_messages.PROTECTED_CREDENTIAL_READ_FAILED) from None
+                raise CredentialError(error_messages.CRED_READ_FAILED) from None
 
     def delete(self, key: str) -> None:
         """Remove only the selected UUID file; an absent entry is harmless."""
@@ -102,7 +102,7 @@ class EncryptedFileCredentialStore:
             except FileNotFoundError:
                 self._configured()
             except OSError:
-                raise CredentialError(error_messages.PROTECTED_CREDENTIAL_DELETION_COULD_NOT_BE_CONFIRMED) from None
+                raise CredentialError(error_messages.CRED_DELETE_UNCONFIRMED) from None
 
     def _configured(self) -> tuple[Path, Fernet]:
         """Check operator-owned paths and read one bounded key without caching its bytes."""
@@ -132,7 +132,7 @@ class EncryptedFileCredentialStore:
             cipher = Fernet(encoded)
         except (OSError, RuntimeError, ValueError):
             self._available = False
-            raise CredentialError(error_messages.PROTECTED_CREDENTIAL_CONFIGURATION_IS_UNAVAILABLE) from None
+            raise CredentialError(error_messages.CRED_STORE_CONFIG_UNAVAILABLE) from None
         self._available = True
         return directory, cipher
 
@@ -143,16 +143,16 @@ def _reference(key: str) -> str:
         if not isinstance(key, str) or str(UUID(key)) != key:
             raise ValueError
     except ValueError:
-        raise CredentialError(error_messages.PROTECTED_CREDENTIAL_REFERENCE_IS_INVALID) from None
+        raise CredentialError(error_messages.CRED_REF_INVALID) from None
     return key
 
 
 def _tokens(value: object) -> GithubTokens:
     """Validate the stored native value without including it in exceptions."""
     if not isinstance(value, dict) or set(value) != {"access_token", "refresh_token", "expires_at", "refresh_expires_at"}:
-        raise CredentialError(error_messages.PROTECTED_CREDENTIAL_VALUE_IS_INVALID)
+        raise CredentialError(error_messages.CRED_VALUE_INVALID)
     if any(not isinstance(value[name], str) or not value[name] for name in ("access_token", "refresh_token")):
-        raise CredentialError(error_messages.PROTECTED_CREDENTIAL_VALUE_IS_INVALID)
+        raise CredentialError(error_messages.CRED_VALUE_INVALID)
     for name in ("expires_at", "refresh_expires_at"):
         expiry = value[name]
         try:
@@ -160,5 +160,5 @@ def _tokens(value: object) -> GithubTokens:
         except OverflowError:
             valid = False
         if not valid:
-            raise CredentialError(error_messages.PROTECTED_CREDENTIAL_VALUE_IS_INVALID)
+            raise CredentialError(error_messages.CRED_VALUE_INVALID)
     return GithubTokens(**value)

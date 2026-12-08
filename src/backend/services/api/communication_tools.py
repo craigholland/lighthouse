@@ -84,7 +84,7 @@ def install_tools(server, execute) -> None:
         )
         if len(response.model_dump_json().encode()) > MAX_RESPONSE_BYTES - 1024:
             return CallToolResult(content=[TextContent(type="text", text=json.dumps({
-                "error": error_messages.HISTORY_EXCEEDS_THE_RESPONSE_LIMIT_REQUEST_FEWER_RECORDS,
+                "error": error_messages.HISTORY_RESP_EXCEED_LIMIT,
             }))], is_error=True)
         return response
 
@@ -93,21 +93,21 @@ def install_tools(server, execute) -> None:
         item = _TOOLS.get(params.name)
         arguments = params.arguments or {}
         if item is None or len(json.dumps(arguments).encode()) > MAX_REQUEST_BYTES:
-            return result({"error": error_messages.COMMUNICATION_TOOL_REQUEST_IS_INVALID_OR_TOO_LARGE}, error=True)
+            return result({"error": error_messages.COMM_TOOL_REQ_INVALID}, error=True)
         tool, method, request = item
         if arguments.keys() - tool.input_schema["properties"].keys():
-            return result({"error": error_messages.INVALID_COMMUNICATION_ARGUMENTS}, error=True)
+            return result({"error": error_messages.COMM_ARGS_INVALID}, error=True)
         try:
             value = ParseDict(arguments, request())
         except (ParseError, ValueError, TypeError):
-            return result({"error": error_messages.INVALID_COMMUNICATION_ARGUMENTS}, error=True)
+            return result({"error": error_messages.COMM_ARGS_INVALID}, error=True)
         if params.name == "lighthouse_acknowledge_read":
             value.milestone = 1
         response = await execute(method, value)
         if isinstance(response, dict):
             return result(response, error=True)
         if response.ByteSize() > MAX_RESPONSE_BYTES:
-            return result({"error": error_messages.HISTORY_EXCEEDS_THE_RESPONSE_LIMIT_REQUEST_FEWER_RECORDS}, error=True)
+            return result({"error": error_messages.HISTORY_RESP_EXCEED_LIMIT}, error=True)
         return result(MessageToDict(response, preserving_proto_field_name=True))
 
     server.add_request_handler("tools/list", PaginatedRequestParams, list_tools)

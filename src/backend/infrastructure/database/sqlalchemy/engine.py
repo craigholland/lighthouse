@@ -28,7 +28,7 @@ def build_engine(database_url: str | URL, *, pool_size: int = 5, max_overflow: i
         if url.drivername != "postgresql+psycopg" or not url.database:
             raise ValueError
     except Exception:
-        raise ValueError(error_messages.CONFIGURE_A_POSTGRESQL_URL_USING_THE_PSYCOPG_3_DRIVER) from None
+        raise ValueError(error_messages.PG_PSYCOPG_URL_REQUIRED) from None
     return create_engine(url, pool_pre_ping=True, pool_size=pool_size, max_overflow=max_overflow,
                          pool_timeout=10, hide_parameters=True, echo=False,
                          connect_args={"connect_timeout": 5, "application_name": "Lighthouse",

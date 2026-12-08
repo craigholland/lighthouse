@@ -25,7 +25,7 @@ def node_owner_client(environment: Mapping[str, str]):
         yield None
         return
     if not all((target, ca_path, token_path)) or "/" in target or ":" not in target:
-        raise ValueError(error_messages.INCOMPLETE_NODE_COMMUNICATION_CONFIGURATION)
+        raise ValueError(error_messages.NODE_COMM_CONFIG_INCOMPLETE)
     trust = read_configuration_file(ca_path, 65_536)
     token = read_service_token(token_path).decode("ascii")
     with grpc.secure_channel(target, grpc.ssl_channel_credentials(trust), options=(
@@ -47,27 +47,27 @@ class NodeOwnerClient:
         deadline = context.time_remaining()
         timeout = min(RPC_TIMEOUT_SECONDS, deadline) if deadline is not None else RPC_TIMEOUT_SECONDS
         if timeout <= 0:
-            context.abort(grpc.StatusCode.DEADLINE_EXCEEDED, error_messages.NODE_REQUEST_DEADLINE_HAS_ELAPSED)
+            context.abort(grpc.StatusCode.DEADLINE_EXCEEDED, error_messages.NODE_REQ_TIMEOUT)
         try:
             return getattr(self.stub, method)(request, timeout=timeout, metadata=self._metadata)
         except grpc.RpcError as error:
             code = error.code()
             known = {
-                grpc.StatusCode.INVALID_ARGUMENT: error_messages.INVALID_COMMUNICATION_REQUEST,
-                grpc.StatusCode.PERMISSION_DENIED: error_messages.COMMUNICATION_IS_NOT_AUTHORIZED,
-                grpc.StatusCode.NOT_FOUND: error_messages.REQUESTED_COMMUNICATION_IS_NOT_AVAILABLE,
-                grpc.StatusCode.ALREADY_EXISTS: error_messages.MESSAGE_UID_IDENTIFIES_A_DIFFERENT_MESSAGE,
-                grpc.StatusCode.RESOURCE_EXHAUSTED: error_messages.RESPONSE_EXCEEDS_THE_LIMIT_REQUEST_FEWER_RECORDS,
+                grpc.StatusCode.INVALID_ARGUMENT: error_messages.COMM_REQ_INVALID,
+                grpc.StatusCode.PERMISSION_DENIED: error_messages.COMM_UNAUTHORIZED,
+                grpc.StatusCode.NOT_FOUND: error_messages.COMM_NOT_FOUND,
+                grpc.StatusCode.ALREADY_EXISTS: error_messages.MSG_UID_CONFLICT_RESP,
+                grpc.StatusCode.RESOURCE_EXHAUSTED: error_messages.RESP_EXCEED_LIMIT,
             }
             if method == "RequestOwnerRetry" and code == grpc.StatusCode.FAILED_PRECONDITION:
-                context.abort(code, error_messages.MESSAGE_IS_NOT_ELIGIBLE_FOR_A_SAFE_RETRY)
+                context.abort(code, error_messages.MSG_RETRY_INELIGIBLE)
             if method == "GetOwnerChanges" and code == grpc.StatusCode.FAILED_PRECONDITION:
-                context.abort(code, error_messages.CONVERSATION_VIEW_CHANGED_REPLAY_FROM_AN_EMPTY_CURSOR)
+                context.abort(code, error_messages.CONV_VIEW_RESET_REQUIRED)
             if code in known:
                 context.abort(code, known[code])
             if mutation:
                 context.set_trailing_metadata((("lighthouse-outcome-unknown", "true"),))
-            context.abort(grpc.StatusCode.UNAVAILABLE, error_messages.NODE_COMMUNICATION_OUTCOME_COULD_NOT_BE_CONFIRMED)
+            context.abort(grpc.StatusCode.UNAVAILABLE, error_messages.NODE_COMM_OUTCOME_UNCONFIRMED)
 
 
     def watch(self, context, request):
@@ -75,7 +75,7 @@ class NodeOwnerClient:
         remaining = context.time_remaining()
         timeout = min(60, remaining) if remaining is not None else 60
         if timeout <= 0:
-            context.abort(grpc.StatusCode.DEADLINE_EXCEEDED, error_messages.WATCH_DEADLINE_ELAPSED)
+            context.abort(grpc.StatusCode.DEADLINE_EXCEEDED, error_messages.WATCH_TIMEOUT)
         upstream = self.stub.WatchOwnerChanges(request, metadata=self._metadata, timeout=timeout)
         if not context.add_callback(upstream.cancel):
             upstream.cancel()
@@ -89,20 +89,20 @@ class NodeOwnerClient:
                 return
             response = owner_wire.WatchChangesResponse(page=item.page)
             if response.ByteSize() > MAX_RESPONSE_BYTES:
-                context.abort(grpc.StatusCode.RESOURCE_EXHAUSTED, error_messages.RESPONSE_EXCEEDS_THE_LIMIT_REQUEST_FEWER_RECORDS)
+                context.abort(grpc.StatusCode.RESOURCE_EXHAUSTED, error_messages.RESP_EXCEED_LIMIT)
             yield response
         except grpc.RpcError as error:
             if context.is_active():
                 known = {
-                    grpc.StatusCode.FAILED_PRECONDITION: error_messages.CONVERSATION_VIEW_CHANGED_REPLAY_FROM_AN_EMPTY_CURSOR,
-                    grpc.StatusCode.INVALID_ARGUMENT: error_messages.INVALID_COMMUNICATION_REQUEST,
-                    grpc.StatusCode.NOT_FOUND: error_messages.REQUESTED_COMMUNICATION_IS_NOT_AVAILABLE,
-                    grpc.StatusCode.RESOURCE_EXHAUSTED: error_messages.RESPONSE_EXCEEDS_THE_LIMIT_REQUEST_FEWER_RECORDS,
-                    grpc.StatusCode.DEADLINE_EXCEEDED: error_messages.WATCH_DEADLINE_ELAPSED,
+                    grpc.StatusCode.FAILED_PRECONDITION: error_messages.CONV_VIEW_RESET_REQUIRED,
+                    grpc.StatusCode.INVALID_ARGUMENT: error_messages.COMM_REQ_INVALID,
+                    grpc.StatusCode.NOT_FOUND: error_messages.COMM_NOT_FOUND,
+                    grpc.StatusCode.RESOURCE_EXHAUSTED: error_messages.RESP_EXCEED_LIMIT,
+                    grpc.StatusCode.DEADLINE_EXCEEDED: error_messages.WATCH_TIMEOUT,
                 }
                 code = error.code()
                 context.abort(code if code in known else grpc.StatusCode.UNAVAILABLE,
-                              known.get(code, error_messages.NODE_CONVERSATION_WATCH_UNAVAILABLE))
+                              known.get(code, error_messages.NODE_CONV_WATCH_UNAVAILABLE))
         finally:
             upstream.cancel()
 
@@ -121,7 +121,7 @@ class NativeCommunicationsRPC(owner_rpc.CommunicationsServiceServicer):
         """Authenticate before Network I/O and fail closed if no Node is wired."""
         self._authorize(context)
         if self._node is None:
-            context.abort(grpc.StatusCode.UNAVAILABLE, error_messages.NODE_COMMUNICATIONS_ARE_NOT_CONFIGURED)
+            context.abort(grpc.StatusCode.UNAVAILABLE, error_messages.NODE_COMM_NOT_CONFIGURED)
         with self._unary:
             return self._node.call(context, method, request, mutation=mutation)
 
@@ -143,7 +143,7 @@ class NativeCommunicationsRPC(owner_rpc.CommunicationsServiceServicer):
         ))
         response = owner_wire.GetConversationResponse(entries=result.entries)
         if response.ByteSize() > MAX_RESPONSE_BYTES:
-            context.abort(grpc.StatusCode.RESOURCE_EXHAUSTED, error_messages.RESPONSE_EXCEEDS_THE_LIMIT_REQUEST_FEWER_RECORDS)
+            context.abort(grpc.StatusCode.RESOURCE_EXHAUSTED, error_messages.RESP_EXCEED_LIMIT)
         return response
 
     def GetChanges(self, request, context):
@@ -153,16 +153,16 @@ class NativeCommunicationsRPC(owner_rpc.CommunicationsServiceServicer):
         ))
         response = owner_wire.GetChangesResponse(page=result.page)
         if response.ByteSize() > MAX_RESPONSE_BYTES:
-            context.abort(grpc.StatusCode.RESOURCE_EXHAUSTED, error_messages.RESPONSE_EXCEEDS_THE_LIMIT_REQUEST_FEWER_RECORDS)
+            context.abort(grpc.StatusCode.RESOURCE_EXHAUSTED, error_messages.RESP_EXCEED_LIMIT)
         return response
 
     def WatchChanges(self, request, context):
         """Keep one watch independent from serialized native unary operations."""
         self._authorize(context)
         if self._node is None:
-            context.abort(grpc.StatusCode.UNAVAILABLE, error_messages.NODE_COMMUNICATIONS_ARE_NOT_CONFIGURED)
+            context.abort(grpc.StatusCode.UNAVAILABLE, error_messages.NODE_COMM_NOT_CONFIGURED)
         if not self._watch.acquire(blocking=False):
-            context.abort(grpc.StatusCode.RESOURCE_EXHAUSTED, error_messages.ANOTHER_CONVERSATION_WATCH_IS_ALREADY_ACTIVE)
+            context.abort(grpc.StatusCode.RESOURCE_EXHAUSTED, error_messages.CONV_WATCH_ACTIVE)
         try:
             yield from self._node.watch(context, node_wire.WatchOwnerChangesRequest(
                 project_uid=request.project_uid, cursor=request.cursor, limit=request.limit,

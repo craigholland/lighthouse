@@ -25,4 +25,4 @@ class Ed25519RuntimeKeyGenerator:
                 ),
             )
         except (UnsupportedAlgorithm, ValueError, OSError):
-            raise RuntimeKeyGenerationError(error_messages.RUNTIME_KEY_GENERATION_UNAVAILABLE) from None
+            raise RuntimeKeyGenerationError(error_messages.RUNTIME_KEY_GEN_UNAVAILABLE) from None

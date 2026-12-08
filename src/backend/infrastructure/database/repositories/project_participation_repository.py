@@ -100,7 +100,7 @@ class ProjectParticipationRepository:
                 ))
             except IntegrityError as error:
                 if getattr(getattr(error.orig, "diag", None), "constraint_name", None) == "pk_project_roles":
-                    raise RegistryConflictError(error_messages.PROJECTROLE_IDENTITY_IS_ALREADY_PRESENT) from None
+                    raise RegistryConflictError(error_messages.ROLE_ID_EXISTS) from None
                 raise
 
     def add_assignment(self, assignment: RoleAssignment) -> None:
@@ -116,7 +116,7 @@ class ProjectParticipationRepository:
                 constraint = getattr(getattr(error.orig, "diag", None), "constraint_name", None)
                 if constraint in ("uq_role_assignments_open_role", "uq_role_assignments_open_runtime",
                                   "pk_role_assignments"):
-                    raise RegistryConflictError(error_messages.ROLE_OR_RUNTIME_ALREADY_HAS_AN_OPEN_ASSIGNMENT) from None
+                    raise RegistryConflictError(error_messages.ROLE_OR_RUNTIME_ASSIGNED) from None
                 raise
 
     def get_assignment(self, assignment_uid: UUID, *, for_update: bool = False) -> RoleAssignment | None:
@@ -141,5 +141,5 @@ class ProjectParticipationRepository:
             ).values(released_datetime=assignment.released_datetime).returning(row.uid))
             if result.scalar_one_or_none() is None:
                 if self.get_assignment(assignment.uid) is None:
-                    raise CommunicationNotFoundError(error_messages.ROLEASSIGNMENT_DOES_NOT_EXIST)
-                raise RegistryConflictError(error_messages.ROLEASSIGNMENT_IS_NO_LONGER_OPEN)
+                    raise CommunicationNotFoundError(error_messages.ROLE_ASSIGN_NOT_FOUND)
+                raise RegistryConflictError(error_messages.ROLE_ASSIGN_CLOSED)

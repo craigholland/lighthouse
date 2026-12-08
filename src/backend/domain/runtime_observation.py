@@ -39,7 +39,7 @@ class RuntimeObservation:
         """Require Node-stamped timezone-aware UTC evidence."""
         when = self.observed_datetime
         if when.tzinfo is None or when.utcoffset() != timedelta(0):
-            raise ObservationInvariantError(error_messages.OBSERVATION_REQUIRES_TIMEZONE_AWARE_UTC)
+            raise ObservationInvariantError(error_messages.OBS_TIME_UTC_REQUIRED)
 
     def fresh_at(self, now: datetime) -> bool:
         """Require evidence no older than 60 seconds; impose no BUSY duration cap."""

@@ -17,7 +17,7 @@ def operation(session: Session):
     boundary. Remaining driver failures become a non-secret application failure.
     """
     if not session.in_transaction():
-        raise RuntimeError(error_messages.REPOSITORY_ACCESS_REQUIRES_AN_EXPLICIT_TRANSACTION)
+        raise RuntimeError(error_messages.REPO_TXN_REQUIRED)
     try:
         yield
     except SQLAlchemyError:

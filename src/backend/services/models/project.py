@@ -38,7 +38,7 @@ class ProjectUpdate(BaseModel):
         """
         value = value.strip()
         if not value:
-            raise ValueError(error_messages.NAME_MUST_CONTAIN_NON_WHITESPACE_TEXT)
+            raise ValueError(error_messages.NAME_EMPTY)
         return value
 
 
@@ -69,7 +69,7 @@ class ProjectCreate(ProjectUpdate):
         value = value.strip()
         parts = value.split("/")
         if len(parts) != 2 or not all(parts) or any(char.isspace() for char in value):
-            raise ValueError(error_messages.GITHUB_REPOSITORY_MUST_USE_OWNER_REPOSITORY_FORMAT)
+            raise ValueError(error_messages.GITHUB_REPO_FORMAT_INVALID)
         return value
 
 

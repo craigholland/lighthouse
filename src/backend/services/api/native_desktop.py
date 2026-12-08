@@ -46,7 +46,7 @@ def _abort(context, status, code, *, unknown=False, retry_after=None):
     if retry_after is not None:
         metadata.append(("lighthouse-retry-after", str(max(1, min(retry_after, 2**31 - 1)))))
     context.set_trailing_metadata(tuple(metadata))
-    context.abort(status, error_messages.DESKTOP_REQUEST_COULD_NOT_BE_COMPLETED)
+    context.abort(status, error_messages.DESKTOP_REQ_FAILED)
 
 
 def _project(value):
@@ -176,7 +176,7 @@ class NativeDesktopRPC:
             if request.HasField("state"):
                 state = _FILTER.get(request.state)
                 if state is None:
-                    raise ValueError(error_messages.INVALID_PROJECT_STATE)
+                    raise ValueError(error_messages.PROJECT_STATE_INVALID)
             rows = self._storage(lambda _a, service, _s: service.list(state=state))
             return projects.ListProjectsResponse(projects=[_project(row) for row in rows])
         return self._call(request, context, run)
@@ -280,7 +280,7 @@ class NativeDesktopRPC:
         def run():
             """Project only the persistence outcome and point-in-time authorization."""
             if not re.fullmatch(r"[A-Za-z0-9_-]{32}", request.candidate_id):
-                raise ValueError(error_messages.INVALID_CANDIDATE_SHAPE)
+                raise ValueError(error_messages.CANDIDATE_INVALID)
             self._probe()
             result = self._storage(lambda service, _p, scope: self.workflow.registration.register(
                 request.attempt_id, request.candidate_id, request.label, service, scope.bindings,

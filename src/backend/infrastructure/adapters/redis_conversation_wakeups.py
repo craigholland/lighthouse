@@ -23,7 +23,7 @@ class RedisConversationWakeups:
         try:
             self._client.publish(self._prefix + str(project_uid), str(project_uid))
         except RedisError:
-            raise DeliveryUnavailableError(error_messages.CONVERSATION_NOTIFICATION_UNAVAILABLE) from None
+            raise DeliveryUnavailableError(error_messages.CONV_NOTIFY_UNAVAILABLE) from None
 
     def wait(self, project_uid: UUID, timeout_seconds: float) -> None:
         """Wait for a hint or timeout using an owned, always-closed subscription."""
@@ -35,4 +35,4 @@ class RedisConversationWakeups:
                     if subscription.get_message(timeout=remaining) is not None:
                         return
         except RedisError:
-            raise DeliveryUnavailableError(error_messages.CONVERSATION_SUBSCRIPTION_UNAVAILABLE) from None
+            raise DeliveryUnavailableError(error_messages.CONV_SUB_UNAVAILABLE) from None

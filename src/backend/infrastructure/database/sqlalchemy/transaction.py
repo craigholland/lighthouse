@@ -39,11 +39,11 @@ class SessionTransactions:
         automatic retry occurs. Session closure returns its connection to the pool.
         """
         if threading.get_ident() != self._thread:
-            raise RuntimeError(error_messages.TRANSACTION_CAPABILITY_CANNOT_CROSS_WORKERS)
+            raise RuntimeError(error_messages.TXN_WORKER_MISMATCH)
         if self._depth:
             if self._read_only and not read_only:
                 self._failed = True
-                raise RuntimeError(error_messages.A_WRITE_SCOPE_CANNOT_JOIN_A_READ_ONLY_TRANSACTION)
+                raise RuntimeError(error_messages.TXN_READ_ONLY)
             self._depth += 1
             try:
                 yield
@@ -54,7 +54,7 @@ class SessionTransactions:
                 self._depth -= 1
             return
         if self._session.in_transaction():
-            raise RuntimeError(error_messages.AN_UNMANAGED_DATABASE_TRANSACTION_ALREADY_EXISTS)
+            raise RuntimeError(error_messages.DB_TXN_UNMANAGED)
         self._depth = 1
         self._failed = False
         self._read_only = read_only
@@ -65,7 +65,7 @@ class SessionTransactions:
                 self._session.execute(text("SET TRANSACTION READ ONLY"))
             yield
             if self._failed:
-                raise RuntimeError(error_messages.A_NESTED_FAILURE_REQUIRES_TRANSACTION_ROLLBACK)
+                raise RuntimeError(error_messages.TXN_ROLLBACK_REQUIRED)
             committing = True
             self._session.commit()
         except BaseException as error:

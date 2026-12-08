@@ -61,7 +61,7 @@ class LocalInstallation:
     def __post_init__(self) -> None:
         """Reject a mismatched local association before it crosses a boundary."""
         if self.node.machine_uid != self.machine.uid:
-            raise LocalInstallationAssociationError(error_messages.THE_LOCAL_NODE_MUST_REFERENCE_THE_LOCAL_MACHINE)
+            raise LocalInstallationAssociationError(error_messages.LOCAL_NODE_MACHINE_MISMATCH)
 
 
 @dataclass(frozen=True, slots=True)
@@ -102,9 +102,9 @@ class AgentRuntime:
         if self.lifecycle is state:
             return self
         if self.lifecycle is RuntimeLifecycle.RETIRED:
-            raise RegistryConflictError(error_messages.RETIRED_RUNTIME_LIFECYCLE_IS_TERMINAL)
+            raise RegistryConflictError(error_messages.RETIRED_RUNTIME_TERMINAL)
         if when.tzinfo is None or when.utcoffset() != timedelta(0):
-            raise RegistryConflictError(error_messages.LIFECYCLE_TRANSITION_REQUIRES_TIMEZONE_AWARE_UTC)
+            raise RegistryConflictError(error_messages.LIFECYCLE_TIME_UTC_REQUIRED)
         if self.lifecycle_changed_datetime is not None and when <= self.lifecycle_changed_datetime:
-            raise RegistryConflictError(error_messages.LIFECYCLE_TRANSITION_CLOCK_MUST_ADVANCE)
+            raise RegistryConflictError(error_messages.LIFECYCLE_CLOCK_NOT_ADVANCED)
         return replace(self, lifecycle=state, lifecycle_changed_datetime=when)

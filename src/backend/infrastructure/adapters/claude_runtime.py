@@ -76,7 +76,7 @@ def _load_api_key(path: Path) -> str:
     """Load current-user Windows SecureString text via the established DPAPI boundary."""
     if (os.name != "nt" or not path.is_file() or not 0 < path.stat().st_size <= 32768
             or path.is_relative_to(_ROOT)):
-        raise ValueError(error_messages.USE_THE_PRIVATE_WINDOWS_DPAPI_CREDENTIAL_FILE_OUTSIDE_THE_CHECKOUT)
+        raise ValueError(error_messages.DPAPI_CRED_PATH_INVALID)
     powershell = Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
     decoded = subprocess.run(
         [str(powershell), "-NoProfile", "-NonInteractive", "-Command", _DPAPI],
@@ -86,7 +86,7 @@ def _load_api_key(path: Path) -> str:
     )
     value = decoded.stdout.decode("ascii")
     if decoded.returncode or not 1 <= len(value) <= 4096 or not value.isprintable() or any(c.isspace() for c in value):
-        raise ValueError(error_messages.WINDOWS_DID_NOT_RECOVER_THE_PROTECTED_CLAUDE_CREDENTIAL)
+        raise ValueError(error_messages.CLAUDE_DPAPI_RECOVERY_FAILED)
     return value
 
 
@@ -128,7 +128,7 @@ async def _turn(sdk, host, text: str):
         async for message in host.receive_response():
             if isinstance(message, sdk.ResultMessage):
                 return message
-    raise RuntimeError(error_messages.CLAUDE_DID_NOT_RETURN_A_TERMINAL_RESULT)
+    raise RuntimeError(error_messages.CLAUDE_RESULT_INCOMPLETE)
 
 
 async def _session_info(sdk, config: Configuration, uid: str) -> str:
@@ -137,7 +137,7 @@ async def _session_info(sdk, config: Configuration, uid: str) -> str:
     async with asyncio.timeout(10):
         found = await asyncio.to_thread(sdk.get_session_info, uid, directory=str(config.workspace))
     if found is None or found.session_id != uid:
-        raise RuntimeError(error_messages.DEDICATED_CLAUDE_CONTEXT_COULD_NOT_BE_VERIFIED)
+        raise RuntimeError(error_messages.CLAUDE_CONTEXT_UNVERIFIED)
     return reference
 
 
@@ -194,18 +194,18 @@ def _tool_server(client: RuntimeNodeClient, token: str, verified: asyncio.Event)
     async def execute(method, request):
         """Forward approved tool RPCs without returning secrets or raw SDK failures."""
         if not verified.is_set():
-            return {"error": error_messages.DEDICATED_CLAUDE_CONTEXT_IS_NOT_VERIFIED}
+            return {"error": error_messages.CLAUDE_CONTEXT_NOT_VERIFIED}
         try:
             return await client.call(method, request, token)
         except grpc.RpcError as error:
             code = error.code()
             if code == grpc.StatusCode.ALREADY_EXISTS:
-                return {"error": error_messages.MESSAGE_UID_IDENTIFIES_A_DIFFERENT_MESSAGE}
+                return {"error": error_messages.MSG_UID_CONFLICT_RESP}
             uncertain = method == "SubmitMessage" and code in (
                 grpc.StatusCode.UNAVAILABLE, grpc.StatusCode.DEADLINE_EXCEEDED,
                 grpc.StatusCode.CANCELLED, grpc.StatusCode.UNKNOWN,
             )
-            return {"error": error_messages.COMMUNICATION_COULD_NOT_BE_CONFIRMED, "outcome_unknown": uncertain}
+            return {"error": error_messages.COMM_UNCONFIRMED, "outcome_unknown": uncertain}
 
     server = Server("Lighthouse Runtime")
     install_tools(server, execute)
@@ -239,7 +239,7 @@ async def _poll(client: RuntimeNodeClient, token: str, gateway: ClaudeGateway, r
             ), token)
             print(f"Confirmed input acceptance: {receipt.message_uid}", flush=True)
         last_idle = float("-inf")
-    raise RuntimeError(error_messages.CLAUDE_SDK_OPERATION_ENDED_WITHOUT_A_REUSABLE_CONTEXT)
+    raise RuntimeError(error_messages.CLAUDE_CONTEXT_NOT_REUSABLE)
 
 
 async def _serve(sdk, client: RuntimeNodeClient, token: str, config: Configuration, api_key: str) -> None:
@@ -256,7 +256,7 @@ async def _serve(sdk, client: RuntimeNodeClient, token: str, config: Configurati
         if uid is None:
             result = await _turn(sdk, host, _BOOTSTRAP)
             if result.is_error:
-                raise RuntimeError(error_messages.CLAUDE_BOOTSTRAP_DID_NOT_SUCCEED)
+                raise RuntimeError(error_messages.CLAUDE_BOOTSTRAP_FAILED)
             uid = result.session_id
             reference = await _session_info(sdk, config, uid)
         print(f"Dedicated Claude context: {uid}", flush=True)
@@ -274,11 +274,11 @@ async def _run(config: Configuration, api_key: str) -> None:
 
     if (not config.home.is_dir() or not config.workspace.is_dir()
             or config.home.is_relative_to(config.workspace) or config.key_file.is_relative_to(config.workspace)):
-        raise ValueError(error_messages.CLAUDE_PROFILE_AND_RUNTIME_KEY_MUST_BE_OUTSIDE_THE_WORKING_DIRECTORY)
+        raise ValueError(error_messages.CLAUDE_CRED_PATH_INVALID)
     trust = read_configuration_file(str(config.ca_file), 65536)
     key = load_pem_private_key(read_configuration_file(str(config.key_file), 4096), password=None)
     if not isinstance(key, Ed25519PrivateKey):
-        raise ValueError(error_messages.AN_ED25519_RUNTIME_KEY_IS_REQUIRED)
+        raise ValueError(error_messages.ED25519_KEY_REQUIRED)
     # The supported retained-session API and the SDK child must see the same private profile.
     for name in ("ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_USE_BEDROCK",
                  "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY"):
@@ -316,7 +316,7 @@ def main() -> None:
                                str(identity(args.session_uid)) if args.session_uid is not None else None)
         credential = args.api_key_file.resolve()
         if credential.is_relative_to(config.workspace) or credential.is_relative_to(config.home):
-            raise ValueError(error_messages.USE_AN_OPERATOR_ONLY_PATH_FOR_THE_PROTECTED_CREDENTIAL)
+            raise ValueError(error_messages.CRED_OPERATOR_PATH_REQUIRED)
         asyncio.run(_run(config, _load_api_key(credential)))
     except KeyboardInterrupt:
         return

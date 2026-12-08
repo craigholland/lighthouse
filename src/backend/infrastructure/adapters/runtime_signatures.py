@@ -16,10 +16,10 @@ class Ed25519RuntimeSignatureVerifier:
         try:
             key = load_der_public_key(public_key)
             if not isinstance(key, Ed25519PublicKey):
-                raise ValueError(error_messages.UNEXPECTED_PUBLIC_KEY_TYPE)
+                raise ValueError(error_messages.PUBLIC_KEY_TYPE_INVALID)
             key.verify(signature, payload)
         except InvalidSignature:
             return False
         except (ValueError, TypeError, UnsupportedAlgorithm):
-            raise NodeUnavailableError(error_messages.RUNTIME_SIGNATURE_VERIFICATION_IS_UNAVAILABLE) from None
+            raise NodeUnavailableError(error_messages.RUNTIME_SIGNATURE_UNAVAILABLE) from None
         return True

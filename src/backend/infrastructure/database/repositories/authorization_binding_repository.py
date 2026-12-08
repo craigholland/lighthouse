@@ -55,10 +55,10 @@ class AuthorizationBindingRepository:
             except IntegrityError as error:
                 constraint = getattr(getattr(error.orig, "diag", None), "constraint_name", None)
                 if constraint == "fk_repo_account_authorizations_repo_account_uid_repo_accounts":
-                    raise LookupError(error_messages.REPO_ACCOUNT_DOES_NOT_EXIST) from None
+                    raise LookupError(error_messages.REPO_ACCOUNT_NOT_FOUND) from None
                 raise
             if identity is None:
-                raise ValueError(error_messages.AUTHORIZATION_BINDING_IDENTITY_CANNOT_CHANGE)
+                raise ValueError(error_messages.AUTH_BINDING_ID_IMMUTABLE)
 
     def claim_refresh(self, repo_account_uid: UUID, credential_key: str) -> bool:
         """Compare and claim ready state; the application commits before external I/O."""

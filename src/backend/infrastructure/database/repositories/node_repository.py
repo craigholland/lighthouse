@@ -39,7 +39,7 @@ class NodeRepository:
             result = self._session.execute(update(NodeRecord).where(NodeRecord.uid == node_uid)
                                            .values(desired_mode=mode.value).returning(NodeRecord.uid))
             if result.scalar_one_or_none() is None:
-                raise RegistryNotFoundError(error_messages.NODE_DOES_NOT_EXIST)
+                raise RegistryNotFoundError(error_messages.NODE_NOT_FOUND)
 
     def get_authority(self, runtime_uid: UUID) -> RuntimeAuthority | None:
         """Assemble fresh Runtime and public credential facts in the caller's scope."""

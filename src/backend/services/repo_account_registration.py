@@ -78,7 +78,7 @@ class RepoAccountRegistrationService:
             try:
                 store.put(key, evidence.tokens)
                 if store.get(key) != evidence.tokens:
-                    raise CredentialError(error_messages.PROTECTED_CREDENTIAL_RETENTION_COULD_NOT_BE_CONFIRMED)
+                    raise CredentialError(error_messages.CRED_RETAIN_UNCONFIRMED)
                 for admission in range(2):
                     binding = None
                     adding_account = False

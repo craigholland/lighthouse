@@ -43,9 +43,9 @@ class ProjectParticipationService:
         """Validate current Project admission inside the caller's SQL scope."""
         state = self._repository.get_project_state(project_uid, for_update=for_update)
         if state is None:
-            raise CommunicationNotFoundError(error_messages.PROJECT_DOES_NOT_EXIST)
+            raise CommunicationNotFoundError(error_messages.PROJECT_NOT_FOUND)
         if state is not ProjectState.ACTIVE:
-            raise CommunicationDeniedError(error_messages.PROJECT_IS_INACTIVE)
+            raise CommunicationDeniedError(error_messages.PROJECT_INACTIVE)
 
     def create_role(self, request: ProjectRoleCreate, *, owner: OwnerAuthority) -> ProjectRole:
         """Create a configurable role and atomic audit, with no implicit assignment.
@@ -76,16 +76,16 @@ class ProjectParticipationService:
             role = self._repository.get_role(request.project_role_uid)
             runtime = self._repository.get_runtime(request.runtime_uid, for_update=True)
             if role is None or runtime is None:
-                raise CommunicationNotFoundError(error_messages.ROLE_OR_RUNTIME_DOES_NOT_EXIST)
+                raise CommunicationNotFoundError(error_messages.ROLE_OR_RUNTIME_NOT_FOUND)
             self._require_active(role.project_uid, for_update=True)
             if runtime.lifecycle is not RuntimeLifecycle.ENABLED:
-                raise CommunicationDeniedError(error_messages.RUNTIME_IS_NOT_ENABLED)
+                raise CommunicationDeniedError(error_messages.RUNTIME_DISABLED)
             occupant = self._repository.get_role_assignment(role.uid)
             occupied = self._repository.get_runtime_assignment(runtime.uid)
             if occupant is not None and occupant.runtime_uid == runtime.uid:
                 return occupant
             if occupant is not None or occupied is not None:
-                raise RegistryConflictError(error_messages.ROLE_OR_RUNTIME_ALREADY_HAS_AN_OPEN_ASSIGNMENT)
+                raise RegistryConflictError(error_messages.ROLE_OR_RUNTIME_ASSIGNED)
             assignment = RoleAssignment(uuid4(), role.uid, runtime.uid, self._clock())
             self._repository.add_assignment(assignment)
             self._audit.append(AdministrativeAudit(
@@ -98,7 +98,7 @@ class ProjectParticipationService:
         with self._transactions.transaction():
             assignment = self._repository.get_assignment(assignment_uid, for_update=True)
             if assignment is None:
-                raise CommunicationNotFoundError(error_messages.ROLEASSIGNMENT_DOES_NOT_EXIST)
+                raise CommunicationNotFoundError(error_messages.ROLE_ASSIGN_NOT_FOUND)
             if not assignment.active:
                 return assignment
             released = assignment.release(self._clock())
@@ -119,20 +119,20 @@ class ProjectParticipationService:
             candidate = self._repository.get_runtime(request.runtime_uid, for_update=True)
             role = self._repository.get_role(request.project_role_uid)
             if candidate is None or role is None:
-                raise CommunicationNotFoundError(error_messages.ROLE_OR_RUNTIME_DOES_NOT_EXIST)
+                raise CommunicationNotFoundError(error_messages.ROLE_OR_RUNTIME_NOT_FOUND)
             self._require_active(role.project_uid, for_update=True)
             current = self._repository.get_role_assignment(role.uid)
             if current is None or current.uid != request.expected_assignment_uid:
-                raise RegistryConflictError(error_messages.ROLEASSIGNMENT_CHANGED_REFRESH_BEFORE_REPLACING)
+                raise RegistryConflictError(error_messages.ROLE_ASSIGN_STALE)
             current = self._repository.get_assignment(current.uid, for_update=True)
             if current is None or not current.active:
-                raise RegistryConflictError(error_messages.ROLEASSIGNMENT_IS_NO_LONGER_OPEN)
+                raise RegistryConflictError(error_messages.ROLE_ASSIGN_CLOSED)
             if candidate.lifecycle is not RuntimeLifecycle.ENABLED:
-                raise CommunicationDeniedError(error_messages.REPLACEMENT_RUNTIME_IS_NOT_ENABLED)
+                raise CommunicationDeniedError(error_messages.REPLACEMENT_RUNTIME_DISABLED)
             if current.runtime_uid == candidate.uid:
                 return current
             if self._repository.get_runtime_assignment(candidate.uid) is not None:
-                raise RegistryConflictError(error_messages.REPLACEMENT_RUNTIME_ALREADY_HAS_AN_OPEN_ASSIGNMENT)
+                raise RegistryConflictError(error_messages.REPLACEMENT_RUNTIME_ASSIGNED)
             now = self._clock()
             self._repository.save_assignment(current.release(now))
             replacement = RoleAssignment(uuid4(), role.uid, candidate.uid, now)
@@ -153,7 +153,7 @@ class ProjectParticipationService:
         """
         with self._transactions.transaction(read_only=True):
             if self._repository.get_project_state(project_uid) is None:
-                raise CommunicationNotFoundError(error_messages.PROJECT_DOES_NOT_EXIST)
+                raise CommunicationNotFoundError(error_messages.PROJECT_NOT_FOUND)
             roles = self._repository.list_roles(project_uid)
             assignments = tuple(
                 assignment for role in roles

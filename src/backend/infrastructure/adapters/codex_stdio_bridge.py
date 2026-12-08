@@ -18,7 +18,7 @@ async def _run(target: str, ca_file: str) -> None:
     """Share the adapter's Session without initiating a second authentication."""
     token = os.environ.get(HOST_TOKEN_ENV, "")
     if not token:
-        raise ValueError(error_messages.CURRENT_RUNTIME_SESSION_IS_REQUIRED)
+        raise ValueError(error_messages.SESSION_REQUIRED)
     trust = read_configuration_file(ca_file, 65_536)
     async with node_channel(target, trust) as channel:
         runtime = RuntimeNodeClient(channel)
@@ -30,14 +30,14 @@ async def _run(target: str, ca_file: str) -> None:
             except grpc.RpcError as error:
                 code = error.code()
                 if code == grpc.StatusCode.RESOURCE_EXHAUSTED:
-                    return {"error": error_messages.HISTORY_EXCEEDS_THE_RESPONSE_LIMIT_REQUEST_FEWER_RECORDS}
+                    return {"error": error_messages.HISTORY_RESP_EXCEED_LIMIT}
                 if code == grpc.StatusCode.ALREADY_EXISTS:
-                    return {"error": error_messages.MESSAGE_UID_IDENTIFIES_A_DIFFERENT_MESSAGE}
+                    return {"error": error_messages.MSG_UID_CONFLICT_RESP}
                 uncertain = method == "SubmitMessage" and code in (
                     grpc.StatusCode.UNAVAILABLE, grpc.StatusCode.DEADLINE_EXCEEDED, grpc.StatusCode.CANCELLED,
                     grpc.StatusCode.UNKNOWN,
                 )
-                return {"error": error_messages.COMMUNICATION_COULD_NOT_BE_CONFIRMED, "outcome_unknown": uncertain}
+                return {"error": error_messages.COMM_UNCONFIRMED, "outcome_unknown": uncertain}
 
         server = Server("Lighthouse Runtime")
         install_tools(server, execute)
@@ -54,7 +54,7 @@ def main() -> None:
     try:
         asyncio.run(_run(args.target, args.ca_file))
     except (OSError, ValueError, grpc.RpcError):
-        raise SystemExit(error_messages.LIGHTHOUSE_STDIO_BRIDGE_COULD_NOT_ESTABLISH_RUNTIME_AUTHORITY) from None
+        raise SystemExit(error_messages.STDIO_AUTHORITY_UNAVAILABLE) from None
 
 
 if __name__ == "__main__":

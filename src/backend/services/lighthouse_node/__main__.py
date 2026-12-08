@@ -49,15 +49,15 @@ def _run(environment: Mapping[str, str]) -> None:
                                read_configuration_file(key_path, 65_536), read_service_token(token_path))
     password = read_configuration_file(redis_path, 258).rstrip(b"\r\n").decode("ascii")
     if not 32 <= len(password) <= 256 or not password.isalnum():
-        raise ValueError(error_messages.INVALID_REDIS_CREDENTIAL)
+        raise ValueError(error_messages.REDIS_CRED_INVALID)
     bind = environment.get("LIGHTHOUSE_NODE_BIND", "127.0.0.1")
     if bind not in ("127.0.0.1", "0.0.0.0"):
-        raise ValueError(error_messages.INVALID_NODE_BIND)
+        raise ValueError(error_messages.NODE_BIND_INVALID)
     grpc_port, http_port = (int(environment.get("LIGHTHOUSE_NODE_" + name, default)) for name, default in (
         ("GRPC_PORT", "50052"), ("HTTP_PORT", "8001"),
     ))
     if not (1 <= grpc_port <= 65535 and 1 <= http_port <= 65535 and grpc_port != http_port):
-        raise ValueError(error_messages.INVALID_NODE_LISTENER_PORTS)
+        raise ValueError(error_messages.NODE_PORTS_INVALID)
     client = Redis(host=environment.get("LIGHTHOUSE_NODE_REDIS_HOST", "redis"),
                    port=int(environment.get("LIGHTHOUSE_NODE_REDIS_PORT", "6379")),
                    password=password, socket_connect_timeout=2, socket_timeout=2,
@@ -76,7 +76,7 @@ def _run(environment: Mapping[str, str]) -> None:
                 server = _NodeHTTP(config, workers)
                 server.run()
                 if not server.started:
-                    raise NodeUnavailableError(error_messages.NODE_HTTP_LISTENER_DID_NOT_START)
+                    raise NodeUnavailableError(error_messages.NODE_HTTP_START_FAILED)
             finally:
                 workers.set_interfaces_ready(False)
     finally:
@@ -89,7 +89,7 @@ def main() -> None:
     try:
         _run(os.environ)
     except (KeyError, ValueError, OSError, PersistenceError, NodeUnavailableError, RuntimeError):
-        raise SystemExit(error_messages.LIGHTHOUSE_NODE_STARTUP_FAILED) from None
+        raise SystemExit(error_messages.NODE_STARTUP_FAILED) from None
 
 
 if __name__ == "__main__":

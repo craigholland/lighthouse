@@ -70,17 +70,17 @@ def make_http_app(workers: NodeWorkers) -> FastAPI:
         """Run the same worker-local Service operation as Runtime gRPC."""
         token = get_access_token()
         if token is None:
-            return {"error": error_messages.CURRENT_RUNTIME_AUTHORITY_IS_REQUIRED}
+            return {"error": error_messages.RUNTIME_AUTHORITY_REQUIRED}
         try:
             return await anyio.to_thread.run_sync(
                 workers.communications_call, lambda graph: runtime_operation(graph, method, request, token.token),
             )
         except MessageConflictError:
-            return {"error": error_messages.MESSAGE_UID_IDENTIFIES_A_DIFFERENT_MESSAGE}
+            return {"error": error_messages.MSG_UID_CONFLICT_RESP}
         except (CommunicationDeniedError, CommunicationNotFoundError, RuntimeAccessDeniedError, ValueError):
-            return {"error": error_messages.COMMUNICATION_REQUEST_IS_INVALID_OR_NOT_AUTHORIZED}
+            return {"error": error_messages.COMM_REQ_DENIED}
         except (PersistenceError, NodeUnavailableError):
-            return {"error": error_messages.COMMUNICATION_OUTCOME_COULD_NOT_BE_CONFIRMED, "outcome_unknown": method == "SubmitMessage"}
+            return {"error": error_messages.COMM_OUTCOME_UNCONFIRMED, "outcome_unknown": method == "SubmitMessage"}
 
     install_tools(server, execute)
     sdk = server.streamable_http_app(

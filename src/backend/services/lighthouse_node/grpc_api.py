@@ -37,14 +37,14 @@ def _uid(value: str) -> UUID:
     """Require canonical UUID wire encoding."""
     parsed = UUID(value)
     if str(parsed) != value:
-        raise ValueError(error_messages.INVALID_IDENTITY)
+        raise ValueError(error_messages.ID_INVALID)
     return parsed
 
 
 def _token(value: str) -> str:
     """Place a finite bound on native Session bearer inputs."""
     if not 1 <= len(value) <= 256 or not value.isascii():
-        raise ValueError(error_messages.INVALID_TOKEN)
+        raise ValueError(error_messages.TOKEN_INVALID)
     return value
 
 
@@ -69,21 +69,21 @@ def _call(context, operation: Callable, *, mutation: bool = False):
     try:
         return operation()
     except (ValidationError, ValueError):
-        context.abort(grpc.StatusCode.INVALID_ARGUMENT, error_messages.MALFORMED_NODE_REQUEST)
+        context.abort(grpc.StatusCode.INVALID_ARGUMENT, error_messages.NODE_REQ_MALFORMED)
     except RuntimeAccessDeniedError:
-        context.abort(grpc.StatusCode.UNAUTHENTICATED, error_messages.CURRENT_RUNTIME_AUTHORITY_COULD_NOT_BE_ESTABLISHED)
+        context.abort(grpc.StatusCode.UNAUTHENTICATED, error_messages.RUNTIME_AUTHORITY_UNCONFIRMED)
     except RegistryConflictError:
-        context.abort(grpc.StatusCode.FAILED_PRECONDITION, error_messages.RUNTIME_SUSPENDED_TRANSITION_CHANGED)
+        context.abort(grpc.StatusCode.FAILED_PRECONDITION, error_messages.RUNTIME_SUSPENSION_STALE)
     except RegistryNotFoundError:
-        context.abort(grpc.StatusCode.NOT_FOUND, error_messages.REGISTERED_LOCAL_IDENTITY_NOT_FOUND)
+        context.abort(grpc.StatusCode.NOT_FOUND, error_messages.LOCAL_ID_NOT_FOUND)
     except ObservationUnavailableError:
-        context.abort(grpc.StatusCode.UNAVAILABLE, error_messages.RUNTIME_OBSERVATION_IS_UNAVAILABLE)
+        context.abort(grpc.StatusCode.UNAVAILABLE, error_messages.RUNTIME_OBS_UNAVAILABLE)
     except PersistenceError as error:
         if mutation and error.outcome_unknown:
             context.set_trailing_metadata((("lighthouse-outcome-unknown", "true"),))
-        context.abort(grpc.StatusCode.UNAVAILABLE, error_messages.NODE_AUTHORITY_IS_UNAVAILABLE)
+        context.abort(grpc.StatusCode.UNAVAILABLE, error_messages.NODE_AUTHORITY_UNAVAILABLE)
     except NodeUnavailableError:
-        context.abort(grpc.StatusCode.UNAVAILABLE, error_messages.NODE_AUTHORITY_IS_UNAVAILABLE)
+        context.abort(grpc.StatusCode.UNAVAILABLE, error_messages.NODE_AUTHORITY_UNAVAILABLE)
 
 
 def _status(value) -> admin.GetStatusResponse:
@@ -129,7 +129,7 @@ class _RuntimeRPC(runtime_rpc.RuntimeParticipationServiceServicer):
         def authenticate():
             """Validate and translate the Runtime proof response on this worker."""
             if len(request.signature) != 64:
-                raise ValueError(error_messages.INVALID_ED25519_SIGNATURE_LENGTH)
+                raise ValueError(error_messages.ED25519_SIGNATURE_LEN_INVALID)
             value = self.workers.runtime_call(lambda service: service.authenticate(RuntimeAuthentication(
                 runtime_uid=_uid(request.runtime_uid), challenge_uid=_uid(request.challenge_uid),
                 signature=request.signature,
@@ -158,7 +158,7 @@ class _RuntimeRPC(runtime_rpc.RuntimeParticipationServiceServicer):
         def report():
             """Resolve Node-stamped values; the caller supplies only state and source."""
             if not request.HasField("state") or not request.HasField("source"):
-                raise ValueError(error_messages.OBSERVATION_STATE_SOURCE_ARE_REQUIRED)
+                raise ValueError(error_messages.OBS_STATE_SOURCE_REQUIRED)
             state = OperationalState(node_wire.OperationalState.Name(request.state).removeprefix("OPERATIONAL_STATE_"))
             source = ObservationSource(node_wire.ObservationSource.Name(request.source).removeprefix("OBSERVATION_SOURCE_"))
             value = self.workers.runtime_call(lambda service: service.report_observation(
@@ -187,7 +187,7 @@ class _BackendRPC(admin_rpc.NodeAdministrationServiceServicer):
         """Verify exactly one Backend bearer before any external I/O."""
         values = [value for key, value in context.invocation_metadata() if key == "authorization"]
         if len(values) != 1 or not compare_digest(values[0].encode(), self._authorization):
-            context.abort(grpc.StatusCode.UNAUTHENTICATED, error_messages.BACKEND_SERVICE_AUTHENTICATION_REQUIRED)
+            context.abort(grpc.StatusCode.UNAUTHENTICATED, error_messages.BACKEND_AUTH_REQUIRED)
 
     def GetStatus(self, request, context):
         """Return read-only availability diagnostics to the Backend service."""
@@ -201,7 +201,7 @@ class _BackendRPC(admin_rpc.NodeAdministrationServiceServicer):
         def set_mode():
             """Apply the authorized intent and project the independent readiness result."""
             if not request.HasField("desired_mode"):
-                raise ValueError(error_messages.DESIRED_MODE_IS_REQUIRED)
+                raise ValueError(error_messages.NODE_MODE_REQUIRED)
             mode = NodeAvailability(admin.NodeAvailability.Name(request.desired_mode).removeprefix("NODE_AVAILABILITY_"))
             result = self.workers.availability_call(lambda service: service.set_mode(mode, owner=OwnerAuthority()))
             return admin.SetModeResponse(status=_status(result))
@@ -215,7 +215,7 @@ class _BackendRPC(admin_rpc.NodeAdministrationServiceServicer):
         def read():
             """Convert optional connection and evidence without filling missing values."""
             if len(request.runtime_uids) > 100:
-                raise ValueError(error_messages.TOO_MANY_RUNTIME_IDENTITIES)
+                raise ValueError(error_messages.RUNTIME_ID_LIMIT)
             values = self.workers.runtime_call(lambda service: service.observations(
                 tuple(_uid(uid) for uid in request.runtime_uids), owner=OwnerAuthority(),
             ))
@@ -256,7 +256,7 @@ class _BackendRPC(admin_rpc.NodeAdministrationServiceServicer):
             """Validate the exact transition and echo it only after cleanup."""
             runtime_uid = _uid(request.runtime_uid)
             if not request.HasField("suspended_datetime") or request.suspended_datetime.nanos % 1000:
-                raise ValueError(error_messages.INVALID_SUSPENDED_TRANSITION_TIME)
+                raise ValueError(error_messages.SUSPENSION_TIME_INVALID)
             stamp = request.suspended_datetime.ToDatetime(tzinfo=UTC)
             self.workers.runtime_call(lambda service: service.clear_runtime_authority(runtime_uid, stamp))
             return admin.ClearRuntimeAuthorityResponse(runtime_uid=str(runtime_uid), suspended_datetime=_stamp(stamp))

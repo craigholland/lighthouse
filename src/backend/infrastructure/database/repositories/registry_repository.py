@@ -88,9 +88,9 @@ class RegistryRepository:
         with operation(self._session):
             current = self.get_runtime(runtime.uid, for_update=True)
             if current is None:
-                raise RegistryNotFoundError(error_messages.RUNTIME_DOES_NOT_EXIST)
+                raise RegistryNotFoundError(error_messages.RUNTIME_NOT_FOUND)
             if (current.agent_uid, current.node_uid) != (runtime.agent_uid, runtime.node_uid):
-                raise RegistryConflictError(error_messages.RUNTIME_ASSOCIATIONS_ARE_IMMUTABLE)
+                raise RegistryConflictError(error_messages.RUNTIME_ASSOC_IMMUTABLE)
             self._session.execute(update(AgentRuntimeRecord).where(AgentRuntimeRecord.uid == runtime.uid).values(
                 name=runtime.name, integration_key=runtime.integration_key,
                 lifecycle=runtime.lifecycle.value, credential_ref=runtime.credential_ref,
@@ -117,11 +117,11 @@ class RegistryRepository:
         with operation(self._session):
             current = self.get_credential(credential.uid)
             if current is None:
-                raise RegistryNotFoundError(error_messages.CREDENTIAL_DOES_NOT_EXIST)
+                raise RegistryNotFoundError(error_messages.CRED_NOT_FOUND)
             if (current.runtime_uid, current.public_key, current.created_datetime) != (
                 credential.runtime_uid, credential.public_key, credential.created_datetime,
             ):
-                raise RegistryConflictError(error_messages.PUBLIC_CREDENTIAL_FACTS_ARE_IMMUTABLE)
+                raise RegistryConflictError(error_messages.PUBLIC_CRED_IMMUTABLE)
             self._session.execute(update(c).where(c.uid == credential.uid).values(
                 saved_datetime=credential.saved_datetime, revoked_datetime=credential.revoked_datetime,
             ))
@@ -132,7 +132,7 @@ class RegistryRepository:
             self._session.execute(insert(model).values(**values))
         except IntegrityError as error:
             if getattr(error.orig, "sqlstate", None) == "23505":
-                raise RegistryConflictError(error_messages.REGISTRY_IDENTITY_ALREADY_EXISTS) from None
+                raise RegistryConflictError(error_messages.REGISTRY_ID_EXISTS) from None
             raise
 
 

@@ -45,12 +45,12 @@ class NodeAvailabilityService:
         PersistenceError, including unknown commit, propagates for inspection.
         """
         if self._audit is None:
-            raise RegistryConflictError(error_messages.NODE_MODE_AUDIT_IS_NOT_CONFIGURED)
+            raise RegistryConflictError(error_messages.NODE_MODE_AUDIT_MISSING)
         with self._process.authentication_lock:
             with self._transactions.transaction():
                 configuration = self._repository.get_configuration(for_update=True)
                 if configuration is None:
-                    raise NodeUnavailableError(error_messages.LOCAL_NODE_INITIALIZATION_IS_REQUIRED)
+                    raise NodeUnavailableError(error_messages.LOCAL_NODE_INIT_REQUIRED)
                 if configuration.desired_mode is not mode:
                     self._repository.save_mode(configuration.node.uid, mode)
                     self._audit.append(AdministrativeAudit(uuid4(), "node.suspend" if mode is NodeAvailability.SUSPENDED
@@ -104,7 +104,7 @@ class NodeAvailabilityService:
                 with self._transactions.transaction(read_only=True):
                     current = self._repository.get_configuration()
                 if current is None or current.node != configuration.node:
-                    raise NodeUnavailableError(error_messages.LOCAL_NODE_IDENTITY_CHANGED_RECONCILE_STARTUP)
+                    raise NodeUnavailableError(error_messages.LOCAL_NODE_ID_CHANGED)
             except (NodeUnavailableError, PersistenceError) as error:
                 self._process.reconciliation_required = True
                 pg_ready = not isinstance(error, PersistenceError)
@@ -126,5 +126,5 @@ class NodeAvailabilityService:
                 evidence = self._repository.get_possession(runtime_uid, credential_uid)
         except PersistenceError:
             self.invalidate()
-            raise NodeUnavailableError(error_messages.POSTGRESQL_PROOF_EVIDENCE_IS_UNAVAILABLE) from None
+            raise NodeUnavailableError(error_messages.PG_PROOF_UNAVAILABLE) from None
         return None if evidence is None else RuntimePossessionView.model_validate(evidence)

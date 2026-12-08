@@ -39,7 +39,7 @@ class RepoAccountCreate(BaseModel):
             ValueError: The supplied login contains no non-whitespace text.
         """
         if not value:
-            raise ValueError(error_messages.LOGIN_MUST_CONTAIN_NON_WHITESPACE_TEXT)
+            raise ValueError(error_messages.LOGIN_EMPTY)
         return value
 
 

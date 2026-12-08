@@ -33,7 +33,7 @@ class RepoAccountRepository:
             except IntegrityError as error:
                 constraint = getattr(getattr(error.orig, "diag", None), "constraint_name", None)
                 if constraint in ("pk_repo_accounts", "uq_repo_accounts_github_id"):
-                    raise ValueError(error_messages.REPO_ACCOUNT_IDENTITY_ALREADY_EXISTS) from None
+                    raise ValueError(error_messages.REPO_ACCOUNT_ID_EXISTS) from None
                 raise
 
     def get(self, repo_account_uid: UUID) -> RepoAccount | None:

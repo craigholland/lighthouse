@@ -44,7 +44,7 @@ class RegistryService:
         """Lock retained administrative state in the caller's write transaction."""
         runtime = self._repository.get_runtime(uid, for_update=True)
         if runtime is None:
-            raise RegistryNotFoundError(error_messages.RUNTIME_DOES_NOT_EXIST)
+            raise RegistryNotFoundError(error_messages.RUNTIME_NOT_FOUND)
         return runtime
 
     def suspend_runtime(self, runtime_uid: UUID, *, owner: OwnerAuthority) -> RegistryView:
@@ -79,20 +79,20 @@ class RegistryService:
         with self._transactions.transaction(read_only=True):
             runtime = self._repository.get_runtime(runtime_uid)
             if runtime is None:
-                raise RegistryNotFoundError(error_messages.RUNTIME_DOES_NOT_EXIST)
+                raise RegistryNotFoundError(error_messages.RUNTIME_NOT_FOUND)
             if runtime.lifecycle is RuntimeLifecycle.ENABLED:
                 return self._view()
             if runtime.lifecycle is RuntimeLifecycle.RETIRED:
-                raise RegistryConflictError(error_messages.RETIRED_RUNTIME_LIFECYCLE_IS_TERMINAL)
+                raise RegistryConflictError(error_messages.RETIRED_RUNTIME_TERMINAL)
         if self._sessions is None or runtime.lifecycle_changed_datetime is None:
-            raise NodeUnavailableError(error_messages.SUSPENDED_RUNTIME_CLEANUP_IS_NOT_CONFIGURED)
+            raise NodeUnavailableError(error_messages.SUSPENDED_RUNTIME_CLEANUP_MISSING)
         self._sessions.clear_runtime_authority(runtime_uid, runtime.lifecycle_changed_datetime)
         with self._transactions.transaction():
             current = self._runtime(runtime_uid)
             if (current.lifecycle is not RuntimeLifecycle.SUSPENDED
                     or current.lifecycle_changed_datetime != runtime.lifecycle_changed_datetime
                     or current.credential_ref != runtime.credential_ref):
-                raise RegistryConflictError(error_messages.RUNTIME_CHANGED_DURING_REACTIVATION_REFRESH)
+                raise RegistryConflictError(error_messages.RUNTIME_REACTIVATION_STALE)
             updated = current.change_lifecycle(RuntimeLifecycle.ENABLED, self._clock())
             self._repository.save_runtime(updated)
             self._audit.append(AdministrativeAudit(uuid4(), "runtime.reactivate", owner.actor,
@@ -106,7 +106,7 @@ class RegistryService:
         All old Session authority is denied by current lifecycle/key checks.
         """
         if self._participation is None:
-            raise RegistryConflictError(error_messages.RUNTIME_RETIREMENT_PARTICIPATION_IS_NOT_CONFIGURED)
+            raise RegistryConflictError(error_messages.RUNTIME_RETIREMENT_NOT_CONFIGURED)
         with self._transactions.transaction():
             runtime = self._runtime(runtime_uid)
             if runtime.lifecycle is RuntimeLifecycle.RETIRED:
@@ -152,7 +152,7 @@ class RegistryService:
         installation = LocalInstallation(machine, Node(uuid4(), machine.uid))
         with self._transactions.transaction():
             if self._repository.get_installation() is not None:
-                raise RegistryConflictError(error_messages.LOCAL_INSTALLATION_ALREADY_EXISTS)
+                raise RegistryConflictError(error_messages.LOCAL_INSTALL_EXISTS)
             self._repository.add_installation(installation)
             self._audit.append(AdministrativeAudit(
                 uuid4(), "installation.register", owner.actor, installation.node.uid, datetime.now(UTC),
@@ -182,9 +182,9 @@ class RegistryService:
         with self._transactions.transaction():
             installation = self._repository.get_installation()
             if installation is None:
-                raise RegistryConflictError(error_messages.INITIALIZE_THE_LOCAL_INSTALLATION_FIRST)
+                raise RegistryConflictError(error_messages.LOCAL_INSTALL_INIT_REQUIRED)
             if self._repository.get_agent(request.agent_uid) is None:
-                raise RegistryNotFoundError(error_messages.AGENT_DOES_NOT_EXIST)
+                raise RegistryNotFoundError(error_messages.AGENT_NOT_FOUND)
             runtime = AgentRuntime(uuid4(), request.agent_uid, installation.node.uid, request.name, request.integration_key)
             self._repository.add_runtime(runtime)
             self._audit.append(AdministrativeAudit(
