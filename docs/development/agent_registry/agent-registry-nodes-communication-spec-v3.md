@@ -203,6 +203,25 @@ MessageStatus contains exactly PENDING, DELIVERED and READ. No sent_datetime, st
 
 prepare_message creates the UUID/time and derives sender without persistent preparation. The sender integration/native client retains the complete immutable value before submit_message. Submission revalidates current sender authority. Exact retries return existing state; conflicting reuse of any immutable field is rejected. Unknown submission retries use the original UID/value, never automatic re-preparation.
 
+AR-08A (#183): Prepare returns a validated candidate, not a persisted draft,
+reservation, provenance proof or acceptance guarantee. A directly constructed valid
+Message may be submitted without Prepare; Submit applies the same current
+authority, Project, participant, content and reply checks. After current sender
+authority is revalidated, exact UID/all-field equality returns the existing
+Envelope; changing any immutable field under that
+UID is a conflict. Two fresh UIDs with identical text are distinct send intents.
+There is no content-derived identity or general Agent-intent deduplication.
+
+`created_datetime` is the caller-retained creation value, not verified Node
+chronology. `accepted_datetime` is Node-owned durable-acceptance time and governs
+FIFO/history ordering, with UID only as a stable tie-breaker. Do not relabel
+creation as acceptance or use UUID generation order instead. AR-04A/B (#175/#176)
+owns the one finite native exact-Submit retry path; AR-08B (#184) verifies its
+actual tool callers, candidate/direct-Submit semantics and chronology. After an
+unknown result, preserve the complete original Message even if a later retry is
+denied; never Prepare a replacement to hide the uncertainty. No second retry
+implementation or preparation record is required.
+
 Broadcast, groups, attachments, specialized Message subclasses and structured WorkAssignments are deferred.
 
 ### 4.6 Delivery ordering, retries, and cancellation

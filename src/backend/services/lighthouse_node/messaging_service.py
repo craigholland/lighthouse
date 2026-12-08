@@ -93,6 +93,8 @@ class MessagingService:
 
         Submission rechecks authority. An unknown submission outcome must retry
         this same value, never silently call preparation to invent another UID.
+        This candidate is neither a reservation nor a required provenance proof;
+        directly constructed valid Messages may use the same submission boundary.
         """
         access = self._access(owner, token)
         with self._transactions.transaction(read_only=True):
@@ -112,6 +114,9 @@ class MessagingService:
         required even for a retry; a former occupant cannot impersonate its role.
         An identical already-accepted retry may return history while inactive.
         PersistenceError, including unknown commit, propagates without queue work.
+        Prior preparation is not required. Caller creation time is retained;
+        Node acceptance time governs journal order. Different UIDs represent
+        distinct sends even when their text is identical.
         """
         MessageDraft(project_uid=message.project_uid, recipient=message.recipient,
                      content=message.content, reply_to_uid=message.reply_to_uid)
