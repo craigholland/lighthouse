@@ -253,6 +253,60 @@ class TurnTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(journal, [(lm._READ, self.arguments)])
         client.confirm_delivery.assert_not_awaited()
 
+    async def test_prepared_reply_survives_final_checkpoint_failure(self):
+        """A successful remote Submit survives a failed local save without replay."""
+        draft, candidate, mcp, tools = await self.prepared_case()
+        reference = {"message_uid": candidate["uid"]}
+        accepted, requests = [], []
+        receipt = {"envelope": {"message": candidate, "status": "PENDING"}}
+        replies = iter((
+            response("resp_prepare", call(lm._PREPARE, "prepare", {"draft": draft})),
+            response("resp_submit", call(lm._SUBMIT_PREPARED, "submit", reference)),
+            response("resp_final", {"type": "message", "content": [{"type": "output_text", "text": "done"}]}),
+        ))
+
+        def handle(request):
+            requests.append(json.loads(request.content))
+            return next(replies)
+
+        async def execute(name, args):
+            if name == lm._PREPARE:
+                return mcp_result({"message": candidate})
+            self.assertEqual((name, args), (lm._SUBMIT, {"message": candidate}))
+            # This fake Node journal is external to the local checkpoint write.
+            accepted.append(deepcopy(args["message"]))
+            return mcp_result(receipt)
+
+        mcp.call_tool.side_effect = execute
+        client = SimpleNamespace(confirm_delivery=AsyncMock())
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as http:
+            with checkpoint_writer(self.path) as checkpoint:
+                context = self.initial(checkpoint)
+                original = Checkpoint.save
+
+                def fail_final(target, state):
+                    if state.previous_response_id == "resp_final":
+                        self.assertEqual(accepted, [candidate])
+                        raise OSError("synthetic final checkpoint write fault")
+                    original(target, state)
+
+                with patch.object(Checkpoint, "save", fail_final), self.assertRaisesRegex(OSError, "synthetic final"):
+                    await lm.accept_offer(checkpoint, context, self.offer, http, mcp,
+                                          self.config, tools, client, "fixture-token")
+            state = json.loads(self.path.read_text())
+            self.assertEqual(state["previous_response_id"], "resp_prior")
+            self.assertEqual(state["in_flight"], {"kind": "message", **self.arguments})
+            with checkpoint_writer(self.path) as checkpoint:
+                with self.assertRaisesRegex(ContextUnavailable, "uncertain"):
+                    checkpoint.open(self.config.runtime_uid, self.config.model, self.config.endpoint,
+                                    initialize=False)
+        self.assertEqual(accepted, [candidate])
+        self.assertEqual([args.args for args in mcp.call_tool.await_args_list],
+                         [(lm._PREPARE, {"draft": draft}), (lm._SUBMIT, {"message": candidate})])
+        self.assertEqual(len(requests), 3)
+        self.assertEqual(json.loads(requests[2]["input"][0]["output"]), receipt)
+        client.confirm_delivery.assert_not_awaited()
+
     async def test_submit_reference_forwards_exact_prepared_message_even_on_repeat(self):
         """Submit only on explicit selection and retain an isolated copy for exact repeats."""
         draft, candidate, mcp, tools = await self.prepared_case()
