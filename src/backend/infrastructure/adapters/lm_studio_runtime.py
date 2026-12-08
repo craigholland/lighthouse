@@ -18,9 +18,9 @@ from mcp import ClientSession
 from mcp.client.stdio import StdioServerParameters, stdio_client
 
 from src.backend.domain.errors import messages as error_messages
-from src.backend.domain.errors.messaging import DeliveryUnavailableError
+from src.backend.domain.errors.messaging import ContextUnavailable, DeliveryUnavailableError
 from src.backend.infrastructure.adapters.lm_studio_context import (
-    ContextUnavailable, InFlight, checkpoint_writer, delivered, offer_input, response_id,
+    InFlight, checkpoint_writer, delivered, offer_input, response_id,
 )
 from src.backend.infrastructure.adapters.node_proof import read_configuration_file
 from src.backend.infrastructure.adapters.runtime_node_client import HOST_TOKEN_ENV, RuntimeNodeClient, node_channel

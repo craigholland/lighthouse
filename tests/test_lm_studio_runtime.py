@@ -13,9 +13,10 @@ import httpx2 as httpx
 from lighthouse.common.v1 import communication_pb2 as wire
 from mcp.types import CallToolResult, TextContent, Tool
 
+from src.backend.domain.errors.messaging import ContextUnavailable
 from src.backend.infrastructure.adapters import lm_studio_runtime as lm
 from src.backend.infrastructure.adapters.lm_studio_context import (
-    Checkpoint, ContextUnavailable, InFlight, checkpoint_writer, offer_input,
+    Checkpoint, InFlight, checkpoint_writer, offer_input,
 )
 
 

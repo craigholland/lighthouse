@@ -13,11 +13,8 @@ from google.protobuf.json_format import MessageToDict
 from lighthouse.common.v1 import communication_pb2 as wire
 
 from src.backend.domain.errors import messages as error_messages
+from src.backend.domain.errors.messaging import ContextUnavailable
 from src.backend.domain.communication import HostReceipt, ReceiptMilestone
-
-
-class ContextUnavailable(RuntimeError):
-    """Stop claiming work without exposing checkpoint or model contents."""
 
 
 def response_id(value: object) -> str:
