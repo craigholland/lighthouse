@@ -61,7 +61,7 @@ class MessageRecord(Base):
         Index("ix_messages_project_revision", "project_uid", "change_revision"),
         Index("ix_messages_project_history", "project_uid", "accepted_datetime", "uid"),
         Index("ix_messages_pending_role", "recipient_role_uid", "accepted_datetime", "uid",
-              postgresql_where=text("status = 'PENDING' AND attempts = '[]'::jsonb")),
+              postgresql_where=text("status = 'PENDING'")),
     )
 
     uid: Mapped[UUID] = mapped_column(primary_key=True)
