@@ -140,6 +140,7 @@ function NativeRegistry() {
           <label>Integration <select name="integrationKey">
             <option value="codex">Codex</option><option value="dot">Dot</option>
             <option value="claude-code">Claude Code</option>
+            <option value="lm-studio">LM Studio</option>
           </select></label>
           <button type="submit">Register Runtime</button>
         </form>}
