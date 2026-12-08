@@ -258,7 +258,7 @@ export function ProjectConversation({ projectUid, onLifecycleChange }: { project
         <details>
           <summary>Message details</summary>
           <p className="break-all">{envelope.message.uid}{envelope.message.reply_to_uid && ' · Reply to ' + envelope.message.reply_to_uid}</p>
-          {diagnostic && <p>{diagnostic}</p>}
+          {diagnostic && <p>{envelope.status !== 'PENDING' && 'Historical delivery diagnostic: '}{diagnostic}</p>}
           {submission && <p className="break-all">Submitted by Runtime {submission.runtime_uid}; Role Assignment {submission.role_assignment_uid}</p>}
           {attempts.map(attempt => <p className="break-all" key={attempt.correlation_uid}>
             Attempt {attempt.correlation_uid} · Runtime {attempt.runtime_uid} · Assignment {attempt.role_assignment_uid}
