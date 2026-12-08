@@ -1221,6 +1221,9 @@ configuration, model turn execution and composition. A private
 checkpoint and input/receipt correlation. These are infrastructure concerns,
 not new Domain entities or application Services. Reuse the following contracts:
 
+The existing Agent Registry Runtime selector must offer `lm-studio` (LM Studio)
+through the current native registration path; no new registration API or UI flow.
+
 - Existing `RuntimeNodeClient` / `node_channel` for verified Node TLS,
   authentication, independent 15-second heartbeat, `take_next` and
   `confirm_delivery`; no new native API or wire surface.
