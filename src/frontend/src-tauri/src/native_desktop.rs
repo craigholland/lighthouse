@@ -4,7 +4,7 @@ use std::time::Duration;
 use tonic::{Code, Status};
 
 use crate::desktop_contracts as dto;
-use crate::native_enrollment::{lighthouse::backend, NativeClient};
+use crate::native_backend::{lighthouse::backend, NativeClient};
 use backend::desktop::v1 as wire;
 
 fn failure(code: &str, detail: &str, outcome_unknown: bool, retry_after: Option<u32>) -> dto::DesktopFailure {

@@ -7,7 +7,7 @@ use tonic::{transport::Channel, Code, Status};
 use uuid::Uuid;
 
 use crate::conversation_contracts as ipc;
-use crate::native_enrollment::{lighthouse, NativeClient};
+use crate::native_backend::{lighthouse, NativeClient};
 use lighthouse::backend::{communications::v1 as communication, participation::v1 as roles};
 use lighthouse::common::v1 as wire;
 
