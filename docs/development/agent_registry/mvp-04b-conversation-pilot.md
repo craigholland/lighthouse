@@ -280,6 +280,15 @@ Register the Runtime with integration key `lm-studio`, assign the intended Proje
 and save its enrolled Ed25519 key through the existing native workflow. Explicit model
 READ requires the role's existing `message.acknowledge` permission.
 
+For LM Studio, Prepare returns a Message candidate and its existing UID. The model
+explicitly submits that UID with `lighthouse_submit_prepared_message`; the adapter
+passes the exact candidate to Node and only retains it for that turn. On Windows
+with installed GPT-OSS 20B Q8_0, the [AR-02 evidence](https://github.com/craigholland/lighthouse/pull/208)
+covers the Owner exchange, ordinary adapter restart with retained context, a peer
+exchange using an explicit draft, and refusal after an interrupted turn. Nested
+prose forwarding failed to preserve the body. Restarting the LM Studio server and
+using other models or hosts were not verified.
+
 Put the continuation in an existing owner-only directory outside the checkout. On Windows,
 restrict the directory ACL before starting; the checkpoint and its sibling lock inherit it.
 On POSIX the adapter rejects a directory or state file accessible to other users.
