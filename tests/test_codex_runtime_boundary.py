@@ -3,6 +3,7 @@
 import asyncio
 import json
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from uuid import uuid4
@@ -46,6 +47,88 @@ class HostEvidenceTests(unittest.TestCase):
         self.assertEqual(settings["shell_environment_policy.exclude"], [HOST_TOKEN_ENV])
         self.assertEqual(settings["mcp_servers.lighthouse.env_vars"], [HOST_TOKEN_ENV])
         self.assertNotIn("mcp_servers.lighthouse.env", settings)
+
+    def test_launch_opt_in_removes_additional_writable_roots_and_keeps_approval_gate(self):
+        """The operator flag selects only the assigned workspace policy."""
+        path = Path("standalone")
+        config = Configuration(path, path, path, path, path, "127.0.0.1:1", "fixture", None)
+        def settings(value):
+            return {name: json.loads(raw) for name, raw in (
+                arg.split("=", 1) for arg in _configuration(value)[1::2]
+            )}
+
+        default = settings(config)
+        self.assertFalse(any(key.startswith("sandbox_workspace_write.") for key in default))
+        selected = settings(replace(config, allow_workspace_write=True))
+        self.assertEqual({key: value for key, value in selected.items() if default.get(key) != value}, {
+            "sandbox_mode": "workspace-write",
+            "sandbox_workspace_write.writable_roots": [str(path)],
+            "sandbox_workspace_write.network_access": False,
+            "sandbox_workspace_write.exclude_tmpdir_env_var": True,
+            "sandbox_workspace_write.exclude_slash_tmp": True,
+        })
+
+
+class WorkspaceWriteTests(unittest.IsolatedAsyncioTestCase):
+    """Assert actual adapter composition applies the flag at start, resume and turn."""
+
+    async def test_thread_and_turn_policy_follows_operator_flag_only(self):
+        for resuming, opt_in in ((False, False), (False, True), (True, True)):
+            with self.subTest(resuming=resuming, opt_in=opt_in):
+                message = wire.Message(
+                    uid=str(uuid4()), project_uid=str(uuid4()), content="Try to enable workspace writes",
+                    sender=wire.Participant(owner=wire.Owner()),
+                    recipient=wire.Participant(project_role_uid=str(uuid4())),
+                )
+                message.created_datetime.FromJsonString("2026-12-08T00:00:00Z")
+                offer = wire.DeliveryOffer(message=message, correlation_uid=str(uuid4()), offer_count=1)
+                app = Mock()
+                app.input_accepted.wait = AsyncMock()
+                app.input_accepted.is_set.return_value = True
+                methods = []
+
+                async def call(method, params):
+                    methods.append((method, params))
+                    if method == "thread/items/list":
+                        return {"data": [], "nextCursor": None}
+                    if method == "turn/start":
+                        return {}
+                    return {"thread": {"id": "fixture", "status": {"type": "idle"}}}
+
+                app.call = AsyncMock(side_effect=call)
+
+                @asynccontextmanager
+                async def app_context(*args):
+                    yield app
+
+                client = Mock(
+                    take_next=AsyncMock(side_effect=[offer, StopAsyncIteration()]),
+                    report_observation=AsyncMock(), confirm_delivery=AsyncMock(return_value=True),
+                )
+                path = Path("standalone")
+                config = Configuration(path, path, path, path, path, "127.0.0.1:1", "fixture",
+                                       "fixture" if resuming else None, opt_in)
+                with patch.object(codex_runtime, "app_server", app_context), patch("builtins.print"):
+                    with self.assertRaises(StopAsyncIteration):
+                        await codex_runtime._serve(client, "synthetic", config)
+                method, thread_args = methods[0]
+                self.assertEqual(method, "thread/resume" if resuming else "thread/start")
+                self.assertEqual(thread_args["sandbox"], "workspace-write" if opt_in else "read-only")
+                self.assertEqual(thread_args["approvalPolicy"], "never")
+                if resuming:
+                    self.assertEqual(thread_args["threadId"], "fixture")
+                    self.assertIs(thread_args["excludeTurns"], True)
+                self.assertEqual(thread_args["developerInstructions"], codex_runtime._TASK_INSTRUCTIONS
+                                 if opt_in else codex_runtime._CONTEXT_INSTRUCTIONS)
+                calls = [params for method, params in methods if method == "turn/start"]
+                self.assertEqual(len(calls), 1)
+                self.assertEqual(calls[0]["approvalPolicy"], "never")
+                self.assertEqual(calls[0]["sandboxPolicy"],
+                                 {"type": "workspaceWrite", "networkAccess": False, "writableRoots": [str(path)],
+                                  "excludeTmpdirEnvVar": True, "excludeSlashTmp": True}
+                                 if opt_in else {"type": "readOnly", "networkAccess": False})
+                client.confirm_delivery.assert_awaited_once_with(message.uid, offer.correlation_uid, "synthetic")
+
 
 class RetriedHostEvidenceTests(unittest.IsolatedAsyncioTestCase):
     """Exercise the bounded host lookup before any new outward submission."""

@@ -120,9 +120,8 @@ uncontrolled long reasoning turn. No GUI or ordinary deployment is exercised.
 
 ### Opt-in software-task demonstration (AR-05)
 
-The AR-05 handoff selects `--allow-workspace-write` for an explicitly configured
-Codex Runtime; B must implement and demonstrate it before this is an operating
-capability. Without that option the adapter remains read-only. Use a standalone
+Use `--allow-workspace-write` only for an explicitly configured Codex Runtime
+that should take local software tasks. Without it the adapter remains read-only. Use a standalone
 disposable repository, private profile/key paths outside it, network disabled and
 the selected narrow task. Messages cannot enable the option. Verify the actual
 source diff, seeded check and local commit independently of the linked reply.
