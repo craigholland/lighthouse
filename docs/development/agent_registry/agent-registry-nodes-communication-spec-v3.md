@@ -1370,8 +1370,9 @@ Append `allow_workspace_write: bool = False` to the adapter's native Configurati
 and expose `--allow-workspace-write` as an explicit operator option. Carry it
 through the existing gateway to the launch, thread start/resume and turn-start
 sandbox settings. When enabled, use the installed `workspace-write` /
-`workspaceWrite` policy for the supplied workspace, network disabled and no extra
-temporary writable roots. Keep the current read-only behavior when omitted.
+`workspaceWrite` policy for only the supplied workspace, network disabled and no
+extra temporary writable roots, including the effective turn policy. Keep the
+current read-only behavior when omitted.
 Use a small task-capable instruction variant only in that opt-in mode: the role
 request may select work within the configured workspace, but cannot change host
 permissions, inspect credentials, enable network, push or merge.
@@ -1395,10 +1396,12 @@ from task success. Independently inspect the actual Git diff/commit and rerun th
 check; model prose alone is insufficient. The read-only default must remain intact.
 
 For bounded re-entry, retain the completed task context and deliberately leave
-the result unconsumed by the Owner, stop the now-idle adapter, then resume the same
+the result unconsumed by the Owner, verify idleness and the actual commit, stop
+the adapter, then resume the same
 Runtime/key/context. A new correlated request asks for the existing commit without
-repeating edits or creating another commit. Verify the same SHA and unchanged
-repository. This proves recovery of an unobserved result after completed work,
+repeating edits or creating another commit. Compare HEAD, commit count and diff
+to establish the same SHA and unchanged repository. This proves recovery of an
+unobserved result after completed work,
 not crash-safe execution in the middle of a command. Unknown outcomes remain
 unknown; do not blindly rerun or introduce a task-recovery subsystem.
 
