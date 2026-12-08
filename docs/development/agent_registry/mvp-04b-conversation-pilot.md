@@ -133,8 +133,8 @@ This is manual replacement, not migration, automatic rotation or a history fix.
 
 Never-attempted pending work remains subject to current authority and FIFO.
 Definitively NOT_ACCEPTED work still follows backoff, attempt budgets and the
-adapter's reoffer policy; Node eligibility does not guarantee new model input,
-especially for Claude's history-only reoffers. Uncertain old-context attempts stay
+adapter's reoffer policy; Codex and Claude both check history only on reoffers.
+Node eligibility does not guarantee new model input. Uncertain old-context attempts stay
 review-required, including after Owner Retry, and cannot be sent into the new
 context. Missing history is not non-acceptance. A replacement Message requires an
 explicit Owner choice and positive evidence the original was not accepted and

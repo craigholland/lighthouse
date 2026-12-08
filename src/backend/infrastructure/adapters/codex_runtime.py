@@ -84,51 +84,95 @@ def _text(offer) -> str:
                                 sort_keys=True, ensure_ascii=False, separators=(",", ":"))
 
 
-def _history(thread: dict, message_uid: str, expected: str) -> bool:
-    """Recognize exact retained user input; reject a changed replay of that UID."""
-    turns = thread.get("turns")
-    if not isinstance(turns, list):
-        raise AppServerUnavailable("Retained Codex input history is unavailable")
-    exact = False
-    for turn in turns:
-        if not isinstance(turn, dict) or turn.get("itemsView", "full") != "full":
-            raise AppServerUnavailable("Retained Codex input history is incomplete")
-        items = turn.get("items")
-        if not isinstance(items, list):
-            raise AppServerUnavailable("Retained Codex input history is incomplete")
-        for item in items:
-            if item.get("type") != "userMessage":
+_HISTORY_PAGES = 4
+_HISTORY_PAGE_SIZE = 16
+_HISTORY_TIMEOUT = 10
+
+
+def _matches_page(data: list, message_uid: str, expected: str) -> bool:
+    """Inspect persisted items for exact input and reject conflicting evidence."""
+    matched = False
+    for entry in data:
+        item = entry.get("item") if isinstance(entry, dict) else None
+        if not isinstance(item, dict) or not isinstance(item.get("type"), str) or not item["type"]:
+            raise AppServerUnavailable(error_messages.CODEX_HISTORY_MALFORMED)
+        if item["type"] != "userMessage":
+            continue
+        parts = item.get("content")
+        if not isinstance(parts, list) or not parts or any(not isinstance(part, dict) for part in parts):
+            raise AppServerUnavailable(error_messages.CODEX_HISTORY_MALFORMED)
+        for part in parts:
+            if not isinstance(part.get("type"), str) or (
+                part["type"] == "text" and not isinstance(part.get("text"), str)
+            ):
+                raise AppServerUnavailable(error_messages.CODEX_HISTORY_MALFORMED)
+            text = part.get("text")
+            if not isinstance(text, str) or not text.startswith(_PREFIX):
                 continue
-            for part in item.get("content", ()):
-                text = part.get("text", "")
-                if not text.startswith(_PREFIX):
-                    continue
-                try:
-                    saved_uid = json.loads(text[len(_PREFIX):])["message"]["uid"]
-                except (ValueError, KeyError, TypeError):
-                    raise AppServerUnavailable("Retained Lighthouse input could not be established") from None
-                if saved_uid == message_uid:
-                    if not AppServer.matches(item, expected):
-                        raise AppServerUnavailable("Retained Lighthouse input does not match this offer")
-                    exact = True
-    return exact
+            try:
+                saved_uid = json.loads(text[len(_PREFIX):])["message"]["uid"]
+                if not isinstance(saved_uid, str) or not saved_uid:
+                    raise ValueError
+            except (ValueError, KeyError, TypeError):
+                raise AppServerUnavailable(error_messages.CODEX_HISTORY_MALFORMED) from None
+            if saved_uid == message_uid:
+                if not AppServer.matches(item, expected):
+                    raise AppServerUnavailable(error_messages.CODEX_HISTORY_CONFLICT)
+                matched = True
+    return matched
 
 
-async def _read_thread(app: AppServer, thread_uid: str, *, history: bool) -> dict:
-    """Check the exact retained context rather than any active desktop thread."""
-    record = await app.call("thread/read", {"threadId": thread_uid, "includeTurns": history})
-    thread = record.get("thread", {})
-    if thread.get("id") != thread_uid:
+async def _read_thread(app: AppServer, thread_uid: str) -> dict:
+    """Check retained identity and metadata without reading turns."""
+    record = await app.call("thread/read", {"threadId": thread_uid, "includeTurns": False})
+    thread = record.get("thread")
+    if not isinstance(thread, dict) or thread.get("id") != thread_uid:
         raise AppServerUnavailable("Codex context identity could not be confirmed")
     return thread
+
+
+async def _retained_input(app: AppServer, thread_uid: str, message_uid: str, expected: str) -> tuple[dict, bool]:
+    """Verify the context and complete one finite evidence window.
+
+    A clean miss is not evidence of non-acceptance; callers may use it only
+    for a first admission already known to be new by Node.
+    """
+    try:
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + _HISTORY_TIMEOUT
+        async with asyncio.timeout_at(deadline):
+            thread = await _read_thread(app, thread_uid)
+            params = {"threadId": thread_uid, "limit": _HISTORY_PAGE_SIZE, "sortDirection": "desc"}
+            cursors: set[str] = set()
+            matched = False
+            for _ in range(_HISTORY_PAGES):
+                page = await app.call("thread/items/list", params)
+                data, cursor = page.get("data"), page.get("nextCursor")
+                if not isinstance(data, list) or len(data) > _HISTORY_PAGE_SIZE:
+                    raise AppServerUnavailable(error_messages.CODEX_HISTORY_MALFORMED)
+                if cursor is not None and (
+                    not isinstance(cursor, str) or not cursor.strip() or cursor in cursors or not data
+                ):
+                    raise AppServerUnavailable(error_messages.CODEX_HISTORY_MALFORMED)
+                matched = _matches_page(data, message_uid, expected) or matched
+                if loop.time() >= deadline:
+                    raise TimeoutError
+                if cursor is None:
+                    break
+                cursors.add(cursor)
+                params = {**params, "cursor": cursor}
+            return thread, matched
+    except TimeoutError:
+        raise AppServerUnavailable(error_messages.CODEX_HISTORY_TIMEOUT) from None
 
 
 async def _deliver(app: AppServer, thread_uid: str, workspace: Path, offer, *, fresh: bool) -> bool:
     """Submit once and return positive only for supported matching input evidence."""
     exact = _text(offer)
-    prior = await _read_thread(app, thread_uid, history=not fresh or offer.offer_count > 1)
-    if not fresh or offer.offer_count > 1:
-        retained = _history(prior, offer.message.uid, exact)
+    if fresh and offer.offer_count == 1:
+        prior = await _read_thread(app, thread_uid)
+    else:
+        prior, retained = await _retained_input(app, thread_uid, offer.message.uid, exact)
         # Reoffers can follow an accepted input whose confirmation failed. The
         # offer does not distinguish that case from known non-acceptance.
         if retained or offer.offer_count > 1:
@@ -145,8 +189,8 @@ async def _deliver(app: AppServer, thread_uid: str, workspace: Path, offer, *, f
         await asyncio.wait_for(app.input_accepted.wait(), timeout=5)
     except (TimeoutError, AppServerUnavailable):
         if not app.input_accepted.is_set():
-            retained = await _read_thread(app, thread_uid, history=True)
-            return _history(retained, offer.message.uid, exact)
+            _, retained = await _retained_input(app, thread_uid, offer.message.uid, exact)
+            return retained
     return app.input_accepted.is_set()
 
 
@@ -231,7 +275,7 @@ async def _serve(client: RuntimeNodeClient, token: str, config: Configuration) -
         last_state, last_report = None, 0.0
         try:
             while True:
-                thread = await _read_thread(app, thread_uid, history=False)
+                thread = await _read_thread(app, thread_uid)
                 state = observed_host_state(thread)
                 now = loop.time()
                 if ((report_task is None or report_task.done()) and (state is not last_state or now - last_report >= 15)):

@@ -1,5 +1,6 @@
 """Prove exact host evidence and official SDK tool shape without invoking Codex."""
 
+import asyncio
 import json
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -19,7 +20,7 @@ from lighthouse.node.messaging.v1 import messaging_pb2 as messages
 from src.backend.domain.errors.messaging import AppServerUnavailable
 from src.backend.infrastructure.adapters import codex_runtime
 from src.backend.infrastructure.adapters.codex_app_server import AppServer
-from src.backend.infrastructure.adapters.codex_runtime import Configuration, _configuration, _deliver, _history, _text
+from src.backend.infrastructure.adapters.codex_runtime import Configuration, _configuration, _deliver, _text
 from src.backend.infrastructure.adapters.runtime_node_client import HOST_TOKEN_ENV, RuntimeNodeClient
 from tests.test_registry_enrollment_pg import _certificate
 
@@ -46,45 +47,137 @@ class HostEvidenceTests(unittest.TestCase):
         self.assertEqual(settings["mcp_servers.lighthouse.env_vars"], [HOST_TOKEN_ENV])
         self.assertNotIn("mcp_servers.lighthouse.env", settings)
 
-    def test_same_uid_with_changed_input_is_uncertain(self):
-        uid = "00000000-0000-4000-8000-000000000123"
-        original = 'LIGHTHOUSE_INPUT {"message":{"uid":"'+uid+'","content":"original"}}'
-        altered = original.replace("original", "changed")
-        item = {"type": "userMessage", "content": [{"type": "text", "text": original, "text_elements": []}]}
-        thread = {"turns": [{"items": [item]}]}
-        self.assertTrue(_history(thread, uid, original))
-        self.assertFalse(AppServer.matches({**item, "type": "agentMessage"}, original))
-        with self.assertRaises(AppServerUnavailable):
-            _history(thread, uid, altered)
-        with self.assertRaises(AppServerUnavailable):
-            _history({}, uid, original)
-
-    def test_partial_empty_turn_history_is_uncertain(self):
-        """A summarized or unloaded list cannot establish absence before submission."""
-        uid = "00000000-0000-4000-8000-000000000123"
-        for view in ("summary", "notLoaded"):
-            with self.subTest(view=view), self.assertRaises(AppServerUnavailable):
-                _history({"turns": [{"itemsView": view, "items": []}]}, uid, "expected")
-        self.assertFalse(_history({"turns": [{"itemsView": "full", "items": []}]}, uid, "expected"))
-
-
 class RetriedHostEvidenceTests(unittest.IsolatedAsyncioTestCase):
-    async def test_interrupted_same_context_reuses_exact_input_without_second_turn(self):
-        """A retained exact input after interruption cannot start a duplicate turn."""
-        uid = "00000000-0000-4000-8000-000000000123"
-        first = wire.DeliveryOffer(message=wire.Message(uid=uid, content="fixture"),
-                                   correlation_uid="same-correlation", offer_count=1)
-        retry = wire.DeliveryOffer()
-        retry.CopyFrom(first)
-        retry.offer_count = 2
-        self.assertEqual(_text(first), _text(retry))
-        self.assertNotIn("offer_count", _text(retry))
-        item = {"type": "userMessage", "content": [{"type": "text", "text": _text(first)}]}
+    """Exercise the bounded host lookup before any new outward submission."""
+
+    def setUp(self):
+        self.first = wire.DeliveryOffer(message=wire.Message(uid=str(uuid4()), content="fixture"),
+                                        correlation_uid=str(uuid4()), offer_count=1)
+        self.retry = wire.DeliveryOffer(message=self.first.message,
+                                        correlation_uid=self.first.correlation_uid, offer_count=2)
+        self.exact = _text(self.first)
+        self.item = self.user_item(self.exact)
+        self.ordinary = self.user_item("ordinary user text")
+
+    @staticmethod
+    def user_item(text):
+        return {"turnId": "fixture-turn", "item": {
+            "type": "userMessage", "content": [{"type": "text", "text": text, "text_elements": []}],
+        }}
+
+    def host(self, pages, thread="same-thread"):
+        """Reject every unexpected route, including a full-history request."""
         app = Mock()
-        app.call = AsyncMock(return_value={"thread": {"id": "same-thread", "turns": [{"items": [item]}]}})
-        self.assertTrue(await _deliver(app, "same-thread", Path("unused"), retry, fresh=False))
-        app.call.assert_awaited_once_with("thread/read", {"threadId": "same-thread", "includeTurns": True})
+        app.input_accepted.wait = AsyncMock()
+        app.input_accepted.is_set.return_value = True
+        app.calls = []
+
+        async def call(method, params):
+            app.calls.append((method, params))
+            if method == "thread/read":
+                self.assertEqual(params, {"threadId": "same-thread", "includeTurns": False})
+                return {"thread": {"id": thread, "status": {"type": "idle"}}}
+            if method == "thread/items/list":
+                self.assertEqual({k: v for k, v in params.items() if k != "cursor"},
+                                 {"threadId": "same-thread", "limit": 16, "sortDirection": "desc"})
+                page = pages[params.get("cursor")]
+                if asyncio.isfuture(page):
+                    return await page
+                if isinstance(page, Exception):
+                    raise page
+                return page
+            self.assertEqual(method, "turn/start")
+            self.assertEqual(params["clientUserMessageId"], self.first.message.uid)
+            self.assertEqual(params["input"], [{"type": "text", "text": self.exact}])
+            return {}
+
+        app.call = AsyncMock(side_effect=call)
+        return app
+
+    async def deliver(self, app, offer=None):
+        return await _deliver(app, "same-thread", Path("unused"),
+                              self.retry if offer is None else offer, fresh=False)
+
+    async def test_older_exact_reoffer_completes_capped_window_without_a_turn(self):
+        self.assertEqual(self.exact, _text(self.retry))
+        self.assertNotIn("offer_count", self.exact)
+        pages = {None: {"data": [self.ordinary] * 16, "nextCursor": "p2"},
+                 "p2": {"data": [self.ordinary] * 16, "nextCursor": "p3"},
+                 "p3": {"data": [self.ordinary] * 15 + [self.item], "nextCursor": "p4"},
+                 "p4": {"data": [self.ordinary] * 16, "nextCursor": "p5"},
+                 "p5": {"data": [self.ordinary] * 16}}
+        app = self.host(pages)
+        self.assertTrue(await self.deliver(app))
+        self.assertEqual([p.get("cursor") for m, p in app.calls if m == "thread/items/list"],
+                         [None, "p2", "p3", "p4"])
         app.watch_input.assert_not_called()
+
+    async def test_late_conflict_overrides_earlier_exact_match(self):
+        changed = self.user_item(self.exact.replace("fixture", "changed"))
+        app = self.host({None: {"data": [self.item], "nextCursor": "p2"},
+                         "p2": {"data": [changed]}})
+        with self.assertRaises(AppServerUnavailable):
+            await self.deliver(app)
+        app.watch_input.assert_not_called()
+
+    async def test_outside_window_or_absent_reoffer_never_starts_a_turn(self):
+        outside = {None: {"data": [self.ordinary], "nextCursor": "2"},
+                   **{str(i): {"data": [self.ordinary], "nextCursor": str(i + 1)} for i in range(2, 5)},
+                   "5": {"data": [self.item]}}
+        for pages in ({None: {"data": []}}, outside):
+            with self.subTest(pages=len(pages)):
+                app = self.host(pages)
+                self.assertFalse(await self.deliver(app))
+                app.watch_input.assert_not_called()
+
+    async def test_clean_resume_miss_allows_a_first_offer_exactly_once(self):
+        app = self.host({None: {"data": [self.ordinary], "nextCursor": "2"},
+                         **{str(i): {"data": [self.ordinary], "nextCursor": str(i + 1)} for i in range(2, 5)}})
+        self.assertTrue(await self.deliver(app, self.first))
+        self.assertEqual([m for m, _ in app.calls], ["thread/read"] + ["thread/items/list"] * 4 + ["turn/start"])
+        app.watch_input.assert_called_once_with("same-thread", self.exact)
+
+    async def test_wrong_context_or_unfinished_lookup_never_allows_first_offer(self):
+        wrong = self.host({}, thread="wrong-thread")
+        with self.assertRaises(AppServerUnavailable):
+            await self.deliver(wrong, self.first)
+        wrong.call.assert_awaited_once()
+        for page in (
+            {"data": [self.item], "nextCursor": "again"},
+            {"data": [self.item] * 17}, {"data": [{}]}, {"data": [self.user_item("LIGHTHOUSE_INPUT malformed")]},
+            {"data": [self.item], "nextCursor": {}},
+        ):
+            with self.subTest(page=tuple(page)):
+                app = self.host({None: {"data": [self.item], "nextCursor": "again"}, "again": page})
+                with self.assertRaises(AppServerUnavailable):
+                    await self.deliver(app, self.first)
+                app.watch_input.assert_not_called()
+
+    async def test_one_deadline_covers_metadata_and_unfinished_page(self):
+        unfinished = asyncio.get_running_loop().create_future()
+        app = self.host({None: unfinished})
+        with patch.object(codex_runtime, "_HISTORY_TIMEOUT", 0.03):
+            with self.assertRaisesRegex(AppServerUnavailable, "lookup timed out"):
+                await self.deliver(app, self.first)
+        self.assertEqual([m for m, _ in app.calls], ["thread/read", "thread/items/list"])
+        self.assertTrue(unfinished.cancelled())
+        app.watch_input.assert_not_called()
+
+    async def test_uncertain_turn_start_checks_evidence_with_no_full_history_fallback(self):
+        app = self.host({None: {"data": [self.item]}})
+        normal_call = app.call
+
+        async def call(method, params):
+            response = await normal_call(method, params)
+            if method == "turn/start":
+                app.input_accepted.is_set.return_value = False
+                raise AppServerUnavailable("synthetic submission response lost")
+            return response
+
+        app.call = AsyncMock(side_effect=call)
+        self.assertTrue(await _deliver(app, "same-thread", Path("unused"), self.first, fresh=True))
+        self.assertEqual([m for m, _ in app.calls],
+                         ["thread/read", "turn/start", "thread/read", "thread/items/list"])
 
     async def test_rejected_confirmation_does_not_restart_input_beyond_backoff(self):
         """The real loop handles denial, a reoffer without positive history, then later work."""
@@ -105,12 +198,16 @@ class RetriedHostEvidenceTests(unittest.IsolatedAsyncioTestCase):
         app = Mock()
         app.input_accepted.is_set.return_value = True
         app.input_accepted.wait = AsyncMock()
-        thread = {"id": "same-thread", "status": {"type": "idle"}, "turns": [{"itemsView": "full", "items": []}]}
+        thread = {"id": "same-thread", "status": {"type": "idle"}}
 
         async def host_call(method, args):
             if method == "turn/start":
                 submissions.append(args["clientUserMessageId"])
                 return {}
+            if method == "thread/items/list":
+                return {"data": [], "nextCursor": None}
+            if method == "thread/read":
+                self.assertFalse(args["includeTurns"])
             return {"thread": thread}
 
         app.call = AsyncMock(side_effect=host_call)
