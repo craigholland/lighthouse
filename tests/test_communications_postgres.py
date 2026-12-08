@@ -132,6 +132,8 @@ class JournalTests(PostgresTestCase):
 
         queued = self.envelope(self.role, "first")
         later = self.envelope(self.role, "later", accepted=self.at + timedelta(seconds=1))
+        # Backdating creation must not overtake the earlier Node acceptance.
+        later = replace(later, message=replace(later.message, created_datetime=self.at - timedelta(days=1)))
         other = self.envelope(self.other, "other")
         journal = self.resources.communications
         attempt = DeliveryAttribution(queued.message.uid, uuid4(), uuid4(), uuid4(), self.at, True)
