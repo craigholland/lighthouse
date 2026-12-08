@@ -159,15 +159,27 @@ class MessagingService:
         After reconnect use the new current Session with the original Message UID
         and recorded correlation; acknowledgement never creates another handoff.
         """
+        return self._record_receipt(request, token=token, host_confirmation=False)
+
+    def confirm_delivery(self, message_uid: UUID, correlation_uid: UUID, *, token: str) -> Envelope:
+        """Record host acceptance for the exact prior attempt, never Agent READ."""
+        return self._record_receipt(
+            ReceiptInput(message_uid=message_uid, correlation_uid=correlation_uid, milestone=ReceiptMilestone.DELIVERED),
+            token=token, host_confirmation=True,
+        )
+
+    def _record_receipt(self, request: ReceiptInput, *, token: str, host_confirmation: bool) -> Envelope:
+        """Share current authority, historical matching and monotonic journal writes."""
         access = self._runtime.get_access(token)
         with self._transactions.transaction():
             self._journal.serialize_changes()
             current_runtime(self._nodes, access)
             entry = self._journal.get(request.message_uid, for_update=True)
             attempt = next((a for a in entry.attempts
-                            if a.correlation_uid == request.correlation_uid and a.runtime_uid == access.runtime_uid),
+                            if a.message_uid == request.message_uid and a.correlation_uid == request.correlation_uid
+                            and a.runtime_uid == access.runtime_uid),
                            None) if entry is not None else None
-            if attempt is None or not attempt.acknowledgement_allowed:
+            if attempt is None or (not host_confirmation and not attempt.acknowledgement_allowed):
                 raise CommunicationDeniedError(error_messages.RECEIPT_ATTEMPT_MISMATCH)
             envelope = entry.envelope
             if request.milestone is ReceiptMilestone.READ:
