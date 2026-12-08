@@ -3,13 +3,11 @@
 import argparse
 import asyncio
 from contextlib import ExitStack, suppress
-from datetime import UTC, datetime
 import hashlib
 import json
 from math import isfinite
 import os
 from pathlib import Path
-import re
 import ssl
 import subprocess
 import sys
@@ -17,30 +15,25 @@ import tempfile
 from unittest.mock import patch
 from urllib.request import urlopen
 
+import grpc
+from lighthouse.backend.communications.v1.communications_pb2_grpc import CommunicationsServiceStub
+from lighthouse.backend.participation.v1.participation_pb2_grpc import ProjectParticipationServiceStub
+from lighthouse.backend.registry.v1.registry_pb2_grpc import RegistryServiceStub
+
 from src.backend.infrastructure.adapters import claude_runtime as adapter
-from tools import verify_codex_round_trip as f
+from src.backend.infrastructure.database.sqlalchemy.session import Database
+from src.backend.services.api.communication_wire import CLIENT_SIZES
+from src.backend.services.api.native_communications import NodeOwnerClient
+from src.backend.services.api.native_grpc import enrollment_server
+from tests.test_registry_enrollment_pg import _certificate
+from tools import round_trip_fixture as f
+from tools.round_trip_evidence import _markers, _read, _reply, _snapshot, _write
+from tools.round_trip_fixture import _role
 
 
 _API_ENV = "LIGHTHOUSE_FIXTURE_CLAUDE_API_KEY"
 _CUT = "Lighthouse-fixture-receipt-cut"
-_READ = f.common.MESSAGE_STATUS_READ
 _DELIVERED = f.common.MESSAGE_STATUS_DELIVERED
-
-
-def _write(folder, name, value):
-    """Persist only caller-projected nonsecret fixture metadata."""
-    (folder / name).write_text(json.dumps(value, indent=2) + "\n", encoding="utf-8")
-
-
-def _markers(path):
-    """Return only verified adapter identifiers and fixture-defined marker lines."""
-    pattern = (r"(?:Dedicated (?:Claude|Codex) context|Confirmed input acceptance|Receipt cut)"
-               r": [a-f0-9-]{36}|Fresh Claude Runtime authentication: [a-f0-9-]{36}|Node heartbeat renewed while input SDK turn pending"
-               r"|History-only reoffer: [a-f0-9-]{36} query_count_delta=0 exact_retained_inputs=1")
-    with suppress(OSError):
-        return [line for line in path.read_text(encoding="utf-8", errors="replace").splitlines()
-                if re.fullmatch(pattern, line)]
-    return []
 
 
 def _child(args):
@@ -137,27 +130,13 @@ def _child(args):
             raise SystemExit(23 if cut else 1) from None
 
 
-def _role(reg, roles, project, agent, name, integration, md):
-    """Register the fixture Runtime using its provider label and assign a permitted role."""
-    known = f._rpc(reg.RegisterRuntime, f.registry.RegisterRuntimeRequest(
-        agent_uid=agent, name=name, integration_key=integration,
-    ), md).snapshot
-    uid = next(item.uid for item in known.runtimes if item.name == name)
-    role = f._rpc(roles.CreateRole, f.roles.CreateRoleRequest(
-        project_uid=project, name=name, permissions=["message.send", "message.read", "message.acknowledge"],
-    ), md).role
-    assignment = f._rpc(roles.AssignRole, f.roles.AssignRoleRequest(project_role_uid=role.uid, runtime_uid=uid), md)
-    # Use the assignment response, or fail without substituting another synthetic identity.
-    return uid, role.uid, assignment.assignment.uid
-
-
 def _phase(args, root, pg, redis, pg_password, redis_password, api_key, http):
     """Compose existing disposable database, enrollment, native proxy, Node and transports."""
     urls, project = f._provision(pg, pg_password)
     key_folder, workspace, claude_home = (root / name for name in ("runtime-keys", "workspace", "claude"))
     for directory in (key_folder, workspace, claude_home):
         directory.mkdir()
-    certificate, private = f._certificate()
+    certificate, private = _certificate()
     ca, key, owner_file, node_file, redis_file = (root / n for n in ("ca.pem", "tls-key", "owner", "node", "redis"))
     ca.write_bytes(certificate)
     key.write_bytes(private)
@@ -175,17 +154,17 @@ def _phase(args, root, pg, redis, pg_password, redis_password, api_key, http):
     backend_env = env | {"LIGHTHOUSE_ENROLLMENT_PORT": "50051", "LIGHTHOUSE_ENROLLMENT_CA_FILE": str(ca),
                          "LIGHTHOUSE_ENROLLMENT_TOKEN_FILE": str(owner_file)}
     md = (("authorization", "Bearer " + owner_token),)
-    tls = f.grpc.ssl_channel_credentials(root_certificates=certificate)
-    backend = f.Database(urls["lighthouse_backend"])
+    tls = grpc.ssl_channel_credentials(root_certificates=certificate)
+    backend = Database(urls["lighthouse_backend"])
     try:
         with ExitStack() as stack:
-            node_channel = stack.enter_context(f.grpc.secure_channel("localhost:50052", tls, options=f.CLIENT_SIZES))
-            stack.enter_context(f.enrollment_server(
+            node_channel = stack.enter_context(grpc.secure_channel("localhost:50052", tls, options=CLIENT_SIZES))
+            stack.enter_context(enrollment_server(
                 backend, "127.0.0.1:50051", certificate=certificate, private_key=private,
-                token=owner_token.encode("ascii"), node_owner=f.NodeOwnerClient(node_channel, node_token),
+                token=owner_token.encode("ascii"), node_owner=NodeOwnerClient(node_channel, node_token),
             ))
-            owner = stack.enter_context(f.grpc.secure_channel("localhost:50051", tls, options=f.CLIENT_SIZES))
-            reg, roles, messages = f.RegistryServiceStub(owner), f.ProjectParticipationServiceStub(owner), f.CommunicationsServiceStub(owner)
+            owner = stack.enter_context(grpc.secure_channel("localhost:50051", tls, options=CLIENT_SIZES))
+            reg, roles, messages = RegistryServiceStub(owner), ProjectParticipationServiceStub(owner), CommunicationsServiceStub(owner)
             f._rpc(reg.InitializeLocalInstallation, f.registry.InitializeLocalInstallationRequest(machine_name="MVP-09 fixture"), md)
             claude_agent = f._rpc(reg.RegisterAgent, f.registry.RegisterAgentRequest(name="Claude"), md).snapshot
             codex_agent = f._rpc(reg.RegisterAgent, f.registry.RegisterAgentRequest(name="Codex"), md).snapshot
@@ -228,39 +207,6 @@ def _phase(args, root, pg, redis, pg_password, redis_password, api_key, http):
                 _recovery(*scenario, resumed, context, cut_uid, correlation)
     finally:
         backend.dispose()
-
-
-def _snapshot(folder, root, label, messages, project, md):
-    """Save latest journal identifiers and accepted scope without storing message text."""
-    entries = {e.envelope.message.uid: e for e in f._history(messages, project, md)}
-    rows = [{
-        "uid": uid, "reply_to": e.envelope.message.reply_to_uid,
-        "status": f.common.MessageStatus.Name(e.envelope.status),
-        "delivered_utc": e.envelope.delivered_datetime.ToJsonString() if e.envelope.HasField("delivered_datetime") else None,
-        "read_utc": e.envelope.read_datetime.ToJsonString() if e.envelope.HasField("read_datetime") else None,
-        "submission": [e.submission.runtime_uid, e.submission.role_assignment_uid] if e.HasField("submission") else None,
-        "attempts": [[a.runtime_uid, a.role_assignment_uid, a.correlation_uid, a.offer_count] for a in e.attempts],
-    } for uid, e in entries.items()]
-    _write(folder, label, {"time": datetime.now(UTC).isoformat(), "journal": rows, "markers": {
-        name: _markers(root / f"{name}.log") for name in ("claude", "codex", "resumed")
-    }})
-    return entries
-
-
-def _read(e, recipient):
-    """Check READ and exact Runtime/role-assignment evidence."""
-    return (e is not None and e.envelope.status == _READ and e.envelope.HasField("delivered_datetime")
-            and e.envelope.HasField("read_datetime") and len(e.attempts) == 1
-            and (e.attempts[0].runtime_uid, e.attempts[0].role_assignment_uid) == (recipient[0], recipient[2]))
-
-
-def _reply(e, original, sender, content, role=None):
-    """Check exact content, correlation to the source message, and role attribution."""
-    msg = e.envelope.message
-    addressed = (msg.recipient.WhichOneof("reference") == "owner" if role is None
-                 else msg.recipient.project_role_uid == role)
-    return (addressed and msg.reply_to_uid == original and msg.content == content and
-            (e.submission.runtime_uid, e.submission.role_assignment_uid) == (sender[0], sender[2]))
 
 
 def _exchange(folder, root, project, messages, md, claude, codex, codex_child, child):
@@ -383,7 +329,7 @@ def main():
                     _phase(args, Path(home), pg, redis, pg_password, redis_password, api_key, http)
             stage = "fixture teardown"
     except Exception as error:
-        detail = error.code().name if isinstance(error, f.grpc.RpcError) else None
+        detail = error.code().name if isinstance(error, grpc.RpcError) else None
         if isinstance(error, RuntimeError):
             # Only fixed fixture labels are retained; do not include raw SDK or transport text.
             label = str(error)
