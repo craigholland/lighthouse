@@ -7,6 +7,7 @@ mod node_contracts;
 mod native_node_administration;
 mod native_communications;
 mod credential_enrollment;
+mod native_backend;
 mod native_enrollment;
 mod protected_save;
 
