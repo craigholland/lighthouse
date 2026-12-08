@@ -16,7 +16,6 @@ DELIVERY_METADATA_MISMATCH = (
 )
 MSG_EVIDENCE_UNAVAILABLE = "Message evidence is no longer available"
 MSG_RETRY_INELIGIBLE = "Message is not eligible for a safe retry"
-MSG_HANDOFF_INELIGIBLE = "Message is no longer eligible for an initial handoff"
 MSG_SENDER_MISMATCH = "Message sender does not match current authority"
 MSG_MILESTONE_MISMATCH = (
     "New evidence does not preserve the retained Message milestones"

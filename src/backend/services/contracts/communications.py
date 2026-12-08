@@ -5,7 +5,7 @@ from typing import Protocol
 from uuid import UUID
 
 from src.backend.domain.communication import (
-    DeliveryAttribution, DeliveryOffer, HostReceipt, JournalEntry, JournalPage, SubmissionAttribution,
+    DeliveryOffer, HostReceipt, JournalEntry, JournalPage, SubmissionAttribution,
 )
 from src.backend.domain.message import Envelope, Participant
 
@@ -56,24 +56,6 @@ class CommunicationsJournal(Protocol):
         UID equality covers all seven Message fields, never just content. Raise
         MessageConflictError on differing reuse. Concurrent identical insertion
         returns the existing Envelope without changing attribution or timestamps.
-        """
-        ...
-
-    def next_unattempted(self, role_uid: UUID) -> JournalEntry | None:
-        """Lock the oldest eligible PENDING row for this role by acceptance order.
-
-        This retained initial-handoff capability is exercised by repository tests;
-        production delivery uses pending/save_delivery with retry eligibility.
-        Exclude records with any handoff metadata; never blindly repeat uncertainty.
-        """
-        ...
-
-    def record_handoff(self, attribution: DeliveryAttribution) -> None:
-        """Stage metadata on the locked PENDING record before any host I/O.
-
-        Retain all earlier correlation/Runtime/closed-assignment facts. Refuse a
-        concurrent or already-progressed claim with CommunicationDeniedError.
-        Successful outer commit is required before returning a DeliveryOffer.
         """
         ...
 

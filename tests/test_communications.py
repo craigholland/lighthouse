@@ -49,16 +49,6 @@ class Journal:
         self.entries[envelope.message.uid] = JournalEntry(envelope, submission)
         return envelope
 
-    def next_unattempted(self, role_uid):
-        return next((e for e in self.entries.values()
-                     if e.envelope.status is MessageStatus.PENDING and not e.attempts
-                     and e.envelope.message.recipient == Participant(ParticipantKind.PROJECT_ROLE, role_uid)), None)
-
-    def record_handoff(self, attempt):
-        assert self.storage.depth
-        entry = self.entries[attempt.message_uid]
-        self.entries[attempt.message_uid] = replace(entry, attempts=entry.attempts+(attempt,))
-
     def pending(self, role_uid, limit=100, *, after=None):
         assert self.storage.depth
         key = lambda entry: (entry.envelope.accepted_datetime, entry.envelope.message.uid)

@@ -127,7 +127,7 @@ class JournalTests(PostgresTestCase):
                 journal.changes(self.project, None, tail.next_revision + 1, 1)
 
     def test_role_specific_claim_and_retained_milestones(self):
-        """Keep attempted work out of claims and history inside the caller's role."""
+        """Exercise production pending/handoff updates and retained role history."""
         from src.backend.domain.communication import DeliveryAttribution
 
         queued = self.envelope(self.role, "first")
@@ -136,17 +136,22 @@ class JournalTests(PostgresTestCase):
         journal = self.resources.communications
         attempt = DeliveryAttribution(queued.message.uid, uuid4(), uuid4(), uuid4(), self.at, True)
         with self.resources.transactions.transaction():
+            journal.serialize_changes()
             for initial in (later, queued, other):
                 journal.accept(initial, None)
-            self.assertEqual(journal.next_unattempted(self.role).envelope, queued)
-            journal.record_handoff(attempt)
+            pending = journal.pending(self.role)
+            self.assertEqual(tuple(entry.envelope for entry in pending), (queued, later))
+            journal.save_delivery(replace(pending[0], attempts=(attempt,)))
         with self.resources.transactions.transaction():
-            self.assertEqual(journal.next_unattempted(self.role).envelope, later)
-            self.assertEqual(journal.next_unattempted(self.other).envelope, other)
+            journal.serialize_changes()
+            # Pending retains uncertain attempts for Service-owned retry policy.
+            self.assertEqual(tuple(entry.envelope for entry in journal.pending(self.role)), (queued, later))
+            self.assertEqual(journal.pending(self.other)[0].envelope, other)
             entry = journal.get(queued.message.uid, for_update=True)
             self.assertEqual(entry.attempts, (attempt,))
             entry.envelope.mark_read(self.at + timedelta(seconds=2))
             journal.save_envelope(entry.envelope)
+            self.assertEqual(journal.pending(self.role)[0].envelope, later)
         with self.resources.transactions.transaction(read_only=True):
             candidate = journal.get(queued.message.uid)
             self.assertEqual(candidate.envelope.status, MessageStatus.READ)
