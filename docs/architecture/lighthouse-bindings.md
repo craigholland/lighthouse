@@ -47,6 +47,26 @@ Project lifecycle. Backend/Node/Admin/migration PostgreSQL logins are separate
 schema/grant responsibilities. The native pilot does not provision live logins. Runtime lock
 and development-only generator dependencies remain separately pinned.
 
+## Shared Runtime transport ownership (AR-10)
+
+AR-10A (#187) selects one host-only helper move for B #188; it does not move
+Node eligibility, authority or persistence into a Runtime adapter.
+
+| Consumed symbol | Current owner and selected disposition |
+| --- | --- |
+| `deliver_to_host` | Move its unchanged receipt UID/correlation check from `services/lighthouse_node/delivery_service.py` to `infrastructure/adapters/runtime_delivery.py`. Codex and Claude host loops consume it; Node's DeliveryService does not. |
+| `RuntimeGateway` | Retain the consuming Protocol in `services/contracts/communications.py`, with provider-independent positive evidence, exact-input/context, uncertainty and failure guarantees. |
+| `install_tools` and wire translators/size options | Retain `services/api/communication_tools.py` and `communication_wire.py` as shared outer transport boundaries. Node/Backend listeners, Runtime bridges/adapters and fixture clients consume their existing SDK/generated-wire representations. Do not move these representations into Domain or application contracts. |
+
+B updates every actual helper import, with no forwarding alias or generic
+transport framework. Preserve the helper's executable body, six tool names and
+schemas, request/response limits, error mapping and Node authority. Check the
+changed import graph, exact/mismatched receipt behavior and unchanged uncertainty;
+reuse existing provider acceptance for this equivalent move. The supported
+provider-specific recipes remain in specification Sections 7.3, 7.11–7.12 and
+7.17–7.20 and their owning adapter/operator guidance. No package move claims
+independent host deployment or changes optional dependency locks.
+
 ## Current persistence implementation
 
 The [PostgreSQL guide](../development/postgresql.md) records final schema,
