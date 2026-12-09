@@ -13,12 +13,13 @@ from uuid import uuid4
 
 import grpc
 import httpx2
+from lighthouse.node.messaging.v1 import messaging_pb2 as messages
 from mcp.client import Client
 from mcp.client.streamable_http import streamable_http_client
 from mcp.shared.exceptions import MCPError
 from mcp.types import Request, Result
 
-from src.backend.domain.communication import DeliveryOffer
+from src.backend.domain.communication import DeliveryDisposition, DeliveryOffer
 from src.backend.domain.message import Message, Participant, ParticipantKind
 from src.backend.infrastructure.adapters import dot_runtime as dot, dot_webhook as webhook
 from src.backend.infrastructure.adapters.runtime_node_client import RuntimeNodeClient
@@ -35,7 +36,8 @@ class DotRuntimeTests(unittest.IsolatedAsyncioTestCase):
             "delivery": {"mode": "webhook", "url": "https://callbacks.example.com/mcp",
                          "secret": "whsec_" + base64.b64encode(bytes(32)).decode()}, "ttlMs": 15000}
         self.input = DeliveryOffer(Message(uuid4(), uuid4(), Participant(ParticipantKind.OWNER),
-            Participant(ParticipantKind.PROJECT_ROLE, uuid4()), "Synthetic input", datetime.now(UTC)), uuid4())
+            Participant(ParticipantKind.PROJECT_ROLE, uuid4()), "Synthetic input", datetime.now(UTC)), uuid4(),
+            disposition=DeliveryDisposition.NEW_INPUT)
 
     async def test_verified_subscribe_expiry_and_exact_unsubscribe(self):
         async def echo(_url, _secret, _sub, _id, payload, **_options):
@@ -67,30 +69,40 @@ class DotRuntimeTests(unittest.IsolatedAsyncioTestCase):
         active = dot._Subscription("first", self.params["delivery"]["url"], self.params["delivery"]["secret"],
                                    datetime.now(UTC) + timedelta(seconds=60))
         self.state._selected = active
-        client = AsyncMock()
+        client = RuntimeNodeClient(Mock())
+        claim_attempts = []
 
-        async def claim(_token, **kwargs):
-            self.assertFalse(kwargs["idempotent_acceptance"])
-            self.assertEqual(kwargs["host_context_ref"], dot.context_reference(self.state.context_uid))
+        async def claim(request, **kwargs):
+            claim_attempts.append((request.SerializeToString(), kwargs["metadata"]))
+            self.assertFalse(request.idempotent_acceptance)
+            self.assertEqual(request.host_context_ref, dot.context_reference(self.state.context_uid))
+            if len(claim_attempts) == 1:
+                raise grpc.aio.AioRpcError(grpc.StatusCode.UNAVAILABLE, (), (("lighthouse-claim-rolled-back", "true"),))
             await self.state.unsubscribe(None, params)
             self.state._selected = replace(active, uid="replacement")
-            return dot_offer
+            return messages.TakeNextResponse(offer=dot_offer)
+
+        async def sleep(seconds):
+            if seconds == 1:
+                raise asyncio.CancelledError
 
         from src.backend.services.api.communication_wire import write_offer
         dot_offer = write_offer(self.input)
-        client.take_next.side_effect = claim
+        client._messages.TakeNext = AsyncMock(side_effect=claim)
         with patch.object(dot, "post_signed", new_callable=AsyncMock) as post, patch.object(
-            dot.asyncio, "sleep", side_effect=asyncio.CancelledError,
+            dot.asyncio, "sleep", side_effect=sleep,
         ):
             with self.assertRaises(asyncio.CancelledError):
                 await dot._poll(client, "synthetic", self.state)
+            self.assertEqual(claim_attempts, [claim_attempts[0]] * 2)
             post.assert_not_awaited()
             current = self.state.current()
-            await self.state.send_first(current, replace(self.input, offer_count=2))
+            await self.state.send_first(current, replace(self.input, offer_count=2, disposition=DeliveryDisposition.EVIDENCE_ONLY))
             post.assert_not_awaited()
-            self.assertIsNone(await self.state.send_first(current, self.input))
+            retry = replace(self.input, offer_count=2, correlation_uid=uuid4())
+            self.assertIsNone(await self.state.send_first(current, retry))
             post.assert_awaited_once()
-            self.assertEqual(post.await_args.args[3], str(self.input.message.uid))
+            self.assertEqual(post.await_args.args[3], str(retry.correlation_uid))
             self.state._selected = replace(current, expires=datetime.now(UTC))
             await self.state.send_first(current, self.input)
             post.assert_awaited_once()

@@ -7,7 +7,7 @@ from google.protobuf.timestamp_pb2 import Timestamp
 from lighthouse.common.v1 import communication_pb2 as wire
 
 from src.backend.domain.errors import messages as error_messages
-from src.backend.domain.communication import DeliveryOffer, JournalEntry
+from src.backend.domain.communication import DeliveryDisposition, DeliveryOffer, JournalEntry
 from src.backend.domain.message import Envelope, Message, Participant, ParticipantKind
 from src.backend.domain.project_role import ProjectRole
 from src.backend.domain.role_assignment import RoleAssignment
@@ -135,7 +135,7 @@ def write_entry(value: JournalEntry) -> wire.OwnerJournalEntry:
             idempotent_acceptance=attempt.idempotent_acceptance,
             outcome=wire.HandoffOutcome.Value("HANDOFF_OUTCOME_" + attempt.outcome.value),
             offer_count=attempt.offer_count, retry_requested=attempt.retry_requested,
-            host_context_ref=attempt.host_context_ref,
+            host_context_ref=attempt.host_context_ref, disposition=_write_disposition(attempt.disposition),
         )
         if attempt.last_offered_datetime is not None:
             projected.last_offered_datetime.CopyFrom(stamp(attempt.last_offered_datetime))
@@ -143,7 +143,20 @@ def write_entry(value: JournalEntry) -> wire.OwnerJournalEntry:
     return result
 
 
+def _write_disposition(value: DeliveryDisposition) -> int:
+    """Translate only explicit new input as permission to dispatch."""
+    return (wire.DELIVERY_DISPOSITION_NEW_INPUT if value is DeliveryDisposition.NEW_INPUT
+            else wire.DELIVERY_DISPOSITION_EVIDENCE_ONLY)
+
+
+def read_offer(value: wire.DeliveryOffer) -> DeliveryOffer:
+    """Decode role-addressed input, treating missing or unknown disposition conservatively."""
+    disposition = (DeliveryDisposition.NEW_INPUT if value.disposition == wire.DELIVERY_DISPOSITION_NEW_INPUT
+                   else DeliveryDisposition.EVIDENCE_ONLY)
+    return DeliveryOffer(read_message(value.message), identity(value.correlation_uid), value.offer_count, disposition)
+
+
 def write_offer(value: DeliveryOffer) -> wire.DeliveryOffer:
-    """Expose one role-addressed handoff and its opaque correlation only."""
+    """Expose a role-addressed handoff and integration metadata, not attribution."""
     return wire.DeliveryOffer(message=write_message(value.message), correlation_uid=str(value.correlation_uid),
-                              offer_count=value.offer_count)
+                              offer_count=value.offer_count, disposition=_write_disposition(value.disposition))

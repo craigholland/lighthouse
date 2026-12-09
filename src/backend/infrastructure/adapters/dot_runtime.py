@@ -26,16 +26,17 @@ import uvicorn
 
 from src.backend.domain.errors import messages as error_messages
 from src.backend.domain.errors.messaging import DeliveryUnavailableError, SubmissionUncertainError
-from src.backend.domain.communication import DeliveryOffer
+from src.backend.domain.communication import DeliveryDisposition
 from src.backend.infrastructure.adapters.dot_context import (
     EVENT_NAME, SUBSCRIPTION_SECONDS, context_reference, delivery_event,
 )
 from src.backend.infrastructure.adapters.dot_webhook import post_signed
 from src.backend.infrastructure.adapters.node_proof import read_configuration_file, read_service_token
+from src.backend.infrastructure.adapters.prepared_messages import PreparedMessages
 from src.backend.infrastructure.adapters.runtime_tool_errors import tool_failure
 from src.backend.infrastructure.adapters.runtime_node_client import RuntimeNodeClient, node_channel
 from src.backend.services.api.communication_tools import install_tools
-from src.backend.services.api.communication_wire import identity, read_message
+from src.backend.services.api.communication_wire import identity, read_offer
 
 
 _ROOT = Path(__file__).resolve().parents[4]
@@ -91,13 +92,25 @@ class DotEvents:
         """Initialize an empty subscription and serialize destination transitions."""
         self.context_uid = context_uid
         self._selected = None
+        self._prepared = None
         self._lock = asyncio.Lock()
+
+    def _select(self, subscription):
+        """Retire references before changing the exact verified subscription."""
+        if self._prepared is not None:
+            self._prepared.close()
+        self._selected = subscription
+        self._prepared = PreparedMessages() if subscription is not None else None
+
+    def prepared_scope(self):
+        """Return only the prepared scope of the current unexpired subscription."""
+        return self._prepared if self.current() is not None else None
 
     def current(self):
         """Return only the unexpired exact subscription object."""
         active = self._selected
         if active is not None and datetime.now(UTC) >= active.expires:
-            self._selected = None
+            self._select(None)
             return None
         return active
 
@@ -153,7 +166,7 @@ class DotEvents:
                     raise TimeoutError
             except Exception:
                 raise _denied(error_messages.DOT_CHALLENGE_UNVERIFIED) from None
-            self._selected = _Subscription(uid, url, secret, expires)
+            self._select(_Subscription(uid, url, secret, expires))
             return {"id": uid, "refreshBefore": expires.isoformat(), "cursor": None, "truncated": False}
 
     async def unsubscribe(self, _ctx, params):
@@ -165,13 +178,13 @@ class DotEvents:
         async with self._lock:
             active = self.current()
             if active is not None and active.url == delivery.get("url"):
-                self._selected = None
+                self._select(None)
         return {}
 
     async def send_first(self, active, offer):
-        """Send once to the same live subscription, never converting HTTP to a receipt."""
+        """Send authorized new input once, never converting HTTP to a receipt."""
         async with self._lock:
-            if self.current() is not active or offer.offer_count != 1:
+            if self.current() is not active or offer.disposition is not DeliveryDisposition.NEW_INPUT:
                 return
             event = delivery_event(offer, self.context_uid)
             try:
@@ -214,7 +227,7 @@ def _app(events, client, token, transport_token):
         except (grpc.RpcError, SubmissionUncertainError) as error:
             return tool_failure(method, error)
 
-    install_tools(server, execute)
+    install_tools(server, execute, prepared_scope=events.prepared_scope)
     for name, handler in (("events/list", events.list_events), ("events/subscribe", events.subscribe),
                           ("events/unsubscribe", events.unsubscribe)):
         server.add_request_handler(name, _EventParams, handler)
@@ -245,8 +258,7 @@ async def _poll(client, token, events):
                 print(error_messages.DELIVERY_CLAIM_UNCONFIRMED, file=sys.stderr, flush=True)
                 raise
             if offered is not None:
-                await events.send_first(active, DeliveryOffer(read_message(offered.message),
-                    identity(offered.correlation_uid), offered.offer_count))
+                await events.send_first(active, read_offer(offered))
         await asyncio.sleep(1)
 
 
@@ -262,8 +274,8 @@ async def _run(config):
     async with node_channel(config.target, ca) as channel:
         client = RuntimeNodeClient(channel)
         token = await client.authenticate(config.runtime_uid, key)
+        events = DotEvents(config.context_uid)
         try:
-            events = DotEvents(config.context_uid)
             service = uvicorn.Server(uvicorn.Config(_app(events, client, token, transport_token),
                 host="127.0.0.1", port=config.port, access_log=False, log_config=None, proxy_headers=False,
                 timeout_keep_alive=5, timeout_graceful_shutdown=5))
@@ -276,6 +288,7 @@ async def _run(config):
                     heartbeat.cancel()
                     poll.cancel()
         finally:
+            events._select(None)
             with suppress(grpc.RpcError):
                 await client.disconnect(token)
 

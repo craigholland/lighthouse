@@ -10,8 +10,10 @@ import unittest
 from unittest.mock import AsyncMock, Mock, patch
 from uuid import uuid4
 
+import grpc
 import httpx2 as httpx
 from lighthouse.common.v1 import communication_pb2 as wire
+from lighthouse.node.messaging.v1 import messaging_pb2 as messages
 from mcp.types import CallToolResult, TextContent, Tool
 
 from src.backend.domain.errors import messages as error_messages
@@ -86,7 +88,8 @@ class TurnTests(unittest.IsolatedAsyncioTestCase):
             uid=str(uuid4()), project_uid=str(uuid4()), content="fixture message",
             sender=wire.Participant(owner={}),
             recipient=wire.Participant(project_role_uid=str(uuid4()))),
-            correlation_uid=str(uuid4()), offer_count=1)
+            correlation_uid=str(uuid4()), offer_count=2,
+            disposition=wire.DELIVERY_DISPOSITION_NEW_INPUT)
         self.marker, _ = offer_input(self.offer)
         self.arguments = {"message_uid": self.marker.message_uid, "correlation_uid": self.marker.correlation_uid}
         self.tools = [{"type": "function", "name": lm._READ, "parameters": {
@@ -116,6 +119,18 @@ class TurnTests(unittest.IsolatedAsyncioTestCase):
         """Save a completed synthetic bootstrap before testing an offer."""
         first = checkpoint.open(self.config.runtime_uid, self.config.model, self.config.endpoint, initialize=True)
         return checkpoint.complete(checkpoint.begin(first, InFlight("bootstrap")), "resp_prior")
+
+    async def test_evidence_only_or_unknown_offer_never_starts_host_input(self):
+        """Guard before any checkpoint mutation, continuation request or tool call."""
+        for disposition in (wire.DELIVERY_DISPOSITION_EVIDENCE_ONLY, 0, 99):
+            with self.subTest(disposition=disposition):
+                offer = wire.DeliveryOffer()
+                offer.CopyFrom(self.offer)
+                offer.disposition = disposition
+                checkpoint, http, mcp, client = Mock(), Mock(), Mock(), Mock()
+                with self.assertRaisesRegex(ContextUnavailable, "does not replay"):
+                    await lm.accept_offer(checkpoint, None, offer, http, mcp, self.config, [], client, "fixture")
+                self.assertFalse(checkpoint.mock_calls or http.mock_calls or mcp.mock_calls or client.mock_calls)
 
     async def test_original_tool_call_result_and_checkpoint_before_confirmation(self):
         """READ dispatch is explicit; host DELIVERED follows the final saved response."""
@@ -191,9 +206,13 @@ class TurnTests(unittest.IsolatedAsyncioTestCase):
             tools=[Tool(name=name, inputSchema=self.tools[0]["parameters"] if name == lm._READ
                         else {"type": "object"}) for name in lm._TOOL_NAMES], next_cursor=None)),
             call_tool=AsyncMock(side_effect=execute))
-        client = SimpleNamespace(take_next=AsyncMock(side_effect=[
-            self.offer, AssertionError("Claimed new work after failed confirmation")]),
-            confirm_delivery=AsyncMock(side_effect=confirm))
+        client = lm.RuntimeNodeClient(Mock())
+        rolled_back = grpc.aio.AioRpcError(grpc.StatusCode.UNAVAILABLE, (), (("lighthouse-claim-rolled-back", "true"),))
+        claim = client._messages.TakeNext = AsyncMock(side_effect=[
+            rolled_back, messages.TakeNextResponse(offer=self.offer),
+            AssertionError("Claimed new work after failed confirmation"),
+        ])
+        client.confirm_delivery = AsyncMock(side_effect=confirm)
         http = httpx.AsyncClient(transport=httpx.MockTransport(handle))
         with (checkpoint_writer(self.path) as checkpoint,
               patch.object(lm.httpx, "AsyncClient", Mock(return_value=http)),
@@ -207,7 +226,7 @@ class TurnTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(retained.previous_response_id, "resp_final")
         self.assertEqual(journal, [(lm._READ, self.arguments)])
         self.assertEqual(len(requests), 3)
-        client.take_next.assert_awaited_once()
+        self.assertEqual(claim.await_count, 2)
         client.confirm_delivery.assert_awaited_once()
 
     async def test_repeated_call_is_not_executed_again(self):

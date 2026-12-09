@@ -28,22 +28,54 @@ _RETRY_DELAYS = (0.25, 0.75)
 _RECOVERY_SECONDS = 30
 
 
-async def _bounded_call(operation, request, *, submit: bool = False, metadata=()):
-    """Use one deadline across attempts and preserve any earlier Submit uncertainty."""
+def _claim_rolled_back(error: grpc.RpcError) -> bool:
+    """Require positive, uncontested Node evidence for retrying a failed claim."""
+    if error.code() is not grpc.StatusCode.UNAVAILABLE:
+        return False
+    trailers = getattr(error, "trailing_metadata", lambda: ())() or ()
+    return ({value for key, value in trailers if key == "lighthouse-claim-rolled-back"} == {"true"}
+            and submit_outcome_unknown(error) is not True)
+
+
+def _accepted_submit(request, response) -> bool:
+    """Accept only an authoritative Envelope for the exact immutable Message."""
+    if not isinstance(response, messaging.SubmitMessageResponse) or not response.HasField("envelope"):
+        return False
+    envelope = response.envelope
+    if (not request.HasField("message") or not envelope.HasField("message")
+            or envelope.message != request.message or not envelope.HasField("accepted_datetime")
+            or envelope.status not in (communication_wire.MESSAGE_STATUS_PENDING,
+                                       communication_wire.MESSAGE_STATUS_DELIVERED,
+                                       communication_wire.MESSAGE_STATUS_READ)):
+        return False
+    try:
+        envelope.accepted_datetime.ToDatetime()
+    except (ValueError, OverflowError):
+        return False
+    return True
+
+
+async def _bounded_call(operation, request, *, method: str = "", metadata=()):
+    """Use one deadline across retries and retain earlier Submit uncertainty."""
     clock = asyncio.get_running_loop().time
     deadline = clock() + _RECOVERY_SECONDS
     uncertain = False
     for attempt in range(len(_RETRY_DELAYS) + 1):
         try:
-            return await operation(request, timeout=min(RPC_TIMEOUT_SECONDS, max(0, deadline - clock())),
-                                   metadata=metadata)
+            response = await operation(request, timeout=min(RPC_TIMEOUT_SECONDS, max(0, deadline - clock())),
+                                       metadata=metadata)
+            if method == "SubmitMessage" and not _accepted_submit(request, response):
+                raise SubmissionUncertainError()
+            return response
         except grpc.RpcError as error:
             retry = error.code() in _TRANSIENT
-            if submit:
+            if method == "TakeNext":
+                retry = _claim_rolled_back(error)
+            elif method == "SubmitMessage":
                 declared = submit_outcome_unknown(error)
                 rejected = definite_submit_rejection(error)
                 uncertain |= declared is True or (declared is None and not rejected)
-                retry = (not rejected and declared is not False and error.code() is not grpc.StatusCode.CANCELLED
+                retry = (not rejected and error.code() is not grpc.StatusCode.CANCELLED
                          and (retry or declared is True))
             if retry and attempt < len(_RETRY_DELAYS):
                 delay = _RETRY_DELAYS[attempt]
@@ -91,6 +123,10 @@ class RuntimeNodeClient:
         if (authenticated.runtime_uid != runtime_uid or authenticated.credential_uid != challenge.credential_uid
                 or authenticated.heartbeat_interval_seconds != 15 or not authenticated.session_token):
             raise ValueError(error_messages.NODE_SESSION_MISMATCH)
+        # TODO(#237): Keep automatic reauthentication and supervision deferred.
+        # Rebind heartbeat, polling, tool and stdio consumers together with the same
+        # Runtime/context; never replay work, replace a live Session blindly, or
+        # override suspension/revocation, deliberate stops or reconciliation.
         return authenticated.session_token
 
     async def heartbeat(self, token: str) -> None:
@@ -109,7 +145,7 @@ class RuntimeNodeClient:
         await self._participation.Disconnect(runtime.DisconnectRequest(session_token=token), timeout=3)
 
     async def take_next(self, token: str, *, host_context_ref: str = "", idempotent_acceptance: bool = False):
-        """Claim once using the actual managed context and native integration guarantee."""
+        """Claim using the actual context; retry only after explicit Node rollback evidence."""
         try:
             response = await self.call("TakeNext", messaging.TakeNextRequest(
                 host_context_ref=host_context_ref, idempotent_acceptance=idempotent_acceptance,
@@ -121,7 +157,7 @@ class RuntimeNodeClient:
         return response.offer if response.HasField("offer") else None
 
     async def confirm_delivery(self, message_uid: str, correlation_uid: str, token: str) -> bool:
-        """Report positive host evidence once without treating failure as non-acceptance."""
+        """Retry exact host evidence, never the host input, and keep failures unconfirmed."""
         try:
             response = await self.call("ConfirmDelivery", messaging.ConfirmDeliveryRequest(
                 message_uid=message_uid, correlation_uid=correlation_uid,
@@ -138,6 +174,6 @@ class RuntimeNodeClient:
             raise ValueError(error_messages.SESSION_UNAVAILABLE)
         operation = getattr(self._messages, method)
         metadata = (("authorization", "Bearer " + token),)
-        if method == "SubmitMessage" or method in _NATIVE_READS:
-            return await _bounded_call(operation, request, submit=method == "SubmitMessage", metadata=metadata)
+        if method in {"TakeNext", "ConfirmDelivery", "SubmitMessage"} or method in _NATIVE_READS:
+            return await _bounded_call(operation, request, method=method, metadata=metadata)
         return await operation(request, timeout=RPC_TIMEOUT_SECONDS, metadata=metadata)

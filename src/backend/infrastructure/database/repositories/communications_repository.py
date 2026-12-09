@@ -8,7 +8,10 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from src.backend.domain.errors import messages as error_messages
-from src.backend.domain.communication import DeliveryAttribution, JournalChange, JournalPage, HandoffOutcome, JournalEntry, SubmissionAttribution
+from src.backend.domain.communication import (
+    DeliveryAttribution, DeliveryDisposition, HandoffOutcome, JournalChange, JournalEntry, JournalPage,
+    SubmissionAttribution,
+)
 from src.backend.domain.errors.messaging import CommunicationDeniedError, ConversationResetRequiredError, MessageConflictError
 from src.backend.domain.errors.persistence import PersistenceError
 from src.backend.domain.message import Envelope, Message, MessageStatus, Participant, ParticipantKind
@@ -39,6 +42,8 @@ def _attempt(row: dict) -> DeliveryAttribution:
         retry_after_datetime=_optional_time(row.get("retry_after_datetime")),
         retry_requested=row.get("retry_requested", False),
         host_context_ref=row.get("host_context_ref", ""),
+        disposition=(DeliveryDisposition.NEW_INPUT if row.get("disposition") == DeliveryDisposition.NEW_INPUT
+                     else DeliveryDisposition.EVIDENCE_ONLY),
     )
 
 
@@ -77,6 +82,7 @@ def _encoded_attempt(attribution: DeliveryAttribution) -> dict[str, object]:
                                  if attribution.retry_after_datetime else None),
         "retry_requested": attribution.retry_requested,
         "host_context_ref": attribution.host_context_ref,
+        "disposition": attribution.disposition.value,
     }
 
 
@@ -88,9 +94,9 @@ def _preserves_attempts(
     if last.message_uid != uid:
         return False
     if len(new) == len(old) + 1:
-        return new[:-1] == old and (
+        return new[:-1] == old and last.disposition is DeliveryDisposition.NEW_INPUT and (
             (not old and last.offer_count == 1)
-            or (bool(old) and old[-1].outcome is HandoffOutcome.NOT_ACCEPTED
+            or (bool(old) and old[-1].refused_new_input
                 and last.offer_count == old[-1].offer_count + 1
                 and all(item.correlation_uid != last.correlation_uid for item in old))
         )
@@ -102,7 +108,9 @@ def _preserves_attempts(
          last.acknowledgement_allowed, last.idempotent_acceptance, last.host_context_ref)
         == (prior.runtime_uid, prior.role_assignment_uid, prior.correlation_uid, prior.started_datetime,
             prior.acknowledgement_allowed, prior.idempotent_acceptance, prior.host_context_ref)
-        and last.offer_count in (prior.offer_count, prior.offer_count + 1)
+        and ((last.offer_count == prior.offer_count and last.disposition is prior.disposition)
+             or (last.offer_count == prior.offer_count + 1 and not prior.refused_new_input
+                 and last.disposition is DeliveryDisposition.EVIDENCE_ONLY))
     )
 
 

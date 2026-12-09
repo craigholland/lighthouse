@@ -20,7 +20,7 @@ class DotContextTests(unittest.TestCase):
 
     def test_event_preserves_all_message_fields_and_original_correlation(self):
         event = delivery_event(self.offer, self.context_uid)
-        self.assertEqual(event["eventId"], str(self.offer.message.uid))
+        self.assertEqual(event["eventId"], str(self.offer.correlation_uid))
         self.assertEqual(event["name"], EVENT_NAME)
         self.assertEqual(event["timestamp"], self.offer.message.created_datetime.isoformat())
         self.assertEqual(event["data"]["correlation_uid"], str(self.offer.correlation_uid))
