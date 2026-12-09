@@ -4,7 +4,7 @@ from tests.transaction_fakes import MemoryTransactions
 
 import unittest
 from dataclasses import replace
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from src.backend.services.github_authorization import GithubAuthorizationService
 from src.backend.services.account_authorization import AccountAuthorizationService
@@ -178,8 +178,9 @@ class GithubRegistrationTests(unittest.TestCase):
         current = self.bindings.get(first.account.uid)
         self.assertEqual(current.uid, old.uid)
         self.assertNotEqual(current.uid, first.account.uid)
-        self.assertEqual(current.uid.version, 4)
+        self.assertEqual(current.uid.version, 7)
         self.assertNotEqual(old.credential_key, current.credential_key)
+        self.assertEqual(UUID(current.credential_key).version, 4)
         self.assertIsNone(self.store.get(old.credential_key))
         self.assertEqual(len(self.accounts.list()), 1)
 

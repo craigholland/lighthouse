@@ -5,7 +5,7 @@ there is deliberately no distributed transaction or hidden infrastructure lookup
 """
 
 import time
-from uuid import uuid4
+from uuid import uuid4, uuid7
 
 from src.backend.domain.errors import messages as error_messages
 from src.backend.domain.errors.github import CredentialError, FlowError, ProviderError
@@ -94,7 +94,7 @@ class RepoAccountRegistrationService:
                             if existing.account_type != evidence.owner.account_type:
                                 raise FlowError("metadata_conflict")
                             previous = bindings.get(existing.uid)
-                            binding = AuthorizationBinding(previous.uid if previous is not None else uuid4(), existing.uid, evidence.user.id, evidence.app.id, evidence.owner.installation_id, evidence.app.client_id, key, self._now())
+                            binding = AuthorizationBinding(previous.uid if previous is not None else uuid7(), existing.uid, evidence.user.id, evidence.app.id, evidence.owner.installation_id, evidence.app.client_id, key, self._now())
                             bindings.save(binding)
                         break
                     except Exception as failure:

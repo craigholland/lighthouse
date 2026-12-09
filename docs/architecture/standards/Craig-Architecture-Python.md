@@ -67,7 +67,7 @@ selected database; mocks alone cannot establish these guarantees.
 
 Persistent native record identities use `uid: uuid.UUID`, with foreign keys named
 `<entity>_uid` and native UUID values. Generate each new record's independent UUID
-through application-owned `uuid4()` creation; retain it through ordinary updates
+through application-owned `uuid7()` creation; retain it through ordinary updates
 and association metadata replacement. The [Record Identity Standard](Craig-Architecture.md#record-identity-standard)
 applies equally to entities and one-to-one/association records. Preserve existing
 UUID values during naming migrations. External IDs keep their native semantic

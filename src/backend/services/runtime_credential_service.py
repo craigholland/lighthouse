@@ -5,7 +5,7 @@ from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from secrets import token_urlsafe
 from threading import Lock
-from uuid import UUID, uuid4
+from uuid import UUID, uuid7
 
 from src.backend.domain.errors import messages as error_messages
 from src.backend.domain.administration import AdministrativeAudit, OwnerAuthority
@@ -138,7 +138,7 @@ class RuntimeCredentialService:
                 raise RegistryConflictError(error_messages.RETIRED_RUNTIME_CRED_DENIED)
         generated = self._keys.generate()
         now = self._clock()
-        credential = RuntimeCredential(uuid4(), runtime_uid, generated.public_key, now)
+        credential = RuntimeCredential(uuid7(), runtime_uid, generated.public_key, now)
         with self._transactions.transaction():
             runtime = self._runtime(runtime_uid, lock=True)
             if runtime.lifecycle is RuntimeLifecycle.RETIRED:
@@ -150,7 +150,7 @@ class RuntimeCredentialService:
             runtime = replace(runtime, credential_ref=credential.uid)
             self._repository.save_runtime(runtime)
             self._audit.append(AdministrativeAudit(
-                uuid4(), "runtime.credential.replace" if previous else "runtime.credential.issue",
+                uuid7(), "runtime.credential.replace" if previous else "runtime.credential.issue",
                 owner.actor, runtime_uid, now,
             ))
         handle, expires = self._downloads.stash(runtime_uid, credential.uid, generated.private_key_pem, now)
@@ -187,7 +187,7 @@ class RuntimeCredentialService:
                 credential = replace(credential, saved_datetime=self._clock())
                 self._repository.save_credential(credential)
                 self._audit.append(AdministrativeAudit(
-                    uuid4(), "runtime.credential.save_confirmed", owner.actor, runtime_uid, credential.saved_datetime,
+                    uuid7(), "runtime.credential.save_confirmed", owner.actor, runtime_uid, credential.saved_datetime,
                 ))
         return self._summary(runtime, credential, PossessionState.UNKNOWN)
 
@@ -201,7 +201,7 @@ class RuntimeCredentialService:
                 self._repository.save_credential(replace(credential, revoked_datetime=now))
                 runtime = replace(runtime, credential_ref=None)
                 self._repository.save_runtime(runtime)
-                self._audit.append(AdministrativeAudit(uuid4(), "runtime.credential.revoke", owner.actor, runtime_uid, now))
+                self._audit.append(AdministrativeAudit(uuid7(), "runtime.credential.revoke", owner.actor, runtime_uid, now))
         self._downloads.discard(runtime_uid)
         return self._summary(runtime, None, PossessionState.UNKNOWN)
 

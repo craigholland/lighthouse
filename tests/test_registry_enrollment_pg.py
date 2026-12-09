@@ -7,7 +7,7 @@ import subprocess
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from alembic import command
 from alembic.config import Config
@@ -137,6 +137,10 @@ class RegistryEnrollmentTests(unittest.TestCase):
                 second = next(runtime for runtime in runtimes if runtime.uid != first.uid)
                 issuance = credential.IssueCredential(keys.IssueCredentialRequest(runtime_uid=first.uid),
                                                        metadata=metadata, timeout=deadline)
+                for value in (local.machine.uid, local.node.uid, agent.uid, first.uid, second.uid,
+                              issuance.summary.credential_uid):
+                    self.assertEqual((str(UUID(value)), UUID(value).version), (value, 7))
+                self.assertEqual((first.agent_uid, first.node_uid), (agent.uid, local.node.uid))
                 redemption = keys.RedeemCredentialRequest(runtime_uid=first.uid, credential_uid=issuance.summary.credential_uid,
                                                           download_handle=issuance.download_handle)
                 result = credential.RedeemCredential(redemption, metadata=metadata, timeout=deadline)
@@ -206,7 +210,12 @@ class RegistryEnrollmentTests(unittest.TestCase):
                     application.execute("UPDATE agent_runtimes SET credential_ref=%s WHERE uid=%s",
                                         (replacement.summary.credential_uid, second.uid))
             with connect(url.username) as admin:
-                entries = admin.execute("SELECT action FROM administrative_audits").fetchall()
+                entries = admin.execute("SELECT action, uid FROM administrative_audits").fetchall()
+                self.assertTrue(all(uid.version == 7 for _, uid in entries))
+                self.assertEqual(admin.execute(
+                    "SELECT agent_uid, node_uid, credential_ref FROM agent_runtimes WHERE uid = %s",
+                    (UUID(first.uid),),
+                ).fetchone(), (UUID(agent.uid), UUID(local.node.uid), UUID(replacement.summary.credential_uid)))
                 expected = [
                     "installation.register", "agent.register", "runtime.register", "runtime.register",
                     "runtime.credential.issue", "runtime.credential.save_confirmed", "runtime.credential.replace",

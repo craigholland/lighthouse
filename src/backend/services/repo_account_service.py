@@ -1,6 +1,6 @@
 """Coordinate local repository-owner metadata without provider authorization policy."""
 
-from uuid import UUID, uuid4
+from uuid import UUID, uuid7
 
 from src.backend.domain.repo_account import RepoAccount
 from src.backend.services.models.repo_account import RepoAccountCreate, RepoAccountModel
@@ -37,7 +37,7 @@ class RepoAccountService:
         existing repository owner or substitutes mock persistence.
         """
         domain_account = RepoAccount(
-            uid=uuid4(),
+            uid=uuid7(),
             github_id=account.github_id,
             login=account.login,
             account_type=account.account_type,

@@ -280,7 +280,7 @@ synthetic Runtime credential in the source after backup so resurrection is obser
    can omit older pending work and is insufficient for this complete review.
 4. In a private operator console, connect to the restored database as the existing
    `lighthouse_admin` maintenance principal. In one explicit transaction, append
-   one `public.administrative_audits` row: application-generated UUIDv4 `uid`,
+   one `public.administrative_audits` row: application-generated UUIDv7 `uid`,
    action `historical_restore`, actor `Owner`, restored Node UID as `resource_uid`,
    timezone-aware UTC `created_datetime`, and safe `detail` identifying the backup
    boundary, restored schema/source revision, completed credential invalidation

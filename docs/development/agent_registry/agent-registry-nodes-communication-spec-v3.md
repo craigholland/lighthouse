@@ -76,7 +76,7 @@ These concepts do not each require a table, Service or public API.
 
 Agent may group multiple Runtimes. Each Runtime occupies at most one role across the installation, and each role has at most one occupant. Reconnect, disconnection, Session expiry and suspension do not release occupancy.
 
-Application-generated immutable UUIDv4 identities use `uid` and `<entity>_uid` foreign keys. Addresses, provider/model names, process IDs and credentials are not identities. Machine and Node identities persist across ordinary restart; Runtime migration is deferred.
+Application-generated immutable UUIDv7 identities use `uid` and `<entity>_uid` foreign keys. Addresses, provider/model names, process IDs and credentials are not identities. Machine and Node identities persist across ordinary restart; Runtime migration is deferred.
 
 ### 2.1 Principal verbs
 
@@ -1477,9 +1477,7 @@ gate before the timed run; record costs, cleanup and unsupported cases honestly.
 ### 7.21 AR-09A persistent UUIDv7 generation
 
 AR-09 (#163; A #185 / B #186) selects Python's standard `uuid.uuid7()` for
-new persistent application identities. This handoff supersedes the UUIDv4
-generation convention above; B applies the inventoried code and documentation
-changes. Native `UUID`, PostgreSQL UUID columns, canonical wire strings,
+new persistent application identities. Native `UUID`, PostgreSQL UUID columns, canonical wire strings,
 immutable `uid`/`<entity>_uid` references and permanent Project associations stay
 unchanged. This is a generation convention, not a restriction on accepted UUID
 versions or a source of authoritative event time.

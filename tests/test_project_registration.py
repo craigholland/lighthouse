@@ -60,7 +60,7 @@ class ProjectRegistrationTests(unittest.TestCase):
         self.assertEqual(len(self.provider.repository_calls), 2)
         self.assertEqual((saved.repo_account_uid, saved.github_repository_id, saved.github_repository), (self.account.uid, 101, "new-login/renamed"))
         self.assertEqual((saved.name, saved.description), ("My Project", " User text \n"))
-        self.assertEqual(saved.uid.version, 4)
+        self.assertEqual(saved.uid.version, 7)
         self.assertNotEqual(saved.uid, self.account.uid)
         self.assertEqual(self.projects.get(saved.uid), saved)
         self.assertEqual(len(self.repository.added), 1)

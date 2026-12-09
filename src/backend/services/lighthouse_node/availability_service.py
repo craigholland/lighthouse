@@ -2,7 +2,7 @@
 
 from collections.abc import Callable
 from datetime import UTC, datetime
-from uuid import UUID, uuid4
+from uuid import UUID, uuid7
 
 from src.backend.domain.errors import messages as error_messages
 from src.backend.domain.administration import AdministrativeAudit, OwnerAuthority
@@ -53,7 +53,7 @@ class NodeAvailabilityService:
                     raise NodeUnavailableError(error_messages.LOCAL_NODE_INIT_REQUIRED)
                 if configuration.desired_mode is not mode:
                     self._repository.save_mode(configuration.node.uid, mode)
-                    self._audit.append(AdministrativeAudit(uuid4(), "node.suspend" if mode is NodeAvailability.SUSPENDED
+                    self._audit.append(AdministrativeAudit(uuid7(), "node.suspend" if mode is NodeAvailability.SUSPENDED
                                                           else "node.enable", owner.actor,
                                                           configuration.node.uid, self._clock()))
         return self.get_status()
