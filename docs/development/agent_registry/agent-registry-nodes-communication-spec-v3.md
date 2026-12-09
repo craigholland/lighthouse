@@ -1242,10 +1242,10 @@ through the current native registration path; no new registration API or UI flow
   `codex_stdio_bridge`, inheriting only the current Runtime Session outside model
   input. Discover exactly the six existing `communication_tools.install_tools`
   declarations; map them to LM Studio custom functions with the local Submit
-  exception below. Dispatch only the existing allowlisted MCP operations and
-  return each function result with its original `call_id`. The shared MCP tools
-  and Node contracts remain unchanged. No other host tools, custom MCP or tool
-  framework.
+  exception below. By default dispatch only the existing allowlisted MCP
+  operations. Optional local work functions are scoped in §7.26. Return each
+  function result with its original `call_id`. The shared MCP tools and Node
+  contracts remain unchanged; no custom MCP endpoint or tool framework.
 - Installed LM Studio `/v1/responses`, using existing HTTP dependencies, stored
   responses and `previous_response_id`. Continue a tool-result cycle until a
   completed stored response with no outstanding function calls; an HTTP success
