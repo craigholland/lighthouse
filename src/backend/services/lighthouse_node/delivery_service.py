@@ -7,7 +7,7 @@ from uuid import UUID, uuid4
 
 from src.backend.domain.errors import messages as error_messages
 from src.backend.domain.administration import OwnerAuthority
-from src.backend.domain.communication import DeliveryAttribution, DeliveryOffer, JournalEntry
+from src.backend.domain.communication import DeliveryAttribution, DeliveryDisposition, DeliveryOffer, HandoffOutcome, JournalEntry
 from src.backend.domain.message import Envelope, MessageStatus
 from src.backend.domain.errors.messaging import CommunicationDeniedError, DeliveryUnavailableError
 from src.backend.domain.node_status import NodeAvailability
@@ -68,6 +68,9 @@ class DeliveryService:
             if (attempt is None or attempt.runtime_uid != access.runtime_uid
                     or attempt.correlation_uid != request.correlation_uid):
                 raise CommunicationDeniedError(error_messages.OUTCOME_HANDOFF_MISMATCH)
+            if (request.outcome is HandoffOutcome.NOT_ACCEPTED
+                    and attempt.disposition is not DeliveryDisposition.NEW_INPUT):
+                raise CommunicationDeniedError(error_messages.OUTCOME_REFUSAL_REQUIRES_INPUT)
             if entry.envelope.status is not MessageStatus.PENDING:
                 return entry.envelope
             if attempt.offer_count != request.offer_count:
@@ -179,9 +182,7 @@ class DeliveryService:
     ) -> DeliveryOffer:
         """Stage a locked claim while retaining all earlier correlations and positive evidence."""
         last = entry.attempts[-1] if entry.attempts else None
-        if (last is not None and last.runtime_uid == assignment.runtime_uid
-                and last.role_assignment_uid == assignment.uid and last.host_context_ref == host_context_ref
-                and last.idempotent_acceptance == idempotent_acceptance):
+        if last is not None and not last.refused_new_input:
             attempt = last.reoffered(now)
             attempts = (*entry.attempts[:-1], attempt)
         else:
@@ -190,8 +191,9 @@ class DeliveryService:
                 acknowledgement_allowed, idempotent_acceptance=idempotent_acceptance,
                 offer_count=last.offer_count + 1 if last is not None else 1,
                 host_context_ref=host_context_ref,
+                disposition=DeliveryDisposition.NEW_INPUT,
             )
             attempts = (*entry.attempts, attempt)
         diagnostic = "Awaiting recipient evidence" if last is None else "Retry offered; awaiting recipient evidence"
         self._journal.save_delivery(replace(entry, attempts=attempts, diagnostic=diagnostic))
-        return DeliveryOffer(entry.envelope.message, attempt.correlation_uid, attempt.offer_count)
+        return DeliveryOffer(entry.envelope.message, attempt.correlation_uid, attempt.offer_count, attempt.disposition)

@@ -1,23 +1,21 @@
 # Lighthouse agent instructions
 
-## Owner-authorized Agent Registry hardening — Tranche 6
+## Owner-authorized Runtime Reliability - Tranche 2
 
-Craig merged Tranche 5 through PR #225 and released AR-13/14 (#167–#168),
-with A/B #193–#196, for Codex/Dot work on 2026-12-08. The tranche base is
-`codex/agent-registry-tranche-6`, branched from approved `development` at
-`bc8e592939f426c241b9fc6c1e1629ee1b9a2823` so it includes Tranches 1–5.
-Use separate A/B feature branches, checkouts and identities; target their PRs at
-the tranche branch. Consume exact reviewed A commits and record any unmerged
-stacked dependency. Craig retains merge authority; prior MVP delegation does not
-automatically extend. Further promotion requires Craig's authorization. This
-release covers evaluation/removal of unused Stream hints and bounded four-Runtime
-polling measurement, not a Redis replacement or ordinary deployment. Make the
-OD-05/07 Stream amendment explicit in the reviewed contract. Preserve Sessions,
-presence, Pub/Sub, fresh authority, journal ordering and manual reconciliation.
-No production optimization is required without a measured practical benefit.
-Use owned disposable fixtures; no existing Redis-key purge, paid/model probe,
-new dependency/framework, private Owner configuration or deployment is authorized.
-Follow the current Issues, #82 conventions and three-unsuccessful-attempt rule.
+Craig merged Tranche 1 (#248–#251) and released #235/#236, with A/B
+#244/#245 and #246/#247. Use separate A/B feature branches, checkouts and
+identities from `codex/runtime-reliability-tranche-2` at
+`c165ac4510956b28bcf1dd986898533277ab1a18`. Feature PRs target that
+tranche branch, not `development`; Craig retains all merges and promotion.
+Consume the exact accepted A handoff before each B implementation.
+
+The released scope is bounded Claude and LM Studio host work and substantive
+peer review. Authority, messaging and retained Runtime evidence stay with Node;
+work-tool configuration stays host-side and is opt-in. Use owned disposable
+fixtures. Paid execution requires separate Lead reservation and explicit
+release; no new dependencies, credentials, ingress, downloads, supervision
+(#237), protected settings or ordinary deployment. Follow #230, #82 and the
+three-unsuccessful-attempt rule.
 
 Read the [README](README.md), [Craig Architecture standards](docs/architecture/standards/README.md),
 [Lighthouse bindings](docs/architecture/lighthouse-bindings.md) and nearest local
@@ -27,8 +25,8 @@ limits in the [verification contract](docs/development/__ai__.md#verification-co
 
 - Craig is Project Owner and retains merge authority. Codex is Lead Engineer;
   Dot is Implementation Engineer. Keep identities, credentials and checkouts
-  separate. Implementation PRs target `development`; release promotion requires
-  Craig's specific authorization.
+  separate. Target the explicitly released tranche branch for this work;
+  release promotion requires Craig's specific authorization.
 - `_archive/` is historical. Do not consult, execute, reuse or modify it as
   implementation guidance. Directory scaffolding does not authorize functionality.
 - Python 3.15+ is mandatory. Preserve native domain types, domain-owned errors,

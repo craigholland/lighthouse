@@ -7,6 +7,10 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import AsyncMock, Mock, patch
 
+import grpc
+from lighthouse.node.messaging.v1 import messaging_pb2 as messages
+
+from src.backend.domain.communication import DeliveryDisposition
 from src.backend.infrastructure.adapters import claude_runtime as runtime
 from src.backend.services.api.communication_wire import write_offer
 from tests import test_claude_context as helpers
@@ -21,13 +25,14 @@ class ClaudeRuntimeTests(unittest.IsolatedAsyncioTestCase):
         self.case.setUp()
         self.sdk = SimpleNamespace()
         self.host = SimpleNamespace(query=AsyncMock(), interrupt=AsyncMock())
-        self.config = SimpleNamespace(workspace="scratch", session_uid=self.case.session, task_timeout_seconds=300.0)
+        self.config = SimpleNamespace(workspace="scratch", session_uid=self.case.session, task_timeout_seconds=300.0,
+                                      work=None)
         self.gateway = runtime.ClaudeGateway(self.sdk, self.host, self.config, self.case.session,
                                            asyncio.get_running_loop())
 
-    async def test_every_reoffer_is_history_only(self):
+    async def test_evidence_only_reoffer_never_queries(self):
         """Exact positive evidence settles; absent, conflicting or unavailable history never queries."""
-        retry = replace(self.case.offer, offer_count=2)
+        retry = replace(self.case.offer, offer_count=2, disposition=DeliveryDisposition.EVIDENCE_ONLY)
         for rows in ([self.case.row()], [], [self.case.row(session_id="wrong")], OSError()):
             with self.subTest(rows=rows):
                 self.sdk.get_session_messages = (
@@ -40,12 +45,13 @@ class ClaudeRuntimeTests(unittest.IsolatedAsyncioTestCase):
                     self.assertIsNone(receipt)
         self.host.query.assert_not_awaited()
 
-    async def test_first_offer_uses_exact_text_and_wrong_context_freezes_loop(self):
+    async def test_new_input_retry_uses_exact_text_and_wrong_context_freezes_loop(self):
         """A terminal result for another session cannot attest to the requested input."""
         self.sdk.get_session_messages = Mock(return_value=[self.case.row()])
         with patch.object(runtime, "_turn", AsyncMock(return_value=SimpleNamespace(session_id="wrong"))) as turn:
-            self.assertIsNone(await self.gateway._accept(self.case.offer))
-        turn.assert_awaited_once_with(self.sdk, self.host, runtime.input_text(self.case.offer), timeout=300.0)
+            retry = replace(self.case.offer, offer_count=2)
+            self.assertIsNone(await self.gateway._accept(retry))
+        turn.assert_awaited_once_with(self.sdk, self.host, runtime.input_text(retry), timeout=300.0)
         self.sdk.get_session_messages.assert_not_called()
         self.assertFalse(self.gateway.reusable)
 
@@ -94,10 +100,13 @@ class ClaudeRuntimeTests(unittest.IsolatedAsyncioTestCase):
         """No overlapping Node claim, even when confirmation did not succeed."""
         release, observed = asyncio.Event(), asyncio.Event()
         self.sdk.get_session_messages = Mock(return_value=[self.case.row()])
-        client = SimpleNamespace(
-            take_next=AsyncMock(side_effect=[write_offer(self.case.offer), StopAsyncIteration()]),
-            call=AsyncMock(), report_observation=AsyncMock(),
-        )
+        client = runtime.RuntimeNodeClient(Mock())
+        rolled_back = grpc.aio.AioRpcError(grpc.StatusCode.UNAVAILABLE, (), (("lighthouse-claim-rolled-back", "true"),))
+        claim = client._messages.TakeNext = AsyncMock(side_effect=[
+            rolled_back, messages.TakeNextResponse(offer=write_offer(self.case.offer)), StopAsyncIteration(),
+        ])
+        outcomes = client._messages.ReportOutcome = AsyncMock()
+        client.report_observation = AsyncMock()
 
         async def turn(*_args, **_kwargs):
             await release.wait()
@@ -115,7 +124,7 @@ class ClaudeRuntimeTests(unittest.IsolatedAsyncioTestCase):
             poll = asyncio.create_task(runtime._poll(client, "synthetic", self.gateway, "context"))
             try:
                 await asyncio.wait_for(observed.wait(), 2)
-                client.take_next.assert_awaited_once()
+                self.assertEqual(claim.await_count, 2)
                 self.assertTrue(any(call.args[1] is runtime.OperationalState.BUSY
                                     for call in client.report_observation.await_args_list))
                 self.assertFalse(poll.done())
@@ -123,11 +132,11 @@ class ClaudeRuntimeTests(unittest.IsolatedAsyncioTestCase):
                 release.set()
                 result = await asyncio.gather(poll, return_exceptions=True)
         self.assertIsInstance(result[0], StopAsyncIteration)
-        self.assertEqual(client.take_next.await_count, 2)
-        client.call.assert_not_awaited()
+        self.assertEqual(claim.await_count, 3)
+        outcomes.assert_not_awaited()
 
     async def test_early_window_expiry_allows_terminal_fallback(self):
-        """One fast empty early read is not permission to abandon or replay a turn."""
+        """A later NEW_INPUT queries once, then settles even after the early window."""
         finished, release = asyncio.Event(), asyncio.Event()
         loop = asyncio.get_running_loop()
 
@@ -135,15 +144,17 @@ class ClaudeRuntimeTests(unittest.IsolatedAsyncioTestCase):
             loop.call_soon_threadsafe(finished.set)
             return [self.case.row()] if release.is_set() else []
 
-        async def turn(*_args, **_kwargs):
+        async def responses():
             await release.wait()
-            return SimpleNamespace(session_id=self.case.session, is_error=False)
+            yield SimpleNamespace(session_id=self.case.session, is_error=False)
 
+        retry = replace(self.case.offer, offer_count=2)
+        self.sdk.ResultMessage = SimpleNamespace
+        self.host.receive_response = responses
         self.sdk.get_session_messages = Mock(side_effect=scan)
-        with patch.object(runtime, "_turn", side_effect=turn) as query, patch.object(
-            runtime, "_EARLY_WINDOW", 0.04
-        ), patch.object(runtime, "_HISTORY_INTERVAL", 0.01):
-            accepted = asyncio.create_task(self.gateway._accept(self.case.offer))
+        with (patch.object(runtime, "_EARLY_WINDOW", 0.04),
+              patch.object(runtime, "_HISTORY_INTERVAL", 0.01)):
+            accepted = asyncio.create_task(self.gateway._accept(retry))
             try:
                 await asyncio.wait_for(finished.wait(), 1)
                 await asyncio.sleep(0.05)
@@ -152,7 +163,7 @@ class ClaudeRuntimeTests(unittest.IsolatedAsyncioTestCase):
                 release.set()
                 receipt = await accepted
         self.assertEqual(receipt.correlation_uid, self.case.offer.correlation_uid)
-        query.assert_awaited_once()
+        self.host.query.assert_awaited_once_with(runtime.input_text(retry))
         self.assertFalse(await self.gateway.settle())
 
     async def test_cancel_before_acceptance_discards_one_late_history_read(self):
@@ -188,7 +199,7 @@ class ClaudeRuntimeTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(acceptance.cancelled())
         self.assertTrue(receiver_finished.is_set())
         self.assertFalse(self.gateway.reusable)
-        self.assertIsNone(await self.gateway._accept(replace(self.case.offer, offer_count=2)))
+        self.assertIsNone(await self.gateway._accept(replace(self.case.offer, offer_count=2, disposition=DeliveryDisposition.EVIDENCE_ONLY)))
         self.host.interrupt.assert_awaited_once()
 
     async def test_failure_or_cancellation_after_acceptance_never_requeries(self):
@@ -233,3 +244,35 @@ class ClaudeRuntimeTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(options["allowed_tools"]), 6)
         self.assertTrue(all(name.startswith("mcp__lighthouse__") for name in options["allowed_tools"]))
         self.assertEqual(list(options["mcp_servers"]), ["lighthouse"])
+
+    async def test_work_limit_settlement_keeps_only_proved_context_reusable(self):
+        """Exercise terminal handling through the gateway and confirm that it never replays."""
+        for subtype, reason, quiet, deferred, reusable in (
+            ("error_max_turns", "max_turns", True, None, True),
+            ("error_max_turns", "max_turns", False, None, False),
+            ("error_max_turns", "max_turns", True, object(), False),
+            ("error_max_turns", None, True, None, False),
+            ("error_max_budget_usd", "budget_exhausted", True, None, False),
+            ("error_during_execution", "aborted_tools", True, None, False),
+        ):
+            with self.subTest(subtype=subtype, reason=reason, quiet=quiet, deferred=bool(deferred)):
+                await self.asyncSetUp()
+                self.gateway.work = SimpleNamespace(quiet=quiet, turn_open=False)
+                self.sdk.get_session_messages = Mock(return_value=[self.case.row()])
+                result = SimpleNamespace(session_id=self.case.session, is_error=True, subtype=subtype,
+                                         terminal_reason=reason, deferred_tool_use=deferred)
+                with patch.object(runtime, "_turn", AsyncMock(return_value=result)) as query, patch("builtins.print"):
+                    receipt = await self.gateway._accept(self.case.offer)
+                    self.assertEqual(receipt.message_uid, self.case.offer.message.uid)
+                    self.assertEqual(self.gateway.reusable, reusable)
+                    self.assertFalse(self.gateway.work.turn_open)
+                    query.assert_awaited_once()
+                    if reusable:
+                        await self.gateway._accept(replace(self.case.offer, disposition=DeliveryDisposition.EVIDENCE_ONLY))
+                        self.assertEqual(query.await_count, 1)
+                        await self.gateway._accept(self.case.offer)
+                        self.assertEqual(query.await_count, 2)
+                    else:
+                        self.assertIsNone(await self.gateway._accept(self.case.offer))
+                        query.assert_awaited_once()
+                await self.gateway.close()

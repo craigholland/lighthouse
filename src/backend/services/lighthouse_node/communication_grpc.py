@@ -36,7 +36,7 @@ def _bearer(context) -> str:
     return token
 
 
-def _result(context, operation: Callable, *, runtime_submit: bool = False):
+def _result(context, operation: Callable, *, runtime_method: str = ""):
     """Return bounded replies and translate failures without disclosing inputs."""
     try:
         response = operation()
@@ -49,8 +49,11 @@ def _result(context, operation: Callable, *, runtime_submit: bool = False):
     except RuntimeAccessDeniedError:
         context.abort(grpc.StatusCode.UNAUTHENTICATED, error_messages.RUNTIME_AUTHORITY_UNCONFIRMED)
     except PersistenceError as error:
-        if runtime_submit and not error.requires_reconciliation and not error.outcome_unknown:
-            context.set_trailing_metadata((("lighthouse-outcome-unknown", "false"),))
+        if not error.requires_reconciliation and not error.outcome_unknown:
+            if runtime_method == "TakeNext":
+                context.set_trailing_metadata((("lighthouse-claim-rolled-back", "true"),))
+            elif runtime_method == "SubmitMessage":
+                context.set_trailing_metadata((("lighthouse-outcome-unknown", "false"),))
         context.abort(grpc.StatusCode.UNAVAILABLE, error_messages.COMM_OUTCOME_UNCONFIRMED)
     except NodeUnavailableError:
         context.abort(grpc.StatusCode.UNAVAILABLE, error_messages.COMM_OUTCOME_UNCONFIRMED)
@@ -133,7 +136,7 @@ class RuntimeCommunicationsRPC(rpc.RuntimeMessagingServiceServicer):
         token = _bearer(context)
         return _result(context, lambda: self._workers.communications_call(
             lambda graph: runtime_operation(graph, method, request, token),
-        ), runtime_submit=method == "SubmitMessage")
+        ), runtime_method=method)
 
     def PrepareMessage(self, request, context):
         """Prepare without a durable acceptance write."""

@@ -14,6 +14,7 @@ from urllib.request import urlopen
 from uuid import uuid4
 
 import grpc
+import psycopg
 from lighthouse.backend.communications.v1 import communications_pb2 as comm
 from lighthouse.backend.communications.v1.communications_pb2_grpc import CommunicationsServiceStub
 from lighthouse.backend.participation.v1 import participation_pb2 as roles

@@ -25,7 +25,7 @@ from src.backend.infrastructure.adapters.codex_app_server import AppServer, app_
 from src.backend.infrastructure.adapters.node_proof import read_configuration_file
 from src.backend.infrastructure.adapters.runtime_delivery import deliver_to_host
 from src.backend.infrastructure.adapters.runtime_node_client import HOST_TOKEN_ENV, RuntimeNodeClient, node_channel
-from src.backend.services.api.communication_wire import identity, read_message, write_offer
+from src.backend.services.api.communication_wire import identity, read_offer, write_offer
 
 
 _PREFIX = "LIGHTHOUSE_INPUT "
@@ -112,7 +112,7 @@ def _configuration(config: Configuration, workspace_policy: dict | None = None) 
         "mcp_servers.lighthouse.command": sys.executable,
         "mcp_servers.lighthouse.args": [
             "-m", "src.backend.infrastructure.adapters.codex_stdio_bridge",
-            "--target", config.target, "--ca-file", str(config.ca_file),
+            "--target", config.target, "--ca-file", str(config.ca_file), "--prepared-message-references",
         ],
         "mcp_servers.lighthouse.cwd": str(_ROOT),
         "mcp_servers.lighthouse.env_vars": [HOST_TOKEN_ENV],
@@ -237,13 +237,13 @@ async def _deliver(
 ) -> bool:
     """Submit once and return positive only for supported matching input evidence."""
     exact = _text(offer)
-    if fresh and offer.offer_count == 1:
+    new_input = offer.disposition == common_wire.DELIVERY_DISPOSITION_NEW_INPUT
+    if fresh and new_input:
         prior = await _read_thread(app, thread_uid)
     else:
         prior, retained = await _retained_input(app, thread_uid, offer.message.uid, exact)
-        # Reoffers can follow an accepted input whose confirmation failed. The
-        # offer does not distinguish that case from known non-acceptance.
-        if retained or offer.offer_count > 1:
+        # Recovery may confirm retained evidence but cannot start another input.
+        if retained or not new_input:
             return retained
     if prior.get("status", {}).get("type") != "idle":
         raise DeliveryUnavailableError(error_messages.HOST_BUSY_BEFORE_HANDOFF)
@@ -369,12 +369,13 @@ async def _serve(client: RuntimeNodeClient, token: str, config: Configuration) -
                 if offer is None:
                     await asyncio.sleep(1)
                     continue
-                native_offer = DeliveryOffer(read_message(offer.message), identity(offer.correlation_uid), offer.offer_count)
+                native_offer = read_offer(offer)
+                new_input = offer.disposition == common_wire.DELIVERY_DISPOSITION_NEW_INPUT
                 outcome = common_wire.HANDOFF_OUTCOME_UNCERTAIN
                 try:
                     receipt = await asyncio.to_thread(deliver_to_host, native_offer,
                                                       CodexGateway(app, thread_uid, config.workspace, loop,
-                                                                   fresh and offer.offer_count == 1,
+                                                                   fresh and new_input,
                                                                    workspace_policy))
                 except DeliveryUnavailableError:
                     outcome = common_wire.HANDOFF_OUTCOME_NOT_ACCEPTED
@@ -387,7 +388,7 @@ async def _serve(client: RuntimeNodeClient, token: str, config: Configuration) -
                         message_uid=offer.message.uid, correlation_uid=offer.correlation_uid,
                         offer_count=offer.offer_count, outcome=outcome,
                     ), token)
-                    if outcome == common_wire.HANDOFF_OUTCOME_UNCERTAIN and offer.offer_count == 1:
+                    if outcome == common_wire.HANDOFF_OUTCOME_UNCERTAIN and new_input:
                         raise AppServerUnavailable(error_messages.CODEX_INPUT_UNCONFIRMED)
                     continue
                 if await client.confirm_delivery(str(receipt.message_uid), str(receipt.correlation_uid), token):
