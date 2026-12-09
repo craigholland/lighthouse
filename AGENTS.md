@@ -1,20 +1,22 @@
 # Lighthouse agent instructions
 
-## Owner-authorized Agent Registry hardening — Tranche 3
+## Owner-authorized Agent Registry hardening — Tranche 4
 
-Craig merged Tranche 2 through PR #206 and released AR-02 (#156), with A #171
-and B #172, for Codex/Dot implementation on 2026-12-08. The tranche base is
-`codex/agent-registry-tranche-3`, branched from approved `development` at
-`80a1a88acdfdc30f0a13b6f82355c6b54b4e387f` so it includes Tranches 1–2.
+Craig merged Tranche 3 through PR #211 and released AR-05/06/07 (#159–#161),
+with A/B #177–#182, for Codex/Dot work on 2026-12-08. The tranche base is
+`codex/agent-registry-tranche-4`, branched from approved `development` at
+`08224531dc038fc6a2171d522180dd49f4df9c18` so it includes Tranches 1–3.
 Use separate A/B feature branches, checkouts and identities; target their PRs at
 the tranche branch. Consume exact reviewed A commits and record any unmerged
 stacked dependency. Craig retains merge authority; prior MVP delegation does not
 automatically extend. Further promotion requires Craig's authorization. This
-release covers only the LM Studio Runtime integration, not other tranches or
-ordinary deployment. Use installed models and owned disposable fixtures; no new
-model download, paid allowance, public ingress or LM Studio MCP permission change
-is implied. No protected Owner database is an implementation fixture. The older
-`codex/mvp-13-lm-studio` branch contains preparation, not the selected implementation.
+release covers the isolated software-task proof, supported Claude early acceptance
+and bounded host-history lookup, not other tranches or ordinary deployment.
+Challenge and verify the actual host mechanisms before B implementation; unsupported
+early acceptance or lookup remains visible for Craig's disposition. Use installed
+tools and owned disposable fixtures. Claude probes remain within the existing $20
+aggregate allowance and its nonsecret reservation ledger; no new paid allowance,
+model download, public ingress or protected Owner database is authorized.
 Follow the current Issues, #82 conventions and three-unsuccessful-attempt rule.
 
 Read the [README](README.md), [Craig Architecture standards](docs/architecture/standards/README.md),

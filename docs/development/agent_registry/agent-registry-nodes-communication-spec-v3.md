@@ -1317,6 +1317,48 @@ support is claimed. Use a few meaningful boundary regressions, exact checked
 source, existing owned fixtures and cleanup; no live-provider rerun, GUI campaign,
 new dependency, model download or generic execution/recovery framework.
 
+### 7.18 AR-07A bounded retained-input lookup
+
+AR-07 (#161; A #181, B #182) selects the installed Codex App Server's supported
+`thread/items/list` API for positive input lookup. A metadata-only `thread/read`
+must first verify the exact retained thread. Metadata and at most four descending
+pages of 16 items share one ten-second lookup budget. Follow only valid returned
+cursors; repeated cursors or malformed pages make the lookup uncertain.
+Retain the existing 16 MiB frame limit. Do not use full-history reads as a fallback,
+including on resumed first offers, timeouts or oversized responses.
+
+The existing Codex infrastructure adapter owns this change; no Domain value,
+Service, Node API, checkpoint or history store is added. Match the original
+canonical Lighthouse user input, Message UID and correlation in that verified
+context. Finish the selected window before returning a match, including when
+an earlier page matched; a conflicting later row overrides that match.
+Wrong-context, malformed, unavailable or out-of-window evidence stays uncertain.
+A positive lookup never starts a turn;
+`clientUserMessageId` remains correlation, not a provider duplicate-suppression
+guarantee. A clean completed or capped-window miss permits a genuinely new Node
+first offer to submit once, including after resume; an invalid or unfinished
+lookup does not. Every reoffer remains history-only, even after Node allowed it
+following definite NOT_ACCEPTED. Missing history never authorizes resubmission.
+
+This bounds fetched pages and local inspection, with the unchanged frame cap and
+a finite lookup deadline. It does not guarantee a small individual item, constant
+host-side work or globally complete history. The pinned Claude SDK 0.2.190 reads
+and parses the full transcript before applying its `limit`/`offset`; that pagination
+alone is not an underlying-I/O fix. Keep Claude's truthful existing history path
+and this limitation; do not invent a second store or transcript parser.
+
+A checked CLI 0.173.0-alpha.4.1 against the prior owned synthetic Codex context:
+two-item pages returned 2/2/1 items, with the known Lighthouse input on page three,
+without resume or a model turn. B must verify exact matching and conflict,
+wrong-context, deadline, missing and outside-window behavior, including a long
+fixture that would expose an accidental full-history fetch. Reuse unchanged
+delivery/identity evidence and record actual paging separately from fake-host
+sequencing checks.
+
+Manual idle-context replacement is a separate operator escape hatch, described
+in the [pilot guide](mvp-04b-conversation-pilot.md#manual-idle-context-replacement).
+It neither resolves uncertain old attempts nor satisfies a bounded-lookup claim.
+
 ## 8. Bounded MVP acceptance
 
 Use the four named contexts in section 1. Register/manual-provision/authenticate each and assign distinct roles. Owner sends to Lead; Lead communicates with both Implementers and Architect; each returns an attributable reply; Lead reports to Owner. All four remain independently operating/authenticated during the demonstration.
