@@ -64,12 +64,16 @@ class Database:
         session: Session = self._sessions()
         transactions = SessionTransactions(session)
         try:
-            with transactions.transaction(read_only=True):
-                if int(session.scalar(text("SHOW server_version_num"))) // 10000 != 17:
-                    raise PersistenceError()
-                revisions = tuple(session.scalars(text("SELECT version_num FROM public.alembic_version")))
-                if revisions != (self._revision,):
-                    raise PersistenceError()
+            try:
+                with transactions.transaction(read_only=True):
+                    if int(session.scalar(text("SHOW server_version_num"))) // 10000 != 17:
+                        raise PersistenceError()
+                    revisions = tuple(session.scalars(text("SELECT version_num FROM public.alembic_version")))
+                    if revisions != (self._revision,):
+                        raise PersistenceError()
+            except PersistenceError as error:
+                # Preflight failures never qualify as application statement failures.
+                raise PersistenceError(outcome_unknown=error.outcome_unknown) from None
             projects, registry = ProjectRepository(session), RegistryRepository(session)
             yield RepositoryScope(
                 transactions, projects, RepoAccountRepository(session),

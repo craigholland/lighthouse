@@ -109,7 +109,7 @@ The direction of development is deliberate: explore lightly, identify stable con
 Every persistent application record has its own independently generated,
 permanent UUID primary identity named `uid`. This includes entities, associations
 and one-to-one relationship records. Application behavior generates a UUID version
-4 when creating a record; persistence retains that value rather than assigning or
+7 when creating a record; persistence retains that value rather than assigning or
 replacing it. Composite, auto-incrementing and natural primary keys are prohibited.
 Natural business identities remain separately constrained for uniqueness.
 

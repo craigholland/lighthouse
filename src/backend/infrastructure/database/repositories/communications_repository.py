@@ -173,14 +173,6 @@ class CommunicationsRepository:
                     .with_for_update().execution_options(populate_existing=True))
             return tuple(_entry(row) for row in self._session.scalars(stmt))
 
-    def pending_recovery(self, limit: int = 100) -> tuple[JournalEntry, ...]:
-        """Read a bounded recovery page without changing durable responsibility."""
-        with operation(self._session):
-            stmt = (select(MessageRecord).where(MessageRecord.status == MessageStatus.PENDING.value,
-                                                MessageRecord.recipient_role_uid.is_not(None))
-                    .order_by(MessageRecord.accepted_datetime, MessageRecord.uid).limit(limit))
-            return tuple(_entry(row) for row in self._session.scalars(stmt))
-
     def save_delivery(self, entry: JournalEntry) -> None:
         """Stage operational metadata only on a matching locked pending record."""
         with operation(self._session):

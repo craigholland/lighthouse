@@ -1,5 +1,24 @@
 # Lighthouse agent instructions
 
+## Owner-authorized Agent Registry hardening — Tranche 6
+
+Craig merged Tranche 5 through PR #225 and released AR-13/14 (#167–#168),
+with A/B #193–#196, for Codex/Dot work on 2026-12-08. The tranche base is
+`codex/agent-registry-tranche-6`, branched from approved `development` at
+`bc8e592939f426c241b9fc6c1e1629ee1b9a2823` so it includes Tranches 1–5.
+Use separate A/B feature branches, checkouts and identities; target their PRs at
+the tranche branch. Consume exact reviewed A commits and record any unmerged
+stacked dependency. Craig retains merge authority; prior MVP delegation does not
+automatically extend. Further promotion requires Craig's authorization. This
+release covers evaluation/removal of unused Stream hints and bounded four-Runtime
+polling measurement, not a Redis replacement or ordinary deployment. Make the
+OD-05/07 Stream amendment explicit in the reviewed contract. Preserve Sessions,
+presence, Pub/Sub, fresh authority, journal ordering and manual reconciliation.
+No production optimization is required without a measured practical benefit.
+Use owned disposable fixtures; no existing Redis-key purge, paid/model probe,
+new dependency/framework, private Owner configuration or deployment is authorized.
+Follow the current Issues, #82 conventions and three-unsuccessful-attempt rule.
+
 Read the [README](README.md), [Craig Architecture standards](docs/architecture/standards/README.md),
 [Lighthouse bindings](docs/architecture/lighthouse-bindings.md) and nearest local
 contract: [backend](src/backend/__ai__.md), [frontend](src/frontend/__ai__.md),

@@ -1,6 +1,7 @@
 """Exercise the real Message journal only against a disposable PostgreSQL 17."""
 
 import json
+import re
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
@@ -8,11 +9,16 @@ from threading import Barrier, Event
 from time import monotonic, sleep
 from uuid import uuid4
 
-from sqlalchemy import text
+from alembic import command
+from alembic.config import Config
+from psycopg import sql
+from sqlalchemy import event, text
+from sqlalchemy.orm import Session
 
 from src.backend.domain.errors.messaging import MessageConflictError
 from src.backend.domain.message import Envelope, Message, MessageStatus, Participant, ParticipantKind
-from tests.postgres_fixtures import PostgresTestCase
+from src.backend.infrastructure.database.repositories.communications_repository import CommunicationsRepository
+from tests.postgres_fixtures import PostgresTestCase, ROOT
 
 
 class JournalTests(PostgresTestCase):
@@ -132,6 +138,8 @@ class JournalTests(PostgresTestCase):
 
         queued = self.envelope(self.role, "first")
         later = self.envelope(self.role, "later", accepted=self.at + timedelta(seconds=1))
+        # Backdating creation must not overtake the earlier Node acceptance.
+        later = replace(later, message=replace(later.message, created_datetime=self.at - timedelta(days=1)))
         other = self.envelope(self.other, "other")
         journal = self.resources.communications
         attempt = DeliveryAttribution(queued.message.uid, uuid4(), uuid4(), uuid4(), self.at, True)
@@ -201,3 +209,150 @@ class JournalTests(PostgresTestCase):
             journal.save_envelope(entry.envelope)
         with self.assertRaises(CommunicationDeniedError), self.resources.transactions.transaction():
             journal.save_delivery(replace(entry, attempts=(known, other)))
+
+    def test_pending_index_migration_preserves_journal_and_keyset(self):
+        """Rebuild on retained data and observe the real bound, warmed claim query."""
+        from src.backend.domain.communication import DeliveryAttribution
+
+        old_head, new_head = "20261207_02", "20261208_01"
+        index_name = "ix_messages_pending_role"
+
+        def downgrade():
+            with self.connection() as connection:
+                config = Config(str(ROOT / "alembic.ini"))
+                config.attributes["connection"] = connection
+                command.downgrade(config, old_head)
+
+        def assert_index(head, *, old):
+            with self.connection() as connection:
+                self.assertEqual(connection.scalar(text("SELECT version_num FROM alembic_version")), head)
+                keys, predicate, method, valid, unique = connection.execute(text("""
+                    SELECT ARRAY(SELECT pg_get_indexdef(i.indexrelid, n, false)
+                                 FROM generate_series(1, i.indnkeyatts) AS n),
+                           pg_get_expr(i.indpred, i.indrelid), am.amname, i.indisvalid, i.indisunique
+                    FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
+                    JOIN pg_am am ON am.oid = c.relam
+                    WHERE c.oid = 'public.ix_messages_pending_role'::regclass
+                      AND i.indrelid = 'public.messages'::regclass
+                """)).one()
+            self.assertEqual(keys, ["recipient_role_uid", "accepted_datetime", "uid"])
+            self.assertEqual((method, valid, unique), ("btree", True, False))
+            expected = "((status = 'PENDING'::text) AND (attempts = '[]'::jsonb))" if old else "(status = 'PENDING'::text)"
+            self.assertEqual(predicate, expected)
+
+        queued = sorted((self.envelope(self.role, str(i)) for i in range(3)), key=lambda row: row.message.uid)
+        read = self.envelope(self.role, "retained READ")
+        other = self.envelope(self.other, "other role")
+        attempt = DeliveryAttribution(queued[1].message.uid, uuid4(), uuid4(), uuid4(), self.at, True)
+        focus = [row.message.uid for row in (*queued, read, other)]
+
+        def snapshot():
+            with self.connection() as connection:
+                messages = connection.execute(text("""
+                    SELECT to_jsonb(m) FROM messages m WHERE uid = ANY(:focus) ORDER BY uid
+                """), {"focus": focus}).scalars().all()
+                grants = connection.execute(text("""
+                    SELECT c.relname, c.relacl::text, a.attname, a.attacl::text
+                    FROM pg_class c LEFT JOIN pg_attribute a
+                      ON a.attrelid = c.oid AND a.attacl IS NOT NULL
+                    WHERE c.oid IN ('public.messages'::regclass, 'public.message_change_revision_seq'::regclass)
+                    ORDER BY c.relname, a.attname
+                """)).all()
+                node_exists = connection.scalar(text("SELECT to_regrole('lighthouse_node') IS NOT NULL"))
+                if node_exists:
+                    self.assertIn("lighthouse_node", str(grants))
+                return messages, grants
+
+        def check_queue_and_plan():
+            with self.connection() as connection, Session(bind=connection) as session, session.begin():
+                principal = "fixture admin"
+                if connection.scalar(text("SELECT to_regrole('lighthouse_node') IS NOT NULL")):
+                    connection.exec_driver_sql("SET LOCAL ROLE lighthouse_node")
+                    principal = connection.scalar(text("SELECT current_user"))
+                repository = CommunicationsRepository(session)
+                first, = repository.pending(self.role, 1)
+                key = (first.envelope.accepted_datetime, first.envelope.message.uid)
+                seen = []
+
+                def capture(_conn, _cursor, statement, params, _context, _many):
+                    seen.append((statement, params))
+
+                event.listen(connection, "before_cursor_execute", capture)
+                try:
+                    for _ in range(16):
+                        second, = repository.pending(self.role, 1, after=key)
+                finally:
+                    event.remove(connection, "before_cursor_execute", capture)
+                self.assertEqual(len(seen), 16)
+                statement, params = seen[-1]
+                self.assertIn("FOR UPDATE", statement)
+                third, = repository.pending(self.role, 1, after=(
+                    second.envelope.accepted_datetime, second.envelope.message.uid))
+                self.assertEqual([first.envelope, second.envelope, third.envelope], queued)
+                self.assertEqual(second.attempts, (attempt,))
+                self.assertEqual(repository.pending(self.role, 1, after=(
+                    third.envelope.accepted_datetime, third.envelope.message.uid)), ())
+                self.assertEqual(tuple(entry.envelope for entry in repository.pending(self.other, 1)), (other,))
+                # Match the driver's prepared statement, not a recompiled literal query.
+                names = list(dict.fromkeys(re.findall(r"%\(([^)]+)\)s", statement)))
+                server_sql = re.sub(r"%\(([^)]+)\)s", lambda m: f"${names.index(m[1]) + 1}", statement)
+                raw = connection.connection.driver_connection
+                with raw.cursor() as cursor:
+                    cursor.execute("""
+                        SELECT name, generic_plans, custom_plans FROM pg_prepared_statements WHERE statement = %s
+                    """, (server_sql,))
+                    prepared = cursor.fetchone()
+                    if prepared:
+                        name, generic, custom = prepared
+                        cursor.execute(sql.SQL("EXPLAIN (FORMAT JSON) EXECUTE {} ({})").format(
+                            sql.Identifier(name), sql.SQL(", ").join(sql.Literal(params[key]) for key in names)))
+                    else:
+                        generic = custom = 0
+                        cursor.execute("EXPLAIN (FORMAT JSON) " + statement, params)
+                    plan = cursor.fetchone()[0][0]["Plan"]
+
+                def indexes(node):
+                    found = {node["Index Name"]} if "Index Name" in node else set()
+                    return found.union(*(indexes(child) for child in node.get("Plans", ())))
+
+                return principal, generic, custom, indexes(plan)
+
+        downgrade()
+        assert_index(old_head, old=True)
+        journal = self.resources.communications
+        with self.resources.transactions.transaction():
+            journal.serialize_changes()
+            for row in reversed((*queued, read, other)):
+                journal.accept(row, None)
+            journal.save_delivery(replace(journal.get(queued[1].message.uid, for_update=True), attempts=(attempt,)))
+            read.mark_read(self.at + timedelta(seconds=1))
+            journal.save_envelope(read)
+        with self.connection() as connection:
+            connection.execute(text("""
+                INSERT INTO messages
+                    (uid, project_uid, recipient_role_uid, content, created_datetime, accepted_datetime,
+                     status, delivered_datetime, read_datetime, attempts, diagnostic)
+                SELECT gen_random_uuid(), :project, :other, 'fixture filler',
+                       :later, :later, CASE WHEN n <= 4800 THEN 'READ' ELSE 'PENDING' END,
+                       CASE WHEN n <= 4800 THEN CAST(:later AS timestamptz) END,
+                       CASE WHEN n <= 4800 THEN CAST(:later AS timestamptz) END, '[]'::jsonb, ''
+                FROM generate_series(1, 5000) AS n
+            """), {"project": self.project, "other": self.other, "later": self.at + timedelta(minutes=1)})
+            connection.exec_driver_sql("ANALYZE public.messages")
+        baseline = snapshot()
+        old_plan = check_queue_and_plan()
+        self.assertNotIn(index_name, old_plan[3])
+
+        self.migrate(new_head)
+        assert_index(new_head, old=False)
+        self.assertEqual(snapshot(), baseline)
+        new_plan = check_queue_and_plan()
+        print(f"AR03 default warmed keyset: old={old_plan!r}, new={new_plan!r}", flush=True)
+        downgrade()
+        assert_index(old_head, old=True)
+        self.assertEqual(snapshot(), baseline)
+        self.migrate(new_head)
+        assert_index(new_head, old=False)
+        self.assertEqual(snapshot(), baseline)
+        final_plan = check_queue_and_plan()
+        print(f"AR03 re-upgrade warmed keyset: {final_plan!r}", flush=True)

@@ -76,7 +76,7 @@ These concepts do not each require a table, Service or public API.
 
 Agent may group multiple Runtimes. Each Runtime occupies at most one role across the installation, and each role has at most one occupant. Reconnect, disconnection, Session expiry and suspension do not release occupancy.
 
-Application-generated immutable UUIDv4 identities use `uid` and `<entity>_uid` foreign keys. Addresses, provider/model names, process IDs and credentials are not identities. Machine and Node identities persist across ordinary restart; Runtime migration is deferred.
+Application-generated immutable UUIDv7 identities use `uid` and `<entity>_uid` foreign keys. Addresses, provider/model names, process IDs and credentials are not identities. Machine and Node identities persist across ordinary restart; Runtime migration is deferred.
 
 ### 2.1 Principal verbs
 
@@ -107,7 +107,7 @@ PostgreSQL is mandatory for every Runtime operation, including authentication, S
 | OpenAI Codex | Required reference integration. |
 | OpenAI Dot | Required. |
 | Anthropic Claude Code | Required. |
-| LM Studio | Conditional if an independent Runtime is achievable without disproportionate complexity. |
+| LM Studio | First-class local-model Runtime objective under AR-02; bounded mechanism proof precedes implementation acceptance. |
 | General Claude Desktop chat | Post-MVP. |
 
 Prove actual incoming working-context delivery, outgoing communication, attributable replies, reliable identity and honest observation limits. Model inference alone is not Runtime participation. Prefer official mechanisms; no GUI automation, simulated keys or terminal scraping.
@@ -124,7 +124,7 @@ Container networking does not provide host executable/stdin access. Node_MS, Nod
 | Desired Node availability and possession evidence | Node / PostgreSQL |
 | Messages, Envelope/evidence history, pending responsibility | Node / PostgreSQL |
 | Sessions, current heartbeat and latest observations | Node / Redis, subject to current PostgreSQL authority |
-| Queue references and notifications | Node / replaceable Redis |
+| Conversation wake-ups | Node / replaceable Redis Pub/Sub |
 | Agent execution and approvals | Agent host |
 
 Backend and Node compose their own worker-local Sessions/transactions. Node reads necessary current administrative records; it does not rewrite them. Backend consumes Node status/history through its approved APIs instead of duplicating the journal.
@@ -136,8 +136,8 @@ Backend and Node compose their own worker-local Sessions/transactions. Node read
 1. Derive Owner/role sender from authenticated authority and validate Project, role and resource scope.
 2. Commit immutable Message, Envelope and responsibility in PostgreSQL.
 3. Return the accepted Envelope with PENDING, or DELIVERED when Owner inbox availability commits with acceptance.
-4. Queue eligible Message UIDs in Redis Streams after commit.
-5. Resolve current recipient, Project state, participation, Permissions and connection. Do not initiate Runtime delivery while Node is suspended or Runtime is DISCONNECTING.
+4. Publish post-commit conversation wake-ups through Redis Pub/Sub; missed hints recover through PostgreSQL replay.
+5. On a Runtime poll, resolve current recipient, Project state, participation, Permissions and connection, then select eligible PostgreSQL pending work. Do not initiate delivery while Node is suspended or Runtime is DISCONNECTING.
 6. Persist Runtime, RoleAssignment and attempt correlation before host I/O; finish the transaction.
 7. Explicit recipient acceptance establishes DELIVERED in a fresh scope. Explicit active-context consumption establishes READ.
 
@@ -173,7 +173,7 @@ Unoccupied roles are valid destinations. Unattempted or definitively unaccepted 
 
 Lighthouse-owned RPC uses gRPC; Agent communication uses MCP/supported adapters. Both Node interfaces consume the same application behavior and authority rules. RuntimeSession is independent of MCP lifecycle.
 
-Use Redis Streams for UID queue references, Pub/Sub for wake-ups and expiring keys for Sessions. PostgreSQL retains accepted data and responsibility. No generic transport/plugin framework, Celery/worker framework, cluster or duplicate authoritative store.
+Redis supplies Pub/Sub wake-ups and transient Session/presence state. PostgreSQL polling selects pending delivery work. AR-13 explicitly amends OD-05/07 by retiring the unused Redis Streams delivery hints; it does not replace Redis or add a broker. No generic transport/plugin framework, worker framework, cluster or duplicate authoritative store.
 
 ### 4.5 Message and Envelope domain models
 
@@ -202,6 +202,25 @@ Envelope has exactly:
 MessageStatus contains exactly PENDING, DELIVERED and READ. No sent_datetime, status_reason or independent Envelope UID. Operational diagnostics live in journal metadata; these objects do not require separate tables/Services.
 
 prepare_message creates the UUID/time and derives sender without persistent preparation. The sender integration/native client retains the complete immutable value before submit_message. Submission revalidates current sender authority. Exact retries return existing state; conflicting reuse of any immutable field is rejected. Unknown submission retries use the original UID/value, never automatic re-preparation.
+
+AR-08A (#183): Prepare returns a validated candidate, not a persisted draft,
+reservation, provenance proof or acceptance guarantee. A directly constructed valid
+Message may be submitted without Prepare; Submit applies the same current
+authority, Project, participant, content and reply checks. After current sender
+authority is revalidated, exact UID/all-field equality returns the existing
+Envelope; changing any immutable field under that
+UID is a conflict. Two fresh UIDs with identical text are distinct send intents.
+There is no content-derived identity or general Agent-intent deduplication.
+
+`created_datetime` is the caller-retained creation value, not verified Node
+chronology. `accepted_datetime` is Node-owned durable-acceptance time and governs
+FIFO/history ordering, with UID only as a stable tie-breaker. Do not relabel
+creation as acceptance or use UUID generation order instead. AR-04A/B (#175/#176)
+owns the one finite native exact-Submit retry path; AR-08B (#184) verifies its
+actual tool callers, candidate/direct-Submit semantics and chronology. After an
+unknown result, preserve the complete original Message even if a later retry is
+denied; never Prepare a replacement to hide the uncertainty. No second retry
+implementation or preparation record is required.
 
 Broadcast, groups, attachments, specialized Message subclasses and structured WorkAssignments are deferred.
 
@@ -253,7 +272,7 @@ Node suspension preserves existing Sessions/heartbeats, authorized submissions, 
 
 ### 5.3 Local journal and recovery
 
-PostgreSQL retains complete Message/Envelope history, pending responsibility and sufficient Runtime/RoleAssignment/attempt correlation, times, outcomes and retry facts. It is the sole persistent authority. Redis entries reference UIDs rather than duplicate records.
+PostgreSQL retains complete Message/Envelope history, pending responsibility and sufficient Runtime/RoleAssignment/attempt correlation, times, outcomes and retry facts. It is the sole persistent authority. Redis holds transient participation state and Project-UID notification hints, not delivery responsibility or duplicate Message records.
 
 Retain the original Message UID, attempted Runtime, RoleAssignment and sufficient attempt correlation to validate later acknowledgements even after assignment closure. This metadata does not require a separate delivery-attempt domain entity or prescribed schema.
 
@@ -261,7 +280,7 @@ PostgreSQL loss stops all Runtime operations, including heartbeat/Session proces
 
 After PostgreSQL recovery, verify schema/identities/authority, reload desired mode and conservatively invalidate the Node's stale Sessions/challenges before requiring fresh authentication. If Redis cannot be reconciled, Runtime admission remains closed. Ordinary restart follows the same conservative pattern. No coordinated Redis backup, distributed transaction or persistent outbox subsystem.
 
-Recover eligible pending queue work from PostgreSQL. Unknown handoffs retain correlation and require safe retry/review; queue duplication cannot justify duplicate consumption. Do not repeatedly circulate orphan or administratively paused messages.
+Resume eligible pending work directly through normal PostgreSQL-backed Runtime polling; no Stream reconstruction is needed. Unknown handoffs retain correlation and require safe retry/review. Keep orphan or administratively paused Messages in the journal until current eligibility permits delivery.
 
 ### 5.4 Expected failure behavior
 
@@ -492,9 +511,9 @@ supplies concrete persistence, adapters, listeners and the working demonstration
 | --- | --- |
 | domain/message.py | Immutable seven-field Message; Owner/role Participant; fixed-Message Envelope; exactly PENDING/DELIVERED/READ and monotonic idempotent milestone methods. |
 | domain/role_assignment.py; ProjectParticipationService.create_role/assign/snapshot | Retained occupancy; Backend write/audit transaction; reject either occupied side and new inactive/disabled participation. No implicit reassignment or Agent lifecycle. |
-| lighthouse_node/messaging_service.py: prepare_message/submit_message | Derive sender; prepare UUID/time without persistence; retain complete value before submit; fresh authority and exact duplicate equality; confirmed commit precedes queue hint/positive result. Owner inbox acceptance also establishes DELIVERED. |
+| lighthouse_node/messaging_service.py: prepare_message/submit_message | Derive sender; prepare UUID/time without persistence; retain complete value before submit; fresh authority and exact duplicate equality; confirmed commit precedes conversation wake-up/positive result. Owner inbox acceptance also establishes DELIVERED. |
 | MessagingService.acknowledge/owner_read | Validate current-key historical Runtime/Message/correlation evidence or explicit Owner viewing. Preserve closed assignment attribution and established timestamps without restoring former role authority. |
-| lighthouse_node/delivery_service.py: take_next; deliver_to_host | Commit Runtime/assignment/correlation metadata before returning an outward-polled offer; native host function validates correlated gateway evidence outside SQL. Initially never repeat an attempted handoff; MVP-05 completes retries/recovery. |
+| lighthouse_node/delivery_service.py: take_next; infrastructure/adapters/runtime_delivery.py: deliver_to_host | Commit Runtime/assignment/correlation metadata before returning an outward-polled offer; native host function validates correlated gateway evidence outside SQL. Initially never repeat an attempted handoff; MVP-05 completes retries/recovery. |
 | ConversationService.owner_history/runtime_history/sent_status/project_context | Bounded retained snapshots/status and role directory, with internal attribution only for Owner inspection. Full streaming/catch-up remains MVP-07. |
 | contracts/project_participation.py; contracts/communications.py | Current administrative reads, Backend-only role writes, Node-owned journal, Redis UID hints and supported RuntimeGateway. All SQL ports share the worker's TransactionManager; repositories do not commit. |
 | common.communication.v1; backend.participation.v1; backend.communications.v1; node.messaging.v1 | Concrete shared values, Owner administration/proxy and Runtime messaging. Node Owner RPC requires the Backend service credential; Runtime RPC uses current Session bearer metadata. No request Boolean grants authority. |
@@ -502,8 +521,10 @@ supplies concrete persistence, adapters, listeners and the working demonstration
 
 Runtime permission checks use the exact current role for sending, reading and
 Project context. Each attempted handoff retains whether `message.acknowledge`
-was granted; later evidence is limited to that authorized recorded attempt. It
-is not a new Project operation. Sender/recipient must belong to one Project;
+was granted; this limits explicit Agent receipts through `Acknowledge`, including
+legacy DELIVERED and READ. Native host DELIVERED confirmation instead matches
+the previously admitted attempt as defined in Section 7.15; it grants neither
+READ nor current role authority. Sender/recipient must belong to one Project;
 Runtime conversation values omit other Runtime/assignment identities. Content
 is limited to 16,384 characters; message-capable RPC/MCP boundaries use a finite
 256 KiB request limit and ordinary finite deadlines (20 seconds initially).
@@ -580,6 +601,10 @@ exact merged #102 inventory and the [capability acceptance outline](https://gith
 #104/105 retain the working MVP-04 prerequisite.
 
 ### 7.7 MVP-05A delivery reliability handoff
+
+The Stream-specific queue/reconstruction portions of this original handoff are
+superseded by [AR-13](#722-ar-13a-journal-driven-delivery). Persisted retry,
+uncertainty, attribution and receipt guarantees remain in force.
 
 This consumed increment follows merged MVP-04 (`f3a0167`). It preserves the
 immutable Message, mutable Envelope and exactly PENDING/DELIVERED/READ. It adds
@@ -853,7 +878,7 @@ Session token enters prompts, tool arguments, history, logs or source control.
 | Consumed source | Contract / responsibility |
 | --- | --- |
 | `infrastructure/adapters/claude_context.py` | `context_reference(session_uid) -> str` names an already verified actual SDK context as `claude:<UUID>`; `input_text(DeliveryOffer) -> str` preserves the immutable Message/correlation and omits offer_count; `retained_receipt(offer, session_uid, history) -> HostReceipt or None` supplies only exact positive user-input evidence. |
-| `services/contracts/communications.py::RuntimeGateway.accept` and `lighthouse_node/delivery_service.py::deliver_to_host` | Reuse the existing native delivery contract without another Service/Protocol/Domain entity. The host boundary owns SDK I/O; no SQL scope spans it. |
+| `services/contracts/communications.py::RuntimeGateway.accept` and `infrastructure/adapters/runtime_delivery.py::deliver_to_host` | Reuse the existing native delivery contract without another Service/Protocol/Domain entity. The host boundary owns SDK I/O; no SQL scope spans it. |
 | `infrastructure/adapters/runtime_node_client.py::RuntimeNodeClient` | Reuse authenticate, heartbeat, observation, take_next, acknowledgement/outgoing messaging and disconnect over verified Node TLS. Runtime identity survives fresh authentication. |
 | `services/api/communication_tools.py::install_tools` | Register the same six role-safe MCP schemas/handlers on the official MCP Server, supplied through the SDK's supported in-process MCP configuration. Tool callbacks delegate to RuntimeNodeClient; no credentials are model arguments or CLI configuration strings. |
 
@@ -1073,11 +1098,470 @@ macOS host acceptance on 2026-12-07 and retained Linux/Ubuntu host acceptance;
 record actual host execution and the Ubuntu/WSL environment limits. macOS remains
 deferred and unverified. Craig retains final assembled acceptance. MVP-13 remains deferred.
 
+### 7.15 AR-01A delivery confirmation handoff
+
+Tranche 1 uses `codex/agent-registry-tranche-1`, based on
+`agent_registry_hardening`; its A/B PRs remain subject to Craig's merge authority.
+This additive contract is consumed by AR-01B (#170). It is not operational
+delivery evidence until the Service, transport and adapter changes pass B.
+
+- `RuntimeMessagingService.ConfirmDelivery` accepts only Message UID and original
+  correlation UID and returns the current Envelope. The intended Service entry
+  is `MessagingService.confirm_delivery(message_uid: UUID, correlation_uid: UUID,
+  *, token: str) -> Envelope`; use native values, existing journal and short scope.
+- Authenticate the current Session and revalidate current Runtime/key/participation
+  in PostgreSQL. Match the exact Message, original attempted Runtime and recorded
+  correlation; preserve its historical RoleAssignment even after closure. A new
+  role occupant cannot confirm another Runtime's attempt. No new handoff or
+  current ProjectRole authority is granted by historical confirmation.
+- A previously admitted host handoff can establish DELIVERED without the role's
+  `message.acknowledge` permission. It can never establish READ. Use observed Node
+  UTC time and existing monotonic Envelope methods; repeated or late confirmation
+  must preserve established timestamps and READ. Never create an attempt from a
+  confirmation or infer host acceptance from an RPC/queue success.
+- Keep `Acknowledge` and its wire fields compatible: both legacy DELIVERED and
+  explicit READ still require the attempt's retained acknowledgement permission.
+  The existing six Agent MCP tools remain unchanged; `lighthouse_acknowledge_read`
+  submits READ. ConfirmDelivery is absent from their allowlist and input schemas.
+  "Host-only" describes this integration boundary under the trusted MVP model;
+  it introduces no new authentication protocol or provider-capability proof.
+- Host adapters use ConfirmDelivery only after supported positive host evidence.
+  A denied confirmation preserves the journal milestone and cannot crash the
+  whole loop or cause input replay. Handle a denied Agent READ separately. An
+  unknown confirmation outcome remains uncertain; retain the original attempt.
+
+B must demonstrate the read/send/no-acknowledge case on actual Node/PostgreSQL,
+wrong Runtime/correlation and revoked/stale Session refusal, fresh authenticated
+historical confirmation after assignment closure, and late DELIVERED after READ.
+Exercise rejected host confirmation and rejected Agent READ separately, including
+subsequent otherwise valid operation without duplicate host input. Contract checks
+establish only the additive wire shape and MCP exclusion; they do not prove B.
+The no-replay check must pass beyond the original handoff's retry/backoff window,
+including unavailable or nonmatching host history after positive host acceptance
+and rejected confirmation; an empty poll during backoff is insufficient evidence.
+
+Codex and Claude use the native host confirmation path. Codex reoffers are
+history-only: a positive exact match may confirm the original attempt, but
+missing or unavailable history never starts another turn. The current offer
+does not distinguish known non-acceptance from a failed confirmation; a Codex
+reoffer may therefore stay pending even if its original input never reached the
+host. Existing Node backoff and review rules still apply. Dot has no positive
+host evidence from callback transport alone and keeps its explicit READ path.
+
+### 7.16 AR-04A bounded recovery handoff
+
+AR-04B (#176) implements this contract; AR-08 consumes its single native retry
+path. These are finite call budgets, not process supervision or automatic Node
+reconciliation. Keep Runtime identity, verified working context, Session and Dot
+subscription distinct.
+
+- `PersistenceError.requires_reconciliation` defaults to true, independently of
+  `outcome_unknown`. Unknown commit always requires reconciliation. Infrastructure
+  alone may report false for recognized pre-commit statement failures (initially
+  PostgreSQL lock timeout `55P03` and statement cancellation `57014`) after confirmed
+  rollback and cleanup, with no invalidated/lost connection. Preserve this evidence
+  across repository translation. Never infer it from exception text or successful
+  rollback alone. Preflight/schema failures, dependency loss, unclassified errors,
+  failed cleanup and commit uncertainty remain conservative; no SQL retry occurs.
+  Transaction begin/setup (including SET TRANSACTION READ ONLY) is preflight,
+  not an eligible application statement. Report the exception only after cleanup.
+- Audit NodeWorkers._scope and NodeAvailabilityService._check/get_possession plus
+  explicit invalidate paths. A proven statement-only failure fails its call without
+  setting or clearing the existing reconciliation latch. A failed status probe still
+  reports unavailable; it cannot claim readiness from incomplete evidence. Actual
+  dependency loss continues to require explicit recovery, not a status GET reset.
+- RuntimeNodeClient owns one bounded retry path: at most three attempts over
+  thirty seconds total, with 0.25/0.75-second delays and per-RPC timeouts capped by
+  the remaining monotonic budget, including backoff. Retry heartbeat and GetProjectContext/GetSentStatus/
+  GetConversation only for UNAVAILABLE or DEADLINE_EXCEEDED. No backoff holds SQL
+  scopes or blocks heartbeat/model progress. Other failures stop that operation.
+  Native Codex stdio, Claude and Dot adapters consume this client. Direct Node
+  MCP executes Node Services in-process and does not inherit native-client retry;
+  do not duplicate the mechanism in the MCP server.
+- SubmitMessage uses that same budget only for the exact original request: same
+  UID and every immutable field, with no Prepare call or replacement identity.
+  Retry selected transient transport failures or explicit unknown-outcome evidence;
+  known admission/validation/authority/conflict rejections stop even if a status
+  code also suggests retry. Revalidate authority normally on every Node request.
+  A successful retry returns the authoritative existing Envelope. If any earlier
+  attempt may have committed, later denial/exhaustion raises the native sanitized
+  `SubmissionUncertainError`; all three tool adapters report outcome_unknown=true.
+  Preserve the request for inspection/exact retry. Cancellation stops promptly,
+  initiates no further attempt and cannot establish non-acceptance.
+  For a Submit known to have rolled back before any acceptance commit, use the
+  existing `lighthouse-outcome-unknown=false` trailer; the native client/error
+  mapper must distinguish that evidence from a lost reply. Missing metadata never
+  proves rollback. A later definite rejection cannot clear earlier uncertainty.
+- TakeNext journals a claim and does not inherit the read/Submit retry policy.
+  Lost claim responses stop that delivery loop with an unconfirmed reason; retain
+  the original journal attempt and context for existing recovery/Owner review.
+  Never replay host input from a transport error or missing history. Expired
+  Sessions require explicit fresh authentication using the same verified context;
+  revoked/suspended authority, unknown context or an expired Dot subscription
+  cannot silently resume or create a replacement context/subscription.
+
+B proves a real PostgreSQL lock timeout creates no attempt, followed by successful
+same-Session delivery after lock release without Node restart/reset. Separately
+verify conservative dependency-loss/commit/cleanup cases, bounded read/heartbeat
+recovery on the same Session while a host turn remains alive, current-key refusal,
+unknown TakeNext and owned-child cancellation.
+Drop an actual committed Submit reply: one invocation retries the exact request
+and returns one PostgreSQL Message/Envelope; a later authority refusal retains
+earlier uncertainty. No live-provider rerun is required for unchanged host APIs.
+
+### 7.17 AR-02A LM Studio Runtime handoff
+
+Craig released [AR-02 / #156](https://github.com/craigholland/lighthouse/issues/156)
+as Tranche 3 after #206. A [#171](https://github.com/craigholland/lighthouse/issues/171)
+consumes development `80a1a88acdfdc30f0a13b6f82355c6b54b4e387f`;
+B [#172](https://github.com/craigholland/lighthouse/issues/172) consumes this exact
+reviewed handoff on `codex/agent-registry-tranche-3`. Craig retains merge authority.
+The older MVP-13 branch is preparation only; this handoff selects its successor.
+
+**Selected mechanism and consumers.** One manually started
+`infrastructure/adapters/lm_studio_runtime.py` entry point owns explicit local
+configuration, model turn execution and composition. A private
+`infrastructure/adapters/lm_studio_context.py` helper owns the continuation
+checkpoint and input/receipt correlation. These are infrastructure concerns,
+not new Domain entities or application Services. Reuse the following contracts:
+
+The existing Agent Registry Runtime selector must offer `lm-studio` (LM Studio)
+through the current native registration path; no new registration API or UI flow.
+
+- Existing `RuntimeNodeClient` / `node_channel` for verified Node TLS,
+  authentication, independent 15-second heartbeat, `take_next` and
+  `confirm_delivery`; no new native API or wire surface.
+- Official Python MCP SDK `stdio_client` / `ClientSession` against the unchanged
+  `codex_stdio_bridge`, inheriting only the current Runtime Session outside model
+  input. Discover exactly the six existing `communication_tools.install_tools`
+  declarations; map them to LM Studio custom functions with the local Submit
+  exception below. Dispatch only the existing allowlisted MCP operations and
+  return each function result with its original `call_id`. The shared MCP tools
+  and Node contracts remain unchanged. No other host tools, custom MCP or tool
+  framework.
+- Installed LM Studio `/v1/responses`, using existing HTTP dependencies, stored
+  responses and `previous_response_id`. Continue a tool-result cycle until a
+  completed stored response with no outstanding function calls; an HTTP success
+  or intermediate response ID alone is insufficient. Bound request waits,
+  per-turn tool calls and total turn duration. Do not automatically repeat an LM
+  POST or execute a function call again after an ambiguous result.
+- Existing native `DeliveryOffer`, `HostReceipt` and role-safe wire translation
+  preserve the original Message UID/content, Project and correlation. Never put
+  private keys, Session tokens, other Runtime identities or internal assignment
+  attribution in the model input. Node retains all authority, journal and receipt
+  ownership; no extra persistent application store or transport policy.
+
+**LM-local prepared submission.** Replace only the model-facing Submit function
+with `lighthouse_submit_prepared_message`, accepting exactly `message_uid`.
+After a successful MCP Prepare, retain an isolated exact copy of its complete
+Message in memory for the current turn and return the prepared candidate to the
+model. Its existing `message.uid` is the reference; no additional identity is
+introduced. An explicit model Submit resolves that reference and calls the
+unchanged MCP `lighthouse_submit_message` with the complete retained Message under
+the current authenticated Session. Node still validates current authority.
+Keep confirmed candidates available for exact repeated submission within that
+turn; preserve existing bounded exact-retry and uncertain-outcome stop behavior.
+Unknown or expired references fail explicitly without dispatch, reconstruction
+or replacement preparation. The cache is private to this Runtime's working
+context and turn, discarded when the turn ends, and never checkpointed or shared
+across Runtimes. Do not automatically send, repair recipient/reply fields, replay
+after restart or alter explicit READ and final-response requirements. The model
+must still supply the intended recipient and reply link during Prepare. Other
+Runtime integrations retain their existing tools.
+
+**Context and recovery.** Bind one private checkpoint to the exact Runtime,
+model, stable host-context reference and current provider continuation. These
+identifiers have distinct meanings; neither reauthentication nor a new response
+ID creates a new Runtime or host context. Establish a completed bootstrap context
+before the first claim. On ordinary restart, validate the saved continuation with
+LM Studio before `TakeNext`; use one bounded no-tools resume under the same
+in-flight/save discipline if no supported read-only lookup is available. Rejection
+or ambiguity stops before claiming. Never silently replace an absent/invalid
+provider continuation. Declare `idempotent_acceptance=false`.
+Unsupported operational observations remain UNKNOWN; heartbeat is independent of
+model work. A single OS-held writer lock on a stable sibling file protects each
+checkpoint across processes; do not lock the checkpoint inode replaced by saving.
+
+Atomically persist an in-flight marker before outward model input, including
+bootstrap. For an offered Message retain its exact UID/correlation in that marker.
+After the matching completed response, atomically save its new continuation and
+clear the marker before host-only `ConfirmDelivery`. Earlier explicit model READ
+or replies may already be journaled: preserve that evidence even if a later turn
+or checkpoint write fails. A failed confirmation never permits another model turn.
+In-flight/unknown checkpoints refuse new claims on restart; do not replay input,
+tools or an older continuation. Explicit Owner recovery preserves the affected
+checkpoint and Node history, reviews any existing receipts/replies, and may
+deliberately initialize a new context; no automated reconciliation subsystem.
+The checkpoint stores continuation/correlation only, not a second transcript or
+delivery journal. Keep it and fixture credentials outside Git/logs; no LM Studio
+MCP permission/configuration change is required by the selected route.
+
+**Bounded evidence.** On the consumed source, a disposable Python 3.15.1 driver
+with official MCP 2.3.0 and actual PostgreSQL 17/Redis authenticated a fixture
+Runtime. Installed GPT-OSS 20B Q8_0 called real `lighthouse_prepare_message`,
+received its matching `function_call_output`, and returned the Node-generated
+Message UID absent from the prompt. A fresh HTTP client recalled that tool-only
+value using the final continuation and new input, without transcript replay.
+The owned MCP child, temporary trust and containers were cleaned up; the test
+model was unloaded and LM server stopped. This proves the mechanism, not B's
+complete integration. Native configured MCP remains a permission-dependent
+alternative, not a required second implementation. No new model/dependency.
+See [LM Studio's endpoint comparison](https://lmstudio.ai/docs/developer/rest)
+and [Responses contract](https://lmstudio.ai/docs/developer/openai-compat/responses).
+
+B demonstrates private Runtime/key/context setup and readiness; actual
+Owner → local Runtime → Owner and ProjectRole peer exchanges with explicit
+correlated READ, attributable replies and role privacy; ordinary adapter restart
+with retained context; and interruption after outward submission but before
+checkpoint completion, refusing further claims without replay/fork. Cover an
+earlier READ/reply followed by checkpoint failure with a focused fake and check
+that existing Node evidence survives. Exercise one installed model first; each
+additional model and LM server-restart persistence need separate evidence before
+support is claimed. Use a few meaningful boundary regressions, exact checked
+source, existing owned fixtures and cleanup; no live-provider rerun, GUI campaign,
+new dependency, model download or generic execution/recovery framework.
+
+### 7.18 AR-07A bounded retained-input lookup
+
+AR-07 (#161; A #181, B #182) selects the installed Codex App Server's supported
+`thread/items/list` API for positive input lookup. A metadata-only `thread/read`
+must first verify the exact retained thread. Metadata and at most four descending
+pages of 16 items share one ten-second lookup budget. Follow only valid returned
+cursors; repeated cursors or malformed pages make the lookup uncertain.
+Retain the existing 16 MiB frame limit. Do not use full-history reads as a fallback,
+including on resumed first offers, timeouts or oversized responses.
+
+The existing Codex infrastructure adapter owns this change; no Domain value,
+Service, Node API, checkpoint or history store is added. Match the original
+canonical Lighthouse user input, Message UID and correlation in that verified
+context. Finish the selected window before returning a match, including when
+an earlier page matched; a conflicting later row overrides that match.
+Wrong-context, malformed, unavailable or out-of-window evidence stays uncertain.
+A positive lookup never starts a turn;
+`clientUserMessageId` remains correlation, not a provider duplicate-suppression
+guarantee. A clean completed or capped-window miss permits a genuinely new Node
+first offer to submit once, including after resume; an invalid or unfinished
+lookup does not. Every reoffer remains history-only, even after Node allowed it
+following definite NOT_ACCEPTED. Missing history never authorizes resubmission.
+
+This bounds fetched pages and local inspection, with the unchanged frame cap and
+a finite lookup deadline. It does not guarantee a small individual item, constant
+host-side work or globally complete history. The pinned Claude SDK 0.2.190 reads
+and parses the full transcript before applying its `limit`/`offset`; that pagination
+alone is not an underlying-I/O fix. Keep Claude's truthful existing history path
+and this limitation; do not invent a second store or transcript parser.
+
+A checked CLI 0.173.0-alpha.4.1 against the prior owned synthetic Codex context:
+two-item pages returned 2/2/1 items, with the known Lighthouse input on page three,
+without resume or a model turn. B must verify exact matching and conflict,
+wrong-context, deadline, missing and outside-window behavior, including a long
+fixture that would expose an accidental full-history fetch. Reuse unchanged
+delivery/identity evidence and record actual paging separately from fake-host
+sequencing checks.
+
+Manual idle-context replacement is a separate operator escape hatch, described
+in the [pilot guide](mvp-04b-conversation-pilot.md#manual-idle-context-replacement).
+It neither resolves uncertain old attempts nor satisfies a bounded-lookup claim.
+
+### 7.19 AR-05A opt-in software-task proof
+
+AR-05 (#159; A #177, B #178) selects the existing Codex adapter for one harmless
+software task in a standalone disposable repository with its own Git metadata.
+The Node still accepts/routes Messages and retains receipts; it neither executes
+commands nor gains a task scheduler, WorkAssignment entity or permission model.
+
+Append `allow_workspace_write: bool = False` to the adapter's native Configuration
+and expose `--allow-workspace-write` as an explicit operator option. Carry it
+through the existing gateway to the launch, thread start/resume and turn-start
+sandbox settings. When enabled, use the installed `workspace-write` /
+`workspaceWrite` policy for the canonical selected standalone repository and its
+real in-tree `.git` directory, network disabled and no extra temporary writable
+roots. Before claiming work on start or resume, require the exact selected
+`cwd` and an explicit grant for its `.git`. The returned list may include the
+workspace or omit it when implicit in `cwd`; reject other roots or differing
+restrictions. Launch and turn requests still specify both roots. The operator
+grants the entire disposable Git directory, including config and hooks; this is
+not a command-level allowlist. Linked worktrees and redirected Git metadata are
+not supported. Keep the
+current read-only behavior when omitted. On Windows, select the supported MXC
+sandbox only for the adapter invocation and pass `SYSTEMROOT` explicitly to
+shell children while leaving shell environment inheritance disabled. These
+invocation-only overrides do not rewrite saved sandbox defaults or change the
+sandbox policy; Unix launch is unchanged.
+Use a small task-capable instruction variant only in that opt-in mode: the role
+request may select work within the configured workspace, but cannot change host
+permissions, inspect credentials, enable network, push or merge.
+
+Keep `approval_policy=never`, the six explicit Lighthouse tool approvals and the
+existing fail-closed handling of unexpected host requests. Do not automatically
+approve shell/permission requests or use a sandbox bypass. Preserve the excluded
+Session bearer and private host/key paths outside the workspace. No generic work
+profile, command broker or new transport is required. A no-model App Server
+`command/exec` preflight on the installed Windows CLI verified workspace write,
+stage and local commit under `workspaceWrite` with network disabled; it is not
+the requested Runtime demonstration.
+
+B seeds a tiny standalone branch-label helper repository and fixed failing
+unittest. One Lighthouse request asks the Runtime to implement
+`normalize_branch_label`: lowercase whitespace-separated words joined by one
+hyphen. Change only that source file, run the seeded check, and create one local
+commit under the fixture Runtime identity. Explicit READ and the attributable,
+linked reply containing the real SHA, changed file and check result are separate
+from task success. Independently inspect the actual Git diff/commit and rerun the
+check; model prose alone is insufficient. The read-only default must remain intact.
+
+For bounded re-entry, retain the completed task context and deliberately leave
+the result unconsumed by the Owner, verify idleness and the actual commit, stop
+the adapter, then resume the same
+Runtime/key/context. A new correlated request asks for the existing commit without
+repeating edits or creating another commit. Compare HEAD, commit count and diff
+to establish the same SHA and unchanged repository. This proves recovery of an
+unobserved result after completed work,
+not crash-safe execution in the middle of a command. Unknown outcomes remain
+unknown; do not blindly rerun or introduce a task-recovery subsystem.
+
+### 7.20 AR-06A Claude acceptance before task completion
+
+AR-06 (#160; A #179, B #180) selects exact retained user-input evidence through
+the pinned Claude Agent SDK, while the same SDK turn remains active. A bounded
+SDK 0.2.190 / Haiku probe verified the canonical input in the established session
+during one held fixture tool, before any terminal Result. READ and Node were
+absent from that probe. It establishes the mechanism, not Node integration,
+heartbeat overlap or long-task acceptance; those remain B evidence.
+
+The existing Claude infrastructure gateway owns one active SDK turn and its
+response consumer. For a first offer, submit the unchanged input once and inspect
+supported exact retained evidence off the event loop, within a finite early-evidence
+window. Positive evidence may return the existing DELIVERED HostReceipt before
+the terminal Result. Query return or a generic SDK event alone is insufficient.
+Keep READ explicit and correlated. Reoffers remain history-only and never start
+another turn; missing/conflicting/wrong-context evidence stays uncertain. Expiry
+of the early-evidence window does not expire the task: retain its owner and allow
+a final exact retained-input check at settlement before reporting unresolved
+acceptance. Terminal-only evidence is never presented as early delivery.
+
+The poll loop confirms that receipt through the existing Node interface, then
+waits for its owned turn to settle before another claim. A denied or lost
+ConfirmDelivery response does not release that active-turn slot. Continue independent
+heartbeats and report BUSY while work remains active. A later turn failure,
+timeout or cancellation cannot undo established delivery or READ. Retain the
+original Runtime, Session, context and attempt attribution; do not detach a task
+and present the Runtime as idle. On uncertain acceptance, preserve uncertainty
+and ownership of any work that might still run rather than starting it again.
+
+Append `task_timeout_seconds: float = 300.0` and `max_turns: int = 8` to the native
+Claude Configuration, with matching operator options `--task-timeout-seconds`
+and `--max-turns`. Require finite positive limits. Keep acceptance/history I/O,
+connection and shutdown deadlines separate from the task execution limit and
+the existing explicit SDK dollar budget. The synchronous bridge's finite wait must
+accommodate terminal fallback; the old pilot wait must not abandon the owned turn.
+No new worker, SDK dependency, host tool
+permission or Node/RuntimeGateway contract is selected.
+
+Cancellation and timeout remain the same turn owner's responsibility. Use the
+supported SDK interruption/disconnect boundary and bounded cleanup, joining any
+owned receiver before releasing its host context. At most one supported history
+read may be outstanding: a timed-out off-loop read can still run. Retain its
+ownership, do not enqueue overlapping scans, and discard late results after
+cancellation rather than allowing them to publish a receipt. Caller deadlines
+are not a claim of forcibly cancelling filesystem I/O. If quiescence cannot be
+established, stop claiming; do not silently mark it reusable. Preserve known
+milestones and report remaining uncertainty. The full-history cost of Claude's
+supported lookup remains the AR-07 limitation, not a reason for custom parsing.
+
+B verifies early DELIVERED while READ is still absent and the task is BUSY, a
+real Node heartbeat renewal and no overlapping claim/turn. Hold READ until the
+PostgreSQL journal shows DELIVERED while BUSY and a queued control input still has
+zero attempts; confirm a heartbeat renewal before release. Use one controlled
+SDK task beyond the former 75-second pilot limit within the approved aggregate
+budget. Focused SDK fakes cover cancellation before/after acceptance and a later
+failure retaining established milestones. Verify the actual consumer and safe
+gate before the timed run; record costs, cleanup and unsupported cases honestly.
+
+### 7.21 AR-09A persistent UUIDv7 generation
+
+AR-09 (#163; A #185 / B #186) selects Python's standard `uuid.uuid7()` for
+new persistent application identities. Native `UUID`, PostgreSQL UUID columns, canonical wire strings,
+immutable `uid`/`<entity>_uid` references and permanent Project associations stay
+unchanged. This is a generation convention, not a restriction on accepted UUID
+versions or a source of authoritative event time.
+
+| Existing owner | Generators selected for UUIDv7 |
+| --- | --- |
+| `services/repo_account_service.py` | New RepoAccount UID. |
+| `services/repo_account_registration.py` | New AuthorizationBinding UID; reconnection retains the existing binding UID. |
+| `services/project_service.py` | New Project UID and lifecycle audit UIDs. |
+| `services/registry_service.py` | New Machine, Node, Agent, Runtime and administrative audit UIDs. |
+| `services/runtime_credential_service.py` | RuntimeCredential record and credential-operation audit UIDs; never key material or download tokens. |
+| `services/project_participation_service.py` | ProjectRole, RoleAssignment and administrative audit UIDs. |
+| `services/lighthouse_node/availability_service.py` | Node-mode administrative audit UIDs. |
+| `services/lighthouse_node/messaging_service.py` | Prepared Message UID, allocated once and retained unchanged through Submit/retry. |
+
+Keep authentication challenge UIDs, delivery correlation UIDs, opaque protected
+credential-store references and LM Studio local context handles on their current
+generators. Their retention does not turn them into independent persistent
+records. External/provider identifiers and supplied foreign references are not
+reallocated. Direct Submit still accepts a complete valid Message without
+Prepare, including an existing version-4 UID; conflicting immutable reuse is
+rejected and an exact retry retains its original UID/value.
+
+B reconciles the Lighthouse-owned identity standards/bindings, current V3
+description, PostgreSQL guide and manual restore audit example. The retained V2.5
+specification and `_archive/` stay unchanged. Update version-specific generator
+assertions and selected fixtures; do not mechanically replace unrelated test
+UUIDs. No Alembic revision, database UUID default/extension, ID service, UID
+conversion or migration of Owner data is required. Dummy fixtures may be recreated
+within their owned environment; existing records and references are not rewritten.
+
+Acceptance uses the installed Python 3.15+ `uuid7` without a dependency change.
+Exercise the selected Service creation paths, stable update/reconnect readback,
+representative actual PostgreSQL identity/foreign-key persistence and canonical
+wire round trips. Preserve a direct version-4 Message submission and exact retry
+case. Continue ordering by accepted timestamps and commit-ordered journal
+revisions, never UUID sort order or embedded UUID time. A inventories the owners
+and verifies library availability; B supplies changed-generator and operational
+evidence with disposable records. Existing provider acceptance need not be rerun.
+
+### 7.22 AR-13A journal-driven delivery
+
+AR-13 (#167; A #193 / B #194) selects removal of advisory Redis Stream hints.
+This is an explicit OD-05/07 architecture amendment for Owner review, not a typo
+fix or a Redis replacement. The current Stream UIDs are discarded before
+PostgreSQL selects work; a different role can drain them without preventing the
+intended role's claim. Hint calls add synchronous work without owning delivery.
+B applies the following bounded source changes; A changes only the contract.
+
+| Existing owner | Selected B change |
+| --- | --- |
+| `redis_message_hints.py`; `MessageQueue` | Remove the unused adapter and Protocol; no replacement queue or no-op facade. |
+| `MessagingService` | Remove queue injection, recipient-occupancy lookup used only for hinting, and post-commit Stream offer. Preserve acceptance, exact duplicate handling, authority and conversation wake-ups. |
+| `DeliveryService` | Remove queue injection/draining, hint-only `recover()` and queue-presence guard on Owner Retry. Keep persisted retry eligibility/request, FIFO claims, attribution, current Session/context checks and post-commit wake-ups. |
+| `CommunicationsJournal`; PostgreSQL repository | Remove `pending_recovery`, whose only consumer reconstructs hints. Retain role-specific pending selection, the AR-03 index, journal lock/revisions and normal read/write scopes. |
+| `NodeWorkers` | Remove queue composition and startup hint scan. Retain PostgreSQL/schema/identity checks, Redis presence reset, interface readiness and explicit manual dependency reconciliation. |
+| Tests, errors and current guides | Remove only dead Stream fixtures/expectations/messages; reconcile active Stream/reconstruction instructions. Keep retained V2.5 and historical archive unchanged. |
+
+No port, schema, dependency, persistence owner or Runtime/receipt API changes.
+Retiring the code does not authorize deleting retained Redis keys; old unused
+Stream keys may remain untouched. Redis loss still closes unverifiable Runtime
+participation; authorized Owner PostgreSQL acceptance/history may remain usable.
+No admission cache, automatic recovery loop or new worker is introduced.
+
+A's owned PG17/Redis/TLS observation checks cross-role hint draining, durable
+acceptance despite an injected Stream offer/read failure, and readiness/pending
+work after explicit reconciliation with an injected reconstruction failure and
+fresh authentication. This establishes the current advisory boundary, not live
+Agent behavior or production performance. B demonstrates no Stream commands or
+reconstruction, exact-UID retry, eligible FIFO, orphan assignment, held uncertainty
+and a persisted safe Owner retry across restart/reauthentication. Reuse applicable
+dependency-loss, presence and Pub/Sub catch-up checks. AR-14 separately measures
+the actual before/after four-Runtime workload; fewer commands alone do not select
+another production optimization.
+
 ## 8. Bounded MVP acceptance
 
 Use the four named contexts in section 1. Register/manual-provision/authenticate each and assign distinct roles. Owner sends to Lead; Lead communicates with both Implementers and Architect; each returns an attributable reply; Lead reports to Owner. All four remain independently operating/authenticated during the demonstration.
 
-Verify role-only addressing/current authority, retained history and honest supported PENDING/DELIVERED/READ evidence. Demonstrate ordinary restart, Backend-independent Node, operational pause/resume, approved Project inactivity/reactivation and straightforward recovery. Record actual platforms and unverified limits. LM Studio remains optional.
+Verify role-only addressing/current authority, retained history and honest supported PENDING/DELIVERED/READ evidence. Demonstrate ordinary restart, Backend-independent Node, operational pause/resume, approved Project inactivity/reactivation and straightforward recovery. Record actual platforms and unverified limits. AR-02 adds first-class local-model Runtime participation as a separate follow-up, without retroactively expanding this core four-Runtime acceptance.
 
 Use small relevant checks and real functional evidence. Fakes, schema generation and container health cannot establish actual working-context delivery. No 100-Runtime load campaign, adversarial threat program, exhaustive type validation, cancellation or production-polish requirement.
 
@@ -1138,7 +1622,7 @@ See [5.1 RuntimeSession lifecycle](#51-runtimesession-lifecycle) and [6.4 Admini
 
 ### OD-05 — Resolved: MCP and Runtime-facing transport [MVP architecture]
 
-See [4.4 Runtime-facing interfaces and messaging infrastructure](#44-runtime-facing-interfaces-and-messaging-infrastructure), [5.3 Local journal and recovery](#53-local-journal-and-recovery), and [7.1 Node packaging and lifecycle](#71-node-packaging-and-lifecycle).
+See [4.4 Runtime-facing interfaces and messaging infrastructure](#44-runtime-facing-interfaces-and-messaging-infrastructure), [5.3 Local journal and recovery](#53-local-journal-and-recovery), [7.1 Node packaging and lifecycle](#71-node-packaging-and-lifecycle), and the [AR-13 amendment](#722-ar-13a-journal-driven-delivery).
 
 ### OD-06 — Resolved: Message envelope and addressing [MVP architecture]
 
@@ -1146,7 +1630,7 @@ See [4.3 Addressing and attribution](#43-addressing-and-attribution) and [4.5 Me
 
 ### OD-07 — Resolved: delivery queue and journal persistence [MVP architecture]
 
-See [4.1 Minimum message flow](#41-minimum-message-flow) and [5.3 Local journal and recovery](#53-local-journal-and-recovery).
+See [4.1 Minimum message flow](#41-minimum-message-flow), [5.3 Local journal and recovery](#53-local-journal-and-recovery), and the [AR-13 amendment](#722-ar-13a-journal-driven-delivery).
 
 ### OD-08 — Resolved: Runtime receipt evidence and sender notification [MVP architecture]
 
@@ -1211,7 +1695,7 @@ The unchanged [2.5 document](agent-registry-identity-spec.md) remains the detail
 | 15. Domain Architecture and Craig Architecture Placement | Retain; resolve entry point | Sections 2 and 7 preserve native domain types, contracts, injection, and shared layers. Later Owner direction retains `lighthouse_node/__main__.py` in an independent container, with separate composition and Sessions. |
 | 16. Application Service Responsibilities | Retain cohesion; simplify inventory | Sections 3 and 7 assign behavior before services/packages. OD-02 separates administrative/operational state; OD-12 shares applicable implementations without duplicating layers or process-owned resources. |
 | 17. Role-Scoped Authorization and Concurrency | Retain; simplify enforcement | Sections 4.3/4.6, 6.2, and 7 require current assignment, Project/Permission/resource checks, and ordinary transactional constraints. OD-09 defines delivery concurrency; OD-11 resolves cardinality and atomic replacement. |
-| 18. PostgreSQL Persistence Architecture | Retain persistent authority; extend infrastructure | Sections 3.4 and 7 preserve PostgreSQL 17, UUIDs, Alembic, repositories, and transactions. Resolved OD-07 uses commit-first PostgreSQL custody and existing-record recovery with replaceable Redis Streams/Pub/Sub infrastructure. |
+| 18. PostgreSQL Persistence Architecture | Retain persistent authority; extend infrastructure | Sections 3.4 and 7 preserve PostgreSQL 17, UUIDs, Alembic, repositories, and transactions. OD-07 retains commit-first PostgreSQL custody and journal-driven delivery; AR-13 retires Stream hints while preserving Redis presence/Pub/Sub. |
 | 19. Backup Restoration and Authority Reconciliation | Retain; consolidate | Section 6.5/OD-13 distinguish ordinary restart from historical recovery. Restored records alone cannot restore authority; manual key replacement and Message review replace automated reconciliation/detection. |
 | 20. Interaction with the Future Communication Core | Reconsider scope | Section 4 brings role-addressed messaging, Message/Envelope values, local PENDING/DELIVERED/READ milestones, and hybrid status notification/querying into MVP. Runtime attribution stays internal; structured WorkAssignments and scheduling remain post-MVP. |
 | 21. Bounded Autonomy and Operational Guardrails | Retain authority limits; defer advanced coordination | Sections 3.3 and 6 prevent messages/capabilities granting authority. Section 9 defers autonomous orchestration and Agent launching. |

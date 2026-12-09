@@ -44,7 +44,7 @@ class PostgresPersistenceTests(PostgresTestCase):
 
     def test_domain_orm_roundtrips_and_crud_preserve_exact_native_identity(self):
         saved = self.create_project()
-        self.assertEqual(saved.uid.version, 4)
+        self.assertEqual(saved.uid.version, 7)
         with self.resources.transactions.transaction():
             native = self.resources.projects.get(saved.uid)
         self.assertIs(type(native), Project)

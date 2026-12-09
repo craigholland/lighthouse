@@ -8,12 +8,10 @@ from uuid import UUID
 from redis import Redis
 
 from src.backend.domain.errors import messages as error_messages
-from src.backend.domain.errors.messaging import DeliveryUnavailableError
 from src.backend.domain.errors.persistence import PersistenceError
 from src.backend.domain.errors.registry import NodeUnavailableError
 from src.backend.services.contracts.communications import ConversationWakeups
 from src.backend.infrastructure.adapters.redis_conversation_wakeups import RedisConversationWakeups
-from src.backend.infrastructure.adapters.redis_message_hints import RedisMessageHints
 from src.backend.infrastructure.adapters.redis_presence import RedisRuntimePresence
 from src.backend.infrastructure.adapters.runtime_signatures import Ed25519RuntimeSignatureVerifier
 from src.backend.infrastructure.database.sqlalchemy.session import Database
@@ -42,7 +40,6 @@ class NodeWorkers:
     database: Database
     presence: RedisRuntimePresence
     node_uid: UUID
-    queue: RedisMessageHints
     process: NodeProcessState = field(default_factory=NodeProcessState)
     wakeups: ConversationWakeups | None = None
 
@@ -54,7 +51,7 @@ class NodeWorkers:
         if configured is None:
             raise NodeUnavailableError(error_messages.LOCAL_NODE_START_UNINITIALIZED)
         uid = configured.node.uid
-        return cls(database, RedisRuntimePresence(client, uid), uid, RedisMessageHints(client, uid),
+        return cls(database, RedisRuntimePresence(client, uid), uid,
                    wakeups=RedisConversationWakeups(client, uid))
 
     @contextmanager
@@ -63,9 +60,10 @@ class NodeWorkers:
         try:
             with self.database.open() as scope:
                 yield scope
-        except PersistenceError:
-            with self.process.lock:
-                self.process.reconciliation_required = True
+        except PersistenceError as error:
+            if error.requires_reconciliation:
+                with self.process.lock:
+                    self.process.reconciliation_required = True
             raise
 
     def availability_call(self, operation: Callable):
@@ -93,8 +91,8 @@ class NodeWorkers:
         with self._scope() as scope:
             dependencies = (scope.communications, scope.participation, scope.node, scope.transactions, self._runtime(scope))
             return operation(CommunicationsServices(
-                MessagingService(*dependencies, self.queue, wakeups=self.wakeups),
-                DeliveryService(*dependencies, queue=self.queue, wakeups=self.wakeups),
+                MessagingService(*dependencies, wakeups=self.wakeups),
+                DeliveryService(*dependencies, wakeups=self.wakeups),
                 ConversationService(*dependencies, wakeups=self.wakeups),
             ))
 
@@ -114,10 +112,6 @@ class NodeWorkers:
         if not (status.postgres_ready and status.redis_ready and status.node is not None
                 and status.node.uid == self.node_uid and not self.process.reconciliation_required):
             raise NodeUnavailableError(error_messages.NODE_RECONCILE_UNCONFIRMED)
-        try:
-            self.communications_call(lambda graph: graph.delivery.recover())
-        except DeliveryUnavailableError:
-            pass  # PostgreSQL polling remains authoritative if hints cannot be rebuilt.
 
     def set_interfaces_ready(self, ready: bool) -> None:
         """Set interface readiness only under the process flag guard."""

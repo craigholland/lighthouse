@@ -11,9 +11,9 @@ Caddy, host settings, or any existing desktop conversation.
   CA-verified Node service. The [Node pilot](mvp-03b-node-pilot.md) documents
   the private networks, explicit loopback ingress overlay and TLS resources.
   Do not run the ordinary stack beside a fixture that would collide with it.
-- Keep the native enrollment listener and Tauri on the same unused
-  `LIGHTHOUSE_ENROLLMENT_PORT=50051`; leave the Node HTTP port on 8001. Give the
-  native Backend the same disposable database and Node proof target/CA/service
+- Use the native Backend and Tauri default port 50051 or set matching overrides.
+  Leave Node HTTP on 8001. Give the native Backend the same disposable database
+  and Node proof target/CA/service
   bearer needed for verified Owner communications. Use a disposable dev-Vite
   proxy to the fixture's metadata HTTP port; verify the expected labeled Project
   is shown before creating roles or sending a message. Do not use the ordinary 8000
@@ -73,8 +73,9 @@ states do not authorize steering or an automatic approval. If local input is
 ambiguous, stop rather than resend it; the journal retains the original
 attribution and PENDING responsibility. A fresh Session can acknowledge the
 original recorded correlation; reconnect does not authorize a new handoff.
-Model replies and successful transport do not imply READ. Broader queue
-reconstruction and ordinary retry policy are MVP-05 work.
+Model replies and successful transport do not imply READ. See [the current Node
+contract](agent-registry-nodes-communication-spec-v3.md#722-ar-13a-journal-driven-delivery)
+for journal-driven recovery; Redis Stream reconstruction is no longer used.
 
 Record the exact checked head, fixtures/cleanup, actual Codex and SDK versions,
 both role paths, receipt evidence and any unsupported step in the implementation
@@ -117,6 +118,53 @@ Owner READ/reply, an attributed Claude/Codex exchange, and a controlled receipt
 cut followed by same-context reoffer with no query. Heartbeat overlap is
 observed during a fixture-delayed real READ tool call, not claimed during an
 uncontrolled long reasoning turn. No GUI or ordinary deployment is exercised.
+
+Claude can confirm exact retained input while the same SDK turn is still active.
+That does not acknowledge READ or finish the task; the adapter stays BUSY and
+keeps renewing its Node Session until the turn settles. Override the finite
+defaults with `--task-timeout-seconds` (300) and `--max-turns` (8) when needed;
+keep the separate `--max-budget-usd`. A missed early lookup may still yield
+exact evidence after settlement. An uncertain outcome is never replayed.
+
+### Opt-in software-task demonstration (AR-05)
+
+Use `--allow-workspace-write` only for an explicitly configured Codex Runtime
+that should take local software tasks. Without it the adapter remains read-only. Use a standalone
+disposable repository with a real in-tree `.git` directory, private profile/key
+paths outside it, network disabled and the selected narrow task. Opt-in grants
+writes to the whole Git directory, including config and hooks, not just staging
+and commit commands. Linked worktrees and redirected Git metadata are not
+supported. Messages cannot enable the option. Verify the actual
+source diff, seeded check and local commit independently of the linked reply.
+Re-entry reports that existing commit; it does not repeat unobserved work.
+On Windows the adapter selects MXC for its own launch and explicitly passes
+`SYSTEMROOT` to the otherwise non-inheriting shell environment. These invocation-only
+overrides do not rewrite saved sandbox defaults or relax workspace, network, or
+approval restrictions.
+No push, merge, general execution framework or ordinary deployment is implied.
+
+### Manual idle-context replacement
+
+When a retained Codex or Claude context becomes impractical, first establish
+idleness through the managed host: Codex's exact thread status must be `idle`;
+Claude's owned SDK turn must have produced its terminal result with no active
+turn remaining. A delivery/READ receipt, stale observation or empty history alone
+does not establish idleness. If idleness is unknown, pause this procedure.
+
+Retain the old context reference and stop that idle adapter. Restart with the same
+registered Runtime, key and workspace, omitting `--thread-id` (Codex) or
+`--session-uid` (Claude), and verify the distinct new context before claiming work.
+This is manual replacement, not migration, automatic rotation or a history fix.
+
+Never-attempted pending work remains subject to current authority and FIFO.
+Definitively NOT_ACCEPTED work still follows backoff, attempt budgets and the
+adapter's reoffer policy; Codex and Claude both check history only on reoffers.
+Node eligibility does not guarantee new model input. Uncertain old-context attempts stay
+review-required, including after Owner Retry, and cannot be sent into the new
+context. Missing history is not non-acceptance. A replacement Message requires an
+explicit Owner choice and positive evidence the original was not accepted and
+will not later run; do not create a new UID while the original remains retryable.
+The MVP still lacks an Owner action to close reviewed PENDING work.
 
 ## MVP-10B: manually operated Dot adapter
 
@@ -233,7 +281,7 @@ synthetic Runtime credential in the source after backup so resurrection is obser
    can omit older pending work and is insufficient for this complete review.
 4. In a private operator console, connect to the restored database as the existing
    `lighthouse_admin` maintenance principal. In one explicit transaction, append
-   one `public.administrative_audits` row: application-generated UUIDv4 `uid`,
+   one `public.administrative_audits` row: application-generated UUIDv7 `uid`,
    action `historical_restore`, actor `Owner`, restored Node UID as `resource_uid`,
    timezone-aware UTC `created_datetime`, and safe `detail` identifying the backup
    boundary, restored schema/source revision, completed credential invalidation
@@ -259,7 +307,8 @@ acceptance on 2026-12-07 and retained Linux/Ubuntu host acceptance. Exercise the
 actual Ubuntu host enrollment/Runtime paths; Linux-container checks alone do not
 establish host acceptance. Record the Ubuntu/WSL environment and its limits.
 macOS remains deferred and unverified.
-Craig retains final assembled acceptance. MVP-13 remains deferred.
+Craig retains final assembled acceptance. LM Studio was deferred from the MVP-12
+assembled check; the later AR-02 integration and its evidence limits are described below.
 
 Native Runtime key save uses the existing Windows protection and a Linux path
 that checks the selected private directory before issue, creates an owner-only
@@ -269,3 +318,43 @@ unverified permission behavior. On Ubuntu 22.04 under WSL2, the actual Rust
 post-picker save, Dot READ and attributable reply, and fresh authentication in
 the same Runtime and chat after restart were exercised. An actual Linux GUI
 picker click-through, other Linux environments and macOS were not verified.
+
+### Local LM Studio Runtime (AR-02)
+
+From the repository root, use the existing locked Python environment and an installed
+model that supports the Responses API and custom function calls. Start LM Studio on
+loopback only; load the intended model and use its exact API model identifier. The
+adapter does not start LM Studio, download models, or need LM Studio MCP permissions.
+Register the Runtime with integration key `lm-studio`, assign the intended ProjectRole
+and save its enrolled Ed25519 key through the existing native workflow. Explicit model
+READ requires the role's existing `message.acknowledge` permission.
+
+For LM Studio, Prepare returns a Message candidate and its existing UID. The model
+explicitly submits that UID with `lighthouse_submit_prepared_message`; the adapter
+passes the exact candidate to Node and only retains it for that turn. On Windows
+with installed GPT-OSS 20B Q8_0, the [AR-02 evidence](https://github.com/craigholland/lighthouse/pull/208)
+covers the Owner exchange, ordinary adapter restart with retained context, a peer
+exchange using an explicit draft, and refusal after an interrupted turn. Nested
+prose forwarding failed to preserve the body. Restarting the LM Studio server and
+using other models or hosts were not verified.
+
+Put the continuation in an existing owner-only directory outside the checkout. On Windows,
+restrict the directory ACL before starting; the checkpoint and its sibling lock inherit it.
+On POSIX the adapter rejects a directory or state file accessible to other users.
+
+```powershell
+python -m src.backend.infrastructure.adapters.lm_studio_runtime `
+  --runtime-uid $runtimeUid --target localhost:50052 --ca-file $nodeCa `
+  --key-file $runtimeKey --lm-url http://127.0.0.1:1234 --model $loadedModel `
+  --checkpoint $privateCheckpoint --initialize
+```
+
+Use `--initialize` only for a deliberately new checkpoint. Ordinary restart uses the
+same Runtime, model, endpoint and checkpoint without `--initialize`. The adapter verifies
+the provider continuation with a bounded no-tools turn before claiming more work.
+If the checkpoint is in flight, the continuation is unavailable, or its binding does
+not match, leave the file and previous Node history intact. Review any already recorded
+READ or replies; only the Owner should decide whether to start a new context at a new
+checkpoint path. Do not delete the checkpoint, resend the input, or infer non-acceptance
+from missing provider evidence. An adapter restart does not prove LM server-restart
+persistence. Unsupported observation state remains UNKNOWN.

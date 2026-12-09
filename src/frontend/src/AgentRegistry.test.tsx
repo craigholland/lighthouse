@@ -68,3 +68,22 @@ it('ages a fresh observation to UNKNOWN without refetching or changing connectio
     vi.useRealTimers();
   }
 });
+
+it('registers LM Studio through the existing native Runtime command', async () => {
+  const registry = { machine_name: 'Local Machine', agents: [{ uid: 'fixture-agent', name: 'Fixture agent' }], runtimes: [] };
+  const call = vi.mocked(invoke);
+  call.mockClear();
+  call.mockImplementation(async command => {
+    if (command === 'registry_snapshot' || command === 'register_registry_runtime') return registry;
+    if (command === 'get_runtime_observations') return [];
+    throw new Error(command);
+  });
+  render(<AgentRegistry />);
+  const user = userEvent.setup();
+  await user.type(await screen.findByLabelText('Runtime name'), 'Local model');
+  await user.selectOptions(screen.getByLabelText('Integration'), screen.getByRole('option', { name: 'LM Studio' }));
+  await user.click(screen.getByRole('button', { name: 'Register Runtime' }));
+  expect(call).toHaveBeenCalledWith('register_registry_runtime', {
+    agentUid: 'fixture-agent', name: 'Local model', integrationKey: 'lm-studio',
+  });
+});

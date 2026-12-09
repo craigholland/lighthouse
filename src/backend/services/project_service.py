@@ -3,7 +3,7 @@
 from dataclasses import replace
 from datetime import UTC, datetime
 from typing import overload
-from uuid import UUID, uuid4
+from uuid import UUID, uuid7
 
 from src.backend.domain.errors import messages as error_messages
 from src.backend.domain.errors.project import ProjectNotFoundError
@@ -79,7 +79,7 @@ class ProjectService:
             raise TypeError(error_messages.PROJECT_CREATE_TYPE_REQUIRED)
 
         domain_project = Project(
-            uid=uuid4(),
+            uid=uuid7(),
             repo_account_uid=project.repo_account_uid,
             github_repository_id=project.github_repository_id,
             name=project.name,
@@ -166,7 +166,7 @@ class ProjectService:
             updated = project.deactivate() if state is ProjectState.INACTIVE else project.reactivate()
             if updated != project:
                 self._repository.save_state(updated)
-                self._audit.append(AdministrativeAudit(uuid4(), "project.deactivate" if state is ProjectState.INACTIVE
+                self._audit.append(AdministrativeAudit(uuid7(), "project.deactivate" if state is ProjectState.INACTIVE
                                                       else "project.reactivate", owner.actor, project_uid,
                                                       datetime.now(UTC)))
             return ProjectModel.model_validate(updated)

@@ -72,12 +72,14 @@ CRED_RETAIN_UNCONFIRMED = (
 CRED_VALUE_INVALID = "Protected credential value is invalid"
 CRED_WRITE_UNCONFIRMED = "Protected credential write could not be confirmed"
 
+# GitHub / protected credential warning
+PREVIOUS_CRED_CLEANUP_WARNING = "New authorization was retained, but previous protected credential cleanup requires attention."
+
 # DeliveryUnavailableError
 CONV_NOTIFY_UNAVAILABLE = "Conversation notification unavailable"
 CONV_SUB_UNAVAILABLE = "Conversation subscription unavailable"
 CONV_WAKEUP_NOT_CONFIGURED = "Conversation wake-ups are not configured"
 HOST_BUSY_BEFORE_HANDOFF = "Host busy before accepting its first offer"
-MSG_QUEUE_UNAVAILABLE = "Message hint queue is unavailable"
 
 # Dot subscription errors
 DOT_CALLBACK_CONFLICT = "A different Dot callback is already active"
@@ -111,6 +113,8 @@ HOST_RECEIPT_MISMATCH = (
 OWNER_TO_OWNER_UNSUPPORTED = "Owner-to-Owner Project messaging is unsupported"
 PARTICIPANT_INVALID = "Participant must identify Owner or one ProjectRole"
 READ_BEFORE_DELIVERY = "Read cannot predate established delivery"
+DELIVERY_CLAIM_UNCONFIRMED = "Node claim outcome is unconfirmed; no further input will be offered by this loop"
+HOST_DELIVERY_UNCONFIRMED = "Host accepted input; Node delivery confirmation was not established"
 RECEIPT_BEFORE_ACCEPT = "Receipt cannot predate Node acceptance"
 RELEASE_BEFORE_ASSIGN = "Role release cannot predate assignment"
 ENVELOPE_MUTATION_DENIED = "Use Envelope milestone methods; its Message is fixed"
@@ -139,7 +143,6 @@ RUNTIME_SIGNATURE_UNAVAILABLE = "Runtime signature verification is unavailable"
 SUSPENDED_RUNTIME_CLEANUP_MISSING = "Suspended Runtime cleanup is not configured"
 
 # NotImplementedError
-DELIVERY_QUEUE_NOT_CONFIGURED = "Message delivery queue is not configured"
 
 # ObservationInvariantError
 OBS_TIME_UTC_REQUIRED = "Observation requires timezone-aware UTC"
@@ -213,7 +216,19 @@ TXN_WORKER_MISMATCH = "Transaction capability cannot cross workers"
 # RuntimeKeyGenerationError
 RUNTIME_KEY_GEN_UNAVAILABLE = "Runtime key generation unavailable"
 
+# AppServerUnavailable / Runtime adapter
+CODEX_APP_START_FAILED = "Codex App Server could not start"
+CODEX_FRAME_TOO_LARGE = "Codex request exceeds the frame limit"
+CODEX_REQUEST_UNCONFIRMED = "Codex App Server request outcome is unknown"
+CODEX_APP_UNAVAILABLE = "Codex App Server is unavailable or needs operator attention"
+CODEX_REQUEST_REJECTED = "Codex App Server rejected the request"
+CODEX_INPUT_CLOSED = "Codex App Server input boundary closed"
+CODEX_CONTEXT_UNCONFIRMED = "Codex context identity could not be confirmed"
+CODEX_CONTEXT_NOT_ESTABLISHED = "Dedicated Codex context identity could not be established"
+CODEX_INPUT_UNCONFIRMED = "Host input acceptance is uncertain; the original attempt remains pending"
+
 # SystemExit
+CLAUDE_TASK_LIMIT_INVALID = "Finite positive Claude task and turn limits are required"
 CLAUDE_RUNTIME_STOPPED = (
     "Claude Runtime stopped; check the private profile, SDK setup, and verified Node authority"
 )
@@ -222,6 +237,11 @@ CODEX_STARTUP_FAILED = (
     "Codex Runtime stopped: check local provisioning and verified TLS"
 )
 CODEX_RUNTIME_STOPPED = "Codex Runtime stopped: {reason}"
+CODEX_HISTORY_MALFORMED = "Retained Codex input history is incomplete or malformed"
+CODEX_HISTORY_CONFLICT = "Retained Lighthouse input does not match this offer"
+CODEX_HISTORY_TIMEOUT = "Retained Codex input lookup timed out"
+CODEX_WORKSPACE_POLICY_UNVERIFIED = "Codex workspace-write policy could not be verified"
+DOT_CALLBACK_UNCONFIRMED = "Dot callback outcome unconfirmed"
 DOT_RUNTIME_STOPPED = (
     "Dot Runtime stopped: local startup or Node participation could not be confirmed"
 )
@@ -374,7 +394,6 @@ UUID_NOT_CANONICAL = "Noncanonical UUID"
 OBS_STATE_SOURCE_REQUIRED = "Observation state/source are required"
 PROJECT_ID_EXISTS = "Project local identity already exists"
 RECEIPT_MILESTONE_REQUIRED = "Receipt milestone is required"
-RECOVERY_BATCH_RANGE_1_100 = "Recovery batch must contain 1..100 records"
 REPO_ACCOUNT_ID_EXISTS = "Repo Account identity already exists"
 NODE_CONFIG_UNAVAILABLE = "Required Node configuration file is unavailable"
 RUNTIME_KEY_TYPE_UNSUPPORTED = "Runtime key type is unsupported"
@@ -400,3 +419,42 @@ DPAPI_CRED_PATH_INVALID = (
 CLAUDE_DPAPI_RECOVERY_FAILED = (
     "Windows did not recover the protected Claude credential"
 )
+
+
+# LM Studio Runtime checkpoint and host boundary.
+LM_RESPONSE_ID_MISSING = "LM Studio response identifier is unavailable"
+LM_RESPONSE_ID_INVALID = "LM Studio response identifier is invalid"
+LM_CHECKPOINT_PRIVATE = "LM Studio requires a private checkpoint location"
+LM_CHECKPOINT_LOCK_UNSUPPORTED = "LM Studio checkpoint locking is unavailable on this host"
+LM_CHECKPOINT_BUSY = "LM Studio checkpoint already has a writer"
+LM_CHECKPOINT_ABSENT = "LM Studio checkpoint is absent; explicit initialization required"
+LM_CHECKPOINT_EXISTS = "LM Studio checkpoint already exists; never initialize over it"
+LM_CHECKPOINT_INVALID = "LM Studio checkpoint is invalid or bound to another Runtime or model"
+LM_CONTEXT_UNCERTAIN = "LM Studio continuation is uncertain; preserve the checkpoint for Owner review"
+LM_CONTEXT_ACTIVE = "LM Studio continuation is already uncertain"
+LM_CHECKPOINT_NO_TURN = "LM Studio checkpoint has no active turn"
+LM_CHECKPOINT_NO_MSG = "LM Studio checkpoint has no correlated Message"
+LM_LOOPBACK_REQUIRED = "LM Studio URL must be an explicit loopback HTTP origin with a port"
+LM_TOOLS_REQUIRED = "LM Studio requires exactly six approved Lighthouse tools"
+LM_HTTP_FAILURE = "LM Studio Responses request failed (HTTP {status})"
+LM_RESPONSE_LIMIT = "LM Studio response exceeded its size limit"
+LM_RESPONSE_JSON = "LM Studio response was not valid JSON"
+LM_RESPONSE_INCOMPLETE = "LM Studio did not complete the stored response"
+LM_OUTPUT_UNSUPPORTED = "LM Studio returned an unsupported output item"
+LM_CALL_INVALID = "LM Studio requested an invalid or repeated function call"
+LM_ARGS_INVALID = "LM Studio function arguments are invalid"
+LM_ARGS_SCHEMA = "LM Studio function arguments do not match the approved tool"
+LM_READ_MISMATCH = "LM Studio READ does not match the active Message"
+LM_CALL_LIMIT = "LM Studio turn exhausted its tool-call budget"
+LM_RESPONSE_NOT_ADVANCED = "LM Studio did not advance the stored continuation"
+LM_FINAL_MSG_MISSING = "LM Studio completed without a final model message"
+LM_REOFFER_HELD = "LM Studio does not replay a prior delivery offer; Owner review required"
+LM_KEY_TYPE = "LM Studio Runtime requires an Ed25519 private key"
+LM_CONFIG_INVALID = "LM Studio Runtime configuration is invalid"
+LM_RUNTIME_STOPPED = "LM Studio Runtime stopped; check Node readiness and preserve the checkpoint"
+LM_RUNTIME_UNAVAILABLE = "LM Studio Runtime could not continue; preserve the checkpoint for review"
+LM_CONFIRM_UNAVAILABLE = "LM Studio host confirmation was not confirmed; input will not be replayed"
+LM_TOOL_RESULT_UNSUPPORTED = "Lighthouse tool returned an unsupported result"
+LM_TOOL_RESULT_LIMIT = "Lighthouse tool result exceeded its size limit"
+LM_TOOL_RESULT_JSON = "Lighthouse tool result was not valid JSON"
+LM_TOOL_OUTCOME_UNKNOWN = "Lighthouse tool outcome could not be confirmed"

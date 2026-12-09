@@ -8,7 +8,7 @@ from datetime import UTC, datetime, timedelta
 from importlib.util import find_spec
 import socket
 import unittest
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, Mock, patch
 from uuid import uuid4
 
 import grpc
@@ -21,6 +21,8 @@ from mcp.types import Request, Result
 from src.backend.domain.communication import DeliveryOffer
 from src.backend.domain.message import Message, Participant, ParticipantKind
 from src.backend.infrastructure.adapters import dot_runtime as dot, dot_webhook as webhook
+from src.backend.infrastructure.adapters.runtime_node_client import RuntimeNodeClient
+from src.backend.services.api.communication_wire import read_message
 
 
 class DotRuntimeTests(unittest.IsolatedAsyncioTestCase):
@@ -197,6 +199,36 @@ class DotRuntimeTests(unittest.IsolatedAsyncioTestCase):
                             self.assertEqual((method, sent.message.uid, token),
                                              ("SubmitMessage", prepared["uid"], "synthetic-session"))
 
+
+    async def test_installed_submit_keeps_every_field_and_unknown_through_real_client_retry(self):
+        """Use the installed tool and real native client with only transport faults faked."""
+        self.state._selected = dot._Subscription("sub", self.params["delivery"]["url"],
+            self.params["delivery"]["secret"], datetime.now(UTC) + timedelta(seconds=60))
+        node = RuntimeNodeClient(Mock())
+        reply_uid = uuid4()
+        offer = replace(self.input, message=replace(self.input.message, reply_to_uid=reply_uid))
+        payload = dot.delivery_event(offer, self.state.context_uid)["data"]["message"]
+        send = node._messages.SubmitMessage = AsyncMock(side_effect=[
+            grpc.aio.AioRpcError(grpc.StatusCode.UNAVAILABLE, (), ()),
+            grpc.aio.AioRpcError(grpc.StatusCode.PERMISSION_DENIED, (), ()),
+        ])
+        prepare = node._messages.PrepareMessage = AsyncMock()
+        app = dot._app(self.state, node, "synthetic-session", b"synthetic")
+        async with app.app.router.lifespan_context(app.app):
+            async with httpx2.AsyncClient(transport=httpx2.ASGITransport(app=app),
+                    headers={"Authorization": "Bearer synthetic"}) as http:
+                connection = streamable_http_client("http://127.0.0.1:18743/mcp", http_client=http)
+                async with Client(connection, mode="auto") as client:
+                    result = await client.call_tool("lighthouse_submit_message", {"message": payload})
+        self.assertTrue(result.is_error)
+        self.assertEqual(json.loads(result.content[0].text), {
+            "error": "Communication could not be confirmed", "outcome_unknown": True,
+        })
+        prepare.assert_not_awaited()
+        self.assertEqual(send.await_count, 2)
+        first, second = (call.args[0] for call in send.await_args_list)
+        self.assertEqual(first.SerializeToString(), second.SerializeToString())
+        self.assertEqual(read_message(first.message), offer.message)
 
     def test_callback_refuses_unsafe_url_forms(self):
         for url in ("http://callbacks.example.com/path", "https://a@callbacks.example.com/path",

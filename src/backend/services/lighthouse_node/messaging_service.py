@@ -2,7 +2,7 @@
 
 from collections.abc import Callable
 from datetime import UTC, datetime
-from uuid import UUID, uuid4
+from uuid import UUID, uuid7
 
 from src.backend.domain.errors import messages as error_messages
 from src.backend.domain.administration import OwnerAuthority
@@ -12,7 +12,7 @@ from src.backend.domain.errors.messaging import (
 )
 from src.backend.domain.message import Envelope, Message, MessageStatus, Participant, ParticipantKind
 from src.backend.domain.permissions.message import Message as MessagePermission
-from src.backend.services.contracts.communications import CommunicationsJournal, ConversationWakeups, MessageQueue
+from src.backend.services.contracts.communications import CommunicationsJournal, ConversationWakeups
 from src.backend.services.contracts.project_participation import ProjectParticipationRepository
 from src.backend.services.contracts.runtime_participation import NodeRepository
 from src.backend.services.contracts.transaction import TransactionManager
@@ -28,18 +28,18 @@ class MessagingService:
     Supply exactly one trusted OwnerAuthority or integration-only Runtime token.
     Transport adapters authenticate Owner/service metadata; request data cannot
     construct authority. Runtime lookup/Redis ends before journal SQL scopes.
-    Queue hints occur after confirmed commit and cannot retract acceptance.
+    Conversation wake-ups occur after confirmed commit and cannot retract acceptance.
     """
 
     def __init__(
         self, journal: CommunicationsJournal, roles: ProjectParticipationRepository,
         nodes: NodeRepository, transactions: TransactionManager, runtime: RuntimeParticipationService,
-        queue: MessageQueue, *, clock: Callable[[], datetime] | None = None,
+        *, clock: Callable[[], datetime] | None = None,
         wakeups: ConversationWakeups | None = None,
     ) -> None:
-        """Inject this worker's journal/authority ports and independent external queue."""
+        """Inject this worker's journal/authority ports and conversation wake-ups."""
         self._journal, self._roles, self._nodes = journal, roles, nodes
-        self._transactions, self._runtime, self._queue = transactions, runtime, queue
+        self._transactions, self._runtime = transactions, runtime
         self._clock = clock or (lambda: datetime.now(UTC))
         self._wakeups = wakeups
 
@@ -93,12 +93,14 @@ class MessagingService:
 
         Submission rechecks authority. An unknown submission outcome must retry
         this same value, never silently call preparation to invent another UID.
+        This candidate is neither a reservation nor a required provenance proof;
+        directly constructed valid Messages may use the same submission boundary.
         """
         access = self._access(owner, token)
         with self._transactions.transaction(read_only=True):
             sender, _ = self._sender(request.project_uid, access, active=True)
             self._destination(request.project_uid, request.recipient)
-            message = Message(uuid4(), request.project_uid, sender, request.recipient,
+            message = Message(uuid7(), request.project_uid, sender, request.recipient,
                               request.content, self._clock(), request.reply_to_uid)
             self._reply(message)
         return message
@@ -111,12 +113,14 @@ class MessagingService:
         Conflicting reuse raises MessageConflictError. Current sender authority is
         required even for a retry; a former occupant cannot impersonate its role.
         An identical already-accepted retry may return history while inactive.
-        PersistenceError, including unknown commit, propagates without queue work.
+        PersistenceError, including unknown commit, propagates without publishing a wake-up.
+        Prior preparation is not required. Caller creation time is retained;
+        Node acceptance time governs journal order. Different UIDs represent
+        distinct sends even when their text is identical.
         """
         MessageDraft(project_uid=message.project_uid, recipient=message.recipient,
                      content=message.content, reply_to_uid=message.reply_to_uid)
         access = self._access(owner, token)
-        queued = False
         with self._transactions.transaction():
             self._journal.serialize_changes()
             sender, attribution = self._sender(message.project_uid, access, active=False)
@@ -134,13 +138,6 @@ class MessagingService:
             if message.recipient.kind is ParticipantKind.OWNER:
                 envelope.mark_delivered(envelope.accepted_datetime)
             result = self._journal.accept(envelope, attribution)
-            queued = (result.status is MessageStatus.PENDING
-                      and self._roles.get_role_assignment(message.recipient.project_role_uid) is not None)
-        if queued:
-            try:
-                self._queue.offer(message.uid)
-            except DeliveryUnavailableError:
-                pass  # PostgreSQL retains responsibility; acceptance remains confirmed.
         self._notify(message.project_uid)
         return result
 
@@ -154,15 +151,27 @@ class MessagingService:
         After reconnect use the new current Session with the original Message UID
         and recorded correlation; acknowledgement never creates another handoff.
         """
+        return self._record_receipt(request, token=token, host_confirmation=False)
+
+    def confirm_delivery(self, message_uid: UUID, correlation_uid: UUID, *, token: str) -> Envelope:
+        """Record host acceptance for the exact prior attempt, never Agent READ."""
+        return self._record_receipt(
+            ReceiptInput(message_uid=message_uid, correlation_uid=correlation_uid, milestone=ReceiptMilestone.DELIVERED),
+            token=token, host_confirmation=True,
+        )
+
+    def _record_receipt(self, request: ReceiptInput, *, token: str, host_confirmation: bool) -> Envelope:
+        """Share current authority, historical matching and monotonic journal writes."""
         access = self._runtime.get_access(token)
         with self._transactions.transaction():
             self._journal.serialize_changes()
             current_runtime(self._nodes, access)
             entry = self._journal.get(request.message_uid, for_update=True)
             attempt = next((a for a in entry.attempts
-                            if a.correlation_uid == request.correlation_uid and a.runtime_uid == access.runtime_uid),
+                            if a.message_uid == request.message_uid and a.correlation_uid == request.correlation_uid
+                            and a.runtime_uid == access.runtime_uid),
                            None) if entry is not None else None
-            if attempt is None or not attempt.acknowledgement_allowed:
+            if attempt is None or (not host_confirmation and not attempt.acknowledgement_allowed):
                 raise CommunicationDeniedError(error_messages.RECEIPT_ATTEMPT_MISMATCH)
             envelope = entry.envelope
             if request.milestone is ReceiptMilestone.READ:

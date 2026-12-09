@@ -2,7 +2,7 @@
 
 from collections.abc import Callable
 from datetime import UTC, datetime
-from uuid import UUID, uuid4
+from uuid import UUID, uuid7
 
 from src.backend.domain.errors import messages as error_messages
 from src.backend.domain.administration import AdministrativeAudit, OwnerAuthority
@@ -55,13 +55,13 @@ class ProjectParticipationService:
             CommunicationDeniedError: The Project is inactive.
             PersistenceError: The write/audit commit fails or is unconfirmed.
         """
-        role = ProjectRole(uuid4(), request.project_uid, request.name, request.description,
+        role = ProjectRole(uuid7(), request.project_uid, request.name, request.description,
                            request.responsibilities, request.permissions)
         with self._transactions.transaction():
             self._require_active(role.project_uid)
             self._repository.add_role(role)
             self._audit.append(AdministrativeAudit(
-                uuid4(), "project_role.create", owner.actor, role.uid, self._clock(),
+                uuid7(), "project_role.create", owner.actor, role.uid, self._clock(),
             ))
         return role
 
@@ -86,10 +86,10 @@ class ProjectParticipationService:
                 return occupant
             if occupant is not None or occupied is not None:
                 raise RegistryConflictError(error_messages.ROLE_OR_RUNTIME_ASSIGNED)
-            assignment = RoleAssignment(uuid4(), role.uid, runtime.uid, self._clock())
+            assignment = RoleAssignment(uuid7(), role.uid, runtime.uid, self._clock())
             self._repository.add_assignment(assignment)
             self._audit.append(AdministrativeAudit(
-                uuid4(), "role.assign", owner.actor, assignment.uid, assignment.assigned_datetime,
+                uuid7(), "role.assign", owner.actor, assignment.uid, assignment.assigned_datetime,
             ))
         return assignment
 
@@ -103,7 +103,7 @@ class ProjectParticipationService:
                 return assignment
             released = assignment.release(self._clock())
             self._repository.save_assignment(released)
-            self._audit.append(AdministrativeAudit(uuid4(), "role.release", owner.actor,
+            self._audit.append(AdministrativeAudit(uuid7(), "role.release", owner.actor,
                                                   assignment.uid, released.released_datetime))
             return released
 
@@ -135,9 +135,9 @@ class ProjectParticipationService:
                 raise RegistryConflictError(error_messages.REPLACEMENT_RUNTIME_ASSIGNED)
             now = self._clock()
             self._repository.save_assignment(current.release(now))
-            replacement = RoleAssignment(uuid4(), role.uid, candidate.uid, now)
+            replacement = RoleAssignment(uuid7(), role.uid, candidate.uid, now)
             self._repository.add_assignment(replacement)
-            self._audit.append(AdministrativeAudit(uuid4(), "role.replace", owner.actor, replacement.uid, now,
+            self._audit.append(AdministrativeAudit(uuid7(), "role.replace", owner.actor, replacement.uid, now,
                                                   detail=f"Released RoleAssignment {current.uid}"))
             return replacement
 

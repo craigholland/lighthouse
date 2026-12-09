@@ -50,7 +50,7 @@ def _child(args):
     costs = []
     query_count = 0
 
-    async def observed_turn(sdk, host, text):
+    async def observed_turn(sdk, host, text, *, timeout):
         """Mark actual SDK work and remember the one fixture-owned receipt to cut."""
         nonlocal pending, cut_identity, query_count
         query_count += 1
@@ -60,7 +60,7 @@ def _child(args):
                 payload = json.loads(text.removeprefix("LIGHTHOUSE_INPUT "))
                 if payload["message"]["content"].startswith(_CUT):
                     cut_identity = payload["message"]["uid"], payload["correlation_uid"]
-            result = await turn(sdk, host, text)
+            result = await turn(sdk, host, text, timeout=timeout)
             cost = result.total_cost_usd
             costs.append({"query_number": query_count, "session_uid": str(adapter.identity(result.session_id)),
                           "is_input_query": pending, "is_error": result.is_error,
@@ -91,15 +91,16 @@ def _child(args):
                 delayed = True
                 await asyncio.sleep(17)
             if args.session_uid is None and (request.message_uid, request.correlation_uid) == cut_identity:
-                if request.milestone == 1:
-                    withheld_read_calls += 1
-                    return {"error": "Receipt intentionally withheld in disposable fixture"}
-                print(f"Receipt cut: {request.message_uid}", flush=True)
-                cut = True
-                _write(args.artifacts, "receipt-cut.json", {"uid": request.message_uid,
-                       "correlation_uid": request.correlation_uid, "withheld_read_calls": withheld_read_calls,
-                       "withheld_delivered_calls": 1})
-                raise RuntimeError("Fixture withheld one positive delivery receipt")
+                withheld_read_calls += 1
+                return {"error": "Receipt intentionally withheld in disposable fixture"}
+        if (method == "ConfirmDelivery" and args.session_uid is None
+                and (request.message_uid, request.correlation_uid) == cut_identity):
+            print(f"Receipt cut: {request.message_uid}", flush=True)
+            cut = True
+            _write(args.artifacts, "receipt-cut.json", {"uid": request.message_uid,
+                   "correlation_uid": request.correlation_uid, "withheld_read_calls": withheld_read_calls,
+                   "withheld_delivered_calls": 1})
+            raise RuntimeError("Fixture withheld one positive delivery receipt")
         if pending and cut_identity is not None:
             return {"error": "Tools are not executed during the disposable receipt cut"}
         return await call(client, method, request, token)

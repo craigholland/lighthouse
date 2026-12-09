@@ -90,7 +90,7 @@ class RepoAccountServiceTests(unittest.TestCase):
         self.assertEqual(self.service.list(), ())
         created = self.service.create(RepoAccountCreate(**self.values, label=" Work "))
         self.assertIsInstance(created, RepoAccountModel)
-        self.assertEqual(created.uid.version, 4)
+        self.assertEqual(created.uid.version, 7)
         stored = self.repository.get(created.uid)
         self.assertIsInstance(stored, RepoAccount)
         self.assertEqual(stored.github_id, 123)

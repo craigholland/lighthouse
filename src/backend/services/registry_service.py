@@ -3,7 +3,7 @@
 from collections.abc import Callable
 from dataclasses import replace
 from datetime import UTC, datetime
-from uuid import UUID, uuid4
+from uuid import UUID, uuid7
 
 from src.backend.domain.errors import messages as error_messages
 from src.backend.domain.administration import AdministrativeAudit, OwnerAuthority
@@ -59,7 +59,7 @@ class RegistryService:
             updated = runtime.change_lifecycle(RuntimeLifecycle.SUSPENDED, self._clock())
             if updated != runtime:
                 self._repository.save_runtime(updated)
-                self._audit.append(AdministrativeAudit(uuid4(), "runtime.suspend", owner.actor,
+                self._audit.append(AdministrativeAudit(uuid7(), "runtime.suspend", owner.actor,
                                                       runtime_uid, updated.lifecycle_changed_datetime))
             result = self._view()
         if self._sessions is not None:
@@ -95,7 +95,7 @@ class RegistryService:
                 raise RegistryConflictError(error_messages.RUNTIME_REACTIVATION_STALE)
             updated = current.change_lifecycle(RuntimeLifecycle.ENABLED, self._clock())
             self._repository.save_runtime(updated)
-            self._audit.append(AdministrativeAudit(uuid4(), "runtime.reactivate", owner.actor,
+            self._audit.append(AdministrativeAudit(uuid7(), "runtime.reactivate", owner.actor,
                                                   runtime_uid, updated.lifecycle_changed_datetime))
             return self._view()
 
@@ -121,10 +121,10 @@ class RegistryService:
                 assignment = self._participation.get_assignment(assignment.uid, for_update=True)
                 if assignment is not None and assignment.active:
                     self._participation.save_assignment(assignment.release(now))
-                    self._audit.append(AdministrativeAudit(uuid4(), "role.release", owner.actor, assignment.uid, now))
+                    self._audit.append(AdministrativeAudit(uuid7(), "role.release", owner.actor, assignment.uid, now))
             updated = replace(runtime.change_lifecycle(RuntimeLifecycle.RETIRED, now), credential_ref=None)
             self._repository.save_runtime(updated)
-            self._audit.append(AdministrativeAudit(uuid4(), "runtime.retire", owner.actor, runtime_uid, now))
+            self._audit.append(AdministrativeAudit(uuid7(), "runtime.retire", owner.actor, runtime_uid, now))
             return self._view()
 
     def _view(self) -> RegistryView:
@@ -148,25 +148,25 @@ class RegistryService:
         No discovery, process launch or startup DDL occurs. PersistenceError
         propagates, including unknown commit; inspect snapshot before retrying.
         """
-        machine = Machine(uuid4(), request.machine_name)
-        installation = LocalInstallation(machine, Node(uuid4(), machine.uid))
+        machine = Machine(uuid7(), request.machine_name)
+        installation = LocalInstallation(machine, Node(uuid7(), machine.uid))
         with self._transactions.transaction():
             if self._repository.get_installation() is not None:
                 raise RegistryConflictError(error_messages.LOCAL_INSTALL_EXISTS)
             self._repository.add_installation(installation)
             self._audit.append(AdministrativeAudit(
-                uuid4(), "installation.register", owner.actor, installation.node.uid, datetime.now(UTC),
+                uuid7(), "installation.register", owner.actor, installation.node.uid, self._clock(),
             ))
             result = self._view()
         return result
 
     def register_agent(self, request: AgentRegistration, *, owner: OwnerAuthority) -> RegistryView:
         """Register a logical identity without Agent lifecycle or provider I/O."""
-        agent = Agent(uuid4(), request.name, request.description)
+        agent = Agent(uuid7(), request.name, request.description)
         with self._transactions.transaction():
             self._repository.add_agent(agent)
             self._audit.append(AdministrativeAudit(
-                uuid4(), "agent.register", owner.actor, agent.uid, datetime.now(UTC),
+                uuid7(), "agent.register", owner.actor, agent.uid, self._clock(),
             ))
             result = self._view()
         return result
@@ -185,10 +185,10 @@ class RegistryService:
                 raise RegistryConflictError(error_messages.LOCAL_INSTALL_INIT_REQUIRED)
             if self._repository.get_agent(request.agent_uid) is None:
                 raise RegistryNotFoundError(error_messages.AGENT_NOT_FOUND)
-            runtime = AgentRuntime(uuid4(), request.agent_uid, installation.node.uid, request.name, request.integration_key)
+            runtime = AgentRuntime(uuid7(), request.agent_uid, installation.node.uid, request.name, request.integration_key)
             self._repository.add_runtime(runtime)
             self._audit.append(AdministrativeAudit(
-                uuid4(), "runtime.register", owner.actor, runtime.uid, datetime.now(UTC),
+                uuid7(), "runtime.register", owner.actor, runtime.uid, self._clock(),
             ))
             result = self._view()
         return result
