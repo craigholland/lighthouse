@@ -1186,16 +1186,26 @@ subscription distinct.
   Preserve the request for inspection/exact retry. Cancellation stops promptly,
   initiates no further attempt and cannot establish non-acceptance.
   For a Submit known to have rolled back before any acceptance commit, use the
-  existing `lighthouse-outcome-unknown=false` trailer; the native client/error
-  mapper must distinguish that evidence from a lost reply. Missing metadata never
-  proves rollback. A later definite rejection cannot clear earlier uncertainty.
-- TakeNext journals a claim and does not inherit the read/Submit retry policy.
-  Lost claim responses stop that delivery loop with an unconfirmed reason; retain
+  existing `lighthouse-outcome-unknown=false` trailer. An exact Submit may retry
+  on transient transport failure with that trailer; missing metadata never proves
+  rollback. A later refusal or rollback cannot clear earlier uncertainty. Only a
+  matching immutable Message, recognized Envelope status and acceptance timestamp
+  establish a successful Submit. A malformed success remains uncertain.
+- TakeNext journals a claim. Retry the exact request on the same Session only
+  after UNAVAILABLE with explicit, uncontested `lighthouse-claim-rolled-back=true`
+  evidence from confirmed statement rollback and cleanup. Stop after the shared
+  budget; never turn exhaustion into an empty queue. Lost or ambiguous claim
+  responses stop that delivery loop with an unconfirmed reason; retain
   the original journal attempt and context for existing recovery/Owner review.
   Never replay host input from a transport error or missing history. Expired
   Sessions require explicit fresh authentication using the same verified context;
   revoked/suspended authority, unknown context or an expired Dot subscription
   cannot silently resume or create a replacement context/subscription.
+- ConfirmDelivery can retry exact Message/correlation evidence on UNAVAILABLE or
+  DEADLINE_EXCEEDED within the same budget. Only the receipt RPC repeats, never
+  host work. Refusals stop; established DELIVERED/READ milestones remain monotonic.
+  PostgreSQL authority reconciliation remains manual, and automatic reauthentication
+  and process supervision are deferred (#237).
 
 B proves a real PostgreSQL lock timeout creates no attempt, followed by successful
 same-Session delivery after lock release without Node restart/reset. Separately

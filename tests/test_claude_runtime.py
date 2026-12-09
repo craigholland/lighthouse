@@ -7,6 +7,9 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import AsyncMock, Mock, patch
 
+import grpc
+from lighthouse.node.messaging.v1 import messaging_pb2 as messages
+
 from src.backend.domain.communication import DeliveryDisposition
 from src.backend.infrastructure.adapters import claude_runtime as runtime
 from src.backend.services.api.communication_wire import write_offer
@@ -96,10 +99,13 @@ class ClaudeRuntimeTests(unittest.IsolatedAsyncioTestCase):
         """No overlapping Node claim, even when confirmation did not succeed."""
         release, observed = asyncio.Event(), asyncio.Event()
         self.sdk.get_session_messages = Mock(return_value=[self.case.row()])
-        client = SimpleNamespace(
-            take_next=AsyncMock(side_effect=[write_offer(self.case.offer), StopAsyncIteration()]),
-            call=AsyncMock(), report_observation=AsyncMock(),
-        )
+        client = runtime.RuntimeNodeClient(Mock())
+        rolled_back = grpc.aio.AioRpcError(grpc.StatusCode.UNAVAILABLE, (), (("lighthouse-claim-rolled-back", "true"),))
+        claim = client._messages.TakeNext = AsyncMock(side_effect=[
+            rolled_back, messages.TakeNextResponse(offer=write_offer(self.case.offer)), StopAsyncIteration(),
+        ])
+        outcomes = client._messages.ReportOutcome = AsyncMock()
+        client.report_observation = AsyncMock()
 
         async def turn(*_args, **_kwargs):
             await release.wait()
@@ -117,7 +123,7 @@ class ClaudeRuntimeTests(unittest.IsolatedAsyncioTestCase):
             poll = asyncio.create_task(runtime._poll(client, "synthetic", self.gateway, "context"))
             try:
                 await asyncio.wait_for(observed.wait(), 2)
-                client.take_next.assert_awaited_once()
+                self.assertEqual(claim.await_count, 2)
                 self.assertTrue(any(call.args[1] is runtime.OperationalState.BUSY
                                     for call in client.report_observation.await_args_list))
                 self.assertFalse(poll.done())
@@ -125,8 +131,8 @@ class ClaudeRuntimeTests(unittest.IsolatedAsyncioTestCase):
                 release.set()
                 result = await asyncio.gather(poll, return_exceptions=True)
         self.assertIsInstance(result[0], StopAsyncIteration)
-        self.assertEqual(client.take_next.await_count, 2)
-        client.call.assert_not_awaited()
+        self.assertEqual(claim.await_count, 3)
+        outcomes.assert_not_awaited()
 
     async def test_early_window_expiry_allows_terminal_fallback(self):
         """A later NEW_INPUT queries once, then settles even after the early window."""
