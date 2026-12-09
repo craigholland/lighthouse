@@ -11,6 +11,7 @@ from src.backend.domain.errors import messages as error_messages
 
 @dataclass(slots=True)
 class _Candidate:
+    """One immutable payload with expiry and serialized Submit state."""
     payload: bytes
     expires: float
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
@@ -21,14 +22,17 @@ class PreparedMessages:
     """Store exact immutable bytes with no persistence or Node authority."""
 
     def __init__(self, *, clock: Callable[[], float] = monotonic):
+        """Start an empty scope using a monotonic expiry clock."""
         self._clock = clock
         self._entries: dict[str, _Candidate] = {}
         self._closed = False
 
     def __enter__(self):
+        """Return this scope for use within a managed lifetime."""
         return self
 
     def __exit__(self, *_):
+        """Invalidate outstanding references when the scope exits."""
         self.close()
 
     def close(self) -> None:
