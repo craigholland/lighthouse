@@ -73,8 +73,9 @@ states do not authorize steering or an automatic approval. If local input is
 ambiguous, stop rather than resend it; the journal retains the original
 attribution and PENDING responsibility. A fresh Session can acknowledge the
 original recorded correlation; reconnect does not authorize a new handoff.
-Model replies and successful transport do not imply READ. Broader queue
-reconstruction and ordinary retry policy are MVP-05 work.
+Model replies and successful transport do not imply READ. See [the current Node
+contract](agent-registry-nodes-communication-spec-v3.md#722-ar-13a-journal-driven-delivery)
+for journal-driven recovery; Redis Stream reconstruction is no longer used.
 
 Record the exact checked head, fixtures/cleanup, actual Codex and SDK versions,
 both role paths, receipt evidence and any unsupported step in the implementation
