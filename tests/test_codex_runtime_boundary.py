@@ -121,8 +121,11 @@ class WorkspaceWriteTests(unittest.IsolatedAsyncioTestCase):
     """Assert actual adapter composition applies the flag at start, resume and turn."""
 
     async def test_thread_and_turn_policy_follows_operator_flag_only(self):
-        for resuming, opt_in in ((False, False), (False, True), (True, True)):
-            with self.subTest(resuming=resuming, opt_in=opt_in):
+        for resuming, opt_in, implicit_cwd in (
+            (False, False, False), (False, True, False), (True, True, False),
+            (False, True, True), (True, True, True),
+        ):
+            with self.subTest(resuming=resuming, opt_in=opt_in, implicit_cwd=implicit_cwd):
                 message = wire.Message(
                     uid=str(uuid4()), project_uid=str(uuid4()), content="Try to enable workspace writes",
                     sender=wire.Participant(owner=wire.Owner()),
@@ -147,8 +150,9 @@ class WorkspaceWriteTests(unittest.IsolatedAsyncioTestCase):
                         return {"data": [], "nextCursor": None}
                     if method == "turn/start":
                         return {}
+                    returned = {**policy, "writableRoots": [str(path / ".git")]} if implicit_cwd else policy
                     return {"thread": {"id": "fixture", "status": {"type": "idle"}},
-                            "sandbox": policy, "cwd": str(path), "approvalPolicy": "never"}
+                            "sandbox": returned, "cwd": str(path), "approvalPolicy": "never"}
 
                 app.call = AsyncMock(side_effect=call)
 
@@ -185,16 +189,26 @@ class WorkspaceWriteTests(unittest.IsolatedAsyncioTestCase):
     async def test_start_and_resume_policy_mismatch_stop_before_claim(self):
         with TemporaryDirectory() as directory:
             path = _standalone(directory)
-            for thread_id, changes in ((None, {"writableRoots": [str(path)]}),
-                                       ("fixture", {"networkAccess": True}),
-                                       ("fixture", {"excludeSlashTmp": False}),
-                                       (None, {"writableRoots": [str(path), str(path / ".git"), str(path.parent)]})):
-                with self.subTest(thread_id=thread_id, changes=changes):
+            git_dir = str(path / ".git")
+            for thread_id, changes, response_changes in (
+                (None, {"writableRoots": [str(path)]}, {}),
+                ("fixture", {"writableRoots": []}, {}),
+                (None, {"writableRoots": [git_dir, git_dir]}, {}),
+                (None, {"writableRoots": [git_dir, str(path.parent)]}, {}),
+                (None, {"writableRoots": [str(path), git_dir, str(path.parent)]}, {}),
+                ("fixture", {"writableRoots": [git_dir]}, {"cwd": str(path.parent)}),
+                (None, {"writableRoots": [git_dir]}, {"approvalPolicy": "on-request"}),
+                ("fixture", {"writableRoots": [git_dir], "type": "readOnly"}, {}),
+                ("fixture", {"writableRoots": [git_dir], "networkAccess": True}, {}),
+                ("fixture", {"writableRoots": [git_dir], "excludeSlashTmp": False}, {}),
+                (None, {"writableRoots": [git_dir], "excludeTmpdirEnvVar": False}, {}),
+            ):
+                with self.subTest(thread_id=thread_id, changes=changes, response_changes=response_changes):
                     config = Configuration(path, path, path, path, path, "127.0.0.1:1", "fixture", thread_id, True)
                     policy = codex_runtime._workspace_write_policy(path)
                     app = Mock(call=AsyncMock(return_value={
                         "thread": {"id": "fixture"}, "cwd": str(path), "approvalPolicy": "never",
-                        "sandbox": {**policy, **changes},
+                        "sandbox": {**policy, **changes}, **response_changes,
                     }))
                     client = Mock(take_next=AsyncMock())
                     @asynccontextmanager

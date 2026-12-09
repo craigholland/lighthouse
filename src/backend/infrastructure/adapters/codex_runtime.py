@@ -88,10 +88,14 @@ def _verify_workspace_policy(response: dict, policy: dict) -> None:
     sandbox = response.get("sandbox")
     roots = sandbox.get("writableRoots") if isinstance(sandbox, dict) else None
     cwd = response.get("cwd")
-    if (not isinstance(roots, list) or len(roots) != len(policy["writableRoots"])
-            or any(not isinstance(path, str) for path in roots)
-            or {Path(path) for path in roots} != {Path(path) for path in policy["writableRoots"]}
-            or not isinstance(cwd, str) or Path(cwd) != Path(policy["writableRoots"][0])
+    workspace, git_dir = map(Path, policy["writableRoots"])
+    # Codex includes cwd in the effective workspaceWrite roots even when the
+    # returned explicit roots contain only the additional Git directory.
+    if (not isinstance(roots, list) or any(not isinstance(path, str) for path in roots)
+            or (len(roots), {Path(path) for path in roots}) not in (
+                (1, {git_dir}), (2, {workspace, git_dir}),
+            )
+            or not isinstance(cwd, str) or Path(cwd) != workspace
             or sandbox.get("type") != "workspaceWrite" or sandbox.get("networkAccess", False) is not False
             or sandbox.get("excludeTmpdirEnvVar") is not True or sandbox.get("excludeSlashTmp") is not True
             or response.get("approvalPolicy") != "never"):
