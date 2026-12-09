@@ -155,7 +155,7 @@ class RegistryService:
                 raise RegistryConflictError(error_messages.LOCAL_INSTALL_EXISTS)
             self._repository.add_installation(installation)
             self._audit.append(AdministrativeAudit(
-                uuid7(), "installation.register", owner.actor, installation.node.uid, datetime.now(UTC),
+                uuid7(), "installation.register", owner.actor, installation.node.uid, self._clock(),
             ))
             result = self._view()
         return result
@@ -166,7 +166,7 @@ class RegistryService:
         with self._transactions.transaction():
             self._repository.add_agent(agent)
             self._audit.append(AdministrativeAudit(
-                uuid7(), "agent.register", owner.actor, agent.uid, datetime.now(UTC),
+                uuid7(), "agent.register", owner.actor, agent.uid, self._clock(),
             ))
             result = self._view()
         return result
@@ -188,7 +188,7 @@ class RegistryService:
             runtime = AgentRuntime(uuid7(), request.agent_uid, installation.node.uid, request.name, request.integration_key)
             self._repository.add_runtime(runtime)
             self._audit.append(AdministrativeAudit(
-                uuid7(), "runtime.register", owner.actor, runtime.uid, datetime.now(UTC),
+                uuid7(), "runtime.register", owner.actor, runtime.uid, self._clock(),
             ))
             result = self._view()
         return result

@@ -220,6 +220,7 @@ CLAUDE_TASK_LIMIT_INVALID = "Finite positive Claude task and turn limits are req
 CLAUDE_RUNTIME_STOPPED = (
     "Claude Runtime stopped; check the private profile, SDK setup, and verified Node authority"
 )
+PREVIOUS_CRED_CLEANUP_WARNING = "New authorization was retained, but previous protected credential cleanup requires attention."
 CODEX_NODE_RPC_STOPPED = "Codex Runtime stopped at Node RPC: {status}"
 CODEX_STARTUP_FAILED = (
     "Codex Runtime stopped: check local provisioning and verified TLS"
@@ -228,7 +229,17 @@ CODEX_RUNTIME_STOPPED = "Codex Runtime stopped: {reason}"
 CODEX_HISTORY_MALFORMED = "Retained Codex input history is incomplete or malformed"
 CODEX_HISTORY_CONFLICT = "Retained Lighthouse input does not match this offer"
 CODEX_HISTORY_TIMEOUT = "Retained Codex input lookup timed out"
+CODEX_APP_START_FAILED = "Codex App Server could not start"
+CODEX_FRAME_TOO_LARGE = "Codex request exceeds the frame limit"
+CODEX_REQUEST_UNCONFIRMED = "Codex App Server request outcome is unknown"
+CODEX_APP_UNAVAILABLE = "Codex App Server is unavailable or needs operator attention"
+CODEX_REQUEST_REJECTED = "Codex App Server rejected the request"
+CODEX_INPUT_CLOSED = "Codex App Server input boundary closed"
+CODEX_CONTEXT_UNCONFIRMED = "Codex context identity could not be confirmed"
+CODEX_CONTEXT_NOT_ESTABLISHED = "Dedicated Codex context identity could not be established"
+CODEX_INPUT_UNCONFIRMED = "Host input acceptance is uncertain; the original attempt remains pending"
 CODEX_WORKSPACE_POLICY_UNVERIFIED = "Codex workspace-write policy could not be verified"
+DOT_CALLBACK_UNCONFIRMED = "Dot callback outcome unconfirmed"
 DOT_RUNTIME_STOPPED = (
     "Dot Runtime stopped: local startup or Node participation could not be confirmed"
 )

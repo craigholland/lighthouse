@@ -40,6 +40,21 @@ def _launch_settings(config):
     return {key: tomllib.loads(f"x={raw}")["x"] for key, raw in entries}
 
 
+class AppServerErrorTests(unittest.IsolatedAsyncioTestCase):
+    async def test_rejected_host_response_has_fixed_sanitized_error(self):
+        output = Mock(readline=AsyncMock(side_effect=[
+            b'{"id":1,"error":{"message":"synthetic private provider diagnostic"}}', b"",
+        ]))
+        app = AppServer(Mock(stdout=output))
+        try:
+            with patch.object(app, "_send", new=AsyncMock()):
+                with self.assertRaises(AppServerUnavailable) as failure:
+                    await app.call("thread/read", {})
+            self.assertEqual(str(failure.exception), "Codex App Server rejected the request")
+        finally:
+            await app.reader
+
+
 class HostEvidenceTests(unittest.TestCase):
     """Separate user-input evidence from invented acknowledgement or replies."""
 
