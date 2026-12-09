@@ -53,6 +53,8 @@ _INSTRUCTIONS = (
     "Do not invent another UID to retry an uncertain send. Never ask for or disclose credentials."
 )
 _MAX_CALLS = 8
+# The provider counts reasoning tokens against the output allowance.
+_MAX_OUTPUT_TOKENS = 4096
 _TURN_SECONDS = 180
 
 
@@ -195,7 +197,7 @@ async def tool_output(mcp: ClientSession, name: str, args: dict, prepared: Prepa
 async def turn(http, mcp, config: Configuration, marker: InFlight, payload: str, previous: str | None, tools: list[dict]) -> str:
     """Run one serial stored-response chain with no replay and a wall-clock budget."""
     schemas = {item["name"]: item["parameters"] for item in tools}
-    body = {"model": config.model, "store": True, "stream": False, "max_output_tokens": 900,
+    body = {"model": config.model, "store": True, "stream": False, "max_output_tokens": _MAX_OUTPUT_TOKENS,
             "reasoning": {"effort": "low"}, "input": payload}
     if tools:
         instructions = _INSTRUCTIONS
