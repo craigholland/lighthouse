@@ -67,12 +67,14 @@ async def run_workspace_check(workspace: Path, config: WorkConfiguration):
         async with asyncio.timeout(config.timeout_seconds):
             output = await _check_output(process)
         return {"exit_code": process.returncode, "output": output}
-    finally:
-        if process.returncode is None:
-            try:
+    except (OSError, TimeoutError, asyncio.CancelledError):
+        try:
+            if process.returncode is None:
                 with suppress(ProcessLookupError):
                     process.kill()
-                async with asyncio.timeout(3):
-                    await _check_output(process)
-            except (OSError, TimeoutError):
-                raise RuntimeError(errors.WORK_CHECK_UNSETTLED) from None
+            # Direct exit alone does not close output inherited by a descendant.
+            async with asyncio.timeout(3):
+                await _check_output(process)
+        except (OSError, TimeoutError, asyncio.CancelledError):
+            raise RuntimeError(errors.WORK_CHECK_UNSETTLED) from None
+        raise

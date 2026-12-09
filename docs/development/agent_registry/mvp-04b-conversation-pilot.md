@@ -138,6 +138,10 @@ hook allows only existing files inside it. The separate `mcp__work__check`
 tool runs the configured check without model arguments, a shell, stdin, or
 inherited provider or Session credentials. This is trusted-workspace scoping,
 not an OS sandbox. Use a disposable checkout and keep credentials outside it.
+For both Claude and LM Studio, configure a foreground Check that waits for its
+children; do not launch detached or background tasks. Settlement requires the
+direct command to exit and captured output to reach EOF within the bounded wait
+or cleanup. This does not prove process-tree termination.
 
 A settled turn limit leaves work incomplete; a new explicit Message can use
 the same verified healthy context. SDK budget exhaustion stops the client.
@@ -157,6 +161,10 @@ file. Without both options the Runtime remains messaging-only. No shell,
 new MCP endpoint or operating-system sandbox is provided. If an edit lands
 before interruption, retain the changed file and dirty checkpoint; restart on
 the same binding must refuse before claiming or executing work.
+
+LM Studio shares a limit of 16 tool calls and a 180-second budget per turn
+across messaging and work tools. Each Responses request allows up to 4,096
+output tokens, including reasoning; this is not a cumulative turn token cap.
 
 The [tested Windows work profile](https://github.com/craigholland/lighthouse/pull/254)
 uses the installed Unsloth GPT-OSS 20B Q8_0 GGUF (`gpt-oss-20b@q8_0`). With
