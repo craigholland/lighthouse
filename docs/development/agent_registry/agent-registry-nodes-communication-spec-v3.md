@@ -1370,9 +1370,20 @@ Append `allow_workspace_write: bool = False` to the adapter's native Configurati
 and expose `--allow-workspace-write` as an explicit operator option. Carry it
 through the existing gateway to the launch, thread start/resume and turn-start
 sandbox settings. When enabled, use the installed `workspace-write` /
-`workspaceWrite` policy for only the supplied workspace, network disabled and no
-extra temporary writable roots, including the effective turn policy. Keep the
-current read-only behavior when omitted.
+`workspaceWrite` policy for the canonical selected standalone repository and its
+real in-tree `.git` directory, network disabled and no extra temporary writable
+roots. Before claiming work on start or resume, require the exact selected
+`cwd` and an explicit grant for its `.git`. The returned list may include the
+workspace or omit it when implicit in `cwd`; reject other roots or differing
+restrictions. Launch and turn requests still specify both roots. The operator
+grants the entire disposable Git directory, including config and hooks; this is
+not a command-level allowlist. Linked worktrees and redirected Git metadata are
+not supported. Keep the
+current read-only behavior when omitted. On Windows, select the supported MXC
+sandbox only for the adapter invocation and pass `SYSTEMROOT` explicitly to
+shell children while leaving shell environment inheritance disabled. These
+invocation-only overrides do not rewrite saved sandbox defaults or change the
+sandbox policy; Unix launch is unchanged.
 Use a small task-capable instruction variant only in that opt-in mode: the role
 request may select work within the configured workspace, but cannot change host
 permissions, inspect credentials, enable network, push or merge.

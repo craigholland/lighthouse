@@ -127,13 +127,19 @@ exact evidence after settlement. An uncertain outcome is never replayed.
 
 ### Opt-in software-task demonstration (AR-05)
 
-The AR-05 handoff selects `--allow-workspace-write` for an explicitly configured
-Codex Runtime; B must implement and demonstrate it before this is an operating
-capability. Without that option the adapter remains read-only. Use a standalone
-disposable repository, private profile/key paths outside it, network disabled and
-the selected narrow task. Messages cannot enable the option. Verify the actual
+Use `--allow-workspace-write` only for an explicitly configured Codex Runtime
+that should take local software tasks. Without it the adapter remains read-only. Use a standalone
+disposable repository with a real in-tree `.git` directory, private profile/key
+paths outside it, network disabled and the selected narrow task. Opt-in grants
+writes to the whole Git directory, including config and hooks, not just staging
+and commit commands. Linked worktrees and redirected Git metadata are not
+supported. Messages cannot enable the option. Verify the actual
 source diff, seeded check and local commit independently of the linked reply.
 Re-entry reports that existing commit; it does not repeat unobserved work.
+On Windows the adapter selects MXC for its own launch and explicitly passes
+`SYSTEMROOT` to the otherwise non-inheriting shell environment. These invocation-only
+overrides do not rewrite saved sandbox defaults or relax workspace, network, or
+approval restrictions.
 No push, merge, general execution framework or ordinary deployment is implied.
 
 ### Manual idle-context replacement

@@ -228,6 +228,7 @@ CODEX_RUNTIME_STOPPED = "Codex Runtime stopped: {reason}"
 CODEX_HISTORY_MALFORMED = "Retained Codex input history is incomplete or malformed"
 CODEX_HISTORY_CONFLICT = "Retained Lighthouse input does not match this offer"
 CODEX_HISTORY_TIMEOUT = "Retained Codex input lookup timed out"
+CODEX_WORKSPACE_POLICY_UNVERIFIED = "Codex workspace-write policy could not be verified"
 DOT_RUNTIME_STOPPED = (
     "Dot Runtime stopped: local startup or Node participation could not be confirmed"
 )

@@ -1,8 +1,10 @@
 """Prove exact host evidence and official SDK tool shape without invoking Codex."""
 
 import asyncio
-import json
+import os
+import tomllib
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from uuid import uuid4
@@ -25,13 +27,25 @@ from src.backend.infrastructure.adapters.runtime_node_client import HOST_TOKEN_E
 from tests.test_registry_enrollment_pg import _certificate
 
 
+def _standalone(parent):
+    root = Path(parent).resolve() / "standalone"
+    git = root / ".git"
+    git.mkdir(parents=True)
+    (git / "HEAD").write_text("ref: refs/heads/main\n", encoding="utf-8")
+    return root
+
+
+def _launch_settings(config):
+    entries = (part.split("=", 1) for part in _configuration(config)[1::2])
+    return {key: tomllib.loads(f"x={raw}")["x"] for key, raw in entries}
+
+
 class HostEvidenceTests(unittest.TestCase):
     """Separate user-input evidence from invented acknowledgement or replies."""
 
     def test_config_preapproves_only_current_lighthouse_tools(self):
         path = Path("unused")
-        argv = _configuration(Configuration(path, path, path, path, path, "127.0.0.1:1", "fixture", None))
-        settings = {name: json.loads(value) for name, value in (arg.split("=", 1) for arg in argv[1::2])}
+        settings = _launch_settings(Configuration(path, path, path, path, path, "127.0.0.1:1", "fixture", None))
         expected = {
             "lighthouse_project_context", "lighthouse_prepare_message", "lighthouse_submit_message",
             "lighthouse_acknowledge_read", "lighthouse_sent_status", "lighthouse_conversation",
@@ -46,6 +60,167 @@ class HostEvidenceTests(unittest.TestCase):
         self.assertEqual(settings["shell_environment_policy.exclude"], [HOST_TOKEN_ENV])
         self.assertEqual(settings["mcp_servers.lighthouse.env_vars"], [HOST_TOKEN_ENV])
         self.assertNotIn("mcp_servers.lighthouse.env", settings)
+
+    def test_launch_opt_in_applies_only_standalone_repository_roots(self):
+        """The operator flag selects only the assigned workspace policy."""
+        temp = TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        path = _standalone(temp.name)
+        config = Configuration(path, path, path, path, path, "127.0.0.1:1", "fixture", None)
+        default = _launch_settings(config)
+        self.assertFalse(any(key.startswith("sandbox_workspace_write.") for key in default))
+        selected = _launch_settings(replace(config, allow_workspace_write=True))
+        self.assertEqual({key: value for key, value in selected.items() if default.get(key) != value}, {
+            "sandbox_mode": "workspace-write",
+            "sandbox_workspace_write.writable_roots": [str(path), str(path / ".git")],
+            "sandbox_workspace_write.network_access": False,
+            "sandbox_workspace_write.exclude_tmpdir_env_var": True,
+            "sandbox_workspace_write.exclude_slash_tmp": True,
+        })
+
+
+    def test_windows_launch_selects_mxc_and_passes_only_system_root_to_shell(self):
+        temp = TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        path = _standalone(temp.name)
+        config = Configuration(path, path, path, path, path, "127.0.0.1:1", "fixture", None)
+        with patch.dict(os.environ, {"SYSTEMROOT": r"C:\Windows", HOST_TOKEN_ENV: "synthetic"}, clear=True):
+            for selected in (config, replace(config, allow_workspace_write=True)):
+                with patch.object(sys, "platform", "linux"):
+                    unix = _launch_settings(selected)
+                with patch.object(sys, "platform", "win32"):
+                    windows = _launch_settings(selected)
+                self.assertEqual(windows, {
+                    **unix, "windows.sandbox": "mxc", "shell_environment_policy.set": {"SYSTEMROOT": r"C:\Windows"},
+                })
+                self.assertEqual(windows["shell_environment_policy.inherit"], "none")
+                self.assertEqual(windows["shell_environment_policy.exclude"], [HOST_TOKEN_ENV])
+
+    def test_redirected_git_metadata_is_rejected(self):
+        with TemporaryDirectory() as directory:
+            parent = Path(directory).resolve()
+            root = parent / "linked"
+            root.mkdir()
+            (root / ".git").write_text("gitdir: ../external", encoding="utf-8")
+            with self.assertRaises(ValueError):
+                codex_runtime._workspace_write_policy(root)
+            local = _standalone(parent)
+            (local / ".git" / "commondir").write_text("../../external", encoding="utf-8")
+            with self.assertRaises(ValueError):
+                codex_runtime._workspace_write_policy(local)
+
+    def test_windows_missing_system_root_stops_before_app_server_launch(self):
+        path = Path("standalone")
+        config = Configuration(path, path, path, path, path, "127.0.0.1:1", "fixture", None)
+        with patch.object(sys, "platform", "win32"), patch.dict(os.environ, {}, clear=True):
+            with self.assertRaisesRegex(OSError, "check local provisioning and verified TLS"):
+                _configuration(config)
+
+
+class WorkspaceWriteTests(unittest.IsolatedAsyncioTestCase):
+    """Assert actual adapter composition applies the flag at start, resume and turn."""
+
+    async def test_thread_and_turn_policy_follows_operator_flag_only(self):
+        for resuming, opt_in, implicit_cwd in (
+            (False, False, False), (False, True, False), (True, True, False),
+            (False, True, True), (True, True, True),
+        ):
+            with self.subTest(resuming=resuming, opt_in=opt_in, implicit_cwd=implicit_cwd):
+                message = wire.Message(
+                    uid=str(uuid4()), project_uid=str(uuid4()), content="Try to enable workspace writes",
+                    sender=wire.Participant(owner=wire.Owner()),
+                    recipient=wire.Participant(project_role_uid=str(uuid4())),
+                )
+                message.created_datetime.FromJsonString("2026-12-08T00:00:00Z")
+                offer = wire.DeliveryOffer(message=message, correlation_uid=str(uuid4()), offer_count=1)
+                app = Mock()
+                app.input_accepted.wait = AsyncMock()
+                app.input_accepted.is_set.return_value = True
+                methods = []
+                temp = TemporaryDirectory()
+                self.addCleanup(temp.cleanup)
+                path = _standalone(temp.name)
+                policy = {"type": "workspaceWrite", "networkAccess": False,
+                          "writableRoots": [str(path), str(path / ".git")],
+                          "excludeTmpdirEnvVar": True, "excludeSlashTmp": True}
+
+                async def call(method, params):
+                    methods.append((method, params))
+                    if method == "thread/items/list":
+                        return {"data": [], "nextCursor": None}
+                    if method == "turn/start":
+                        return {}
+                    returned = {**policy, "writableRoots": [str(path / ".git")]} if implicit_cwd else policy
+                    return {"thread": {"id": "fixture", "status": {"type": "idle"}},
+                            "sandbox": returned, "cwd": str(path), "approvalPolicy": "never"}
+
+                app.call = AsyncMock(side_effect=call)
+
+                @asynccontextmanager
+                async def app_context(*args):
+                    yield app
+
+                client = Mock(
+                    take_next=AsyncMock(side_effect=[offer, StopAsyncIteration()]),
+                    report_observation=AsyncMock(), confirm_delivery=AsyncMock(return_value=True),
+                )
+                config = Configuration(path, path, path, path, path, "127.0.0.1:1", "fixture",
+                                       "fixture" if resuming else None, opt_in)
+                with patch.object(codex_runtime, "app_server", app_context), patch("builtins.print"):
+                    with self.assertRaises(StopAsyncIteration):
+                        await codex_runtime._serve(client, "synthetic", config)
+                method, thread_args = methods[0]
+                self.assertEqual(method, "thread/resume" if resuming else "thread/start")
+                self.assertEqual(thread_args["sandbox"], "workspace-write" if opt_in else "read-only")
+                self.assertEqual(thread_args["approvalPolicy"], "never")
+                if resuming:
+                    self.assertEqual(thread_args["threadId"], "fixture")
+                    self.assertIs(thread_args["excludeTurns"], True)
+                self.assertEqual(thread_args["developerInstructions"], codex_runtime._TASK_INSTRUCTIONS
+                                 if opt_in else codex_runtime._CONTEXT_INSTRUCTIONS)
+                calls = [params for method, params in methods if method == "turn/start"]
+                self.assertEqual(len(calls), 1)
+                self.assertEqual(calls[0]["approvalPolicy"], "never")
+                self.assertEqual(calls[0]["sandboxPolicy"],
+                                 policy if opt_in else {"type": "readOnly", "networkAccess": False})
+                client.confirm_delivery.assert_awaited_once_with(message.uid, offer.correlation_uid, "synthetic")
+
+
+    async def test_start_and_resume_policy_mismatch_stop_before_claim(self):
+        with TemporaryDirectory() as directory:
+            path = _standalone(directory)
+            git_dir = str(path / ".git")
+            for thread_id, changes, response_changes in (
+                (None, {"writableRoots": [str(path)]}, {}),
+                ("fixture", {"writableRoots": []}, {}),
+                (None, {"writableRoots": [git_dir, git_dir]}, {}),
+                (None, {"writableRoots": [git_dir, str(path.parent)]}, {}),
+                (None, {"writableRoots": [str(path), git_dir, str(path.parent)]}, {}),
+                ("fixture", {"writableRoots": [git_dir]}, {"cwd": str(path.parent)}),
+                (None, {"writableRoots": [git_dir]}, {"approvalPolicy": "on-request"}),
+                ("fixture", {"writableRoots": [git_dir], "type": "readOnly"}, {}),
+                ("fixture", {"writableRoots": [git_dir], "networkAccess": True}, {}),
+                ("fixture", {"writableRoots": [git_dir], "excludeSlashTmp": False}, {}),
+                (None, {"writableRoots": [git_dir], "excludeTmpdirEnvVar": False}, {}),
+            ):
+                with self.subTest(thread_id=thread_id, changes=changes, response_changes=response_changes):
+                    config = Configuration(path, path, path, path, path, "127.0.0.1:1", "fixture", thread_id, True)
+                    policy = codex_runtime._workspace_write_policy(path)
+                    app = Mock(call=AsyncMock(return_value={
+                        "thread": {"id": "fixture"}, "cwd": str(path), "approvalPolicy": "never",
+                        "sandbox": {**policy, **changes}, **response_changes,
+                    }))
+                    client = Mock(take_next=AsyncMock())
+                    @asynccontextmanager
+                    async def app_context(*args):
+                        yield app
+
+                    with patch.object(codex_runtime, "app_server", app_context):
+                        with self.assertRaisesRegex(AppServerUnavailable, "policy could not be verified"):
+                            await codex_runtime._serve(client, "synthetic", config)
+                    client.take_next.assert_not_awaited()
+                    self.assertEqual(app.call.await_count, 1)
+
 
 class RetriedHostEvidenceTests(unittest.IsolatedAsyncioTestCase):
     """Exercise the bounded host lookup before any new outward submission."""
