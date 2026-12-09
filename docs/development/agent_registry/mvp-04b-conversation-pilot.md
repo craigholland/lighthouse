@@ -93,8 +93,9 @@ For the provider credential, pass the path to the Owner's current-user Windows
 DPAPI-protected SecureString text, not its contents. Keep the profile and both
 key files outside the model workspace; provider credential storage also stays
 outside Git. The host reserves actual provider invocations separately from this
-per-operation budget. Do not assume that repeating the command resets the
-approved total.
+SDK client budget. The pinned streaming client can spend across multiple
+Node Messages; do not reset its budget per Message or assume that restarting
+resets the separately approved aggregate allowance.
 
 A first start establishes the retained context with one short SDK bootstrap.
 Record the emitted Claude context ID and use `--session-uid` with the same
@@ -125,6 +126,66 @@ keeps renewing its Node Session until the turn settles. Override the finite
 defaults with `--task-timeout-seconds` (300) and `--max-turns` (8) when needed;
 keep the separate `--max-budget-usd`. A missed early lookup may still yield
 exact evidence after settlement. An uncertain outcome is never replayed.
+
+### Opt-in Claude software work
+
+Without `--work-config`, the Claude Runtime has only the six Lighthouse
+communication tools. To opt in, pass a private JSON file outside the selected
+workspace with `check_argv` (a fixed argument list starting with an absolute
+executable) and `check_timeout_seconds` (finite and positive). The existing
+`--workspace` selects the checkout. In an active turn the native Read/Edit
+hook allows only existing files inside it. The separate `mcp__work__check`
+tool runs the configured check without model arguments, a shell, stdin, or
+inherited provider or Session credentials. This is trusted-workspace scoping,
+not an OS sandbox. Use a disposable checkout and keep credentials outside it.
+
+A settled turn limit leaves work incomplete; a new explicit Message can use
+the same verified healthy context. SDK budget exhaustion stops the client.
+Resume the same context only explicitly with a separately approved remaining
+budget. Neither case automatically replays work. An ambiguous interruption,
+unsettled work, or lost context is still a stop. Existing DELIVERED and READ
+evidence is not undone by unfinished work.
+
+### Opt-in LM Studio software work
+
+Pass `--workspace` and `--work-config` together to expose local Read, exact
+Edit, and fixed Check through the existing LM Studio Responses loop. Use the
+same private JSON Check settings as Claude, with the configuration, key, CA
+and checkpoint outside the disposable workspace. File arguments are relative
+to that workspace; Edit replaces one exact occurrence in an existing text
+file. Without both options the Runtime remains messaging-only. No shell,
+new MCP endpoint or operating-system sandbox is provided. If an edit lands
+before interruption, retain the changed file and dirty checkpoint; restart on
+the same binding must refuse before claiming or executing work.
+
+The [tested Windows work profile](https://github.com/craigholland/lighthouse/pull/254)
+uses the installed Unsloth GPT-OSS 20B Q8_0 GGUF (`gpt-oss-20b@q8_0`). With
+LM Studio already serving on loopback, use the official `@lmstudio/sdk@2.1.0`
+in an isolated operator tool, not as a Lighthouse dependency. Load a fresh
+instance via `client.llm.load` with an explicit `identifier` and this `config`:
+
+```js
+{
+  contextLength: 16384,
+  llamaCppArgumentsOverride: {
+    enabled: true,
+    disabledParameters: [],
+    excludeAllConfig: false,
+    overrideParameters: [{ key: "--reasoning-effort", value: "low" }],
+  },
+}
+```
+
+This public experimental override applies only to the loaded instance.
+Confirm the alias, GGUF and `getLoadConfig()` readback, then use input-only
+logging (`lms log stream --source model --filter input --json`) on a controlled
+input and verify `Reasoning: low` in its matching rendered Harmony system block.
+Load success or a request with `reasoning.effort=low` alone is not proof.
+Lighthouse does not provision this profile automatically. The bounded task,
+Dot peer review and dirty-restart refusal passed on this profile; request-level
+mapping, other profiles, and ordinary deployment were not verified. Windows
+teardown emitted socket/transport finalizer warnings despite verified owned
+resource cleanup.
 
 ### Opt-in software-task demonstration (AR-05)
 

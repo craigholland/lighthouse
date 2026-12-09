@@ -900,8 +900,8 @@ SDK/context bootstrap and resume, protected credential loading, the gateway loop
 and programmatic 15-second heartbeats independent of SDK/model/tool waits. Polling
 may wait for an idle context while pending work remains in PostgreSQL. Report only
 supported operational events and label unavailable information UNKNOWN. The first
-reference profile enables the six Lighthouse tools; unrelated host execution is
-not added by this increment. No public API, schema, persistent entity, distributed
+reference profile enables only the six Lighthouse tools by default. Optional
+Claude host work is scoped separately in §7.25. No public API, schema, persistent entity, distributed
 locking, plugin framework or additional infrastructure is required.
 
 Bounded evidence already establishes a live authenticated two-turn context,
@@ -1242,10 +1242,10 @@ through the current native registration path; no new registration API or UI flow
   `codex_stdio_bridge`, inheriting only the current Runtime Session outside model
   input. Discover exactly the six existing `communication_tools.install_tools`
   declarations; map them to LM Studio custom functions with the local Submit
-  exception below. Dispatch only the existing allowlisted MCP operations and
-  return each function result with its original `call_id`. The shared MCP tools
-  and Node contracts remain unchanged. No other host tools, custom MCP or tool
-  framework.
+  exception below. By default dispatch only the existing allowlisted MCP
+  operations. Optional local work functions are scoped in §7.26. Return each
+  function result with its original `call_id`. The shared MCP tools and Node
+  contracts remain unchanged; no custom MCP endpoint or tool framework.
 - Installed LM Studio `/v1/responses`, using existing HTTP dependencies, stored
   responses and `previous_response_id`. Continue a tool-result cycle until a
   completed stored response with no outstanding function calls; an HTTP success
@@ -1608,6 +1608,44 @@ replacement and expiry invalidate references; late Prepare cannot populate a
 replacement scope. Unknown references never submit or reprepare. Recheck the
 captured scope just before dispatch, preserve earlier uncertain results across
 exact retries, and never let a late completion change the replacement scope.
+
+### 7.25 Opt-in Claude host work
+
+The six Node communication tools remain the default and keep their existing
+authority, receipt and prepared-Message rules. An operator may opt in on one
+selected checkout with a private `--work-config`. The Claude SDK's
+fail-closed PreToolUse hook scopes native Read/Edit to existing files in that
+workspace. A separate host-only Check runs fixed operator argv and a finite
+timeout without model-supplied arguments, a shell or inherited provider/Node
+credentials. This is trusted-workspace scoping, not an OS sandbox or Node
+execution API.
+
+A verifiably settled turn-limit result is incomplete work, not a lost
+context. Only later explicit new input may use that same healthy context.
+An exhausted SDK client budget stops further work across Messages. Do not
+reset it per Message or automatically start a replacement client. Explicit
+operator resume requires the same verified context and a separately approved
+remaining budget. Unknown or mismatched context, interruption and unsettled
+work stay conservative. Do not replay work or undo already committed receipt
+and reply evidence.
+
+### 7.26 Opt-in LM Studio host work
+
+Keep exactly the six Node communication tools and the existing prepared-Submit
+projection in the messaging-only default. With an operator-selected workspace
+and private work configuration, the adapter adds local Read, exact Edit and
+fixed Check functions to the existing serial Responses loop. Read/Edit use
+bounded UTF-8 files and scoped relative paths; Edit requires exactly one
+occurrence of the old text. Check uses fixed executable arguments, no shell,
+a timeout and bounded output, without inherited provider or Node credentials.
+This is trusted local scoping, not an OS sandbox. No work function is a Node
+tool or a role-authority grant.
+
+Host work does not alter checkpoint or receipt semantics. A mutation may
+already have taken effect when a turn stops. An in-flight checkpoint on the
+same binding refuses re-entry before a claim, model request or work-tool
+call. Preserve any changed artifact and committed journal evidence; do not
+undo, replay or infer non-acceptance from the interruption.
 
 ## 8. Bounded MVP acceptance
 
