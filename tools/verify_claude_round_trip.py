@@ -8,6 +8,7 @@ import json
 from math import isfinite
 import os
 from pathlib import Path
+import re
 import ssl
 import subprocess
 import sys
