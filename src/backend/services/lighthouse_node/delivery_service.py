@@ -7,36 +7,21 @@ from uuid import UUID, uuid4
 
 from src.backend.domain.errors import messages as error_messages
 from src.backend.domain.administration import OwnerAuthority
-from src.backend.domain.communication import DeliveryAttribution, DeliveryOffer, HostReceipt, JournalEntry
+from src.backend.domain.communication import DeliveryAttribution, DeliveryOffer, JournalEntry
 from src.backend.domain.message import Envelope, MessageStatus
-from src.backend.domain.errors.messaging import CommunicationDeniedError, DeliveryUnavailableError, MessageInvariantError
+from src.backend.domain.errors.messaging import CommunicationDeniedError, DeliveryUnavailableError
 from src.backend.domain.node_status import NodeAvailability
 from src.backend.domain.permissions.message import Message as MessagePermission
 from src.backend.domain.project import ProjectState
 from src.backend.domain.runtime_participation import ConnectionState
 from src.backend.domain.role_assignment import RoleAssignment
-from src.backend.services.contracts.communications import CommunicationsJournal, ConversationWakeups, MessageQueue, RuntimeGateway
+from src.backend.services.contracts.communications import CommunicationsJournal, ConversationWakeups, MessageQueue
 from src.backend.services.contracts.project_participation import ProjectParticipationRepository
 from src.backend.services.contracts.runtime_participation import NodeRepository
 from src.backend.services.contracts.transaction import TransactionManager
 from src.backend.services.lighthouse_node.message_authority import current_runtime
 from src.backend.services.lighthouse_node.runtime_participation_service import RuntimeParticipationService
 from src.backend.services.models.communications import HandoffReport
-
-
-def deliver_to_host(offer: DeliveryOffer, gateway: RuntimeGateway) -> HostReceipt | None:
-    """Run the native adapter's host boundary and reject mismatched evidence.
-
-    This small delivery operation runs on the host with no database dependency.
-    The adapter polls take_next, calls this with its Codex gateway, then submits
-    any receipt through MessagingService's authenticated wire boundary. None
-    preserves uncertainty. Do not infer READ from a generated reply.
-    """
-    receipt = gateway.accept(offer)
-    if receipt is not None and (receipt.message_uid != offer.message.uid
-                                or receipt.correlation_uid != offer.correlation_uid):
-        raise MessageInvariantError(error_messages.HOST_RECEIPT_MISMATCH)
-    return receipt
 
 
 class DeliveryService:
