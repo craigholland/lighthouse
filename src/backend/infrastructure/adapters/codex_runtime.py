@@ -23,9 +23,9 @@ from src.backend.domain.errors.messaging import AppServerUnavailable, DeliveryUn
 from src.backend.domain.runtime_observation import ObservationSource, OperationalState
 from src.backend.infrastructure.adapters.codex_app_server import AppServer, app_server
 from src.backend.infrastructure.adapters.node_proof import read_configuration_file
+from src.backend.infrastructure.adapters.runtime_delivery import deliver_to_host
 from src.backend.infrastructure.adapters.runtime_node_client import HOST_TOKEN_ENV, RuntimeNodeClient, node_channel
 from src.backend.services.api.communication_wire import identity, read_message, write_offer
-from src.backend.services.lighthouse_node.delivery_service import deliver_to_host
 
 
 _PREFIX = "LIGHTHOUSE_INPUT "
