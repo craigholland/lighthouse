@@ -146,6 +146,18 @@ budget. Neither case automatically replays work. An ambiguous interruption,
 unsettled work, or lost context is still a stop. Existing DELIVERED and READ
 evidence is not undone by unfinished work.
 
+### Opt-in LM Studio software work
+
+Pass `--workspace` and `--work-config` together to expose local Read, exact
+Edit, and fixed Check through the existing LM Studio Responses loop. Use the
+same private JSON Check settings as Claude, with the configuration, key, CA
+and checkpoint outside the disposable workspace. File arguments are relative
+to that workspace; Edit replaces one exact occurrence in an existing text
+file. Without both options the Runtime remains messaging-only. No shell,
+new MCP endpoint or operating-system sandbox is provided. If an edit lands
+before interruption, retain the changed file and dirty checkpoint; restart on
+the same binding must refuse before claiming or executing work.
+
 ### Opt-in software-task demonstration (AR-05)
 
 Use `--allow-workspace-write` only for an explicitly configured Codex Runtime
