@@ -216,19 +216,19 @@ class ProjectServiceTests(unittest.TestCase):
         self.assertEqual(result.name, "Example")
         self.assertEqual(result.github_repository, "owner/repo")
 
-    def test_create_generates_new_version_four_ids(self):
+    def test_create_generates_new_version_seven_ids(self):
         first = self.service.create(self.input)
         second = self.service.create(self.input.model_copy(update={"github_repository_id":102}))
         self.assertIsInstance(first.uid, UUID)
-        self.assertEqual(first.uid.version, 4)
-        self.assertEqual(second.uid.version, 4)
+        self.assertEqual(first.uid.version, 7)
+        self.assertEqual(second.uid.version, 7)
         self.assertNotEqual(first.uid, second.uid)
 
     def test_create_does_not_copy_an_output_models_id(self):
         supplied = ProjectModel(uid=UUID(int=1), **self.input.model_dump())
         result = self.service.create(supplied)
         self.assertNotEqual(result.uid, supplied.uid)
-        self.assertEqual(result.uid.version, 4)
+        self.assertEqual(result.uid.version, 7)
 
     def test_incomplete_field_calls_are_rejected_before_storage(self):
         values = self.input.model_dump()

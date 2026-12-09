@@ -2,7 +2,7 @@
 
 from collections.abc import Callable
 from datetime import UTC, datetime
-from uuid import UUID, uuid4
+from uuid import UUID, uuid7
 
 from src.backend.domain.errors import messages as error_messages
 from src.backend.domain.administration import OwnerAuthority
@@ -100,7 +100,7 @@ class MessagingService:
         with self._transactions.transaction(read_only=True):
             sender, _ = self._sender(request.project_uid, access, active=True)
             self._destination(request.project_uid, request.recipient)
-            message = Message(uuid4(), request.project_uid, sender, request.recipient,
+            message = Message(uuid7(), request.project_uid, sender, request.recipient,
                               request.content, self._clock(), request.reply_to_uid)
             self._reply(message)
         return message
