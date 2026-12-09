@@ -146,6 +146,47 @@ budget. Neither case automatically replays work. An ambiguous interruption,
 unsettled work, or lost context is still a stop. Existing DELIVERED and READ
 evidence is not undone by unfinished work.
 
+### Opt-in LM Studio software work
+
+Pass `--workspace` and `--work-config` together to expose local Read, exact
+Edit, and fixed Check through the existing LM Studio Responses loop. Use the
+same private JSON Check settings as Claude, with the configuration, key, CA
+and checkpoint outside the disposable workspace. File arguments are relative
+to that workspace; Edit replaces one exact occurrence in an existing text
+file. Without both options the Runtime remains messaging-only. No shell,
+new MCP endpoint or operating-system sandbox is provided. If an edit lands
+before interruption, retain the changed file and dirty checkpoint; restart on
+the same binding must refuse before claiming or executing work.
+
+The [tested Windows work profile](https://github.com/craigholland/lighthouse/pull/254)
+uses the installed Unsloth GPT-OSS 20B Q8_0 GGUF (`gpt-oss-20b@q8_0`). With
+LM Studio already serving on loopback, use the official `@lmstudio/sdk@2.1.0`
+in an isolated operator tool, not as a Lighthouse dependency. Load a fresh
+instance via `client.llm.load` with an explicit `identifier` and this `config`:
+
+```js
+{
+  contextLength: 16384,
+  llamaCppArgumentsOverride: {
+    enabled: true,
+    disabledParameters: [],
+    excludeAllConfig: false,
+    overrideParameters: [{ key: "--reasoning-effort", value: "low" }],
+  },
+}
+```
+
+This public experimental override applies only to the loaded instance.
+Confirm the alias, GGUF and `getLoadConfig()` readback, then use input-only
+logging (`lms log stream --source model --filter input --json`) on a controlled
+input and verify `Reasoning: low` in its matching rendered Harmony system block.
+Load success or a request with `reasoning.effort=low` alone is not proof.
+Lighthouse does not provision this profile automatically. The bounded task,
+Dot peer review and dirty-restart refusal passed on this profile; request-level
+mapping, other profiles, and ordinary deployment were not verified. Windows
+teardown emitted socket/transport finalizer warnings despite verified owned
+resource cleanup.
+
 ### Opt-in software-task demonstration (AR-05)
 
 Use `--allow-workspace-write` only for an explicitly configured Codex Runtime

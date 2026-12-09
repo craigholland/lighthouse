@@ -1242,10 +1242,10 @@ through the current native registration path; no new registration API or UI flow
   `codex_stdio_bridge`, inheriting only the current Runtime Session outside model
   input. Discover exactly the six existing `communication_tools.install_tools`
   declarations; map them to LM Studio custom functions with the local Submit
-  exception below. Dispatch only the existing allowlisted MCP operations and
-  return each function result with its original `call_id`. The shared MCP tools
-  and Node contracts remain unchanged. No other host tools, custom MCP or tool
-  framework.
+  exception below. By default dispatch only the existing allowlisted MCP
+  operations. Optional local work functions are scoped in §7.26. Return each
+  function result with its original `call_id`. The shared MCP tools and Node
+  contracts remain unchanged; no custom MCP endpoint or tool framework.
 - Installed LM Studio `/v1/responses`, using existing HTTP dependencies, stored
   responses and `previous_response_id`. Continue a tool-result cycle until a
   completed stored response with no outstanding function calls; an HTTP success
@@ -1628,6 +1628,24 @@ operator resume requires the same verified context and a separately approved
 remaining budget. Unknown or mismatched context, interruption and unsettled
 work stay conservative. Do not replay work or undo already committed receipt
 and reply evidence.
+
+### 7.26 Opt-in LM Studio host work
+
+Keep exactly the six Node communication tools and the existing prepared-Submit
+projection in the messaging-only default. With an operator-selected workspace
+and private work configuration, the adapter adds local Read, exact Edit and
+fixed Check functions to the existing serial Responses loop. Read/Edit use
+bounded UTF-8 files and scoped relative paths; Edit requires exactly one
+occurrence of the old text. Check uses fixed executable arguments, no shell,
+a timeout and bounded output, without inherited provider or Node credentials.
+This is trusted local scoping, not an OS sandbox. No work function is a Node
+tool or a role-authority grant.
+
+Host work does not alter checkpoint or receipt semantics. A mutation may
+already have taken effect when a turn stops. An in-flight checkpoint on the
+same binding refuses re-entry before a claim, model request or work-tool
+call. Preserve any changed artifact and committed journal evidence; do not
+undo, replay or infer non-acceptance from the interruption.
 
 ## 8. Bounded MVP acceptance
 

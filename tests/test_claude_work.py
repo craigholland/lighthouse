@@ -9,7 +9,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from src.backend.infrastructure.adapters import claude_runtime, claude_work
+from src.backend.infrastructure.adapters import claude_runtime, claude_work, workspace_check
 
 
 class ClaudeWorkTests(unittest.IsolatedAsyncioTestCase):
@@ -29,7 +29,7 @@ class ClaudeWorkTests(unittest.IsolatedAsyncioTestCase):
         cmd = ("import os; print(int('ANTHROPIC_API_KEY' in os.environ "
                "or 'LIGHTHOUSE_RUNTIME_SESSION' in os.environ)); print('x' * 25000)")
         self.fixed = (sys.executable, "-B", "-c", cmd)
-        self.work = claude_work.ClaudeWork(self.workspace, claude_work.WorkConfiguration(self.fixed, 5))
+        self.work = claude_work.ClaudeWork(self.workspace, workspace_check.WorkConfiguration(self.fixed, 5))
 
     async def test_native_gate_tracks_only_allowed_tools(self):
         """Reject closed, outside and nonmatching native calls independently of preapproval."""
@@ -62,7 +62,7 @@ class ClaudeWorkTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_check_timeout_reaps_direct_child(self):
         """Report the bounded check as incomplete without leaving a live direct child."""
-        self.work.config = claude_work.WorkConfiguration(
+        self.work.config = workspace_check.WorkConfiguration(
             (sys.executable, "-B", "-c", "import time; time.sleep(10)"), 0.1
         )
         self.work.turn_open = True
@@ -75,17 +75,17 @@ class ClaudeWorkTests(unittest.IsolatedAsyncioTestCase):
         path = self.root / "work.json"
         payload = {"check_argv": list(self.fixed), "check_timeout_seconds": 5}
         path.write_text(json.dumps(payload), encoding="utf-8")
-        self.assertEqual(claude_work.read_work_configuration(path, self.workspace).argv, self.fixed)
+        self.assertEqual(workspace_check.read_work_configuration(path, self.workspace).argv, self.fixed)
         for updates in ({"check_timeout_seconds": False}, {"check_timeout_seconds": float("inf")},
                         {"check_argv": ["python"]}, {"check_argv": []}, {"env": {}}):
             with self.subTest(updates=updates):
                 path.write_text(json.dumps(payload | updates), encoding="utf-8")
                 with self.assertRaises(ValueError):
-                    claude_work.read_work_configuration(path, self.workspace)
+                    workspace_check.read_work_configuration(path, self.workspace)
         inside = self.workspace / path.name
         inside.write_text(json.dumps(payload), encoding="utf-8")
         with self.assertRaises(ValueError):
-            claude_work.read_work_configuration(inside, self.workspace)
+            workspace_check.read_work_configuration(inside, self.workspace)
 
     def test_work_options_keep_separate_servers_and_fail_closed_hook(self):
         """Keep the six Node tools unchanged and enable only the proved host catalog."""
