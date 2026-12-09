@@ -21,7 +21,7 @@ from src.backend.services.api.communication_wire import CLIENT_SIZES
 from src.backend.services.models.communications import RPC_TIMEOUT_SECONDS
 
 
-HOST_TOKEN_ENV = "LIGHTHOUSE_CODEX_RUNTIME_SESSION"
+HOST_TOKEN_ENV = "LIGHTHOUSE_RUNTIME_SESSION"
 _NATIVE_READS = frozenset({"GetProjectContext", "GetSentStatus", "GetConversation"})
 _TRANSIENT = frozenset({grpc.StatusCode.UNAVAILABLE, grpc.StatusCode.DEADLINE_EXCEEDED})
 _RETRY_DELAYS = (0.25, 0.75)
