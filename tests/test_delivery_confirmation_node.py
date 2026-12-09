@@ -3,8 +3,9 @@
 import asyncio
 from contextlib import contextmanager, suppress
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 import os
+from unittest.mock import patch
 from uuid import UUID, uuid4
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
@@ -24,6 +25,7 @@ from src.backend.infrastructure.adapters.codex_runtime import _heartbeat
 from src.backend.infrastructure.adapters.runtime_node_client import RuntimeNodeClient, node_channel
 from src.backend.infrastructure.database.sqlalchemy.session import Database
 from src.backend.services.lighthouse_node.composition import NodeWorkers
+from src.backend.services.lighthouse_node.delivery_service import DeliveryService
 from src.backend.services.lighthouse_node.grpc_api import grpc_listener
 from src.backend.services.models.project_participation import ProjectRoleCreate, RoleAssignmentCreate, RoleAssignmentReplace
 from src.backend.services.models.registry import AgentRegistration, LocalInstallationCreate, RuntimeRegistration
@@ -181,6 +183,67 @@ class DeliveryConfirmationNodeTests(PostgresTestCase):
                     self.assertEqual((await entries())[historical_uid], stored)
 
             asyncio.run(exercise())
+
+    def test_context_replacement_holds_uncertain_attempt_even_after_owner_retry(self):
+        """Check the actual Node with synthetic host references and an elapsed backoff."""
+        now = datetime.now(UTC)
+
+        def delivery(*args, **kwargs):
+            return DeliveryService(*args, **kwargs, clock=lambda: now)
+
+        with patch("src.backend.services.lighthouse_node.composition.DeliveryService", side_effect=delivery):
+            with self._node() as (_, _, limited, _, project, _, owner_token, cert, port):
+                async def exercise():
+                    nonlocal now
+                    async with node_channel(f"localhost:{port}", cert) as channel:
+                        client = RuntimeNodeClient(channel)
+                        owner = OwnerCommunicationsServiceStub(channel)
+                        md = (("authorization", f"Bearer {owner_token}"),)
+                        runtime, key, _, role, assignment = limited
+
+                        async def send(content):
+                            prepared = await owner.PrepareOwnerMessage(wire.PrepareOwnerMessageRequest(
+                                draft=common.MessageDraft(project_uid=str(project), content=content,
+                                                          recipient=common.Participant(project_role_uid=str(role))),
+                            ), timeout=4, metadata=md)
+                            await owner.SubmitOwnerMessage(wire.SubmitOwnerMessageRequest(message=prepared.message),
+                                                           timeout=4, metadata=md)
+                            return prepared.message.uid
+
+                        async def history():
+                            result = await owner.GetOwnerConversation(
+                                wire.GetOwnerConversationRequest(project_uid=str(project)), timeout=4, metadata=md,
+                            )
+                            return {entry.envelope.message.uid: entry for entry in result.entries}
+
+                        token = await client.authenticate(str(runtime), key)
+                        old_uid = await send("Uncertain in the old context")
+                        old = await client.take_next(token, host_context_ref="old", idempotent_acceptance=True)
+                        self.assertEqual(old.message.uid, old_uid)
+                        now += timedelta(seconds=120)
+                        await owner.RequestOwnerRetry(wire.RequestOwnerRetryRequest(message_uid=old_uid),
+                                                      timeout=4, metadata=md)
+                        new_uid = await send("Never attempted before context replacement")
+                        before = await history()
+                        self.assertTrue(before[old_uid].attempts[0].retry_requested)
+                        self.assertFalse(before[new_uid].attempts)
+                        fresh = await client.authenticate(str(runtime), key)
+                        self.assertNotEqual(token, fresh)
+                        offer = await client.take_next(fresh, host_context_ref="replacement", idempotent_acceptance=True)
+                        self.assertEqual((offer.message.uid, offer.offer_count), (new_uid, 1))
+                        self.assertIsNone(await client.take_next(fresh, host_context_ref="replacement",
+                                                                 idempotent_acceptance=True))
+                        after = await history()
+                        self.assertEqual(after[old_uid], before[old_uid])
+                        self.assertEqual(after[old_uid].envelope.status, common.MESSAGE_STATUS_PENDING)
+                        prior, replacement = after[old_uid].attempts[0], after[new_uid].attempts[0]
+                        for attempt, ref, correlation in ((prior, "old", old.correlation_uid),
+                                                          (replacement, "replacement", offer.correlation_uid)):
+                            self.assertEqual((attempt.runtime_uid, attempt.role_assignment_uid,
+                                              attempt.host_context_ref, attempt.correlation_uid),
+                                             (str(runtime), str(assignment), ref, correlation))
+
+                asyncio.run(exercise())
 
     def test_rolled_back_journal_lock_does_not_latch_and_exact_submit_recovers(self):
         """Real lock timeout, bounded lost replies and manual dependency recovery."""
