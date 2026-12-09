@@ -50,7 +50,7 @@ def _child(args):
     costs = []
     query_count = 0
 
-    async def observed_turn(sdk, host, text):
+    async def observed_turn(sdk, host, text, *, timeout):
         """Mark actual SDK work and remember the one fixture-owned receipt to cut."""
         nonlocal pending, cut_identity, query_count
         query_count += 1
@@ -60,7 +60,7 @@ def _child(args):
                 payload = json.loads(text.removeprefix("LIGHTHOUSE_INPUT "))
                 if payload["message"]["content"].startswith(_CUT):
                     cut_identity = payload["message"]["uid"], payload["correlation_uid"]
-            result = await turn(sdk, host, text)
+            result = await turn(sdk, host, text, timeout=timeout)
             cost = result.total_cost_usd
             costs.append({"query_number": query_count, "session_uid": str(adapter.identity(result.session_id)),
                           "is_input_query": pending, "is_error": result.is_error,

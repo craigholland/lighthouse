@@ -1317,6 +1317,163 @@ support is claimed. Use a few meaningful boundary regressions, exact checked
 source, existing owned fixtures and cleanup; no live-provider rerun, GUI campaign,
 new dependency, model download or generic execution/recovery framework.
 
+### 7.18 AR-07A bounded retained-input lookup
+
+AR-07 (#161; A #181, B #182) selects the installed Codex App Server's supported
+`thread/items/list` API for positive input lookup. A metadata-only `thread/read`
+must first verify the exact retained thread. Metadata and at most four descending
+pages of 16 items share one ten-second lookup budget. Follow only valid returned
+cursors; repeated cursors or malformed pages make the lookup uncertain.
+Retain the existing 16 MiB frame limit. Do not use full-history reads as a fallback,
+including on resumed first offers, timeouts or oversized responses.
+
+The existing Codex infrastructure adapter owns this change; no Domain value,
+Service, Node API, checkpoint or history store is added. Match the original
+canonical Lighthouse user input, Message UID and correlation in that verified
+context. Finish the selected window before returning a match, including when
+an earlier page matched; a conflicting later row overrides that match.
+Wrong-context, malformed, unavailable or out-of-window evidence stays uncertain.
+A positive lookup never starts a turn;
+`clientUserMessageId` remains correlation, not a provider duplicate-suppression
+guarantee. A clean completed or capped-window miss permits a genuinely new Node
+first offer to submit once, including after resume; an invalid or unfinished
+lookup does not. Every reoffer remains history-only, even after Node allowed it
+following definite NOT_ACCEPTED. Missing history never authorizes resubmission.
+
+This bounds fetched pages and local inspection, with the unchanged frame cap and
+a finite lookup deadline. It does not guarantee a small individual item, constant
+host-side work or globally complete history. The pinned Claude SDK 0.2.190 reads
+and parses the full transcript before applying its `limit`/`offset`; that pagination
+alone is not an underlying-I/O fix. Keep Claude's truthful existing history path
+and this limitation; do not invent a second store or transcript parser.
+
+A checked CLI 0.173.0-alpha.4.1 against the prior owned synthetic Codex context:
+two-item pages returned 2/2/1 items, with the known Lighthouse input on page three,
+without resume or a model turn. B must verify exact matching and conflict,
+wrong-context, deadline, missing and outside-window behavior, including a long
+fixture that would expose an accidental full-history fetch. Reuse unchanged
+delivery/identity evidence and record actual paging separately from fake-host
+sequencing checks.
+
+Manual idle-context replacement is a separate operator escape hatch, described
+in the [pilot guide](mvp-04b-conversation-pilot.md#manual-idle-context-replacement).
+It neither resolves uncertain old attempts nor satisfies a bounded-lookup claim.
+
+### 7.19 AR-05A opt-in software-task proof
+
+AR-05 (#159; A #177, B #178) selects the existing Codex adapter for one harmless
+software task in a standalone disposable repository with its own Git metadata.
+The Node still accepts/routes Messages and retains receipts; it neither executes
+commands nor gains a task scheduler, WorkAssignment entity or permission model.
+
+Append `allow_workspace_write: bool = False` to the adapter's native Configuration
+and expose `--allow-workspace-write` as an explicit operator option. Carry it
+through the existing gateway to the launch, thread start/resume and turn-start
+sandbox settings. When enabled, use the installed `workspace-write` /
+`workspaceWrite` policy for the canonical selected standalone repository and its
+real in-tree `.git` directory, network disabled and no extra temporary writable
+roots. Before claiming work on start or resume, require the exact selected
+`cwd` and an explicit grant for its `.git`. The returned list may include the
+workspace or omit it when implicit in `cwd`; reject other roots or differing
+restrictions. Launch and turn requests still specify both roots. The operator
+grants the entire disposable Git directory, including config and hooks; this is
+not a command-level allowlist. Linked worktrees and redirected Git metadata are
+not supported. Keep the
+current read-only behavior when omitted. On Windows, select the supported MXC
+sandbox only for the adapter invocation and pass `SYSTEMROOT` explicitly to
+shell children while leaving shell environment inheritance disabled. These
+invocation-only overrides do not rewrite saved sandbox defaults or change the
+sandbox policy; Unix launch is unchanged.
+Use a small task-capable instruction variant only in that opt-in mode: the role
+request may select work within the configured workspace, but cannot change host
+permissions, inspect credentials, enable network, push or merge.
+
+Keep `approval_policy=never`, the six explicit Lighthouse tool approvals and the
+existing fail-closed handling of unexpected host requests. Do not automatically
+approve shell/permission requests or use a sandbox bypass. Preserve the excluded
+Session bearer and private host/key paths outside the workspace. No generic work
+profile, command broker or new transport is required. A no-model App Server
+`command/exec` preflight on the installed Windows CLI verified workspace write,
+stage and local commit under `workspaceWrite` with network disabled; it is not
+the requested Runtime demonstration.
+
+B seeds a tiny standalone branch-label helper repository and fixed failing
+unittest. One Lighthouse request asks the Runtime to implement
+`normalize_branch_label`: lowercase whitespace-separated words joined by one
+hyphen. Change only that source file, run the seeded check, and create one local
+commit under the fixture Runtime identity. Explicit READ and the attributable,
+linked reply containing the real SHA, changed file and check result are separate
+from task success. Independently inspect the actual Git diff/commit and rerun the
+check; model prose alone is insufficient. The read-only default must remain intact.
+
+For bounded re-entry, retain the completed task context and deliberately leave
+the result unconsumed by the Owner, verify idleness and the actual commit, stop
+the adapter, then resume the same
+Runtime/key/context. A new correlated request asks for the existing commit without
+repeating edits or creating another commit. Compare HEAD, commit count and diff
+to establish the same SHA and unchanged repository. This proves recovery of an
+unobserved result after completed work,
+not crash-safe execution in the middle of a command. Unknown outcomes remain
+unknown; do not blindly rerun or introduce a task-recovery subsystem.
+
+### 7.20 AR-06A Claude acceptance before task completion
+
+AR-06 (#160; A #179, B #180) selects exact retained user-input evidence through
+the pinned Claude Agent SDK, while the same SDK turn remains active. A bounded
+SDK 0.2.190 / Haiku probe verified the canonical input in the established session
+during one held fixture tool, before any terminal Result. READ and Node were
+absent from that probe. It establishes the mechanism, not Node integration,
+heartbeat overlap or long-task acceptance; those remain B evidence.
+
+The existing Claude infrastructure gateway owns one active SDK turn and its
+response consumer. For a first offer, submit the unchanged input once and inspect
+supported exact retained evidence off the event loop, within a finite early-evidence
+window. Positive evidence may return the existing DELIVERED HostReceipt before
+the terminal Result. Query return or a generic SDK event alone is insufficient.
+Keep READ explicit and correlated. Reoffers remain history-only and never start
+another turn; missing/conflicting/wrong-context evidence stays uncertain. Expiry
+of the early-evidence window does not expire the task: retain its owner and allow
+a final exact retained-input check at settlement before reporting unresolved
+acceptance. Terminal-only evidence is never presented as early delivery.
+
+The poll loop confirms that receipt through the existing Node interface, then
+waits for its owned turn to settle before another claim. A denied or lost
+ConfirmDelivery response does not release that active-turn slot. Continue independent
+heartbeats and report BUSY while work remains active. A later turn failure,
+timeout or cancellation cannot undo established delivery or READ. Retain the
+original Runtime, Session, context and attempt attribution; do not detach a task
+and present the Runtime as idle. On uncertain acceptance, preserve uncertainty
+and ownership of any work that might still run rather than starting it again.
+
+Append `task_timeout_seconds: float = 300.0` and `max_turns: int = 8` to the native
+Claude Configuration, with matching operator options `--task-timeout-seconds`
+and `--max-turns`. Require finite positive limits. Keep acceptance/history I/O,
+connection and shutdown deadlines separate from the task execution limit and
+the existing explicit SDK dollar budget. The synchronous bridge's finite wait must
+accommodate terminal fallback; the old pilot wait must not abandon the owned turn.
+No new worker, SDK dependency, host tool
+permission or Node/RuntimeGateway contract is selected.
+
+Cancellation and timeout remain the same turn owner's responsibility. Use the
+supported SDK interruption/disconnect boundary and bounded cleanup, joining any
+owned receiver before releasing its host context. At most one supported history
+read may be outstanding: a timed-out off-loop read can still run. Retain its
+ownership, do not enqueue overlapping scans, and discard late results after
+cancellation rather than allowing them to publish a receipt. Caller deadlines
+are not a claim of forcibly cancelling filesystem I/O. If quiescence cannot be
+established, stop claiming; do not silently mark it reusable. Preserve known
+milestones and report remaining uncertainty. The full-history cost of Claude's
+supported lookup remains the AR-07 limitation, not a reason for custom parsing.
+
+B verifies early DELIVERED while READ is still absent and the task is BUSY, a
+real Node heartbeat renewal and no overlapping claim/turn. Hold READ until the
+PostgreSQL journal shows DELIVERED while BUSY and a queued control input still has
+zero attempts; confirm a heartbeat renewal before release. Use one controlled
+SDK task beyond the former 75-second pilot limit within the approved aggregate
+budget. Focused SDK fakes cover cancellation before/after acceptance and a later
+failure retaining established milestones. Verify the actual consumer and safe
+gate before the timed run; record costs, cleanup and unsupported cases honestly.
+
 ## 8. Bounded MVP acceptance
 
 Use the four named contexts in section 1. Register/manual-provision/authenticate each and assign distinct roles. Owner sends to Lead; Lead communicates with both Implementers and Architect; each returns an attributable reply; Lead reports to Owner. All four remain independently operating/authenticated during the demonstration.

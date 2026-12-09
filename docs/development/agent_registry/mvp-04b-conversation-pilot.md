@@ -118,6 +118,53 @@ cut followed by same-context reoffer with no query. Heartbeat overlap is
 observed during a fixture-delayed real READ tool call, not claimed during an
 uncontrolled long reasoning turn. No GUI or ordinary deployment is exercised.
 
+Claude can confirm exact retained input while the same SDK turn is still active.
+That does not acknowledge READ or finish the task; the adapter stays BUSY and
+keeps renewing its Node Session until the turn settles. Override the finite
+defaults with `--task-timeout-seconds` (300) and `--max-turns` (8) when needed;
+keep the separate `--max-budget-usd`. A missed early lookup may still yield
+exact evidence after settlement. An uncertain outcome is never replayed.
+
+### Opt-in software-task demonstration (AR-05)
+
+Use `--allow-workspace-write` only for an explicitly configured Codex Runtime
+that should take local software tasks. Without it the adapter remains read-only. Use a standalone
+disposable repository with a real in-tree `.git` directory, private profile/key
+paths outside it, network disabled and the selected narrow task. Opt-in grants
+writes to the whole Git directory, including config and hooks, not just staging
+and commit commands. Linked worktrees and redirected Git metadata are not
+supported. Messages cannot enable the option. Verify the actual
+source diff, seeded check and local commit independently of the linked reply.
+Re-entry reports that existing commit; it does not repeat unobserved work.
+On Windows the adapter selects MXC for its own launch and explicitly passes
+`SYSTEMROOT` to the otherwise non-inheriting shell environment. These invocation-only
+overrides do not rewrite saved sandbox defaults or relax workspace, network, or
+approval restrictions.
+No push, merge, general execution framework or ordinary deployment is implied.
+
+### Manual idle-context replacement
+
+When a retained Codex or Claude context becomes impractical, first establish
+idleness through the managed host: Codex's exact thread status must be `idle`;
+Claude's owned SDK turn must have produced its terminal result with no active
+turn remaining. A delivery/READ receipt, stale observation or empty history alone
+does not establish idleness. If idleness is unknown, pause this procedure.
+
+Retain the old context reference and stop that idle adapter. Restart with the same
+registered Runtime, key and workspace, omitting `--thread-id` (Codex) or
+`--session-uid` (Claude), and verify the distinct new context before claiming work.
+This is manual replacement, not migration, automatic rotation or a history fix.
+
+Never-attempted pending work remains subject to current authority and FIFO.
+Definitively NOT_ACCEPTED work still follows backoff, attempt budgets and the
+adapter's reoffer policy; Codex and Claude both check history only on reoffers.
+Node eligibility does not guarantee new model input. Uncertain old-context attempts stay
+review-required, including after Owner Retry, and cannot be sent into the new
+context. Missing history is not non-acceptance. A replacement Message requires an
+explicit Owner choice and positive evidence the original was not accepted and
+will not later run; do not create a new UID while the original remains retryable.
+The MVP still lacks an Owner action to close reviewed PENDING work.
+
 ## MVP-10B: manually operated Dot adapter
 
 Use Python 3.15 and the optional `requirements-dot.lock` in the isolated host

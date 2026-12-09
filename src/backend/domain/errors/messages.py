@@ -216,6 +216,7 @@ TXN_WORKER_MISMATCH = "Transaction capability cannot cross workers"
 RUNTIME_KEY_GEN_UNAVAILABLE = "Runtime key generation unavailable"
 
 # SystemExit
+CLAUDE_TASK_LIMIT_INVALID = "Finite positive Claude task and turn limits are required"
 CLAUDE_RUNTIME_STOPPED = (
     "Claude Runtime stopped; check the private profile, SDK setup, and verified Node authority"
 )
@@ -224,6 +225,10 @@ CODEX_STARTUP_FAILED = (
     "Codex Runtime stopped: check local provisioning and verified TLS"
 )
 CODEX_RUNTIME_STOPPED = "Codex Runtime stopped: {reason}"
+CODEX_HISTORY_MALFORMED = "Retained Codex input history is incomplete or malformed"
+CODEX_HISTORY_CONFLICT = "Retained Lighthouse input does not match this offer"
+CODEX_HISTORY_TIMEOUT = "Retained Codex input lookup timed out"
+CODEX_WORKSPACE_POLICY_UNVERIFIED = "Codex workspace-write policy could not be verified"
 DOT_RUNTIME_STOPPED = (
     "Dot Runtime stopped: local startup or Node participation could not be confirmed"
 )
