@@ -80,7 +80,6 @@ CONV_NOTIFY_UNAVAILABLE = "Conversation notification unavailable"
 CONV_SUB_UNAVAILABLE = "Conversation subscription unavailable"
 CONV_WAKEUP_NOT_CONFIGURED = "Conversation wake-ups are not configured"
 HOST_BUSY_BEFORE_HANDOFF = "Host busy before accepting its first offer"
-MSG_QUEUE_UNAVAILABLE = "Message hint queue is unavailable"
 
 # Dot subscription errors
 DOT_CALLBACK_CONFLICT = "A different Dot callback is already active"
@@ -144,7 +143,6 @@ RUNTIME_SIGNATURE_UNAVAILABLE = "Runtime signature verification is unavailable"
 SUSPENDED_RUNTIME_CLEANUP_MISSING = "Suspended Runtime cleanup is not configured"
 
 # NotImplementedError
-DELIVERY_QUEUE_NOT_CONFIGURED = "Message delivery queue is not configured"
 
 # ObservationInvariantError
 OBS_TIME_UTC_REQUIRED = "Observation requires timezone-aware UTC"
@@ -396,7 +394,6 @@ UUID_NOT_CANONICAL = "Noncanonical UUID"
 OBS_STATE_SOURCE_REQUIRED = "Observation state/source are required"
 PROJECT_ID_EXISTS = "Project local identity already exists"
 RECEIPT_MILESTONE_REQUIRED = "Receipt milestone is required"
-RECOVERY_BATCH_RANGE_1_100 = "Recovery batch must contain 1..100 records"
 REPO_ACCOUNT_ID_EXISTS = "Repo Account identity already exists"
 NODE_CONFIG_UNAVAILABLE = "Required Node configuration file is unavailable"
 RUNTIME_KEY_TYPE_UNSUPPORTED = "Runtime key type is unsupported"

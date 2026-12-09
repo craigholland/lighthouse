@@ -1,4 +1,4 @@
-"""Define consumed journal, queue and supported host input capabilities."""
+"""Define consumed journal, conversation wake-ups and supported host input capabilities."""
 
 from datetime import datetime
 from typing import Protocol
@@ -74,15 +74,6 @@ class CommunicationsJournal(Protocol):
         """
         ...
 
-    def pending_recovery(self, limit: int = 100) -> tuple[JournalEntry, ...]:
-        """Read bounded PENDING work for explicit startup/manual reconstruction.
-
-        DeliveryService excludes unoccupied, paused and unsafe work before Redis
-        I/O. A missing/trimmed hint never strands work: role polling reads pending
-        even when a different poll has already consumed the global hint.
-        """
-        ...
-
     def save_delivery(self, entry: JournalEntry) -> None:
         """Stage operational metadata/diagnostics on the caller's locked Message.
 
@@ -107,38 +98,6 @@ class CommunicationsJournal(Protocol):
         None selects Owner inspection; otherwise include only Messages sent by or
         addressed to the exact role. Bound to limit; changes supplies incremental
         catch-up separately. Include inactive Project history for the Owner.
-        """
-        ...
-
-
-class MessageQueue(Protocol):
-    """Transient Redis Stream hints consumed after MessagingService commits.
-
-    Enqueue only UID references. Delivery takes current authority and
-    responsibility from PostgreSQL; Redis loss never deletes accepted history.
-    Reconstruction/consumption retains no duplicate persistent payload.
-    """
-
-    def offer(self, message_uid: UUID) -> None:
-        """Add a UID hint outside SQL; raise DeliveryUnavailableError on Redis failure."""
-        ...
-
-    def take_hints(self, limit: int = 100) -> tuple[UUID, ...]:
-        """Consume/ack bounded Stream UID hints outside SQL, not delivery evidence.
-
-        Single-Node consumption may immediately remove observed entries. Duplicate,
-        absent or trimmed hints never determine journal eligibility/FIFO; each
-        authenticated poll reads PostgreSQL regardless. Empty means a successful
-        empty read; Redis failure raises DeliveryUnavailableError.
-        """
-        ...
-
-    def rebuild(self, message_uids: tuple[UUID, ...]) -> None:
-        """Replace transient hints at explicit startup/recovery outside SQL.
-
-        Use bounded eligible UID references only, not complete Messages. Do not
-        loop circulating orphan/disconnected work. PostgreSQL polling recovers
-        records beyond this bounded hint batch; no worker/outbox framework.
         """
         ...
 
