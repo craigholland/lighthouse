@@ -26,8 +26,8 @@ def context_reference(context_uid: UUID) -> str:
 def delivery_event(offer: DeliveryOffer, context_uid: UUID) -> dict:
     """Encode the original Message/correlation without internal attribution.
 
-    Message UID is the stable event ID and original creation time is its timestamp.
-    Exclude offer_count so input is unchanged across serialization or re-entry.
+    Input correlation is the stable event ID; creation time remains the timestamp.
+    Exclude offer count and disposition; the original Message UID stays in the payload.
     This value is not a HostReceipt: callback success alone establishes neither
     DELIVERED nor READ. The adapter sends an offered event once; ambiguous results
     remain uncertain under the existing Node journal policy, without automatic
@@ -35,7 +35,7 @@ def delivery_event(offer: DeliveryOffer, context_uid: UUID) -> dict:
     """
     translated = write_offer(offer)
     return {
-        "eventId": str(offer.message.uid),
+        "eventId": str(offer.correlation_uid),
         "name": EVENT_NAME,
         "timestamp": offer.message.created_datetime.isoformat(),
         "data": {

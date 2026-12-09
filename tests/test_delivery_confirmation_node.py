@@ -315,6 +315,108 @@ class DeliveryConfirmationNodeTests(PostgresTestCase):
             self.assertEqual(counts(redis), after_seed)
             self.assertEqual(redis.dump(unused_key), retained)
 
+    def test_new_input_and_evidence_only_dispositions(self):
+        """Preserve attribution while distinguishing a refused input from a lost claim."""
+        now = datetime.now(UTC)
+
+        def delivery(*args, **kwargs):
+            return DeliveryService(*args, **kwargs, clock=lambda: now)
+
+        with (patch("src.backend.services.lighthouse_node.composition.DeliveryService", side_effect=delivery),
+              self._node() as (_, roles, limited, ordinary, project, owner, owner_token, cert, port)):
+
+            async def exercise():
+                nonlocal now
+                async with node_channel(f"localhost:{port}", cert) as channel:
+                    client, stub = RuntimeNodeClient(channel), OwnerCommunicationsServiceStub(channel)
+                    metadata = (("authorization", f"Bearer {owner_token}"),)
+                    a = await client.authenticate(str(limited[0]), limited[1])
+                    b = await client.authenticate(str(ordinary[0]), ordinary[1])
+                    new_input = common.DELIVERY_DISPOSITION_NEW_INPUT
+                    evidence_only = common.DELIVERY_DISPOSITION_EVIDENCE_ONLY
+
+                    async def send(label):
+                        prepared = await stub.PrepareOwnerMessage(wire.PrepareOwnerMessageRequest(
+                            draft=common.MessageDraft(project_uid=str(project), content=label,
+                                recipient=common.Participant(project_role_uid=str(limited[3]))),
+                        ), timeout=4, metadata=metadata)
+                        await stub.SubmitOwnerMessage(wire.SubmitOwnerMessageRequest(message=prepared.message),
+                                                      timeout=4, metadata=metadata)
+                        return prepared.message
+
+                    async def entry(message):
+                        reply = await stub.GetOwnerConversation(wire.GetOwnerConversationRequest(
+                            project_uid=str(project)), timeout=4, metadata=metadata)
+                        return next(row for row in reply.entries if row.envelope.message.uid == message.uid)
+
+                    async def decline(offer, token, *, rejected=False):
+                        request = wire.ReportOutcomeRequest(message_uid=offer.message.uid,
+                            correlation_uid=offer.correlation_uid, offer_count=offer.offer_count,
+                            outcome=common.HANDOFF_OUTCOME_NOT_ACCEPTED)
+                        if rejected:
+                            with self.assertRaises(grpc.aio.AioRpcError) as failure:
+                                await client.call("ReportOutcome", request, token)
+                            self.assertIs(failure.exception.code(), grpc.StatusCode.PERMISSION_DENIED)
+                        else:
+                            await client.call("ReportOutcome", request, token)
+
+                    same = await send("Definitively refused before same-Runtime retry")
+                    first = await client.take_next(a)
+                    self.assertEqual((first.message, first.offer_count, first.disposition), (same, 1, new_input))
+                    await decline(first, a)
+                    now += timedelta(seconds=5)
+                    second = await client.take_next(a)
+                    self.assertEqual((second.message, second.offer_count, second.disposition), (same, 2, new_input))
+                    self.assertNotEqual(second.correlation_uid, first.correlation_uid)
+                    prior = await entry(same)
+                    await decline(first, a, rejected=True)
+                    self.assertEqual(await entry(same), prior)
+                    self.assertTrue(await client.confirm_delivery(same.uid, first.correlation_uid, a))
+                    received = await entry(same)
+                    self.assertEqual(received.attempts, prior.attempts)
+                    self.assertEqual(received.envelope.status, common.MESSAGE_STATUS_DELIVERED)
+
+                    reassigned = await send("Definitively refused before reassignment")
+                    before = await client.take_next(a)
+                    await decline(before, a)
+                    now += timedelta(seconds=5)
+                    roles.release(ordinary[4], owner=owner)
+                    replacement = roles.replace_assignment(RoleAssignmentReplace(
+                        project_role_uid=limited[3], runtime_uid=ordinary[0], expected_assignment_uid=limited[4],
+                    ), owner=owner)
+                    offered = await client.take_next(b)
+                    self.assertEqual((offered.message, offered.offer_count, offered.disposition),
+                                     (reassigned, 2, new_input))
+                    self.assertNotEqual(offered.correlation_uid, before.correlation_uid)
+                    rows = (await entry(reassigned)).attempts
+                    self.assertEqual([row.runtime_uid for row in rows], [str(limited[0]), str(ordinary[0])])
+                    self.assertTrue(await client.confirm_delivery(reassigned.uid, offered.correlation_uid, b))
+
+                    uncertain = await send("Committed claim discarded before host dispatch")
+                    settings = dict(host_context_ref="retained", idempotent_acceptance=True)
+                    await client.take_next(b, **settings)  # Deliberately discard committed claim response.
+                    retained, = (await entry(uncertain)).attempts
+                    now += timedelta(seconds=120)
+                    recovered = await client.take_next(b, **settings)
+                    self.assertEqual((recovered.message, recovered.correlation_uid,
+                                      recovered.offer_count, recovered.disposition),
+                                     (uncertain, retained.correlation_uid, 2, evidence_only))
+                    before_report = await entry(uncertain)
+                    await decline(recovered, b, rejected=True)
+                    self.assertEqual(await entry(uncertain), before_report)
+                    roles.replace_assignment(RoleAssignmentReplace(
+                        project_role_uid=limited[3], runtime_uid=limited[0], expected_assignment_uid=replacement.uid,
+                    ), owner=owner)
+                    now += timedelta(seconds=120)
+                    self.assertIsNone(await client.take_next(a, **settings))
+                    with self.assertRaises(grpc.aio.AioRpcError) as failure:
+                        await stub.RequestOwnerRetry(wire.RequestOwnerRetryRequest(message_uid=uncertain.uid),
+                                                     timeout=4, metadata=metadata)
+                    self.assertIs(failure.exception.code(), grpc.StatusCode.FAILED_PRECONDITION)
+                    self.assertEqual(await entry(uncertain), before_report)
+
+            asyncio.run(exercise())
+
     def test_context_replacement_holds_uncertain_attempt_even_after_owner_retry(self):
         """Check the actual Node with synthetic host references and an elapsed backoff."""
         now = datetime.now(UTC)

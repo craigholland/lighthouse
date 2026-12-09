@@ -21,6 +21,7 @@ MSG_MILESTONE_MISMATCH = (
     "New evidence does not preserve the retained Message milestones"
 )
 OUTCOME_OFFER_STALE = "Outcome describes an earlier offer"
+OUTCOME_REFUSAL_REQUIRES_INPUT = "Only a new-input offer can be reported as not accepted"
 OUTCOME_HANDOFF_MISMATCH = (
     "Outcome does not match the Runtime's retained handoff"
 )

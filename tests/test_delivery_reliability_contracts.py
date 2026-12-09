@@ -5,7 +5,7 @@ from datetime import timedelta
 import unittest
 from uuid import uuid4
 
-from src.backend.domain.communication import HandoffOutcome
+from src.backend.domain.communication import DeliveryDisposition, HandoffOutcome
 from src.backend.domain.errors.messaging import CommunicationDeniedError
 from src.backend.domain.message import MessageStatus
 from src.backend.services.models.communications import HandoffReport
@@ -47,6 +47,7 @@ class DeliveryReliabilityContracts(unittest.TestCase):
         retried = attempt.reoffered(f.now)
         self.assertEqual((retried.message_uid, retried.correlation_uid), (message.uid, offer.correlation_uid))
         self.assertEqual(retried.offer_count, 2)
+        self.assertIs(retried.disposition, DeliveryDisposition.EVIDENCE_ONLY)
         exhausted = replace(retried, offer_count=3)
         f.now += timedelta(seconds=120)
         self.assertFalse(exhausted.can_retry(f.now, f.runtime_a.uid, f.assignment_a.uid,
@@ -73,6 +74,8 @@ class DeliveryReliabilityContracts(unittest.TestCase):
         known = attempt.reported(HandoffOutcome.NOT_ACCEPTED, f.now)
         f.now += timedelta(seconds=5)
         self.assertTrue(known.can_retry(f.now, uuid4(), uuid4(), idempotent_acceptance=False))
+        legacy = replace(known, disposition=DeliveryDisposition.EVIDENCE_ONLY)
+        self.assertFalse(legacy.can_retry(f.now, uuid4(), uuid4(), idempotent_acceptance=False, manual=True))
         permanent = known.reported(HandoffOutcome.PERMANENT_FAILURE, f.now)
         self.assertFalse(permanent.can_retry(f.now + timedelta(seconds=300), f.runtime_a.uid,
                                             f.assignment_a.uid, idempotent_acceptance=True, host_context_ref=self.context, manual=True))

@@ -892,9 +892,8 @@ non-acceptance. An uncertain reoffer without positive evidence stays uncertain,
 without resubmitting input. Declare idempotent acceptance only when the adapter
 implements this deterministic suppression, including ordinary restart. READ still
 requires the explicit correlated MCP acknowledgement; a reply is a separate Message.
-Every Claude reoffer (`offer_count > 1`) is history-only: the offer does not expose
-the previous outcome. Missing evidence therefore leaves even genuinely unsubmitted
-retries uncertain for review; it never permits another query.
+Claude consumes the Node-owned input disposition (see §7.23). Evidence-only
+offers cannot start a query, even when retained history has no match.
 
 Dot implements a manually started adapter with private explicit configuration,
 SDK/context bootstrap and resume, protected credential loading, the gateway loop,
@@ -927,7 +926,7 @@ instantiate mcp-webhook-events, SQLite, another journal or a generic event frame
 
 | Consumed source | Contract / responsibility |
 | --- | --- |
-| `infrastructure/adapters/dot_context.py` | `context_reference(context_uid: UUID) -> str` names the private operator-bound chat; `delivery_event(offer: DeliveryOffer, context_uid: UUID) -> dict` emits `lighthouse.message_available`, original Message UID/time, full role-safe immutable Message and original correlation. No offer count, other Runtime identity or internal assignment enters the payload. |
+| `infrastructure/adapters/dot_context.py` | `context_reference(context_uid: UUID) -> str` names the private operator-bound chat; `delivery_event(offer: DeliveryOffer, context_uid: UUID) -> dict` emits `lighthouse.message_available`, original Message UID/time, full role-safe immutable Message and correlation (also used as the event ID). No offer count, other Runtime identity or internal assignment enters the payload. |
 | `RuntimeGateway.accept` / `deliver_to_host` | Send a first offer once; transport-only success returns None. Never automatically resend ambiguous handoffs or any reoffer. Declare `idempotent_acceptance=False`; PostgreSQL retains uncertain responsibility for review. No callback response creates a HostReceipt. |
 | `RuntimeNodeClient` / `install_tools` | Reuse Runtime key proof, verified Node TLS, fresh Session, independent 15-second heartbeat and six existing role-safe MCP operations. The adapter keeps signing key/Session custody; tools never receive credentials or Owner authority. |
 | Official MCP Server | Host the six tools and `events/list`, `events/subscribe`, `events/unsubscribe` on the same private authenticated loopback endpoint. One selected context filter and one active verified subscription; a different destination must not silently replace it. No custom MCP transport. |
@@ -1140,13 +1139,11 @@ The no-replay check must pass beyond the original handoff's retry/backoff window
 including unavailable or nonmatching host history after positive host acceptance
 and rejected confirmation; an empty poll during backoff is insufficient evidence.
 
-Codex and Claude use the native host confirmation path. Codex reoffers are
-history-only: a positive exact match may confirm the original attempt, but
-missing or unavailable history never starts another turn. The current offer
-does not distinguish known non-acceptance from a failed confirmation; a Codex
-reoffer may therefore stay pending even if its original input never reached the
-host. Existing Node backoff and review rules still apply. Dot has no positive
-host evidence from callback transport alone and keeps its explicit READ path.
+Codex and Claude use the native host confirmation path. Only Node's new-input
+disposition permits a new turn (see §7.23). An exact history match can establish
+positive evidence; missing or unavailable history cannot authorize a new turn.
+Dot has no positive host evidence from callback transport alone and keeps its
+explicit READ path.
 
 ### 7.16 AR-04A bounded recovery handoff
 
@@ -1339,10 +1336,10 @@ an earlier page matched; a conflicting later row overrides that match.
 Wrong-context, malformed, unavailable or out-of-window evidence stays uncertain.
 A positive lookup never starts a turn;
 `clientUserMessageId` remains correlation, not a provider duplicate-suppression
-guarantee. A clean completed or capped-window miss permits a genuinely new Node
-first offer to submit once, including after resume; an invalid or unfinished
-lookup does not. Every reoffer remains history-only, even after Node allowed it
-following definite NOT_ACCEPTED. Missing history never authorizes resubmission.
+guarantee. A clean completed or capped-window miss permits a genuine Node
+new-input offer to submit once, including after resume; an invalid or unfinished
+lookup does not. Evidence-only offers remain history-only (§7.23). A history miss
+is not permission to resend.
 
 This bounds fetched pages and local inspection, with the unchanged frame cap and
 a finite lookup deadline. It does not guarantee a small individual item, constant
@@ -1430,12 +1427,12 @@ absent from that probe. It establishes the mechanism, not Node integration,
 heartbeat overlap or long-task acceptance; those remain B evidence.
 
 The existing Claude infrastructure gateway owns one active SDK turn and its
-response consumer. For a first offer, submit the unchanged input once and inspect
+response consumer. For a NEW_INPUT offer, submit the unchanged input once and inspect
 supported exact retained evidence off the event loop, within a finite early-evidence
 window. Positive evidence may return the existing DELIVERED HostReceipt before
 the terminal Result. Query return or a generic SDK event alone is insufficient.
-Keep READ explicit and correlated. Reoffers remain history-only and never start
-another turn; missing/conflicting/wrong-context evidence stays uncertain. Expiry
+Keep READ explicit and correlated. Evidence-only offers never start another turn
+(§7.23); missing/conflicting/wrong-context evidence stays uncertain. Expiry
 of the early-evidence window does not expire the task: retain its owner and allow
 a final exact retained-input check at settlement before reporting unresolved
 acceptance. Terminal-only evidence is never presented as early delivery.
@@ -1706,3 +1703,28 @@ The unchanged [2.5 document](agent-registry-identity-spec.md) remains the detail
 | 26. Deferred Technical Parameters | Distinguish decisions from deferred design | Sections 1–9 contain authoritative architecture; Section 10 indexes Open Decisions and references those locations. OD-01 remains partially resolved; bounded technical design and post-MVP implementation remain deferred. |
 | 27. Final Architectural Model | Reconsider topology; retain separation | Sections 2–3 define one local Node inherently fulfilling Central responsibilities; section 9/resolved OD-14 extend the same software to Owner-designated Central and other Nodes later, without peer-to-peer bypass. |
 | 28. Final Architectural Statement | Retain principles; expand immediate purpose | Identity, trust, authority, and recovery support the concrete MVP purpose: attributable bidirectional collaboration among a small role-assigned team. |
+
+### 7.23 Node-owned host-input disposition
+
+`DeliveryOffer.disposition` distinguishes NEW_INPUT from EVIDENCE_ONLY. The
+Node records the disposition in existing attempt metadata before handing it to
+the adapter. Offer count still correlates negative reports and accounts for the
+same bounded retry budget; it does not authorize host input. Neither disposition
+nor offer count enters retained Agent input. Missing or unknown values are
+EVIDENCE_ONLY, including on legacy attempt records.
+
+The first claim authorizes NEW_INPUT. A subsequent NEW_INPUT follows only a
+definitive NOT_ACCEPTED report on a known NEW_INPUT attempt and current
+eligibility/backoff. Append a fresh correlation even for the same Runtime and
+context, keeping the original Message and prior attribution. An eligible
+uncertain recovery retains its original correlation and existing same-Runtime,
+assignment, context and idempotency restrictions. Node rejects NOT_ACCEPTED on
+EVIDENCE_ONLY, without changing uncertainty or enabling transfer. A history miss
+or an Owner Retry does not create authority to send. Valid historical positive
+receipts retain their Message-level effect and do not change newer attribution.
+
+All four adapters honor the disposition. Codex and Claude may confirm exact
+retained evidence without a new turn. Dot only posts authorized new input, with
+the correlation as the stable event ID and the immutable Message UID in the
+payload; callback custody is not a receipt. LM Studio does not dispatch
+uncertain input it cannot recover. READ remains explicit and correlated.

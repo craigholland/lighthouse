@@ -18,7 +18,7 @@ from mcp.client.streamable_http import streamable_http_client
 from mcp.shared.exceptions import MCPError
 from mcp.types import Request, Result
 
-from src.backend.domain.communication import DeliveryOffer
+from src.backend.domain.communication import DeliveryDisposition, DeliveryOffer
 from src.backend.domain.message import Message, Participant, ParticipantKind
 from src.backend.infrastructure.adapters import dot_runtime as dot, dot_webhook as webhook
 from src.backend.infrastructure.adapters.runtime_node_client import RuntimeNodeClient
@@ -35,7 +35,8 @@ class DotRuntimeTests(unittest.IsolatedAsyncioTestCase):
             "delivery": {"mode": "webhook", "url": "https://callbacks.example.com/mcp",
                          "secret": "whsec_" + base64.b64encode(bytes(32)).decode()}, "ttlMs": 15000}
         self.input = DeliveryOffer(Message(uuid4(), uuid4(), Participant(ParticipantKind.OWNER),
-            Participant(ParticipantKind.PROJECT_ROLE, uuid4()), "Synthetic input", datetime.now(UTC)), uuid4())
+            Participant(ParticipantKind.PROJECT_ROLE, uuid4()), "Synthetic input", datetime.now(UTC)), uuid4(),
+            disposition=DeliveryDisposition.NEW_INPUT)
 
     async def test_verified_subscribe_expiry_and_exact_unsubscribe(self):
         async def echo(_url, _secret, _sub, _id, payload, **_options):
@@ -86,11 +87,12 @@ class DotRuntimeTests(unittest.IsolatedAsyncioTestCase):
                 await dot._poll(client, "synthetic", self.state)
             post.assert_not_awaited()
             current = self.state.current()
-            await self.state.send_first(current, replace(self.input, offer_count=2))
+            await self.state.send_first(current, replace(self.input, offer_count=2, disposition=DeliveryDisposition.EVIDENCE_ONLY))
             post.assert_not_awaited()
-            self.assertIsNone(await self.state.send_first(current, self.input))
+            retry = replace(self.input, offer_count=2, correlation_uid=uuid4())
+            self.assertIsNone(await self.state.send_first(current, retry))
             post.assert_awaited_once()
-            self.assertEqual(post.await_args.args[3], str(self.input.message.uid))
+            self.assertEqual(post.await_args.args[3], str(retry.correlation_uid))
             self.state._selected = replace(current, expires=datetime.now(UTC))
             await self.state.send_first(current, self.input)
             post.assert_awaited_once()

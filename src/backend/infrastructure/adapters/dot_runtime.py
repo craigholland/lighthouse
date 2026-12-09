@@ -26,7 +26,7 @@ import uvicorn
 
 from src.backend.domain.errors import messages as error_messages
 from src.backend.domain.errors.messaging import DeliveryUnavailableError, SubmissionUncertainError
-from src.backend.domain.communication import DeliveryOffer
+from src.backend.domain.communication import DeliveryDisposition
 from src.backend.infrastructure.adapters.dot_context import (
     EVENT_NAME, SUBSCRIPTION_SECONDS, context_reference, delivery_event,
 )
@@ -35,7 +35,7 @@ from src.backend.infrastructure.adapters.node_proof import read_configuration_fi
 from src.backend.infrastructure.adapters.runtime_tool_errors import tool_failure
 from src.backend.infrastructure.adapters.runtime_node_client import RuntimeNodeClient, node_channel
 from src.backend.services.api.communication_tools import install_tools
-from src.backend.services.api.communication_wire import identity, read_message
+from src.backend.services.api.communication_wire import identity, read_offer
 
 
 _ROOT = Path(__file__).resolve().parents[4]
@@ -169,9 +169,9 @@ class DotEvents:
         return {}
 
     async def send_first(self, active, offer):
-        """Send once to the same live subscription, never converting HTTP to a receipt."""
+        """Send authorized new input once, never converting HTTP to a receipt."""
         async with self._lock:
-            if self.current() is not active or offer.offer_count != 1:
+            if self.current() is not active or offer.disposition is not DeliveryDisposition.NEW_INPUT:
                 return
             event = delivery_event(offer, self.context_uid)
             try:
@@ -245,8 +245,7 @@ async def _poll(client, token, events):
                 print(error_messages.DELIVERY_CLAIM_UNCONFIRMED, file=sys.stderr, flush=True)
                 raise
             if offered is not None:
-                await events.send_first(active, DeliveryOffer(read_message(offered.message),
-                    identity(offered.correlation_uid), offered.offer_count))
+                await events.send_first(active, read_offer(offered))
         await asyncio.sleep(1)
 
 

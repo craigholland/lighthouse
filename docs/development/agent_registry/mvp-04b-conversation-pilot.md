@@ -102,9 +102,9 @@ profile and workspace on restart. A missing saved context is a stop, not a
 fallback to another one. The adapter renews its Node Session independently of
 the SDK and reports only its own known busy/idle state. The six role-safe
 Lighthouse tools use that same Session. User-input history supplies DELIVERED,
-while the explicit READ tool supplies consumption evidence. A reoffer is
-history-only even when the original input really was not submitted; absence
-cannot resolve that uncertainty.
+while the explicit READ tool supplies consumption evidence. Only an explicit
+Node new-input offer can start work. An evidence-only offer may check retained
+history, but a miss cannot resolve uncertainty.
 
 For the Lead's bounded live check, start from a clean reviewed head and run
 `python -m tools.verify_claude_round_trip --help` before the actual invocation.
@@ -158,7 +158,8 @@ This is manual replacement, not migration, automatic rotation or a history fix.
 
 Never-attempted pending work remains subject to current authority and FIFO.
 Definitively NOT_ACCEPTED work still follows backoff, attempt budgets and the
-adapter's reoffer policy; Codex and Claude both check history only on reoffers.
+adapter's reoffer policy; Codex and Claude inspect history without resending on
+evidence-only offers.
 Node eligibility does not guarantee new model input. Uncertain old-context attempts stay
 review-required, including after Owner Retry, and cannot be sent into the new
 context. Missing history is not non-acceptance. A replacement Message requires an

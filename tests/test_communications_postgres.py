@@ -134,7 +134,7 @@ class JournalTests(PostgresTestCase):
 
     def test_role_specific_claim_and_retained_milestones(self):
         """Exercise production pending/handoff updates and retained role history."""
-        from src.backend.domain.communication import DeliveryAttribution
+        from src.backend.domain.communication import DeliveryAttribution, DeliveryDisposition
 
         queued = self.envelope(self.role, "first")
         later = self.envelope(self.role, "later", accepted=self.at + timedelta(seconds=1))
@@ -142,7 +142,8 @@ class JournalTests(PostgresTestCase):
         later = replace(later, message=replace(later.message, created_datetime=self.at - timedelta(days=1)))
         other = self.envelope(self.other, "other")
         journal = self.resources.communications
-        attempt = DeliveryAttribution(queued.message.uid, uuid4(), uuid4(), uuid4(), self.at, True)
+        attempt = DeliveryAttribution(queued.message.uid, uuid4(), uuid4(), uuid4(), self.at, True,
+                                      disposition=DeliveryDisposition.NEW_INPUT)
         with self.resources.transactions.transaction():
             journal.serialize_changes()
             for initial in (later, queued, other):
@@ -169,7 +170,7 @@ class JournalTests(PostgresTestCase):
 
     def test_delivery_jsonb_legacy_and_keyset_preserve_exact_attribution(self):
         """Round-trip the new update path with old-shaped rows and positive receipts."""
-        from src.backend.domain.communication import DeliveryAttribution, HandoffOutcome
+        from src.backend.domain.communication import DeliveryAttribution, DeliveryDisposition, HandoffOutcome
         from src.backend.domain.errors.messaging import CommunicationDeniedError
 
         old, new = (self.envelope(self.role, label) for label in ("old", "new"))
@@ -194,25 +195,30 @@ class JournalTests(PostgresTestCase):
             entry = journal.get(old.message.uid, for_update=True)
             self.assertEqual(entry.attempts, (attempt,))
             self.assertEqual(attempt.outcome, HandoffOutcome.UNCERTAIN)
+            self.assertIs(attempt.disposition, DeliveryDisposition.EVIDENCE_ONLY)
             known = attempt.reported(HandoffOutcome.NOT_ACCEPTED, self.at)
             journal.save_delivery(replace(entry, attempts=(known,), diagnostic="NOT_ACCEPTED"))
-            other = DeliveryAttribution(old.message.uid, uuid4(), uuid4(), uuid4(), self.at + timedelta(seconds=5),
-                                        True, host_context_ref="test-context", offer_count=2)
+            self.assertFalse(known.refused_new_input)
+        other = DeliveryAttribution(old.message.uid, uuid4(), uuid4(), uuid4(), self.at + timedelta(seconds=5),
+                                    True, host_context_ref="test-context", offer_count=2,
+                                    disposition=DeliveryDisposition.NEW_INPUT)
+        with self.assertRaises(CommunicationDeniedError), self.resources.transactions.transaction():
+            entry = journal.get(old.message.uid, for_update=True)
             journal.save_delivery(replace(entry, attempts=(known, other)))
         with self.assertRaises(CommunicationDeniedError), self.resources.transactions.transaction():
             entry = journal.get(old.message.uid, for_update=True)
             journal.save_delivery(replace(entry, attempts=(other,)))
         with self.resources.transactions.transaction():
             entry = journal.get(old.message.uid, for_update=True)
-            self.assertEqual(entry.attempts, (known, other))
+            self.assertEqual(entry.attempts, (known,))
             entry.envelope.mark_read(self.at + timedelta(seconds=6))
             journal.save_envelope(entry.envelope)
         with self.assertRaises(CommunicationDeniedError), self.resources.transactions.transaction():
-            journal.save_delivery(replace(entry, attempts=(known, other)))
+            journal.save_delivery(replace(entry, attempts=(known,)))
 
     def test_pending_index_migration_preserves_journal_and_keyset(self):
         """Rebuild on retained data and observe the real bound, warmed claim query."""
-        from src.backend.domain.communication import DeliveryAttribution
+        from src.backend.domain.communication import DeliveryAttribution, DeliveryDisposition
 
         old_head, new_head = "20261207_02", "20261208_01"
         index_name = "ix_messages_pending_role"
@@ -243,7 +249,8 @@ class JournalTests(PostgresTestCase):
         queued = sorted((self.envelope(self.role, str(i)) for i in range(3)), key=lambda row: row.message.uid)
         read = self.envelope(self.role, "retained READ")
         other = self.envelope(self.other, "other role")
-        attempt = DeliveryAttribution(queued[1].message.uid, uuid4(), uuid4(), uuid4(), self.at, True)
+        attempt = DeliveryAttribution(queued[1].message.uid, uuid4(), uuid4(), uuid4(), self.at, True,
+                                      disposition=DeliveryDisposition.NEW_INPUT)
         focus = [row.message.uid for row in (*queued, read, other)]
 
         def snapshot():
