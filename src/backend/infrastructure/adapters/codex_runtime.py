@@ -112,7 +112,7 @@ def _configuration(config: Configuration, workspace_policy: dict | None = None) 
         "mcp_servers.lighthouse.command": sys.executable,
         "mcp_servers.lighthouse.args": [
             "-m", "src.backend.infrastructure.adapters.codex_stdio_bridge",
-            "--target", config.target, "--ca-file", str(config.ca_file),
+            "--target", config.target, "--ca-file", str(config.ca_file), "--prepared-message-references",
         ],
         "mcp_servers.lighthouse.cwd": str(_ROOT),
         "mcp_servers.lighthouse.env_vars": [HOST_TOKEN_ENV],

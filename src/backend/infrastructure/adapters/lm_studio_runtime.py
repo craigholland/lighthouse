@@ -3,7 +3,6 @@
 import argparse
 import asyncio
 from contextlib import suppress
-from copy import deepcopy
 from dataclasses import dataclass
 import json
 from pathlib import Path
@@ -26,6 +25,7 @@ from src.backend.infrastructure.adapters.lm_studio_context import (
     InFlight, checkpoint_writer, delivered, offer_input, response_id,
 )
 from src.backend.infrastructure.adapters.node_proof import read_configuration_file
+from src.backend.infrastructure.adapters.prepared_messages import PreparedMessages
 from src.backend.infrastructure.adapters.runtime_node_client import HOST_TOKEN_ENV, RuntimeNodeClient, node_channel
 from src.backend.services.models.communications import MAX_REQUEST_BYTES, MAX_RESPONSE_BYTES
 
@@ -161,13 +161,13 @@ def function_calls(output, schemas: dict, marker: InFlight, seen: set[str]) -> l
     return calls
 
 
-async def tool_output(mcp: ClientSession, name: str, args: dict, prepared: dict[str, dict]) -> str:
+async def tool_output(mcp: ClientSession, name: str, args: dict, prepared: PreparedMessages) -> str:
     """Resolve turn-local references and keep bridge results and ambiguity intact."""
     if name == _SUBMIT_PREPARED:
-        uid = args["message_uid"]
-        if not isinstance(uid, str) or uid not in prepared:
+        payload = prepared.lookup(args["message_uid"])
+        if payload is None:
             return json.dumps({"error": error_messages.COMM_NOT_FOUND})
-        name, args = _SUBMIT, {"message": deepcopy(prepared[uid])}
+        name, args = _SUBMIT, {"message": json.loads(payload)}
     result = await mcp.call_tool(name, args)
     if len(result.content) != 1 or result.content[0].type != "text":
         raise ContextUnavailable(error_messages.LM_TOOL_RESULT_UNSUPPORTED)
@@ -185,8 +185,7 @@ async def tool_output(mcp: ClientSession, name: str, args: dict, prepared: dict[
         uid = message.get("uid") if isinstance(message, dict) else None
         if not isinstance(uid, str) or not uid:
             raise ContextUnavailable(error_messages.LM_TOOL_RESULT_UNSUPPORTED)
-        # The decoded copy is independent of the text returned to the model.
-        prepared[uid] = message
+        prepared.remember(uid, json.dumps(message, ensure_ascii=False, separators=(",", ":")).encode())
     return value
 
 
@@ -200,28 +199,28 @@ async def turn(http, mcp, config: Configuration, marker: InFlight, payload: str,
     if previous is not None:
         body["previous_response_id"] = previous
     seen: set[str] = set()
-    prepared: dict[str, dict] = {}
-    async with asyncio.timeout(_TURN_SECONDS):
-        while True:
-            result = await post(http, config.endpoint, body)
-            final_id = response_id(result["id"])
-            if final_id == body.get("previous_response_id"):
-                raise ContextUnavailable(error_messages.LM_RESPONSE_NOT_ADVANCED)
-            calls = function_calls(result["output"], schemas, marker, seen)
-            if not calls:
-                if not any(item["type"] == "message" and item.get("status", "completed") == "completed"
-                           and isinstance(item.get("content"), list)
-                           and any(isinstance(part, dict) and part.get("type") == "output_text"
-                                   and isinstance(part.get("text"), str) and part["text"].strip()
-                                   for part in item["content"])
-                           for item in result["output"]):
-                    raise ContextUnavailable(error_messages.LM_FINAL_MSG_MISSING)
-                return final_id
-            results = []
-            for call_id, name, args in calls:
-                results.append({"type": "function_call_output", "call_id": call_id,
-                                "output": await tool_output(mcp, name, args, prepared)})
-            body.update(previous_response_id=final_id, input=results)
+    with PreparedMessages() as prepared:
+        async with asyncio.timeout(_TURN_SECONDS):
+            while True:
+                result = await post(http, config.endpoint, body)
+                final_id = response_id(result["id"])
+                if final_id == body.get("previous_response_id"):
+                    raise ContextUnavailable(error_messages.LM_RESPONSE_NOT_ADVANCED)
+                calls = function_calls(result["output"], schemas, marker, seen)
+                if not calls:
+                    if not any(item["type"] == "message" and item.get("status", "completed") == "completed"
+                               and isinstance(item.get("content"), list)
+                               and any(isinstance(part, dict) and part.get("type") == "output_text"
+                                       and isinstance(part.get("text"), str) and part["text"].strip()
+                                       for part in item["content"])
+                               for item in result["output"]):
+                        raise ContextUnavailable(error_messages.LM_FINAL_MSG_MISSING)
+                    return final_id
+                results = []
+                for call_id, name, args in calls:
+                    results.append({"type": "function_call_output", "call_id": call_id,
+                                    "output": await tool_output(mcp, name, args, prepared)})
+                body.update(previous_response_id=final_id, input=results)
 
 
 async def accept_offer(checkpoint, context, offer, http, mcp, config, tools, client, token):

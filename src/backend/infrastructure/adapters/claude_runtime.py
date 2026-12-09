@@ -25,6 +25,7 @@ from src.backend.domain.communication import DeliveryDisposition, DeliveryOffer,
 from src.backend.domain.runtime_observation import ObservationSource, OperationalState
 from src.backend.infrastructure.adapters.claude_context import context_reference, input_text, retained_receipt
 from src.backend.infrastructure.adapters.node_proof import read_configuration_file
+from src.backend.infrastructure.adapters.prepared_messages import PreparedMessages
 from src.backend.infrastructure.adapters.runtime_tool_errors import tool_failure
 from src.backend.infrastructure.adapters.runtime_node_client import RuntimeNodeClient, node_channel
 from src.backend.infrastructure.adapters.runtime_delivery import deliver_to_host
@@ -175,6 +176,7 @@ class ClaudeGateway:
     _active: asyncio.Task | None = field(default=None, init=False)
     _history: asyncio.Task | None = field(default=None, init=False)
     _accept_owner: asyncio.Task | None = field(default=None, init=False)
+    prepared: PreparedMessages | None = field(default=None, init=False)
 
     def _read_history(self, offer: DeliveryOffer) -> HostReceipt | None:
         """Use only the supported SDK reader and match exact canonical input off-loop."""
@@ -232,6 +234,15 @@ class ClaudeGateway:
             self.reusable = False
         return True
 
+    async def _work_turn(self, offer: DeliveryOffer):
+        """Keep candidate ownership until the SDK receiver settles, not just acceptance."""
+        with PreparedMessages() as prepared:
+            self.prepared = prepared
+            try:
+                return await _turn(self.sdk, self.host, input_text(offer), timeout=self.config.task_timeout_seconds)
+            finally:
+                self.prepared = None
+
     async def _accept(self, offer: DeliveryOffer) -> HostReceipt | None:
         """Return exact acceptance early or after settlement; never query for evidence-only offers."""
         if not self.reusable or self._active is not None or self._accept_owner is not None:
@@ -240,9 +251,7 @@ class ClaudeGateway:
         try:
             if offer.disposition is not DeliveryDisposition.NEW_INPUT:
                 return await self._final_receipt(offer)
-            turn = self._active = asyncio.create_task(_turn(
-                self.sdk, self.host, input_text(offer), timeout=self.config.task_timeout_seconds,
-            ))
+            turn = self._active = asyncio.create_task(self._work_turn(offer))
             deadline = self.loop.time() + _EARLY_WINDOW
             # Let fast terminal results settle before scanning, and avoid hot polling.
             while not turn.done() and self.loop.time() < deadline:
@@ -287,7 +296,7 @@ class ClaudeGateway:
             await asyncio.gather(read, return_exceptions=True)
 
 
-def _tool_server(client: RuntimeNodeClient, token: str, verified: asyncio.Event) -> Server:
+def _tool_server(client: RuntimeNodeClient, token: str, verified: asyncio.Event, *, prepared_scope=None) -> Server:
     """Bind the official in-process server to the current bearer held by this adapter."""
 
     async def execute(method, request):
@@ -300,7 +309,7 @@ def _tool_server(client: RuntimeNodeClient, token: str, verified: asyncio.Event)
             return tool_failure(method, error)
 
     server = Server("Lighthouse Runtime")
-    install_tools(server, execute)
+    install_tools(server, execute, prepared_scope=prepared_scope)
     return server
 
 
@@ -362,9 +371,14 @@ async def _poll(client: RuntimeNodeClient, token: str, gateway: ClaudeGateway, r
 async def _serve(sdk, client: RuntimeNodeClient, token: str, config: Configuration, api_key: str) -> None:
     """Bootstrap or resume one verified retained session before the first TakeNext."""
     verified = asyncio.Event()
-    server = _tool_server(client, token, verified)
-    host = sdk.ClaudeSDKClient(options=_options(sdk, config, api_key, server))
     gateway = None
+
+    def prepared_scope():
+        """Use only the current verified gateway's actual work-turn owner."""
+        return gateway.prepared if gateway is not None and verified.is_set() else None
+
+    server = _tool_server(client, token, verified, prepared_scope=prepared_scope)
+    host = sdk.ClaudeSDKClient(options=_options(sdk, config, api_key, server))
     try:
         uid = config.session_uid
         if uid is not None:
