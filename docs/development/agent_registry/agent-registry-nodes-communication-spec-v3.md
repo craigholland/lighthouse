@@ -927,7 +927,7 @@ instantiate mcp-webhook-events, SQLite, another journal or a generic event frame
 | Consumed source | Contract / responsibility |
 | --- | --- |
 | `infrastructure/adapters/dot_context.py` | `context_reference(context_uid: UUID) -> str` names the private operator-bound chat; `delivery_event(offer: DeliveryOffer, context_uid: UUID) -> dict` emits `lighthouse.message_available`, original Message UID/time, full role-safe immutable Message and correlation (also used as the event ID). No offer count, other Runtime identity or internal assignment enters the payload. |
-| `RuntimeGateway.accept` / `deliver_to_host` | Send a first offer once; transport-only success returns None. Never automatically resend ambiguous handoffs or any reoffer. Declare `idempotent_acceptance=False`; PostgreSQL retains uncertain responsibility for review. No callback response creates a HostReceipt. |
+| `DotEvents.send_first` / `delivery_event` | Post only NEW_INPUT to the verified active subscription, with the correlation UID as the event ID and the original Message UID in the payload. EVIDENCE_ONLY never posts; declare `idempotent_acceptance=False`. A callback response is not recipient evidence or a HostReceipt. |
 | `RuntimeNodeClient` / `install_tools` | Reuse Runtime key proof, verified Node TLS, fresh Session, independent 15-second heartbeat and six existing role-safe MCP operations. The adapter keeps signing key/Session custody; tools never receive credentials or Owner authority. |
 | Official MCP Server | Host the six tools and `events/list`, `events/subscribe`, `events/unsubscribe` on the same private authenticated loopback endpoint. One selected context filter and one active verified subscription; a different destination must not silently replace it. No custom MCP transport. |
 
@@ -1554,6 +1554,31 @@ dependency-loss, presence and Pub/Sub catch-up checks. AR-14 separately measures
 the actual before/after four-Runtime workload; fewer commands alone do not select
 another production optimization.
 
+### 7.23 Node-owned host-input disposition
+
+`DeliveryOffer.disposition` distinguishes NEW_INPUT from EVIDENCE_ONLY. The
+Node records the disposition in existing attempt metadata before handing it to
+the adapter. Offer count still correlates negative reports and accounts for the
+same bounded retry budget; it does not authorize host input. Neither disposition
+nor offer count enters retained Agent input. Missing or unknown values are
+EVIDENCE_ONLY, including on legacy attempt records.
+
+The first claim authorizes NEW_INPUT. A subsequent NEW_INPUT follows only a
+definitive NOT_ACCEPTED report on a known NEW_INPUT attempt and current
+eligibility/backoff. Append a fresh correlation even for the same Runtime and
+context, keeping the original Message and prior attribution. An eligible
+uncertain recovery retains its original correlation and existing same-Runtime,
+assignment, context and idempotency restrictions. Node rejects NOT_ACCEPTED on
+EVIDENCE_ONLY, without changing uncertainty or enabling transfer. A history miss
+or an Owner Retry does not create authority to send. Valid historical positive
+receipts retain their Message-level effect and do not change newer attribution.
+
+All four adapters honor the disposition. Codex and Claude may confirm exact
+retained evidence without a new turn. Dot only posts authorized new input, with
+the correlation as the stable event ID and the immutable Message UID in the
+payload; callback custody is not a receipt. LM Studio does not dispatch
+uncertain input it cannot recover. READ remains explicit and correlated.
+
 ## 8. Bounded MVP acceptance
 
 Use the four named contexts in section 1. Register/manual-provision/authenticate each and assign distinct roles. Owner sends to Lead; Lead communicates with both Implementers and Architect; each returns an attributable reply; Lead reports to Owner. All four remain independently operating/authenticated during the demonstration.
@@ -1703,28 +1728,3 @@ The unchanged [2.5 document](agent-registry-identity-spec.md) remains the detail
 | 26. Deferred Technical Parameters | Distinguish decisions from deferred design | Sections 1–9 contain authoritative architecture; Section 10 indexes Open Decisions and references those locations. OD-01 remains partially resolved; bounded technical design and post-MVP implementation remain deferred. |
 | 27. Final Architectural Model | Reconsider topology; retain separation | Sections 2–3 define one local Node inherently fulfilling Central responsibilities; section 9/resolved OD-14 extend the same software to Owner-designated Central and other Nodes later, without peer-to-peer bypass. |
 | 28. Final Architectural Statement | Retain principles; expand immediate purpose | Identity, trust, authority, and recovery support the concrete MVP purpose: attributable bidirectional collaboration among a small role-assigned team. |
-
-### 7.23 Node-owned host-input disposition
-
-`DeliveryOffer.disposition` distinguishes NEW_INPUT from EVIDENCE_ONLY. The
-Node records the disposition in existing attempt metadata before handing it to
-the adapter. Offer count still correlates negative reports and accounts for the
-same bounded retry budget; it does not authorize host input. Neither disposition
-nor offer count enters retained Agent input. Missing or unknown values are
-EVIDENCE_ONLY, including on legacy attempt records.
-
-The first claim authorizes NEW_INPUT. A subsequent NEW_INPUT follows only a
-definitive NOT_ACCEPTED report on a known NEW_INPUT attempt and current
-eligibility/backoff. Append a fresh correlation even for the same Runtime and
-context, keeping the original Message and prior attribution. An eligible
-uncertain recovery retains its original correlation and existing same-Runtime,
-assignment, context and idempotency restrictions. Node rejects NOT_ACCEPTED on
-EVIDENCE_ONLY, without changing uncertainty or enabling transfer. A history miss
-or an Owner Retry does not create authority to send. Valid historical positive
-receipts retain their Message-level effect and do not change newer attribution.
-
-All four adapters honor the disposition. Codex and Claude may confirm exact
-retained evidence without a new turn. Dot only posts authorized new input, with
-the correlation as the stable event ID and the immutable Message UID in the
-payload; callback custody is not a receipt. LM Studio does not dispatch
-uncertain input it cannot recover. READ remains explicit and correlated.
