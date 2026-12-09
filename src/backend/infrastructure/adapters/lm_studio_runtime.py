@@ -18,6 +18,8 @@ import httpx2 as httpx
 from mcp import ClientSession
 from mcp.client.stdio import StdioServerParameters, stdio_client
 
+from lighthouse.common.v1 import communication_pb2 as common_wire
+
 from src.backend.domain.errors import messages as error_messages
 from src.backend.domain.errors.messaging import ContextUnavailable, DeliveryUnavailableError
 from src.backend.infrastructure.adapters.lm_studio_context import (
@@ -224,6 +226,8 @@ async def turn(http, mcp, config: Configuration, marker: InFlight, payload: str,
 
 async def accept_offer(checkpoint, context, offer, http, mcp, config, tools, client, token):
     """Commit a completed continuation before sending host-only DELIVERED evidence."""
+    if offer.disposition != common_wire.DELIVERY_DISPOSITION_NEW_INPUT:
+        raise ContextUnavailable(error_messages.LM_REOFFER_HELD)
     marker, payload = offer_input(offer)
     pending = checkpoint.begin(context, marker)
     final_id = await turn(http, mcp, config, marker, payload, context.previous_response_id, tools)
@@ -258,8 +262,6 @@ async def serve(checkpoint, context, config: Configuration, client: RuntimeNodeC
             if offer is None:
                 await asyncio.sleep(1)
                 continue
-            if offer.offer_count != 1:
-                raise ContextUnavailable(error_messages.LM_REOFFER_HELD)
             context = await accept_offer(checkpoint, context, offer, http, mcp, config, tools, client, token)
 
 

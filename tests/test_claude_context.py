@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import unittest
 from uuid import uuid4
 
-from src.backend.domain.communication import DeliveryOffer, ReceiptMilestone
+from src.backend.domain.communication import DeliveryDisposition, DeliveryOffer, ReceiptMilestone
 from src.backend.domain.message import Message, Participant, ParticipantKind
 from src.backend.infrastructure.adapters.claude_context import context_reference, input_text, retained_receipt
 
@@ -17,7 +17,8 @@ class ClaudeContextTests(unittest.TestCase):
     def setUp(self):
         self.session = str(uuid4())
         self.offer = DeliveryOffer(Message(uuid4(), uuid4(), Participant(ParticipantKind.OWNER),
-            Participant(ParticipantKind.PROJECT_ROLE, uuid4()), "Synthetic input", datetime.now(UTC)), uuid4())
+            Participant(ParticipantKind.PROJECT_ROLE, uuid4()), "Synthetic input", datetime.now(UTC)), uuid4(),
+            disposition=DeliveryDisposition.NEW_INPUT)
 
     def row(self, **changes):
         """Use only fields published by the supported SDK SessionMessage value."""

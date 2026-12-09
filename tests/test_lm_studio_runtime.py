@@ -86,7 +86,8 @@ class TurnTests(unittest.IsolatedAsyncioTestCase):
             uid=str(uuid4()), project_uid=str(uuid4()), content="fixture message",
             sender=wire.Participant(owner={}),
             recipient=wire.Participant(project_role_uid=str(uuid4()))),
-            correlation_uid=str(uuid4()), offer_count=1)
+            correlation_uid=str(uuid4()), offer_count=2,
+            disposition=wire.DELIVERY_DISPOSITION_NEW_INPUT)
         self.marker, _ = offer_input(self.offer)
         self.arguments = {"message_uid": self.marker.message_uid, "correlation_uid": self.marker.correlation_uid}
         self.tools = [{"type": "function", "name": lm._READ, "parameters": {
@@ -116,6 +117,18 @@ class TurnTests(unittest.IsolatedAsyncioTestCase):
         """Save a completed synthetic bootstrap before testing an offer."""
         first = checkpoint.open(self.config.runtime_uid, self.config.model, self.config.endpoint, initialize=True)
         return checkpoint.complete(checkpoint.begin(first, InFlight("bootstrap")), "resp_prior")
+
+    async def test_evidence_only_or_unknown_offer_never_starts_host_input(self):
+        """Guard before any checkpoint mutation, continuation request or tool call."""
+        for disposition in (wire.DELIVERY_DISPOSITION_EVIDENCE_ONLY, 0, 99):
+            with self.subTest(disposition=disposition):
+                offer = wire.DeliveryOffer()
+                offer.CopyFrom(self.offer)
+                offer.disposition = disposition
+                checkpoint, http, mcp, client = Mock(), Mock(), Mock(), Mock()
+                with self.assertRaisesRegex(ContextUnavailable, "does not replay"):
+                    await lm.accept_offer(checkpoint, None, offer, http, mcp, self.config, [], client, "fixture")
+                self.assertFalse(checkpoint.mock_calls or http.mock_calls or mcp.mock_calls or client.mock_calls)
 
     async def test_original_tool_call_result_and_checkpoint_before_confirmation(self):
         """READ dispatch is explicit; host DELIVERED follows the final saved response."""

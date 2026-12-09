@@ -21,7 +21,7 @@ from mcp.server.lowlevel import Server
 
 from src.backend.domain.errors import messages as error_messages
 from src.backend.domain.errors.messaging import DeliveryUnavailableError, SubmissionUncertainError
-from src.backend.domain.communication import DeliveryOffer, HostReceipt
+from src.backend.domain.communication import DeliveryDisposition, DeliveryOffer, HostReceipt
 from src.backend.domain.runtime_observation import ObservationSource, OperationalState
 from src.backend.infrastructure.adapters.claude_context import context_reference, input_text, retained_receipt
 from src.backend.infrastructure.adapters.node_proof import read_configuration_file
@@ -29,7 +29,7 @@ from src.backend.infrastructure.adapters.runtime_tool_errors import tool_failure
 from src.backend.infrastructure.adapters.runtime_node_client import RuntimeNodeClient, node_channel
 from src.backend.infrastructure.adapters.runtime_delivery import deliver_to_host
 from src.backend.services.api.communication_tools import install_tools
-from src.backend.services.api.communication_wire import identity, read_message
+from src.backend.services.api.communication_wire import identity, read_offer
 
 
 _ROOT = Path(__file__).resolve().parents[4]
@@ -233,12 +233,12 @@ class ClaudeGateway:
         return True
 
     async def _accept(self, offer: DeliveryOffer) -> HostReceipt | None:
-        """Return exact acceptance early or after settlement; never query for reoffers."""
+        """Return exact acceptance early or after settlement; never query for evidence-only offers."""
         if not self.reusable or self._active is not None or self._accept_owner is not None:
             return None
         self._accept_owner = asyncio.current_task()
         try:
-            if offer.offer_count > 1:
+            if offer.disposition is not DeliveryDisposition.NEW_INPUT:
                 return await self._final_receipt(offer)
             turn = self._active = asyncio.create_task(_turn(
                 self.sdk, self.host, input_text(offer), timeout=self.config.task_timeout_seconds,
@@ -327,9 +327,9 @@ async def _poll(client: RuntimeNodeClient, token: str, gateway: ClaudeGateway, r
         if offer is None:
             await asyncio.sleep(1)
             continue
-        native = DeliveryOffer(read_message(offer.message), identity(offer.correlation_uid), offer.offer_count)
+        native = read_offer(offer)
         busy = None
-        if native.offer_count == 1:
+        if native.disposition is DeliveryDisposition.NEW_INPUT:
             await _report(client, token, OperationalState.BUSY)
             busy = asyncio.create_task(_refresh_busy(client, token))
         try:

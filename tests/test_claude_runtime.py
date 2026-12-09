@@ -7,6 +7,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import AsyncMock, Mock, patch
 
+from src.backend.domain.communication import DeliveryDisposition
 from src.backend.infrastructure.adapters import claude_runtime as runtime
 from src.backend.services.api.communication_wire import write_offer
 from tests import test_claude_context as helpers
@@ -25,9 +26,9 @@ class ClaudeRuntimeTests(unittest.IsolatedAsyncioTestCase):
         self.gateway = runtime.ClaudeGateway(self.sdk, self.host, self.config, self.case.session,
                                            asyncio.get_running_loop())
 
-    async def test_every_reoffer_is_history_only(self):
+    async def test_evidence_only_reoffer_never_queries(self):
         """Exact positive evidence settles; absent, conflicting or unavailable history never queries."""
-        retry = replace(self.case.offer, offer_count=2)
+        retry = replace(self.case.offer, offer_count=2, disposition=DeliveryDisposition.EVIDENCE_ONLY)
         for rows in ([self.case.row()], [], [self.case.row(session_id="wrong")], OSError()):
             with self.subTest(rows=rows):
                 self.sdk.get_session_messages = (
@@ -40,12 +41,13 @@ class ClaudeRuntimeTests(unittest.IsolatedAsyncioTestCase):
                     self.assertIsNone(receipt)
         self.host.query.assert_not_awaited()
 
-    async def test_first_offer_uses_exact_text_and_wrong_context_freezes_loop(self):
+    async def test_new_input_retry_uses_exact_text_and_wrong_context_freezes_loop(self):
         """A terminal result for another session cannot attest to the requested input."""
         self.sdk.get_session_messages = Mock(return_value=[self.case.row()])
         with patch.object(runtime, "_turn", AsyncMock(return_value=SimpleNamespace(session_id="wrong"))) as turn:
-            self.assertIsNone(await self.gateway._accept(self.case.offer))
-        turn.assert_awaited_once_with(self.sdk, self.host, runtime.input_text(self.case.offer), timeout=300.0)
+            retry = replace(self.case.offer, offer_count=2)
+            self.assertIsNone(await self.gateway._accept(retry))
+        turn.assert_awaited_once_with(self.sdk, self.host, runtime.input_text(retry), timeout=300.0)
         self.sdk.get_session_messages.assert_not_called()
         self.assertFalse(self.gateway.reusable)
 
@@ -127,7 +129,7 @@ class ClaudeRuntimeTests(unittest.IsolatedAsyncioTestCase):
         client.call.assert_not_awaited()
 
     async def test_early_window_expiry_allows_terminal_fallback(self):
-        """One fast empty early read is not permission to abandon or replay a turn."""
+        """A later NEW_INPUT queries once, then settles even after the early window."""
         finished, release = asyncio.Event(), asyncio.Event()
         loop = asyncio.get_running_loop()
 
@@ -135,15 +137,17 @@ class ClaudeRuntimeTests(unittest.IsolatedAsyncioTestCase):
             loop.call_soon_threadsafe(finished.set)
             return [self.case.row()] if release.is_set() else []
 
-        async def turn(*_args, **_kwargs):
+        async def responses():
             await release.wait()
-            return SimpleNamespace(session_id=self.case.session, is_error=False)
+            yield SimpleNamespace(session_id=self.case.session, is_error=False)
 
+        retry = replace(self.case.offer, offer_count=2)
+        self.sdk.ResultMessage = SimpleNamespace
+        self.host.receive_response = responses
         self.sdk.get_session_messages = Mock(side_effect=scan)
-        with patch.object(runtime, "_turn", side_effect=turn) as query, patch.object(
-            runtime, "_EARLY_WINDOW", 0.04
-        ), patch.object(runtime, "_HISTORY_INTERVAL", 0.01):
-            accepted = asyncio.create_task(self.gateway._accept(self.case.offer))
+        with (patch.object(runtime, "_EARLY_WINDOW", 0.04),
+              patch.object(runtime, "_HISTORY_INTERVAL", 0.01)):
+            accepted = asyncio.create_task(self.gateway._accept(retry))
             try:
                 await asyncio.wait_for(finished.wait(), 1)
                 await asyncio.sleep(0.05)
@@ -152,7 +156,7 @@ class ClaudeRuntimeTests(unittest.IsolatedAsyncioTestCase):
                 release.set()
                 receipt = await accepted
         self.assertEqual(receipt.correlation_uid, self.case.offer.correlation_uid)
-        query.assert_awaited_once()
+        self.host.query.assert_awaited_once_with(runtime.input_text(retry))
         self.assertFalse(await self.gateway.settle())
 
     async def test_cancel_before_acceptance_discards_one_late_history_read(self):
@@ -188,7 +192,7 @@ class ClaudeRuntimeTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(acceptance.cancelled())
         self.assertTrue(receiver_finished.is_set())
         self.assertFalse(self.gateway.reusable)
-        self.assertIsNone(await self.gateway._accept(replace(self.case.offer, offer_count=2)))
+        self.assertIsNone(await self.gateway._accept(replace(self.case.offer, offer_count=2, disposition=DeliveryDisposition.EVIDENCE_ONLY)))
         self.host.interrupt.assert_awaited_once()
 
     async def test_failure_or_cancellation_after_acceptance_never_requeries(self):
