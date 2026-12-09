@@ -1,5 +1,6 @@
 """Check the opt-in Claude host-work boundary without a provider or Node."""
 
+import asyncio
 import json
 import os
 from pathlib import Path
@@ -9,6 +10,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
+from src.backend.domain.errors import messages as errors
 from src.backend.infrastructure.adapters import claude_runtime, claude_work, workspace_check
 
 
@@ -69,6 +71,83 @@ class ClaudeWorkTests(unittest.IsolatedAsyncioTestCase):
         result = await self.work.check(None)
         self.assertIn("timed out", result["error"])
         self.assertTrue(self.work.quiet)
+
+    async def test_exited_check_with_open_pipe_stops_reuse(self):
+        """A finite descendant holding stdout cannot be mistaken for a settled Check."""
+        child = "\n".join((
+            "from pathlib import Path",
+            "from time import monotonic, sleep",
+            "deadline = monotonic() + 12",
+            "while not Path('release-check').exists() and monotonic() < deadline:",
+            "    sleep(0.02)",
+        ))
+        parent = ("import subprocess, sys; "
+                  f"subprocess.Popen([sys.executable, '-B', '-c', {child!r}], "
+                  "stdin=subprocess.DEVNULL, stdout=sys.stdout, stderr=sys.stdout)")
+        self.work.config = workspace_check.WorkConfiguration((sys.executable, "-B", "-c", parent), 1.5)
+        self.work.turn_open = True
+        process = None
+        start = asyncio.create_subprocess_exec
+
+        async def capture(*args, **kwargs):
+            """Keep the owned pipe available for independent cleanup and assertions."""
+            nonlocal process
+            process = await start(*args, **kwargs)
+            return process
+
+        try:
+            with patch.object(workspace_check.asyncio, "create_subprocess_exec", side_effect=capture):
+                result = await self.work.check({})
+            self.assertIsNotNone(process)
+            self.assertEqual(process.returncode, 0)
+            self.assertFalse(process.stdout.at_eof())
+            self.assertEqual(result, {"error": errors.WORK_CHECK_UNSETTLED})
+            self.assertTrue(self.work.check_unsettled)
+            self.assertFalse(self.work.quiet)
+
+            async def terminal():
+                """Supply a healthy SDK terminal result despite unsettled local work."""
+                return SimpleNamespace(session_id="fixture", is_error=False)
+
+            gateway = claude_runtime.ClaudeGateway(None, None, None, "fixture", asyncio.get_running_loop(),
+                                                   work=self.work)
+            gateway._active = asyncio.create_task(terminal())
+            self.assertTrue(await gateway.settle())
+            self.assertFalse(gateway.reusable)
+        finally:
+            (self.workspace / "release-check").touch()
+            if process is not None:
+                async with asyncio.timeout(15):
+                    await process.stdout.read()
+                    await process.wait()
+
+    async def test_cancelled_check_reaps_direct_child_before_propagating(self):
+        """Keep caller cancellation when Check cleanup proves exit and EOF."""
+        reading = asyncio.Event()
+        drain = workspace_check._check_output
+        process = None
+
+        async def observe(started):
+            """Signal that the real subprocess started before cancelling the Check."""
+            nonlocal process
+            process = started
+            reading.set()
+            return await drain(process)
+
+        config = workspace_check.WorkConfiguration(
+            (sys.executable, "-B", "-c", "import time; time.sleep(10)"), 5
+        )
+        with patch.object(workspace_check, "_check_output", side_effect=observe):
+            task = asyncio.create_task(workspace_check.run_workspace_check(self.workspace, config))
+            try:
+                async with asyncio.timeout(5):
+                    await reading.wait()
+            finally:
+                task.cancel()
+                with self.assertRaises(asyncio.CancelledError):
+                    await task
+        self.assertIsNotNone(process.returncode)
+        self.assertTrue(process.stdout.at_eof())
 
     def test_config_rejects_unsafe_or_in_workspace_input(self):
         """Require a separately held config with fixed absolute executable and finite timeout."""

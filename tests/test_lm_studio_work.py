@@ -11,6 +11,9 @@ import unittest
 from unittest.mock import AsyncMock, patch
 from uuid import uuid4
 
+from lighthouse.common.v1 import communication_pb2 as wire
+
+from src.backend.domain.errors import messages
 from src.backend.infrastructure.adapters import lm_studio_runtime as lm, lm_studio_work as work
 from src.backend.infrastructure.adapters.workspace_check import WorkConfiguration
 
@@ -81,6 +84,33 @@ class WorkTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([json.loads(row[1][0]["output"]) for row in snapshots[1:]],
                          [{"content": "old\n"}, {"changed": True}, {"exit_code": 0, "output": ""}])
         mcp.call_tool.assert_not_awaited()
+
+    async def test_unsettled_check_keeps_offer_dirty_without_delivery_confirmation(self):
+        """Stop on unsettled Check without continuing LM or confirming the offer."""
+        offer = wire.DeliveryOffer(
+            message=wire.Message(uid=str(uuid4())),
+            correlation_uid=str(uuid4()),
+            disposition=wire.DELIVERY_DISPOSITION_NEW_INPUT,
+        )
+        reply = {"id": "resp_check", "output": [
+            {"type": "function_call", "name": "work_check", "call_id": "check", "arguments": "{}"}
+        ]}
+        client = SimpleNamespace(confirm_delivery=AsyncMock())
+        with lm.checkpoint_writer(self.config.checkpoint) as checkpoint:
+            initial = checkpoint.open(self.config.runtime_uid, self.config.model, self.config.endpoint, initialize=True)
+            with (patch.object(lm, "post", AsyncMock(return_value=reply)) as post,
+                  patch.object(work, "run_workspace_check", AsyncMock(
+                      side_effect=RuntimeError(messages.WORK_CHECK_UNSETTLED)))):
+                with self.assertRaisesRegex(lm.ContextUnavailable, messages.WORK_CHECK_UNSETTLED):
+                    await lm.accept_offer(checkpoint, initial, offer, None, None, self.config, work.functions(),
+                                          client, "fixture-session")
+            post.assert_awaited_once()
+            client.confirm_delivery.assert_not_awaited()
+            pending = json.loads(self.config.checkpoint.read_bytes())
+            self.assertEqual(pending["in_flight"], {
+                "kind": "message", "message_uid": offer.message.uid, "correlation_uid": offer.correlation_uid,
+            })
+            self.assertEqual(pending["previous_response_id"], initial.previous_response_id)
 
     async def test_actual_edit_survives_cancellation_and_dirty_restart_refuses_before_auth(self):
         """Exercise an edit, then prove unchanged dirty checkpoint blocks all re-entry work."""
