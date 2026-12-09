@@ -10,8 +10,10 @@ import unittest
 from unittest.mock import AsyncMock, Mock, patch
 from uuid import uuid4
 
+import grpc
 import httpx2 as httpx
 from lighthouse.common.v1 import communication_pb2 as wire
+from lighthouse.node.messaging.v1 import messaging_pb2 as messages
 from mcp.types import CallToolResult, TextContent, Tool
 
 from src.backend.domain.errors import messages as error_messages
@@ -204,9 +206,13 @@ class TurnTests(unittest.IsolatedAsyncioTestCase):
             tools=[Tool(name=name, inputSchema=self.tools[0]["parameters"] if name == lm._READ
                         else {"type": "object"}) for name in lm._TOOL_NAMES], next_cursor=None)),
             call_tool=AsyncMock(side_effect=execute))
-        client = SimpleNamespace(take_next=AsyncMock(side_effect=[
-            self.offer, AssertionError("Claimed new work after failed confirmation")]),
-            confirm_delivery=AsyncMock(side_effect=confirm))
+        client = lm.RuntimeNodeClient(Mock())
+        rolled_back = grpc.aio.AioRpcError(grpc.StatusCode.UNAVAILABLE, (), (("lighthouse-claim-rolled-back", "true"),))
+        claim = client._messages.TakeNext = AsyncMock(side_effect=[
+            rolled_back, messages.TakeNextResponse(offer=self.offer),
+            AssertionError("Claimed new work after failed confirmation"),
+        ])
+        client.confirm_delivery = AsyncMock(side_effect=confirm)
         http = httpx.AsyncClient(transport=httpx.MockTransport(handle))
         with (checkpoint_writer(self.path) as checkpoint,
               patch.object(lm.httpx, "AsyncClient", Mock(return_value=http)),
@@ -220,7 +226,7 @@ class TurnTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(retained.previous_response_id, "resp_final")
         self.assertEqual(journal, [(lm._READ, self.arguments)])
         self.assertEqual(len(requests), 3)
-        client.take_next.assert_awaited_once()
+        self.assertEqual(claim.await_count, 2)
         client.confirm_delivery.assert_awaited_once()
 
     async def test_repeated_call_is_not_executed_again(self):

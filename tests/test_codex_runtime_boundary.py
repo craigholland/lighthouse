@@ -414,11 +414,18 @@ class RetriedHostEvidenceTests(unittest.IsolatedAsyncioTestCase):
         denied = grpc.aio.AioRpcError(grpc.StatusCode.PERMISSION_DENIED, (), ())
         channel = Mock()
         client = RuntimeNodeClient(channel)
-        client.take_next = AsyncMock(side_effect=[initial, reoffer, later, StopAsyncIteration()])
+        rolled_back = grpc.aio.AioRpcError(grpc.StatusCode.UNAVAILABLE, (), (("lighthouse-claim-rolled-back", "true"),))
+        claim = client._messages.TakeNext = AsyncMock(side_effect=[
+            rolled_back, *(messages.TakeNextResponse(offer=offer) for offer in (initial, reoffer, later)),
+            StopAsyncIteration(),
+        ])
+        real_call = client.call
         client.report_observation = AsyncMock()
         reports = []
 
         async def rpc(method, request, token):
+            if method == "TakeNext":
+                return await real_call(method, request, token)
             if method == "ReportOutcome":
                 reports.append(request)
                 return messages.ReportOutcomeResponse()
@@ -435,6 +442,8 @@ class RetriedHostEvidenceTests(unittest.IsolatedAsyncioTestCase):
         with patch.object(codex_runtime, "app_server", host), patch("builtins.print"), self.assertRaises(StopAsyncIteration):
             await codex_runtime._serve(client, "synthetic", config)
         self.assertEqual(submissions, [initial.message.uid, later.message.uid])
+        self.assertEqual(claim.await_count, 5)
+        self.assertEqual(claim.await_args_list[0].kwargs["metadata"], claim.await_args_list[1].kwargs["metadata"])
         self.assertEqual([(item.message_uid, item.correlation_uid, item.offer_count, item.outcome) for item in reports],
                          [(initial.message.uid, initial.correlation_uid, 2, wire.HANDOFF_OUTCOME_UNCERTAIN)])
 
