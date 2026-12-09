@@ -25,7 +25,8 @@ class ClaudeRuntimeTests(unittest.IsolatedAsyncioTestCase):
         self.case.setUp()
         self.sdk = SimpleNamespace()
         self.host = SimpleNamespace(query=AsyncMock(), interrupt=AsyncMock())
-        self.config = SimpleNamespace(workspace="scratch", session_uid=self.case.session, task_timeout_seconds=300.0)
+        self.config = SimpleNamespace(workspace="scratch", session_uid=self.case.session, task_timeout_seconds=300.0,
+                                      work=None)
         self.gateway = runtime.ClaudeGateway(self.sdk, self.host, self.config, self.case.session,
                                            asyncio.get_running_loop())
 
@@ -243,3 +244,35 @@ class ClaudeRuntimeTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(options["allowed_tools"]), 6)
         self.assertTrue(all(name.startswith("mcp__lighthouse__") for name in options["allowed_tools"]))
         self.assertEqual(list(options["mcp_servers"]), ["lighthouse"])
+
+    async def test_work_limit_settlement_keeps_only_proved_context_reusable(self):
+        """Exercise terminal handling through the gateway and confirm that it never replays."""
+        for subtype, reason, quiet, deferred, reusable in (
+            ("error_max_turns", "max_turns", True, None, True),
+            ("error_max_turns", "max_turns", False, None, False),
+            ("error_max_turns", "max_turns", True, object(), False),
+            ("error_max_turns", None, True, None, False),
+            ("error_max_budget_usd", "budget_exhausted", True, None, False),
+            ("error_during_execution", "aborted_tools", True, None, False),
+        ):
+            with self.subTest(subtype=subtype, reason=reason, quiet=quiet, deferred=bool(deferred)):
+                await self.asyncSetUp()
+                self.gateway.work = SimpleNamespace(quiet=quiet, turn_open=False)
+                self.sdk.get_session_messages = Mock(return_value=[self.case.row()])
+                result = SimpleNamespace(session_id=self.case.session, is_error=True, subtype=subtype,
+                                         terminal_reason=reason, deferred_tool_use=deferred)
+                with patch.object(runtime, "_turn", AsyncMock(return_value=result)) as query, patch("builtins.print"):
+                    receipt = await self.gateway._accept(self.case.offer)
+                    self.assertEqual(receipt.message_uid, self.case.offer.message.uid)
+                    self.assertEqual(self.gateway.reusable, reusable)
+                    self.assertFalse(self.gateway.work.turn_open)
+                    query.assert_awaited_once()
+                    if reusable:
+                        await self.gateway._accept(replace(self.case.offer, disposition=DeliveryDisposition.EVIDENCE_ONLY))
+                        self.assertEqual(query.await_count, 1)
+                        await self.gateway._accept(self.case.offer)
+                        self.assertEqual(query.await_count, 2)
+                    else:
+                        self.assertIsNone(await self.gateway._accept(self.case.offer))
+                        query.assert_awaited_once()
+                await self.gateway.close()
