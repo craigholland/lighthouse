@@ -1405,6 +1405,64 @@ unobserved result after completed work,
 not crash-safe execution in the middle of a command. Unknown outcomes remain
 unknown; do not blindly rerun or introduce a task-recovery subsystem.
 
+### 7.20 AR-06A Claude acceptance before task completion
+
+AR-06 (#160; A #179, B #180) selects exact retained user-input evidence through
+the pinned Claude Agent SDK, while the same SDK turn remains active. A bounded
+SDK 0.2.190 / Haiku probe verified the canonical input in the established session
+during one held fixture tool, before any terminal Result. READ and Node were
+absent from that probe. It establishes the mechanism, not Node integration,
+heartbeat overlap or long-task acceptance; those remain B evidence.
+
+The existing Claude infrastructure gateway owns one active SDK turn and its
+response consumer. For a first offer, submit the unchanged input once and inspect
+supported exact retained evidence off the event loop, within a finite early-evidence
+window. Positive evidence may return the existing DELIVERED HostReceipt before
+the terminal Result. Query return or a generic SDK event alone is insufficient.
+Keep READ explicit and correlated. Reoffers remain history-only and never start
+another turn; missing/conflicting/wrong-context evidence stays uncertain. Expiry
+of the early-evidence window does not expire the task: retain its owner and allow
+a final exact retained-input check at settlement before reporting unresolved
+acceptance. Terminal-only evidence is never presented as early delivery.
+
+The poll loop confirms that receipt through the existing Node interface, then
+waits for its owned turn to settle before another claim. A denied or lost
+ConfirmDelivery response does not release that active-turn slot. Continue independent
+heartbeats and report BUSY while work remains active. A later turn failure,
+timeout or cancellation cannot undo established delivery or READ. Retain the
+original Runtime, Session, context and attempt attribution; do not detach a task
+and present the Runtime as idle. On uncertain acceptance, preserve uncertainty
+and ownership of any work that might still run rather than starting it again.
+
+Append `task_timeout_seconds: float = 300.0` and `max_turns: int = 8` to the native
+Claude Configuration, with matching operator options `--task-timeout-seconds`
+and `--max-turns`. Require finite positive limits. Keep acceptance/history I/O,
+connection and shutdown deadlines separate from the task execution limit and
+the existing explicit SDK dollar budget. The synchronous bridge's finite wait must
+accommodate terminal fallback; the old pilot wait must not abandon the owned turn.
+No new worker, SDK dependency, host tool
+permission or Node/RuntimeGateway contract is selected.
+
+Cancellation and timeout remain the same turn owner's responsibility. Use the
+supported SDK interruption/disconnect boundary and bounded cleanup, joining any
+owned receiver before releasing its host context. At most one supported history
+read may be outstanding: a timed-out off-loop read can still run. Retain its
+ownership, do not enqueue overlapping scans, and discard late results after
+cancellation rather than allowing them to publish a receipt. Caller deadlines
+are not a claim of forcibly cancelling filesystem I/O. If quiescence cannot be
+established, stop claiming; do not silently mark it reusable. Preserve known
+milestones and report remaining uncertainty. The full-history cost of Claude's
+supported lookup remains the AR-07 limitation, not a reason for custom parsing.
+
+B verifies early DELIVERED while READ is still absent and the task is BUSY, a
+real Node heartbeat renewal and no overlapping claim/turn. Hold READ until the
+PostgreSQL journal shows DELIVERED while BUSY and a queued control input still has
+zero attempts; confirm a heartbeat renewal before release. Use one controlled
+SDK task beyond the former 75-second pilot limit within the approved aggregate
+budget. Focused SDK fakes cover cancellation before/after acceptance and a later
+failure retaining established milestones. Verify the actual consumer and safe
+gate before the timed run; record costs, cleanup and unsupported cases honestly.
+
 ## 8. Bounded MVP acceptance
 
 Use the four named contexts in section 1. Register/manual-provision/authenticate each and assign distinct roles. Owner sends to Lead; Lead communicates with both Implementers and Architect; each returns an attributable reply; Lead reports to Owner. All four remain independently operating/authenticated during the demonstration.
