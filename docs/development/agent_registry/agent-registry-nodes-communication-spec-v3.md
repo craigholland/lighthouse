@@ -900,8 +900,8 @@ SDK/context bootstrap and resume, protected credential loading, the gateway loop
 and programmatic 15-second heartbeats independent of SDK/model/tool waits. Polling
 may wait for an idle context while pending work remains in PostgreSQL. Report only
 supported operational events and label unavailable information UNKNOWN. The first
-reference profile enables the six Lighthouse tools; unrelated host execution is
-not added by this increment. No public API, schema, persistent entity, distributed
+reference profile enables only the six Lighthouse tools by default. Optional
+Claude host work is scoped separately in §7.25. No public API, schema, persistent entity, distributed
 locking, plugin framework or additional infrastructure is required.
 
 Bounded evidence already establishes a live authenticated two-turn context,
@@ -1608,6 +1608,26 @@ replacement and expiry invalidate references; late Prepare cannot populate a
 replacement scope. Unknown references never submit or reprepare. Recheck the
 captured scope just before dispatch, preserve earlier uncertain results across
 exact retries, and never let a late completion change the replacement scope.
+
+### 7.25 Opt-in Claude host work
+
+The six Node communication tools remain the default and keep their existing
+authority, receipt and prepared-Message rules. An operator may opt in on one
+selected checkout with a private `--work-config`. The Claude SDK's
+fail-closed PreToolUse hook scopes native Read/Edit to existing files in that
+workspace. A separate host-only Check runs fixed operator argv and a finite
+timeout without model-supplied arguments, a shell or inherited provider/Node
+credentials. This is trusted-workspace scoping, not an OS sandbox or Node
+execution API.
+
+A verifiably settled turn-limit result is incomplete work, not a lost
+context. Only later explicit new input may use that same healthy context.
+An exhausted SDK client budget stops further work across Messages. Do not
+reset it per Message or automatically start a replacement client. Explicit
+operator resume requires the same verified context and a separately approved
+remaining budget. Unknown or mismatched context, interruption and unsettled
+work stay conservative. Do not replay work or undo already committed receipt
+and reply evidence.
 
 ## 8. Bounded MVP acceptance
 
