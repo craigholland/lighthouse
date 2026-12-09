@@ -89,6 +89,14 @@ message DeliveryAttribution {
   bool retry_requested = 12;
   // Opaque integration context; retained internally/for Owner inspection only.
   string host_context_ref = 13;
+  DeliveryDisposition disposition = 14;
+}
+
+// Unspecified or unrecognized disposition never authorizes new host input.
+enum DeliveryDisposition {
+  DELIVERY_DISPOSITION_UNSPECIFIED = 0;
+  DELIVERY_DISPOSITION_NEW_INPUT = 1;
+  DELIVERY_DISPOSITION_EVIDENCE_ONLY = 2;
 }
 
 // Operational journal metadata; MessageStatus is unchanged.
@@ -121,4 +129,5 @@ message DeliveryOffer {
   // Integration bookkeeping only; exclude from immutable retained Agent input.
   // A stale negative report must not describe a newer offer with the same correlation.
   uint32 offer_count = 3;
+  DeliveryDisposition disposition = 4;
 }

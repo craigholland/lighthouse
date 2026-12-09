@@ -1,5 +1,6 @@
 """Describe and translate the six approved Runtime MCP operations."""
 
+from copy import deepcopy
 import json
 
 from google.protobuf.json_format import MessageToDict, ParseDict, ParseError
@@ -74,12 +75,23 @@ _TOOLS = {
 }
 
 
-def install_tools(server, execute) -> None:
-    """Register the shared schema and handlers with the official 2.3 SDK."""
+def install_tools(server, execute, *, prepared_scope=None) -> None:
+    """Register canonical tools, with optional host-owned prepared references."""
+    catalog = _TOOLS
+    if prepared_scope is not None:
+        name = "lighthouse_submit_message"
+        canonical, method, request = _TOOLS[name]
+        schema = deepcopy(canonical.input_schema)
+        schema["properties"]["message_uid"] = dict(_ID)
+        schema.pop("required")
+        schema["oneOf"] = [{"required": ["message"]}, {"required": ["message_uid"]}]
+        catalog = _TOOLS | {name: _tool(name,
+            canonical.description + " Or submit a retained Prepare result using only its message_uid.",
+            schema, method, request)}
 
     async def list_tools(_context, _params) -> ListToolsResult:
         """Advertise only the six consumed communication operations."""
-        return ListToolsResult(tools=[entry[0] for entry in _TOOLS.values()])
+        return ListToolsResult(tools=[entry[0] for entry in catalog.values()])
 
     def result(output: dict, *, error: bool = False) -> CallToolResult:
         """Bound the encoded MCP result including its JSON text envelope."""
@@ -94,25 +106,44 @@ def install_tools(server, execute) -> None:
 
     async def call_tool(_context, params) -> CallToolResult:
         """Translate bounded tool arguments; never accept or return a bearer."""
-        item = _TOOLS.get(params.name)
+        item = catalog.get(params.name)
         arguments = params.arguments or {}
         if item is None or len(json.dumps(arguments).encode()) > MAX_REQUEST_BYTES:
             return result({"error": error_messages.COMM_TOOL_REQ_INVALID}, error=True)
         tool, method, request = item
         if arguments.keys() - tool.input_schema["properties"].keys():
             return result({"error": error_messages.COMM_ARGS_INVALID}, error=True)
-        try:
-            value = ParseDict(arguments, request())
-        except (ParseError, ValueError, TypeError):
+        scope = prepared_scope() if prepared_scope is not None and method in ("PrepareMessage", "SubmitMessage") else None
+        if prepared_scope is not None and method == "SubmitMessage" and len(arguments) != 1:
             return result({"error": error_messages.COMM_ARGS_INVALID}, error=True)
-        if params.name == "lighthouse_acknowledge_read":
-            value.milestone = 1
-        response = await execute(method, value)
+        if "message_uid" in arguments and method == "SubmitMessage":
+            if scope is None:
+                return result({"error": error_messages.COMM_NOT_FOUND}, error=True)
+
+            async def dispatch(payload):
+                """Send the full canonical Message without consulting model fields."""
+                original = wire.SubmitMessageRequest()
+                original.message.ParseFromString(payload)
+                return await execute(method, original)
+
+            response = await scope.submit(arguments["message_uid"], dispatch, current=prepared_scope)
+        else:
+            try:
+                value = ParseDict(arguments, request())
+            except (ParseError, ValueError, TypeError):
+                return result({"error": error_messages.COMM_ARGS_INVALID}, error=True)
+            if params.name == "lighthouse_acknowledge_read":
+                value.milestone = 1
+            response = await execute(method, value)
         if isinstance(response, dict):
             return result(response, error=True)
         if response.ByteSize() > MAX_RESPONSE_BYTES:
             return result({"error": error_messages.HISTORY_RESP_EXCEED_LIMIT}, error=True)
-        return result(MessageToDict(response, preserving_proto_field_name=True))
+        output = result(MessageToDict(response, preserving_proto_field_name=True))
+        if (method == "PrepareMessage" and scope is not None and not output.is_error
+                and prepared_scope() is scope and response.HasField("message")):
+            scope.remember(response.message.uid, response.message.SerializeToString())
+        return output
 
     server.add_request_handler("tools/list", PaginatedRequestParams, list_tools)
     server.add_request_handler("tools/call", CallToolRequestParams, call_tool)

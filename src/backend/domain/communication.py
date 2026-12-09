@@ -27,6 +27,13 @@ class HandoffOutcome(StrEnum):
     PERMANENT_FAILURE = "PERMANENT_FAILURE"
 
 
+class DeliveryDisposition(StrEnum):
+    """Node decision to send new host input or only inspect retained evidence."""
+
+    NEW_INPUT = "NEW_INPUT"
+    EVIDENCE_ONLY = "EVIDENCE_ONLY"
+
+
 HANDOFF_TIMEOUT_SECONDS = 120
 AUTOMATIC_OFFER_LIMIT = 3
 
@@ -62,6 +69,12 @@ class DeliveryAttribution:
     retry_after_datetime: datetime | None = None
     retry_requested: bool = False
     host_context_ref: str = ""
+    disposition: DeliveryDisposition = DeliveryDisposition.EVIDENCE_ONLY
+
+    @property
+    def refused_new_input(self) -> bool:
+        """Recognize definitive refusal of a previously authorized input."""
+        return self.disposition is DeliveryDisposition.NEW_INPUT and self.outcome is HandoffOutcome.NOT_ACCEPTED
 
     def retry_time(self) -> datetime:
         """Return the finite outstanding-handoff deadline or reported backoff."""
@@ -99,7 +112,7 @@ class DeliveryAttribution:
             return True
         if self.offer_count >= AUTOMATIC_OFFER_LIMIT and not (manual or self.retry_requested):
             return True
-        return self.outcome is not HandoffOutcome.NOT_ACCEPTED and not (
+        return not self.refused_new_input and not (
             self.idempotent_acceptance and idempotent_acceptance
             and self.runtime_uid == runtime_uid and self.role_assignment_uid == assignment_uid
             and bool(self.host_context_ref) and self.host_context_ref == host_context_ref
@@ -121,13 +134,13 @@ class DeliveryAttribution:
                        retry_requested=False)
 
     def reoffered(self, when: datetime) -> "DeliveryAttribution":
-        """Update bookkeeping without changing the exact original DeliveryOffer.
+        """Reoffer the original input identity for evidence inspection only.
 
         Call after can_retry and fresh authority checks. A different occupant may
         receive new attribution only following definitive non-acceptance.
         """
         return replace(self, outcome=HandoffOutcome.UNCERTAIN, offer_count=self.offer_count + 1,
-                       last_offered_datetime=when,
+                       disposition=DeliveryDisposition.EVIDENCE_ONLY, last_offered_datetime=when,
                        retry_after_datetime=when + timedelta(seconds=HANDOFF_TIMEOUT_SECONDS),
                        retry_requested=False)
 
@@ -177,6 +190,7 @@ class DeliveryOffer:
     correlation_uid: UUID
     # Transient integration bookkeeping, excluded from retained Agent input.
     offer_count: int = 1
+    disposition: DeliveryDisposition = DeliveryDisposition.EVIDENCE_ONLY
 
 
 @dataclass(frozen=True, slots=True)

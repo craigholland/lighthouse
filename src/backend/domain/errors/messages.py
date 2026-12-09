@@ -21,6 +21,7 @@ MSG_MILESTONE_MISMATCH = (
     "New evidence does not preserve the retained Message milestones"
 )
 OUTCOME_OFFER_STALE = "Outcome describes an earlier offer"
+OUTCOME_REFUSAL_REQUIRES_INPUT = "Only a new-input offer can be reported as not accepted"
 OUTCOME_HANDOFF_MISMATCH = (
     "Outcome does not match the Runtime's retained handoff"
 )
@@ -205,6 +206,17 @@ DB_TXN_UNMANAGED = "An unmanaged database transaction already exists"
 TXN_ROLLBACK_REQUIRED = "A nested failure requires transaction rollback"
 TXN_READ_ONLY = "A write scope cannot join a read-only transaction"
 CLAUDE_BOOTSTRAP_FAILED = "Claude bootstrap did not succeed"
+WORK_CONFIG_INVALID = "Provide a private work configuration with fixed executable arguments and a finite timeout"
+CLAUDE_WORK_PATH_BOUNDARY = "Read and Edit are limited to existing files inside the selected workspace"
+WORK_CHECK_UNAVAILABLE = "The configured workspace check is unavailable"
+WORK_CHECK_TIMED_OUT = "The configured workspace check timed out"
+WORK_CHECK_UNSETTLED = "The workspace check did not settle; stop before accepting more input"
+LM_WORK_ARGUMENTS = "The local work tool received invalid arguments"
+LM_WORK_PATH = "Use a relative path to a bounded UTF-8 text file inside the configured workspace"
+LM_WORK_EDIT_INVALID = "Edit requires an exact unique old text and a bounded, different replacement"
+LM_WORK_EDIT_UNCERTAIN = "The local workspace edit could not be confirmed; do not replay it"
+CLAUDE_TURN_LIMIT_REACHED = "Claude reached its turn limit; work is incomplete. Awaiting a new explicit task"
+CLAUDE_BUDGET_EXHAUSTED = "Claude budget is exhausted. Resume explicitly with the same context and an approved budget"
 CLAUDE_RESULT_INCOMPLETE = "Claude did not return a terminal result"
 CLAUDE_CONTEXT_NOT_REUSABLE = (
     "Claude SDK operation ended without a reusable context"

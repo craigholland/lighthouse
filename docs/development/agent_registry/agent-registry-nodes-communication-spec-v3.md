@@ -892,17 +892,16 @@ non-acceptance. An uncertain reoffer without positive evidence stays uncertain,
 without resubmitting input. Declare idempotent acceptance only when the adapter
 implements this deterministic suppression, including ordinary restart. READ still
 requires the explicit correlated MCP acknowledgement; a reply is a separate Message.
-Every Claude reoffer (`offer_count > 1`) is history-only: the offer does not expose
-the previous outcome. Missing evidence therefore leaves even genuinely unsubmitted
-retries uncertain for review; it never permits another query.
+Claude consumes the Node-owned input disposition (see §7.23). Evidence-only
+offers cannot start a query, even when retained history has no match.
 
 Dot implements a manually started adapter with private explicit configuration,
 SDK/context bootstrap and resume, protected credential loading, the gateway loop,
 and programmatic 15-second heartbeats independent of SDK/model/tool waits. Polling
 may wait for an idle context while pending work remains in PostgreSQL. Report only
 supported operational events and label unavailable information UNKNOWN. The first
-reference profile enables the six Lighthouse tools; unrelated host execution is
-not added by this increment. No public API, schema, persistent entity, distributed
+reference profile enables only the six Lighthouse tools by default. Optional
+Claude host work is scoped separately in §7.25. No public API, schema, persistent entity, distributed
 locking, plugin framework or additional infrastructure is required.
 
 Bounded evidence already establishes a live authenticated two-turn context,
@@ -927,8 +926,8 @@ instantiate mcp-webhook-events, SQLite, another journal or a generic event frame
 
 | Consumed source | Contract / responsibility |
 | --- | --- |
-| `infrastructure/adapters/dot_context.py` | `context_reference(context_uid: UUID) -> str` names the private operator-bound chat; `delivery_event(offer: DeliveryOffer, context_uid: UUID) -> dict` emits `lighthouse.message_available`, original Message UID/time, full role-safe immutable Message and original correlation. No offer count, other Runtime identity or internal assignment enters the payload. |
-| `RuntimeGateway.accept` / `deliver_to_host` | Send a first offer once; transport-only success returns None. Never automatically resend ambiguous handoffs or any reoffer. Declare `idempotent_acceptance=False`; PostgreSQL retains uncertain responsibility for review. No callback response creates a HostReceipt. |
+| `infrastructure/adapters/dot_context.py` | `context_reference(context_uid: UUID) -> str` names the private operator-bound chat; `delivery_event(offer: DeliveryOffer, context_uid: UUID) -> dict` emits `lighthouse.message_available`, original Message UID/time, full role-safe immutable Message and correlation (also used as the event ID). No offer count, other Runtime identity or internal assignment enters the payload. |
+| `DotEvents.send_first` / `delivery_event` | Post only NEW_INPUT to the verified active subscription, with the correlation UID as the event ID and the original Message UID in the payload. EVIDENCE_ONLY never posts; declare `idempotent_acceptance=False`. A callback response is not recipient evidence or a HostReceipt. |
 | `RuntimeNodeClient` / `install_tools` | Reuse Runtime key proof, verified Node TLS, fresh Session, independent 15-second heartbeat and six existing role-safe MCP operations. The adapter keeps signing key/Session custody; tools never receive credentials or Owner authority. |
 | Official MCP Server | Host the six tools and `events/list`, `events/subscribe`, `events/unsubscribe` on the same private authenticated loopback endpoint. One selected context filter and one active verified subscription; a different destination must not silently replace it. No custom MCP transport. |
 
@@ -1140,13 +1139,11 @@ The no-replay check must pass beyond the original handoff's retry/backoff window
 including unavailable or nonmatching host history after positive host acceptance
 and rejected confirmation; an empty poll during backoff is insufficient evidence.
 
-Codex and Claude use the native host confirmation path. Codex reoffers are
-history-only: a positive exact match may confirm the original attempt, but
-missing or unavailable history never starts another turn. The current offer
-does not distinguish known non-acceptance from a failed confirmation; a Codex
-reoffer may therefore stay pending even if its original input never reached the
-host. Existing Node backoff and review rules still apply. Dot has no positive
-host evidence from callback transport alone and keeps its explicit READ path.
+Codex and Claude use the native host confirmation path. Only Node's new-input
+disposition permits a new turn (see §7.23). An exact history match can establish
+positive evidence; missing or unavailable history cannot authorize a new turn.
+Dot has no positive host evidence from callback transport alone and keeps its
+explicit READ path.
 
 ### 7.16 AR-04A bounded recovery handoff
 
@@ -1189,16 +1186,26 @@ subscription distinct.
   Preserve the request for inspection/exact retry. Cancellation stops promptly,
   initiates no further attempt and cannot establish non-acceptance.
   For a Submit known to have rolled back before any acceptance commit, use the
-  existing `lighthouse-outcome-unknown=false` trailer; the native client/error
-  mapper must distinguish that evidence from a lost reply. Missing metadata never
-  proves rollback. A later definite rejection cannot clear earlier uncertainty.
-- TakeNext journals a claim and does not inherit the read/Submit retry policy.
-  Lost claim responses stop that delivery loop with an unconfirmed reason; retain
+  existing `lighthouse-outcome-unknown=false` trailer. An exact Submit may retry
+  on transient transport failure with that trailer; missing metadata never proves
+  rollback. A later refusal or rollback cannot clear earlier uncertainty. Only a
+  matching immutable Message, recognized Envelope status and acceptance timestamp
+  establish a successful Submit. A malformed success remains uncertain.
+- TakeNext journals a claim. Retry the exact request on the same Session only
+  after UNAVAILABLE with explicit, uncontested `lighthouse-claim-rolled-back=true`
+  evidence from confirmed statement rollback and cleanup. Stop after the shared
+  budget; never turn exhaustion into an empty queue. Lost or ambiguous claim
+  responses stop that delivery loop with an unconfirmed reason; retain
   the original journal attempt and context for existing recovery/Owner review.
   Never replay host input from a transport error or missing history. Expired
   Sessions require explicit fresh authentication using the same verified context;
   revoked/suspended authority, unknown context or an expired Dot subscription
   cannot silently resume or create a replacement context/subscription.
+- ConfirmDelivery can retry exact Message/correlation evidence on UNAVAILABLE or
+  DEADLINE_EXCEEDED within the same budget. Only the receipt RPC repeats, never
+  host work. Refusals stop; established DELIVERED/READ milestones remain monotonic.
+  PostgreSQL authority reconciliation remains manual, and automatic reauthentication
+  and process supervision are deferred (#237).
 
 B proves a real PostgreSQL lock timeout creates no attempt, followed by successful
 same-Session delivery after lock release without Node restart/reset. Separately
@@ -1235,10 +1242,10 @@ through the current native registration path; no new registration API or UI flow
   `codex_stdio_bridge`, inheriting only the current Runtime Session outside model
   input. Discover exactly the six existing `communication_tools.install_tools`
   declarations; map them to LM Studio custom functions with the local Submit
-  exception below. Dispatch only the existing allowlisted MCP operations and
-  return each function result with its original `call_id`. The shared MCP tools
-  and Node contracts remain unchanged. No other host tools, custom MCP or tool
-  framework.
+  exception below. By default dispatch only the existing allowlisted MCP
+  operations. Optional local work functions are scoped in §7.26. Return each
+  function result with its original `call_id`. The shared MCP tools and Node
+  contracts remain unchanged; no custom MCP endpoint or tool framework.
 - Installed LM Studio `/v1/responses`, using existing HTTP dependencies, stored
   responses and `previous_response_id`. Continue a tool-result cycle until a
   completed stored response with no outstanding function calls; an HTTP success
@@ -1267,7 +1274,7 @@ context and turn, discarded when the turn ends, and never checkpointed or shared
 across Runtimes. Do not automatically send, repair recipient/reply fields, replay
 after restart or alter explicit READ and final-response requirements. The model
 must still supply the intended recipient and reply link during Prepare. Other
-Runtime integrations retain their existing tools.
+Runtime tool projections follow §7.24 without changing the canonical Node tools.
 
 **Context and recovery.** Bind one private checkpoint to the exact Runtime,
 model, stable host-context reference and current provider continuation. These
@@ -1339,10 +1346,10 @@ an earlier page matched; a conflicting later row overrides that match.
 Wrong-context, malformed, unavailable or out-of-window evidence stays uncertain.
 A positive lookup never starts a turn;
 `clientUserMessageId` remains correlation, not a provider duplicate-suppression
-guarantee. A clean completed or capped-window miss permits a genuinely new Node
-first offer to submit once, including after resume; an invalid or unfinished
-lookup does not. Every reoffer remains history-only, even after Node allowed it
-following definite NOT_ACCEPTED. Missing history never authorizes resubmission.
+guarantee. A clean completed or capped-window miss permits a genuine Node
+new-input offer to submit once, including after resume; an invalid or unfinished
+lookup does not. Evidence-only offers remain history-only (§7.23). A history miss
+is not permission to resend.
 
 This bounds fetched pages and local inspection, with the unchanged frame cap and
 a finite lookup deadline. It does not guarantee a small individual item, constant
@@ -1430,12 +1437,12 @@ absent from that probe. It establishes the mechanism, not Node integration,
 heartbeat overlap or long-task acceptance; those remain B evidence.
 
 The existing Claude infrastructure gateway owns one active SDK turn and its
-response consumer. For a first offer, submit the unchanged input once and inspect
+response consumer. For a NEW_INPUT offer, submit the unchanged input once and inspect
 supported exact retained evidence off the event loop, within a finite early-evidence
 window. Positive evidence may return the existing DELIVERED HostReceipt before
 the terminal Result. Query return or a generic SDK event alone is insufficient.
-Keep READ explicit and correlated. Reoffers remain history-only and never start
-another turn; missing/conflicting/wrong-context evidence stays uncertain. Expiry
+Keep READ explicit and correlated. Evidence-only offers never start another turn
+(§7.23); missing/conflicting/wrong-context evidence stays uncertain. Expiry
 of the early-evidence window does not expire the task: retain its owner and allow
 a final exact retained-input check at settlement before reporting unresolved
 acceptance. Terminal-only evidence is never presented as early delivery.
@@ -1556,6 +1563,89 @@ and a persisted safe Owner retry across restart/reauthentication. Reuse applicab
 dependency-loss, presence and Pub/Sub catch-up checks. AR-14 separately measures
 the actual before/after four-Runtime workload; fewer commands alone do not select
 another production optimization.
+
+### 7.23 Node-owned host-input disposition
+
+`DeliveryOffer.disposition` distinguishes NEW_INPUT from EVIDENCE_ONLY. The
+Node records the disposition in existing attempt metadata before handing it to
+the adapter. Offer count still correlates negative reports and accounts for the
+same bounded retry budget; it does not authorize host input. Neither disposition
+nor offer count enters retained Agent input. Missing or unknown values are
+EVIDENCE_ONLY, including on legacy attempt records.
+
+The first claim authorizes NEW_INPUT. A subsequent NEW_INPUT follows only a
+definitive NOT_ACCEPTED report on a known NEW_INPUT attempt and current
+eligibility/backoff. Append a fresh correlation even for the same Runtime and
+context, keeping the original Message and prior attribution. An eligible
+uncertain recovery retains its original correlation and existing same-Runtime,
+assignment, context and idempotency restrictions. Node rejects NOT_ACCEPTED on
+EVIDENCE_ONLY, without changing uncertainty or enabling transfer. A history miss
+or an Owner Retry does not create authority to send. Valid historical positive
+receipts retain their Message-level effect and do not change newer attribution.
+
+All four adapters honor the disposition. Codex and Claude may confirm exact
+retained evidence without a new turn. Dot only posts authorized new input, with
+the correlation as the stable event ID and the immutable Message UID in the
+payload; callback custody is not a receipt. LM Studio does not dispatch
+uncertain input it cannot recover. READ remains explicit and correlated.
+
+### 7.24 Adapter-owned prepared Message references
+
+Codex, Claude and Dot retain the existing six tool names. Their host projection
+accepts exactly one of a complete `message` or the UID `message_uid` returned
+by that host's successful Prepare. References submit the exact retained value
+to the existing Node RPC; they carry no authority or delivery evidence. Node
+MCP and stdio by default stay full-Message-only; Codex separately opts its
+dedicated bridge in. LM Studio retains its already consumed reference alias
+and canonical internal stdio client. Direct valid full-Message Submit and the
+optional Prepare path remain unchanged.
+
+The private helper limits a scope to 16 candidates, 256 KiB encoded data and
+300 seconds from Prepare. Codex owns its dedicated bridge scope, Claude its
+owned SDK turn (including after early acceptance), Dot its exact verified
+subscription and Node Session, and LM Studio its model turn. Scope closure,
+replacement and expiry invalidate references; late Prepare cannot populate a
+replacement scope. Unknown references never submit or reprepare. Recheck the
+captured scope just before dispatch, preserve earlier uncertain results across
+exact retries, and never let a late completion change the replacement scope.
+
+### 7.25 Opt-in Claude host work
+
+The six Node communication tools remain the default and keep their existing
+authority, receipt and prepared-Message rules. An operator may opt in on one
+selected checkout with a private `--work-config`. The Claude SDK's
+fail-closed PreToolUse hook scopes native Read/Edit to existing files in that
+workspace. A separate host-only Check runs fixed operator argv and a finite
+timeout without model-supplied arguments, a shell or inherited provider/Node
+credentials. This is trusted-workspace scoping, not an OS sandbox or Node
+execution API.
+
+A verifiably settled turn-limit result is incomplete work, not a lost
+context. Only later explicit new input may use that same healthy context.
+An exhausted SDK client budget stops further work across Messages. Do not
+reset it per Message or automatically start a replacement client. Explicit
+operator resume requires the same verified context and a separately approved
+remaining budget. Unknown or mismatched context, interruption and unsettled
+work stay conservative. Do not replay work or undo already committed receipt
+and reply evidence.
+
+### 7.26 Opt-in LM Studio host work
+
+Keep exactly the six Node communication tools and the existing prepared-Submit
+projection in the messaging-only default. With an operator-selected workspace
+and private work configuration, the adapter adds local Read, exact Edit and
+fixed Check functions to the existing serial Responses loop. Read/Edit use
+bounded UTF-8 files and scoped relative paths; Edit requires exactly one
+occurrence of the old text. Check uses fixed executable arguments, no shell,
+a timeout and bounded output, without inherited provider or Node credentials.
+This is trusted local scoping, not an OS sandbox. No work function is a Node
+tool or a role-authority grant.
+
+Host work does not alter checkpoint or receipt semantics. A mutation may
+already have taken effect when a turn stops. An in-flight checkpoint on the
+same binding refuses re-entry before a claim, model request or work-tool
+call. Preserve any changed artifact and committed journal evidence; do not
+undo, replay or infer non-acceptance from the interruption.
 
 ## 8. Bounded MVP acceptance
 

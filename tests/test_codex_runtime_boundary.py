@@ -148,7 +148,8 @@ class WorkspaceWriteTests(unittest.IsolatedAsyncioTestCase):
                     recipient=wire.Participant(project_role_uid=str(uuid4())),
                 )
                 message.created_datetime.FromJsonString("2026-12-08T00:00:00Z")
-                offer = wire.DeliveryOffer(message=message, correlation_uid=str(uuid4()), offer_count=1)
+                offer = wire.DeliveryOffer(message=message, correlation_uid=str(uuid4()), offer_count=1,
+                                        disposition=wire.DELIVERY_DISPOSITION_NEW_INPUT)
                 app = Mock()
                 app.input_accepted.wait = AsyncMock()
                 app.input_accepted.is_set.return_value = True
@@ -243,7 +244,8 @@ class RetriedHostEvidenceTests(unittest.IsolatedAsyncioTestCase):
 
     def setUp(self):
         self.first = wire.DeliveryOffer(message=wire.Message(uid=str(uuid4()), content="fixture"),
-                                        correlation_uid=str(uuid4()), offer_count=1)
+                                        correlation_uid=str(uuid4()), offer_count=1,
+                                        disposition=wire.DELIVERY_DISPOSITION_NEW_INPUT)
         self.retry = wire.DeliveryOffer(message=self.first.message,
                                         correlation_uid=self.first.correlation_uid, offer_count=2)
         self.exact = _text(self.first)
@@ -321,7 +323,8 @@ class RetriedHostEvidenceTests(unittest.IsolatedAsyncioTestCase):
                 self.assertFalse(await self.deliver(app))
                 app.watch_input.assert_not_called()
 
-    async def test_clean_resume_miss_allows_a_first_offer_exactly_once(self):
+    async def test_clean_resume_miss_allows_authorized_retry_exactly_once(self):
+        self.first.offer_count = 2
         app = self.host({None: {"data": [self.ordinary], "nextCursor": "2"},
                          **{str(i): {"data": [self.ordinary], "nextCursor": str(i + 1)} for i in range(2, 5)}})
         self.assertTrue(await self.deliver(app, self.first))
@@ -381,7 +384,8 @@ class RetriedHostEvidenceTests(unittest.IsolatedAsyncioTestCase):
                 recipient=wire.Participant(project_role_uid=role),
             )
             message.created_datetime.FromJsonString("2026-12-08T00:00:00Z")
-            return wire.DeliveryOffer(message=message, correlation_uid=str(uuid4()), offer_count=1)
+            return wire.DeliveryOffer(message=message, correlation_uid=str(uuid4()), offer_count=1,
+                                        disposition=wire.DELIVERY_DISPOSITION_NEW_INPUT)
 
         initial, later = make_offer(), make_offer()
         reoffer = wire.DeliveryOffer(message=initial.message, correlation_uid=initial.correlation_uid, offer_count=2)
@@ -410,11 +414,18 @@ class RetriedHostEvidenceTests(unittest.IsolatedAsyncioTestCase):
         denied = grpc.aio.AioRpcError(grpc.StatusCode.PERMISSION_DENIED, (), ())
         channel = Mock()
         client = RuntimeNodeClient(channel)
-        client.take_next = AsyncMock(side_effect=[initial, reoffer, later, StopAsyncIteration()])
+        rolled_back = grpc.aio.AioRpcError(grpc.StatusCode.UNAVAILABLE, (), (("lighthouse-claim-rolled-back", "true"),))
+        claim = client._messages.TakeNext = AsyncMock(side_effect=[
+            rolled_back, *(messages.TakeNextResponse(offer=offer) for offer in (initial, reoffer, later)),
+            StopAsyncIteration(),
+        ])
+        real_call = client.call
         client.report_observation = AsyncMock()
         reports = []
 
         async def rpc(method, request, token):
+            if method == "TakeNext":
+                return await real_call(method, request, token)
             if method == "ReportOutcome":
                 reports.append(request)
                 return messages.ReportOutcomeResponse()
@@ -431,6 +442,8 @@ class RetriedHostEvidenceTests(unittest.IsolatedAsyncioTestCase):
         with patch.object(codex_runtime, "app_server", host), patch("builtins.print"), self.assertRaises(StopAsyncIteration):
             await codex_runtime._serve(client, "synthetic", config)
         self.assertEqual(submissions, [initial.message.uid, later.message.uid])
+        self.assertEqual(claim.await_count, 5)
+        self.assertEqual(claim.await_args_list[0].kwargs["metadata"], claim.await_args_list[1].kwargs["metadata"])
         self.assertEqual([(item.message_uid, item.correlation_uid, item.offer_count, item.outcome) for item in reports],
                          [(initial.message.uid, initial.correlation_uid, 2, wire.HANDOFF_OUTCOME_UNCERTAIN)])
 
