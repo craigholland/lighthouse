@@ -124,7 +124,7 @@ Container networking does not provide host executable/stdin access. Node_MS, Nod
 | Desired Node availability and possession evidence | Node / PostgreSQL |
 | Messages, Envelope/evidence history, pending responsibility | Node / PostgreSQL |
 | Sessions, current heartbeat and latest observations | Node / Redis, subject to current PostgreSQL authority |
-| Queue references and notifications | Node / replaceable Redis |
+| Conversation wake-ups | Node / replaceable Redis Pub/Sub |
 | Agent execution and approvals | Agent host |
 
 Backend and Node compose their own worker-local Sessions/transactions. Node reads necessary current administrative records; it does not rewrite them. Backend consumes Node status/history through its approved APIs instead of duplicating the journal.
@@ -136,8 +136,8 @@ Backend and Node compose their own worker-local Sessions/transactions. Node read
 1. Derive Owner/role sender from authenticated authority and validate Project, role and resource scope.
 2. Commit immutable Message, Envelope and responsibility in PostgreSQL.
 3. Return the accepted Envelope with PENDING, or DELIVERED when Owner inbox availability commits with acceptance.
-4. Queue eligible Message UIDs in Redis Streams after commit.
-5. Resolve current recipient, Project state, participation, Permissions and connection. Do not initiate Runtime delivery while Node is suspended or Runtime is DISCONNECTING.
+4. Publish post-commit conversation wake-ups through Redis Pub/Sub; missed hints recover through PostgreSQL replay.
+5. On a Runtime poll, resolve current recipient, Project state, participation, Permissions and connection, then select eligible PostgreSQL pending work. Do not initiate delivery while Node is suspended or Runtime is DISCONNECTING.
 6. Persist Runtime, RoleAssignment and attempt correlation before host I/O; finish the transaction.
 7. Explicit recipient acceptance establishes DELIVERED in a fresh scope. Explicit active-context consumption establishes READ.
 
@@ -173,7 +173,7 @@ Unoccupied roles are valid destinations. Unattempted or definitively unaccepted 
 
 Lighthouse-owned RPC uses gRPC; Agent communication uses MCP/supported adapters. Both Node interfaces consume the same application behavior and authority rules. RuntimeSession is independent of MCP lifecycle.
 
-Use Redis Streams for UID queue references, Pub/Sub for wake-ups and expiring keys for Sessions. PostgreSQL retains accepted data and responsibility. No generic transport/plugin framework, Celery/worker framework, cluster or duplicate authoritative store.
+Redis supplies Pub/Sub wake-ups and transient Session/presence state. PostgreSQL polling selects pending delivery work. AR-13 explicitly amends OD-05/07 by retiring the unused Redis Streams delivery hints; it does not replace Redis or add a broker. No generic transport/plugin framework, worker framework, cluster or duplicate authoritative store.
 
 ### 4.5 Message and Envelope domain models
 
@@ -272,7 +272,7 @@ Node suspension preserves existing Sessions/heartbeats, authorized submissions, 
 
 ### 5.3 Local journal and recovery
 
-PostgreSQL retains complete Message/Envelope history, pending responsibility and sufficient Runtime/RoleAssignment/attempt correlation, times, outcomes and retry facts. It is the sole persistent authority. Redis entries reference UIDs rather than duplicate records.
+PostgreSQL retains complete Message/Envelope history, pending responsibility and sufficient Runtime/RoleAssignment/attempt correlation, times, outcomes and retry facts. It is the sole persistent authority. Redis holds transient participation state and Project-UID notification hints, not delivery responsibility or duplicate Message records.
 
 Retain the original Message UID, attempted Runtime, RoleAssignment and sufficient attempt correlation to validate later acknowledgements even after assignment closure. This metadata does not require a separate delivery-attempt domain entity or prescribed schema.
 
@@ -280,7 +280,7 @@ PostgreSQL loss stops all Runtime operations, including heartbeat/Session proces
 
 After PostgreSQL recovery, verify schema/identities/authority, reload desired mode and conservatively invalidate the Node's stale Sessions/challenges before requiring fresh authentication. If Redis cannot be reconciled, Runtime admission remains closed. Ordinary restart follows the same conservative pattern. No coordinated Redis backup, distributed transaction or persistent outbox subsystem.
 
-Recover eligible pending queue work from PostgreSQL. Unknown handoffs retain correlation and require safe retry/review; queue duplication cannot justify duplicate consumption. Do not repeatedly circulate orphan or administratively paused messages.
+Resume eligible pending work directly through normal PostgreSQL-backed Runtime polling; no Stream reconstruction is needed. Unknown handoffs retain correlation and require safe retry/review. Keep orphan or administratively paused Messages in the journal until current eligibility permits delivery.
 
 ### 5.4 Expected failure behavior
 
@@ -601,6 +601,10 @@ exact merged #102 inventory and the [capability acceptance outline](https://gith
 #104/105 retain the working MVP-04 prerequisite.
 
 ### 7.7 MVP-05A delivery reliability handoff
+
+The Stream-specific queue/reconstruction portions of this original handoff are
+superseded by [AR-13](#722-ar-13a-journal-driven-delivery). Persisted retry,
+uncertainty, attribution and receipt guarantees remain in force.
 
 This consumed increment follows merged MVP-04 (`f3a0167`). It preserves the
 immutable Message, mutable Envelope and exactly PENDING/DELIVERED/READ. It adds
@@ -1518,6 +1522,41 @@ revisions, never UUID sort order or embedded UUID time. A inventories the owners
 and verifies library availability; B supplies changed-generator and operational
 evidence with disposable records. Existing provider acceptance need not be rerun.
 
+### 7.22 AR-13A journal-driven delivery
+
+AR-13 (#167; A #193 / B #194) selects removal of advisory Redis Stream hints.
+This is an explicit OD-05/07 architecture amendment for Owner review, not a typo
+fix or a Redis replacement. The current Stream UIDs are discarded before
+PostgreSQL selects work; a different role can drain them without preventing the
+intended role's claim. Hint calls add synchronous work without owning delivery.
+B applies the following bounded source changes; A changes only the contract.
+
+| Existing owner | Selected B change |
+| --- | --- |
+| `redis_message_hints.py`; `MessageQueue` | Remove the unused adapter and Protocol; no replacement queue or no-op facade. |
+| `MessagingService` | Remove queue injection, recipient-occupancy lookup used only for hinting, and post-commit Stream offer. Preserve acceptance, exact duplicate handling, authority and conversation wake-ups. |
+| `DeliveryService` | Remove queue injection/draining, hint-only `recover()` and queue-presence guard on Owner Retry. Keep persisted retry eligibility/request, FIFO claims, attribution, current Session/context checks and post-commit wake-ups. |
+| `CommunicationsJournal`; PostgreSQL repository | Remove `pending_recovery`, whose only consumer reconstructs hints. Retain role-specific pending selection, the AR-03 index, journal lock/revisions and normal read/write scopes. |
+| `NodeWorkers` | Remove queue composition and startup hint scan. Retain PostgreSQL/schema/identity checks, Redis presence reset, interface readiness and explicit manual dependency reconciliation. |
+| Tests, errors and current guides | Remove only dead Stream fixtures/expectations/messages; reconcile active Stream/reconstruction instructions. Keep retained V2.5 and historical archive unchanged. |
+
+No port, schema, dependency, persistence owner or Runtime/receipt API changes.
+Retiring the code does not authorize deleting retained Redis keys; old unused
+Stream keys may remain untouched. Redis loss still closes unverifiable Runtime
+participation; authorized Owner PostgreSQL acceptance/history may remain usable.
+No admission cache, automatic recovery loop or new worker is introduced.
+
+A's owned PG17/Redis/TLS observation checks cross-role hint draining, durable
+acceptance despite an injected Stream offer/read failure, and readiness/pending
+work after explicit reconciliation with an injected reconstruction failure and
+fresh authentication. This establishes the current advisory boundary, not live
+Agent behavior or production performance. B demonstrates no Stream commands or
+reconstruction, exact-UID retry, eligible FIFO, orphan assignment, held uncertainty
+and a persisted safe Owner retry across restart/reauthentication. Reuse applicable
+dependency-loss, presence and Pub/Sub catch-up checks. AR-14 separately measures
+the actual before/after four-Runtime workload; fewer commands alone do not select
+another production optimization.
+
 ## 8. Bounded MVP acceptance
 
 Use the four named contexts in section 1. Register/manual-provision/authenticate each and assign distinct roles. Owner sends to Lead; Lead communicates with both Implementers and Architect; each returns an attributable reply; Lead reports to Owner. All four remain independently operating/authenticated during the demonstration.
@@ -1583,7 +1622,7 @@ See [5.1 RuntimeSession lifecycle](#51-runtimesession-lifecycle) and [6.4 Admini
 
 ### OD-05 — Resolved: MCP and Runtime-facing transport [MVP architecture]
 
-See [4.4 Runtime-facing interfaces and messaging infrastructure](#44-runtime-facing-interfaces-and-messaging-infrastructure), [5.3 Local journal and recovery](#53-local-journal-and-recovery), and [7.1 Node packaging and lifecycle](#71-node-packaging-and-lifecycle).
+See [4.4 Runtime-facing interfaces and messaging infrastructure](#44-runtime-facing-interfaces-and-messaging-infrastructure), [5.3 Local journal and recovery](#53-local-journal-and-recovery), [7.1 Node packaging and lifecycle](#71-node-packaging-and-lifecycle), and the [AR-13 amendment](#722-ar-13a-journal-driven-delivery).
 
 ### OD-06 — Resolved: Message envelope and addressing [MVP architecture]
 
@@ -1591,7 +1630,7 @@ See [4.3 Addressing and attribution](#43-addressing-and-attribution) and [4.5 Me
 
 ### OD-07 — Resolved: delivery queue and journal persistence [MVP architecture]
 
-See [4.1 Minimum message flow](#41-minimum-message-flow) and [5.3 Local journal and recovery](#53-local-journal-and-recovery).
+See [4.1 Minimum message flow](#41-minimum-message-flow), [5.3 Local journal and recovery](#53-local-journal-and-recovery), and the [AR-13 amendment](#722-ar-13a-journal-driven-delivery).
 
 ### OD-08 — Resolved: Runtime receipt evidence and sender notification [MVP architecture]
 
@@ -1656,7 +1695,7 @@ The unchanged [2.5 document](agent-registry-identity-spec.md) remains the detail
 | 15. Domain Architecture and Craig Architecture Placement | Retain; resolve entry point | Sections 2 and 7 preserve native domain types, contracts, injection, and shared layers. Later Owner direction retains `lighthouse_node/__main__.py` in an independent container, with separate composition and Sessions. |
 | 16. Application Service Responsibilities | Retain cohesion; simplify inventory | Sections 3 and 7 assign behavior before services/packages. OD-02 separates administrative/operational state; OD-12 shares applicable implementations without duplicating layers or process-owned resources. |
 | 17. Role-Scoped Authorization and Concurrency | Retain; simplify enforcement | Sections 4.3/4.6, 6.2, and 7 require current assignment, Project/Permission/resource checks, and ordinary transactional constraints. OD-09 defines delivery concurrency; OD-11 resolves cardinality and atomic replacement. |
-| 18. PostgreSQL Persistence Architecture | Retain persistent authority; extend infrastructure | Sections 3.4 and 7 preserve PostgreSQL 17, UUIDs, Alembic, repositories, and transactions. Resolved OD-07 uses commit-first PostgreSQL custody and existing-record recovery with replaceable Redis Streams/Pub/Sub infrastructure. |
+| 18. PostgreSQL Persistence Architecture | Retain persistent authority; extend infrastructure | Sections 3.4 and 7 preserve PostgreSQL 17, UUIDs, Alembic, repositories, and transactions. OD-07 retains commit-first PostgreSQL custody and journal-driven delivery; AR-13 retires Stream hints while preserving Redis presence/Pub/Sub. |
 | 19. Backup Restoration and Authority Reconciliation | Retain; consolidate | Section 6.5/OD-13 distinguish ordinary restart from historical recovery. Restored records alone cannot restore authority; manual key replacement and Message review replace automated reconciliation/detection. |
 | 20. Interaction with the Future Communication Core | Reconsider scope | Section 4 brings role-addressed messaging, Message/Envelope values, local PENDING/DELIVERED/READ milestones, and hybrid status notification/querying into MVP. Runtime attribution stays internal; structured WorkAssignments and scheduling remain post-MVP. |
 | 21. Bounded Autonomy and Operational Guardrails | Retain authority limits; defer advanced coordination | Sections 3.3 and 6 prevent messages/capabilities granting authority. Section 9 defers autonomous orchestration and Agent launching. |

@@ -1,22 +1,22 @@
 # Lighthouse agent instructions
 
-## Owner-authorized Agent Registry hardening — Tranche 5
+## Owner-authorized Agent Registry hardening — Tranche 6
 
-Craig merged Tranche 4 through PR #218 and released AR-09/10/11/12 (#163–#166),
-with A/B #185–#192, for Codex/Dot work on 2026-12-08. The tranche base is
-`codex/agent-registry-tranche-5`, branched from approved `development` at
-`33f1624ac719c923c6c906af1fcfc51e7373a305` so it includes Tranches 1–4.
+Craig merged Tranche 5 through PR #225 and released AR-13/14 (#167–#168),
+with A/B #193–#196, for Codex/Dot work on 2026-12-08. The tranche base is
+`codex/agent-registry-tranche-6`, branched from approved `development` at
+`bc8e592939f426c241b9fc6c1e1629ee1b9a2823` so it includes Tranches 1–5.
 Use separate A/B feature branches, checkouts and identities; target their PRs at
 the tranche branch. Consume exact reviewed A commits and record any unmerged
 stacked dependency. Craig retains merge authority; prior MVP delegation does not
 automatically extend. Further promotion requires Craig's authorization. This
-release covers persistent UUID generation, cohesive shared transport ownership,
-supported defaults/names and focused error/clock consistency, not other tranches
-or ordinary deployment. Challenge each new boundary before B implementation and
-reuse unchanged provider evidence. Use installed tools and owned disposable
-fixtures; no new paid probe, model download, public ingress, protected Owner
-configuration change or database replacement is authorized. Do not rewrite
-existing identities or impose a UUIDv7-only input validator.
+release covers evaluation/removal of unused Stream hints and bounded four-Runtime
+polling measurement, not a Redis replacement or ordinary deployment. Make the
+OD-05/07 Stream amendment explicit in the reviewed contract. Preserve Sessions,
+presence, Pub/Sub, fresh authority, journal ordering and manual reconciliation.
+No production optimization is required without a measured practical benefit.
+Use owned disposable fixtures; no existing Redis-key purge, paid/model probe,
+new dependency/framework, private Owner configuration or deployment is authorized.
 Follow the current Issues, #82 conventions and three-unsuccessful-attempt rule.
 
 Read the [README](README.md), [Craig Architecture standards](docs/architecture/standards/README.md),
