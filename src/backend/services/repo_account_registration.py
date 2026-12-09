@@ -121,7 +121,7 @@ class RepoAccountRegistrationService:
                     try:
                         store.delete(previous.credential_key)
                     except CredentialError:
-                        warning = "New authorization was retained, but previous protected credential cleanup requires attention."
+                        warning = error_messages.PREVIOUS_CRED_CLEANUP_WARNING
                 result = RegistrationResult(existing, already_registered, self._now(), warning)
                 self._authorization.complete(attempt_id, candidate_id, result)
                 return result

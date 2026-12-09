@@ -72,6 +72,9 @@ CRED_RETAIN_UNCONFIRMED = (
 CRED_VALUE_INVALID = "Protected credential value is invalid"
 CRED_WRITE_UNCONFIRMED = "Protected credential write could not be confirmed"
 
+# GitHub / protected credential warning
+PREVIOUS_CRED_CLEANUP_WARNING = "New authorization was retained, but previous protected credential cleanup requires attention."
+
 # DeliveryUnavailableError
 CONV_NOTIFY_UNAVAILABLE = "Conversation notification unavailable"
 CONV_SUB_UNAVAILABLE = "Conversation subscription unavailable"
@@ -215,6 +218,17 @@ TXN_WORKER_MISMATCH = "Transaction capability cannot cross workers"
 # RuntimeKeyGenerationError
 RUNTIME_KEY_GEN_UNAVAILABLE = "Runtime key generation unavailable"
 
+# AppServerUnavailable / Runtime adapter
+CODEX_APP_START_FAILED = "Codex App Server could not start"
+CODEX_FRAME_TOO_LARGE = "Codex request exceeds the frame limit"
+CODEX_REQUEST_UNCONFIRMED = "Codex App Server request outcome is unknown"
+CODEX_APP_UNAVAILABLE = "Codex App Server is unavailable or needs operator attention"
+CODEX_REQUEST_REJECTED = "Codex App Server rejected the request"
+CODEX_INPUT_CLOSED = "Codex App Server input boundary closed"
+CODEX_CONTEXT_UNCONFIRMED = "Codex context identity could not be confirmed"
+CODEX_CONTEXT_NOT_ESTABLISHED = "Dedicated Codex context identity could not be established"
+CODEX_INPUT_UNCONFIRMED = "Host input acceptance is uncertain; the original attempt remains pending"
+
 # SystemExit
 CLAUDE_TASK_LIMIT_INVALID = "Finite positive Claude task and turn limits are required"
 CLAUDE_RUNTIME_STOPPED = (
@@ -229,6 +243,7 @@ CODEX_HISTORY_MALFORMED = "Retained Codex input history is incomplete or malform
 CODEX_HISTORY_CONFLICT = "Retained Lighthouse input does not match this offer"
 CODEX_HISTORY_TIMEOUT = "Retained Codex input lookup timed out"
 CODEX_WORKSPACE_POLICY_UNVERIFIED = "Codex workspace-write policy could not be verified"
+DOT_CALLBACK_UNCONFIRMED = "Dot callback outcome unconfirmed"
 DOT_RUNTIME_STOPPED = (
     "Dot Runtime stopped: local startup or Node participation could not be confirmed"
 )

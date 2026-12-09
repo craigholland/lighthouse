@@ -193,7 +193,7 @@ async def _read_thread(app: AppServer, thread_uid: str) -> dict:
     record = await app.call("thread/read", {"threadId": thread_uid, "includeTurns": False})
     thread = record.get("thread")
     if not isinstance(thread, dict) or thread.get("id") != thread_uid:
-        raise AppServerUnavailable("Codex context identity could not be confirmed")
+        raise AppServerUnavailable(error_messages.CODEX_CONTEXT_UNCONFIRMED)
     return thread
 
 
@@ -344,7 +344,7 @@ async def _serve(client: RuntimeNodeClient, token: str, config: Configuration) -
             _verify_workspace_policy(response, workspace_policy)
         thread_uid = response.get("thread", {}).get("id")
         if not isinstance(thread_uid, str) or not thread_uid or (config.thread_id and thread_uid != config.thread_id):
-            raise AppServerUnavailable("Dedicated Codex context identity could not be established")
+            raise AppServerUnavailable(error_messages.CODEX_CONTEXT_NOT_ESTABLISHED)
         print(f"Dedicated Codex context: {thread_uid}", flush=True)
         fresh = config.thread_id is None
         loop = asyncio.get_running_loop()
@@ -388,7 +388,7 @@ async def _serve(client: RuntimeNodeClient, token: str, config: Configuration) -
                         offer_count=offer.offer_count, outcome=outcome,
                     ), token)
                     if outcome == common_wire.HANDOFF_OUTCOME_UNCERTAIN and offer.offer_count == 1:
-                        raise AppServerUnavailable("Host input acceptance is uncertain; the original attempt remains pending")
+                        raise AppServerUnavailable(error_messages.CODEX_INPUT_UNCONFIRMED)
                     continue
                 if await client.confirm_delivery(str(receipt.message_uid), str(receipt.correlation_uid), token):
                     print(f"Confirmed input acceptance: {offer.message.uid}", flush=True)

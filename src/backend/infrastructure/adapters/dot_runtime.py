@@ -179,7 +179,7 @@ class DotEvents:
                                   expires=active.expires)
             except Exception:
                 # The attempt is already authoritative and uncertain. Do not re-send.
-                print("Dot callback outcome unconfirmed", flush=True)
+                print(error_messages.DOT_CALLBACK_UNCONFIRMED, flush=True)
 
 
 class _PrivateAccess:
