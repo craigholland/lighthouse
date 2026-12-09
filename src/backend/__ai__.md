@@ -106,13 +106,12 @@ limits. MVP-04B supplies persistence/adapters and actual working-context proof.
 The Node journal owns durable acceptance and retained attempt attribution;
 outward poll/host I/O follows commit. Historical receipts grant no role authority.
 
-MVP-05A adds native handoff outcome/backoff policy and DeliveryService
-report_outcome/request_retry/recover contracts, plus journal/queue amendments.
-See [the bounded handoff](../../docs/development/agent_registry/agent-registry-nodes-communication-spec-v3.md#77-mvp-05a-delivery-reliability-handoff).
-MVP-05B supplies JSONB persistence, safe eligible polling, Stream consumption/
-reconstruction, Runtime reporting and the protected native retry wiring. The
-existing Message/Envelope and three statuses remain unchanged; no Attempt table,
-outbox, generic retry engine or new infrastructure is authorized.
+MVP-05 establishes handoff outcome/backoff policy, JSONB attribution,
+DeliveryService report_outcome/request_retry, Runtime reporting and protected
+Owner retry. Under [specification 7.22](../../docs/development/agent_registry/agent-registry-nodes-communication-spec-v3.md#722-ar-13a-journal-driven-delivery),
+polls select eligible pending work in PostgreSQL; Redis Pub/Sub still wakes
+conversation readers after commit. The Message/Envelope and three statuses remain
+unchanged; no Attempt table, replacement queue or generic retry engine is authorized.
 
 Runtime UID is persistent identity and survives restart and reauthentication.
 RuntimeSession is temporary authentication; `host_context_ref` separately names
