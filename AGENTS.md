@@ -1,22 +1,22 @@
 # Lighthouse agent instructions
 
-## Owner-authorized Agent Registry hardening — Tranche 4
+## Owner-authorized Agent Registry hardening — Tranche 5
 
-Craig merged Tranche 3 through PR #211 and released AR-05/06/07 (#159–#161),
-with A/B #177–#182, for Codex/Dot work on 2026-12-08. The tranche base is
-`codex/agent-registry-tranche-4`, branched from approved `development` at
-`08224531dc038fc6a2171d522180dd49f4df9c18` so it includes Tranches 1–3.
+Craig merged Tranche 4 through PR #218 and released AR-09/10/11/12 (#163–#166),
+with A/B #185–#192, for Codex/Dot work on 2026-12-08. The tranche base is
+`codex/agent-registry-tranche-5`, branched from approved `development` at
+`33f1624ac719c923c6c906af1fcfc51e7373a305` so it includes Tranches 1–4.
 Use separate A/B feature branches, checkouts and identities; target their PRs at
 the tranche branch. Consume exact reviewed A commits and record any unmerged
 stacked dependency. Craig retains merge authority; prior MVP delegation does not
 automatically extend. Further promotion requires Craig's authorization. This
-release covers the isolated software-task proof, supported Claude early acceptance
-and bounded host-history lookup, not other tranches or ordinary deployment.
-Challenge and verify the actual host mechanisms before B implementation; unsupported
-early acceptance or lookup remains visible for Craig's disposition. Use installed
-tools and owned disposable fixtures. Claude probes remain within the existing $20
-aggregate allowance and its nonsecret reservation ledger; no new paid allowance,
-model download, public ingress or protected Owner database is authorized.
+release covers persistent UUID generation, cohesive shared transport ownership,
+supported defaults/names and focused error/clock consistency, not other tranches
+or ordinary deployment. Challenge each new boundary before B implementation and
+reuse unchanged provider evidence. Use installed tools and owned disposable
+fixtures; no new paid probe, model download, public ingress, protected Owner
+configuration change or database replacement is authorized. Do not rewrite
+existing identities or impose a UUIDv7-only input validator.
 Follow the current Issues, #82 conventions and three-unsuccessful-attempt rule.
 
 Read the [README](README.md), [Craig Architecture standards](docs/architecture/standards/README.md),

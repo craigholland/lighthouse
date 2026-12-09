@@ -1474,6 +1474,52 @@ budget. Focused SDK fakes cover cancellation before/after acceptance and a later
 failure retaining established milestones. Verify the actual consumer and safe
 gate before the timed run; record costs, cleanup and unsupported cases honestly.
 
+### 7.21 AR-09A persistent UUIDv7 generation
+
+AR-09 (#163; A #185 / B #186) selects Python's standard `uuid.uuid7()` for
+new persistent application identities. This handoff supersedes the UUIDv4
+generation convention above; B applies the inventoried code and documentation
+changes. Native `UUID`, PostgreSQL UUID columns, canonical wire strings,
+immutable `uid`/`<entity>_uid` references and permanent Project associations stay
+unchanged. This is a generation convention, not a restriction on accepted UUID
+versions or a source of authoritative event time.
+
+| Existing owner | Generators selected for UUIDv7 |
+| --- | --- |
+| `services/repo_account_service.py` | New RepoAccount UID. |
+| `services/repo_account_registration.py` | New AuthorizationBinding UID; reconnection retains the existing binding UID. |
+| `services/project_service.py` | New Project UID and lifecycle audit UIDs. |
+| `services/registry_service.py` | New Machine, Node, Agent, Runtime and administrative audit UIDs. |
+| `services/runtime_credential_service.py` | RuntimeCredential record and credential-operation audit UIDs; never key material or download tokens. |
+| `services/project_participation_service.py` | ProjectRole, RoleAssignment and administrative audit UIDs. |
+| `services/lighthouse_node/availability_service.py` | Node-mode administrative audit UIDs. |
+| `services/lighthouse_node/messaging_service.py` | Prepared Message UID, allocated once and retained unchanged through Submit/retry. |
+
+Keep authentication challenge UIDs, delivery correlation UIDs, opaque protected
+credential-store references and LM Studio local context handles on their current
+generators. Their retention does not turn them into independent persistent
+records. External/provider identifiers and supplied foreign references are not
+reallocated. Direct Submit still accepts a complete valid Message without
+Prepare, including an existing version-4 UID; conflicting immutable reuse is
+rejected and an exact retry retains its original UID/value.
+
+B reconciles the Lighthouse-owned identity standards/bindings, current V3
+description, PostgreSQL guide and manual restore audit example. The retained V2.5
+specification and `_archive/` stay unchanged. Update version-specific generator
+assertions and selected fixtures; do not mechanically replace unrelated test
+UUIDs. No Alembic revision, database UUID default/extension, ID service, UID
+conversion or migration of Owner data is required. Dummy fixtures may be recreated
+within their owned environment; existing records and references are not rewritten.
+
+Acceptance uses the installed Python 3.15+ `uuid7` without a dependency change.
+Exercise the selected Service creation paths, stable update/reconnect readback,
+representative actual PostgreSQL identity/foreign-key persistence and canonical
+wire round trips. Preserve a direct version-4 Message submission and exact retry
+case. Continue ordering by accepted timestamps and commit-ordered journal
+revisions, never UUID sort order or embedded UUID time. A inventories the owners
+and verifies library availability; B supplies changed-generator and operational
+evidence with disposable records. Existing provider acceptance need not be rerun.
+
 ## 8. Bounded MVP acceptance
 
 Use the four named contexts in section 1. Register/manual-provision/authenticate each and assign distinct roles. Owner sends to Lead; Lead communicates with both Implementers and Architect; each returns an attributable reply; Lead reports to Owner. All four remain independently operating/authenticated during the demonstration.
