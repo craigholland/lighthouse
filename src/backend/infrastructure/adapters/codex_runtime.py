@@ -108,7 +108,7 @@ def _configuration(config: Configuration, workspace_policy: dict | None = None) 
         "sandbox_mode": "workspace-write" if config.allow_workspace_write else "read-only",
         "approval_policy": "never",
         "shell_environment_policy.inherit": "none",
-        "shell_environment_policy.exclude": [HOST_TOKEN_ENV],
+        "shell_environment_policy.exclude": [HOST_TOKEN_ENV, "LIGHTHOUSE_CODEX_RUNTIME_SESSION"],
         "mcp_servers.lighthouse.command": sys.executable,
         "mcp_servers.lighthouse.args": [
             "-m", "src.backend.infrastructure.adapters.codex_stdio_bridge",
