@@ -15,7 +15,7 @@ from src.backend.domain.permissions.message import Message as MessagePermission
 from src.backend.domain.project import ProjectState
 from src.backend.domain.runtime_participation import ConnectionState
 from src.backend.domain.role_assignment import RoleAssignment
-from src.backend.services.contracts.communications import CommunicationsJournal, ConversationWakeups, MessageQueue
+from src.backend.services.contracts.communications import CommunicationsJournal, ConversationWakeups
 from src.backend.services.contracts.project_participation import ProjectParticipationRepository
 from src.backend.services.contracts.runtime_participation import NodeRepository
 from src.backend.services.contracts.transaction import TransactionManager
@@ -35,14 +35,13 @@ class DeliveryService:
     def __init__(
         self, journal: CommunicationsJournal, roles: ProjectParticipationRepository,
         nodes: NodeRepository, transactions: TransactionManager, runtime: RuntimeParticipationService,
-        *, clock: Callable[[], datetime] | None = None, queue: MessageQueue | None = None,
+        *, clock: Callable[[], datetime] | None = None,
         wakeups: ConversationWakeups | None = None,
     ) -> None:
         """Inject worker-local persistence and the existing Session admission Service."""
         self._journal, self._roles, self._nodes = journal, roles, nodes
         self._transactions, self._runtime = transactions, runtime
         self._clock = clock or (lambda: datetime.now(UTC))
-        self._queue = queue
         self._wakeups = wakeups
 
     def _notify(self, project_uid: UUID) -> None:
@@ -79,12 +78,8 @@ class DeliveryService:
         self._notify(entry.envelope.message.project_uid)
         return entry.envelope
 
-    def _eligible_assignment(self, entry: JournalEntry, *, manual: bool = False) -> RoleAssignment | None:
-        """Check current persisted participation before scheduling pending work.
-
-        Queue recovery needs no live Session; actual delivery rechecks the fresh
-        authenticated caller and its programmatic idempotency declaration.
-        """
+    def _eligible_assignment(self, entry: JournalEntry) -> RoleAssignment | None:
+        """Check current persisted eligibility for an Owner retry request."""
         message = entry.envelope.message
         role = self._roles.get_role(message.recipient.project_role_uid)
         assignment = self._roles.get_role_assignment(role.uid) if role is not None else None
@@ -98,7 +93,7 @@ class DeliveryService:
             return None
         if entry.attempts and not entry.attempts[-1].can_retry(
             self._clock(), assignment.runtime_uid, assignment.uid,
-            idempotent_acceptance=entry.attempts[-1].idempotent_acceptance, manual=manual,
+            idempotent_acceptance=entry.attempts[-1].idempotent_acceptance, manual=True,
             host_context_ref=entry.attempts[-1].host_context_ref,
         ):
             return None
@@ -110,44 +105,19 @@ class DeliveryService:
         A pending current occupant, elapsed deadline/backoff and reliable same-
         Runtime idempotency are still required for uncertainty. Permanent failures
         cannot be overridden. Preserve all Message/Envelope identity and history.
-        Queue I/O follows commit; queue failure does not undo the durable request.
-        Node composition supplies the journal adapter and queue; native UI exposes
-        this existing safe-retry operation.
+        Conversation wake-up follows commit; a missed wake-up does not undo the request.
         """
-        if self._queue is None:
-            raise NotImplementedError(error_messages.DELIVERY_QUEUE_NOT_CONFIGURED)
         with self._transactions.transaction():
             self._journal.serialize_changes()
             entry = self._journal.get(message_uid, for_update=True)
-            if entry is None or not entry.attempts or self._eligible_assignment(entry, manual=True) is None:
+            if entry is None or not entry.attempts or self._eligible_assignment(entry) is None:
                 raise CommunicationDeniedError(error_messages.MSG_RETRY_INELIGIBLE)
             last = replace(entry.attempts[-1], retry_requested=True)
             self._journal.save_delivery(replace(entry, attempts=(*entry.attempts[:-1], last),
                                                 diagnostic="Owner requested a safe retry"))
             envelope = entry.envelope
-        try:
-            self._queue.offer(message_uid)
-        except DeliveryUnavailableError:
-            pass  # The committed journal request survives replaceable queue loss.
         self._notify(envelope.message.project_uid)
         return envelope
-
-    def recover(self, limit: int = 100) -> int:
-        """Rebuild bounded eligible hints at explicit Node startup/recovery.
-
-        Never change durable custody, milestones or uncertain attribution. Orphans
-        stay in PostgreSQL; polling also consults the journal so bounded/trimmed
-        hints cannot strand work. No SQL scope spans Redis I/O.
-        """
-        if self._queue is None:
-            raise NotImplementedError(error_messages.DELIVERY_QUEUE_NOT_CONFIGURED)
-        if not 1 <= limit <= 100:
-            raise ValueError(error_messages.RECOVERY_BATCH_RANGE_1_100)
-        with self._transactions.transaction(read_only=True):
-            uids = tuple(entry.envelope.message.uid for entry in self._journal.pending_recovery(limit)
-                         if self._eligible_assignment(entry) is not None)
-        self._queue.rebuild(uids)
-        return len(uids)
 
     def take_next(
         self, *, token: str, idempotent_acceptance: bool = False, host_context_ref: str = "",
@@ -171,11 +141,6 @@ class DeliveryService:
         access = self._runtime.get_access(token)
         if access.connection_state is not ConnectionState.CONNECTED:
             return None
-        if self._queue is not None:
-            try:
-                self._queue.take_hints()
-            except DeliveryUnavailableError:
-                pass  # These are wake-up hints, never the source of work.
         with self._transactions.transaction():
             self._journal.serialize_changes()
             current_runtime(self._nodes, access)

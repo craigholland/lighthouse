@@ -184,6 +184,137 @@ class DeliveryConfirmationNodeTests(PostgresTestCase):
 
             asyncio.run(exercise())
 
+    def test_journal_delivery_survives_node_restart_without_streams(self):
+        """Restart the Node graph and TLS listener on the same owned PostgreSQL/Redis."""
+        redis_url = os.getenv("LIGHTHOUSE_TEST_REDIS_URL")
+        if not redis_url:
+            self.skipTest("Set LIGHTHOUSE_TEST_REDIS_URL to disposable Redis")
+        now = datetime.now(UTC)
+
+        def delivery(*args, **kwargs):
+            return DeliveryService(*args, **kwargs, clock=lambda: now)
+
+        def counts(redis):
+            return {name: stats["calls"] for name, stats in redis.info("commandstats").items()
+                    if name.startswith("cmdstat_x")}
+
+        async def send(stub, metadata, project, role, content):
+            prepared = await stub.PrepareOwnerMessage(wire.PrepareOwnerMessageRequest(
+                draft=common.MessageDraft(project_uid=str(project), content=content,
+                                          recipient=common.Participant(project_role_uid=str(role))),
+            ), timeout=4, metadata=metadata)
+            request = wire.SubmitOwnerMessageRequest(message=prepared.message)
+            accepted = await stub.SubmitOwnerMessage(request, timeout=4, metadata=metadata)
+            return request, accepted
+
+        async def history(stub, metadata, project):
+            reply = await stub.GetOwnerConversation(wire.GetOwnerConversationRequest(
+                project_uid=str(project),
+            ), timeout=4, metadata=metadata)
+            return {entry.envelope.message.uid: entry for entry in reply.entries}
+
+        with (Redis.from_url(redis_url, socket_timeout=2, socket_connect_timeout=2) as redis,
+              patch("src.backend.services.lighthouse_node.composition.DeliveryService", side_effect=delivery)):
+            initial_counts = counts(redis)
+            with self._node() as (initial, roles, limited, ordinary, project, owner, owner_token, cert, port):
+                orphan_role = roles.create_role(ProjectRoleCreate(
+                    project_uid=project, name="Unoccupied", permissions={Permission.read},
+                ), owner=owner)
+                metadata = (("authorization", f"Bearer {owner_token}"),)
+
+                async def before_restart():
+                    nonlocal now
+                    async with node_channel(f"localhost:{port}", cert) as channel:
+                        client, stub = RuntimeNodeClient(channel), OwnerCommunicationsServiceStub(channel)
+                        a = await client.authenticate(str(limited[0]), limited[1])
+                        b = await client.authenticate(str(ordinary[0]), ordinary[1])
+                        with redis.pubsub() as observer:
+                            observer.subscribe(f"lighthouse:{initial.node_uid}:conversation:{project}")
+                            self.assertEqual(observer.get_message(timeout=2)["type"], "subscribe")
+                            request, accepted = await send(stub, metadata, project, limited[3], "Safe retry")
+                            notification = observer.get_message(timeout=2)
+                            self.assertEqual(notification["data"].decode("ascii"), str(project))
+                        self.assertEqual(await stub.SubmitOwnerMessage(request, timeout=4, metadata=metadata),
+                                         accepted)
+                        safe_uid = request.message.uid
+                        first = await client.take_next(a, idempotent_acceptance=True, host_context_ref="retained")
+                        self.assertEqual((first.message.uid, first.offer_count), (safe_uid, 1))
+                        for offer_count in (2, 3):
+                            now += timedelta(seconds=120)
+                            again = await client.take_next(a, idempotent_acceptance=True, host_context_ref="retained")
+                            self.assertEqual((again.message.uid, again.correlation_uid, again.offer_count),
+                                             (safe_uid, first.correlation_uid, offer_count))
+                        now += timedelta(seconds=120)
+                        self.assertIsNone(await client.take_next(a, idempotent_acceptance=True,
+                                                                 host_context_ref="retained"))
+                        await stub.RequestOwnerRetry(wire.RequestOwnerRetryRequest(message_uid=safe_uid),
+                                                     timeout=4, metadata=metadata)
+                        held, _ = await send(stub, metadata, project, ordinary[3], "Hold uncertain")
+                        self.assertEqual((await client.take_next(b)).message.uid, held.message.uid)
+                        orphan, _ = await send(stub, metadata, project, orphan_role.uid, "Unoccupied role")
+                        one, _ = await send(stub, metadata, project, limited[3], "First pending")
+                        two, _ = await send(stub, metadata, project, limited[3], "Second pending")
+                        prior = await history(stub, metadata, project)
+                        self.assertEqual(len(prior), 5)
+                        self.assertTrue(prior[safe_uid].attempts[0].retry_requested)
+                        self.assertFalse(prior[orphan.message.uid].attempts)
+                        return a, b, first, held.message.uid, orphan.message.uid, (one.message.uid, two.message.uid), prior
+
+                old_a, old_b, first, held_uid, orphan_uid, ordered, prior = asyncio.run(before_restart())
+                self.assertEqual(counts(redis), initial_counts)
+                # Stand in for a retained pre-upgrade key. Neither restart nor delivery may touch it.
+                unused_key = f"lighthouse:{initial.node_uid}:message-hints"
+                redis.xadd(unused_key, {"message_uid": orphan_uid})
+                retained = redis.dump(unused_key)
+                after_seed = counts(redis)
+
+            restarted = NodeWorkers.discover(self.database, redis)
+            self.assertEqual(restarted.node_uid, initial.node_uid)
+            self.assertIsNot(restarted.process, initial.process)
+            self.assertFalse(restarted.status().ready)
+            restarted.reconcile_startup()
+            restarted.set_interfaces_ready(True)
+            self.assertTrue(restarted.status().ready)
+
+            async def after_restart(new_cert, new_port):
+                async with node_channel(f"localhost:{new_port}", new_cert) as channel:
+                    client, stub = RuntimeNodeClient(channel), OwnerCommunicationsServiceStub(channel)
+                    for old in (old_a, old_b):
+                        with self.assertRaises(grpc.aio.AioRpcError) as error:
+                            await client.heartbeat(old)
+                        self.assertEqual(error.exception.code(), grpc.StatusCode.UNAUTHENTICATED)
+                    a = await client.authenticate(str(limited[0]), limited[1])
+                    b = await client.authenticate(str(ordinary[0]), ordinary[1])
+                    self.assertEqual(await history(stub, metadata, project), prior)
+                    self.assertIsNone(await client.take_next(b))
+                    roles.release(ordinary[4], owner=owner)
+                    roles.assign(RoleAssignmentCreate(project_role_uid=orphan_role.uid,
+                                                      runtime_uid=ordinary[0]), owner=owner)
+                    self.assertEqual((await client.take_next(b)).message.uid, orphan_uid)
+                    safe = await client.take_next(a, idempotent_acceptance=True, host_context_ref="retained")
+                    self.assertEqual((safe.message, safe.correlation_uid, safe.offer_count),
+                                     (first.message, first.correlation_uid, 4))
+                    self.assertTrue(await client.confirm_delivery(safe.message.uid, safe.correlation_uid, a))
+                    for uid in ordered:
+                        offer = await client.take_next(a)
+                        self.assertEqual((offer.message.uid, offer.offer_count), (uid, 1))
+                        self.assertTrue(await client.confirm_delivery(uid, offer.correlation_uid, a))
+                    self.assertIsNone(await client.take_next(a))
+                    final = await history(stub, metadata, project)
+                    self.assertEqual(set(final), set(prior))
+                    self.assertEqual(final[held_uid], prior[held_uid])
+                    used = final[safe.message.uid].attempts[0]
+                    self.assertFalse(used.retry_requested)
+                    self.assertEqual((used.runtime_uid, used.role_assignment_uid, used.correlation_uid),
+                                     (str(limited[0]), str(limited[4]), first.correlation_uid))
+
+            cert, key = _certificate()
+            with grpc_listener(restarted, "127.0.0.1:0", certificate=cert, key=key,
+                               token=owner_token.encode()) as port:
+                asyncio.run(after_restart(cert, port))
+            self.assertEqual(counts(redis), after_seed)
+            self.assertEqual(redis.dump(unused_key), retained)
+
     def test_context_replacement_holds_uncertain_attempt_even_after_owner_retry(self):
         """Check the actual Node with synthetic host references and an elapsed backoff."""
         now = datetime.now(UTC)

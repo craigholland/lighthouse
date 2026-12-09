@@ -93,7 +93,7 @@ class CommunicationTests(unittest.TestCase):
             self.accesses[token] = RuntimeAccessView(runtime_uid=runtime.uid, credential_uid=key.uid,
                 expires_datetime=self.now+timedelta(seconds=60), connection_state=ConnectionState.CONNECTED)
         self.journal = Journal(self.storage)
-        self.queued, self.queue_down, self.commit_fails = [], False, False
+        self.wakeups, self.wakeups_down, self.commit_fails = [], False, False
         outer = self
 
         @contextmanager
@@ -115,20 +115,20 @@ class CommunicationTests(unittest.TestCase):
             self.assertEqual(self.storage.depth, 0, "Session/Redis lookup must be outside SQL")
             return self.accesses[token]
 
-        def offer(uid):
-            self.assertEqual(self.storage.depth, 0, "Queue I/O must follow commit")
-            self.assertIn(uid, self.journal.entries)
-            if self.queue_down:
+        def publish(project_uid):
+            self.assertEqual(self.storage.depth, 0, "Wake-up must follow commit")
+            if self.wakeups_down:
                 raise DeliveryUnavailableError()
-            self.queued.append(uid)
+            self.wakeups.append(project_uid)
 
         nodes = SimpleNamespace(get_configuration=lambda: NodeConfiguration(self.node, self.mode),
                                 get_authority=self.authorities.get)
         transactions = SimpleNamespace(transaction=transaction)
         runtime = SimpleNamespace(get_access=access)
         self.messaging = MessagingService(self.journal, self.storage, nodes, transactions, runtime,
-                                          SimpleNamespace(offer=offer), clock=lambda:self.now)
-        self.delivery = DeliveryService(self.journal, self.storage, nodes, transactions, runtime, clock=lambda:self.now)
+                                          clock=lambda:self.now, wakeups=SimpleNamespace(publish=publish))
+        self.delivery = DeliveryService(self.journal, self.storage, nodes, transactions, runtime,
+                                        clock=lambda:self.now, wakeups=SimpleNamespace(publish=publish))
         self.conversations = ConversationService(self.journal, self.storage, nodes, transactions, runtime)
 
     def prepare(self, *, token=None, recipient=None, content="Review this."):
@@ -141,9 +141,9 @@ class CommunicationTests(unittest.TestCase):
         self.assertEqual(self.journal.entries, {})
         accepted = self.messaging.submit_message(message, owner=self.owner)
         self.assertEqual(accepted.status, MessageStatus.PENDING)
-        self.assertEqual(self.queued, [message.uid])
+        self.assertEqual(self.wakeups, [message.project_uid])
         self.assertEqual(self.messaging.submit_message(message, owner=self.owner), accepted)
-        self.assertEqual(self.queued, [message.uid])
+        self.assertEqual(self.wakeups, [message.project_uid])
         with self.assertRaises(MessageConflictError):
             self.messaging.submit_message(replace(message, content="Different"), owner=self.owner)
 
@@ -183,7 +183,7 @@ class CommunicationTests(unittest.TestCase):
         self.now += timedelta(seconds=1)
         self.messaging.owner_read(message.uid, owner=self.owner)
         self.assertEqual(envelope.status, MessageStatus.READ)
-        self.assertEqual(self.queued, [])
+        self.assertEqual(self.wakeups, [message.project_uid, message.project_uid])
 
     def test_correlated_late_read_survives_closed_assignment_without_new_role_authority(self):
         message = self.prepare()
@@ -211,16 +211,17 @@ class CommunicationTests(unittest.TestCase):
         with self.assertRaises(CommunicationDeniedError):
             self.messaging.acknowledge(receipt, token="a-reconnected")
 
-    def test_queue_failure_does_not_erase_acceptance_and_commit_failure_never_queues(self):
-        self.queue_down = True
+    def test_missed_wakeup_does_not_erase_acceptance_and_rollback_never_publishes(self):
+        self.wakeups_down = True
         message = self.prepare()
         self.assertEqual(self.messaging.submit_message(message, owner=self.owner).status, MessageStatus.PENDING)
         self.assertIn(message.uid, self.journal.entries)
+        self.wakeups_down = False
         self.commit_fails = True
         with self.assertRaises(PersistenceError):
             self.messaging.submit_message(replace(message, uid=uuid4()), owner=self.owner)
         self.assertEqual(len(self.journal.entries), 1)
-        self.assertEqual(self.queued, [])
+        self.assertEqual(self.wakeups, [])
 
     def test_role_history_hides_internal_attribution_and_unrelated_conversations(self):
         to_a = self.prepare()

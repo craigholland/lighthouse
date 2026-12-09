@@ -2,13 +2,12 @@
 
 from dataclasses import replace
 from datetime import timedelta
-from types import SimpleNamespace
 import unittest
 from uuid import uuid4
 
 from src.backend.domain.communication import HandoffOutcome
 from src.backend.domain.errors.messaging import CommunicationDeniedError
-from src.backend.domain.message import MessageStatus, Participant, ParticipantKind
+from src.backend.domain.message import MessageStatus
 from src.backend.services.models.communications import HandoffReport
 import tests.test_communications as fixtures
 
@@ -20,18 +19,11 @@ class DeliveryReliabilityContracts(unittest.TestCase):
         self.f.setUp()
         f = self.f
         self.delivery = f.delivery
-        self.delivery._queue = SimpleNamespace(offer=f.messaging._queue.offer, rebuild=self.rebuild, take_hints=lambda: ())
-        self.rebuilt = None
-        f.journal.pending_recovery = lambda limit: tuple(f.journal.entries.values())[:limit]
         f.journal.save_delivery = self.save
 
     def save(self, entry):
         self.assertGreater(self.f.storage.depth, 0)
         self.f.journal.entries[entry.envelope.message.uid] = entry
-
-    def rebuild(self, uids):
-        self.assertEqual(self.f.storage.depth, 0)
-        self.rebuilt = uids
 
     def pending(self, *, idempotent=True):
         f = self.f
@@ -142,19 +134,19 @@ class DeliveryReliabilityContracts(unittest.TestCase):
         with self.delivery._transactions.transaction():
             self.save(entry)
 
-    def test_owner_retry_commits_one_safe_request_before_queue_io(self):
+    def test_owner_retry_commits_one_safe_request_before_wakeup(self):
         f = self.f
         message, _, attempt = self.pending()
         with self.assertRaises(CommunicationDeniedError):
             self.delivery.request_retry(message.uid, owner=f.owner)
         f.now += timedelta(seconds=120)
-        f.queued.clear()
+        f.wakeups.clear()
         result = self.delivery.request_retry(message.uid, owner=f.owner)
         entry = f.journal.entries[message.uid]
         self.assertEqual(result.message, message)
         self.assertTrue(entry.attempts[-1].retry_requested)
         self.assertEqual(entry.attempts[-1].correlation_uid, attempt.correlation_uid)
-        self.assertEqual(f.queued, [message.uid])
+        self.assertEqual(f.wakeups, [message.project_uid])
 
     def test_manual_request_does_not_override_missing_idempotency(self):
         f = self.f
@@ -162,20 +154,6 @@ class DeliveryReliabilityContracts(unittest.TestCase):
         f.now += timedelta(seconds=300)
         with self.assertRaises(CommunicationDeniedError):
             self.delivery.request_retry(message.uid, owner=f.owner)
-
-    def test_recovery_keeps_orphans_and_unsafe_attempts_in_the_journal(self):
-        f = self.f
-        unsafe, _, _ = self.pending(idempotent=False)
-        available = f.prepare(recipient=Participant(ParticipantKind.PROJECT_ROLE, f.role_b.uid))
-        f.messaging.submit_message(available, owner=f.owner)
-        f.now += timedelta(seconds=300)
-        self.assertEqual(self.delivery.recover(), 1)
-        self.assertEqual(self.rebuilt, (available.uid,))
-        f.storage.assignments.clear()
-        self.assertEqual(self.delivery.recover(), 0)
-        self.assertEqual(self.rebuilt, ())
-        self.assertEqual(set(f.journal.entries), {unsafe.uid, available.uid})
-
 
 if __name__ == "__main__":
     unittest.main()

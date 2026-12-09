@@ -12,7 +12,7 @@ from src.backend.domain.errors.messaging import (
 )
 from src.backend.domain.message import Envelope, Message, MessageStatus, Participant, ParticipantKind
 from src.backend.domain.permissions.message import Message as MessagePermission
-from src.backend.services.contracts.communications import CommunicationsJournal, ConversationWakeups, MessageQueue
+from src.backend.services.contracts.communications import CommunicationsJournal, ConversationWakeups
 from src.backend.services.contracts.project_participation import ProjectParticipationRepository
 from src.backend.services.contracts.runtime_participation import NodeRepository
 from src.backend.services.contracts.transaction import TransactionManager
@@ -28,18 +28,18 @@ class MessagingService:
     Supply exactly one trusted OwnerAuthority or integration-only Runtime token.
     Transport adapters authenticate Owner/service metadata; request data cannot
     construct authority. Runtime lookup/Redis ends before journal SQL scopes.
-    Queue hints occur after confirmed commit and cannot retract acceptance.
+    Conversation wake-ups occur after confirmed commit and cannot retract acceptance.
     """
 
     def __init__(
         self, journal: CommunicationsJournal, roles: ProjectParticipationRepository,
         nodes: NodeRepository, transactions: TransactionManager, runtime: RuntimeParticipationService,
-        queue: MessageQueue, *, clock: Callable[[], datetime] | None = None,
+        *, clock: Callable[[], datetime] | None = None,
         wakeups: ConversationWakeups | None = None,
     ) -> None:
-        """Inject this worker's journal/authority ports and independent external queue."""
+        """Inject this worker's journal/authority ports and conversation wake-ups."""
         self._journal, self._roles, self._nodes = journal, roles, nodes
-        self._transactions, self._runtime, self._queue = transactions, runtime, queue
+        self._transactions, self._runtime = transactions, runtime
         self._clock = clock or (lambda: datetime.now(UTC))
         self._wakeups = wakeups
 
@@ -113,7 +113,7 @@ class MessagingService:
         Conflicting reuse raises MessageConflictError. Current sender authority is
         required even for a retry; a former occupant cannot impersonate its role.
         An identical already-accepted retry may return history while inactive.
-        PersistenceError, including unknown commit, propagates without queue work.
+        PersistenceError, including unknown commit, propagates without publishing a wake-up.
         Prior preparation is not required. Caller creation time is retained;
         Node acceptance time governs journal order. Different UIDs represent
         distinct sends even when their text is identical.
@@ -121,7 +121,6 @@ class MessagingService:
         MessageDraft(project_uid=message.project_uid, recipient=message.recipient,
                      content=message.content, reply_to_uid=message.reply_to_uid)
         access = self._access(owner, token)
-        queued = False
         with self._transactions.transaction():
             self._journal.serialize_changes()
             sender, attribution = self._sender(message.project_uid, access, active=False)
@@ -139,13 +138,6 @@ class MessagingService:
             if message.recipient.kind is ParticipantKind.OWNER:
                 envelope.mark_delivered(envelope.accepted_datetime)
             result = self._journal.accept(envelope, attribution)
-            queued = (result.status is MessageStatus.PENDING
-                      and self._roles.get_role_assignment(message.recipient.project_role_uid) is not None)
-        if queued:
-            try:
-                self._queue.offer(message.uid)
-            except DeliveryUnavailableError:
-                pass  # PostgreSQL retains responsibility; acceptance remains confirmed.
         self._notify(message.project_uid)
         return result
 

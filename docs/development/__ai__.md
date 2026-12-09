@@ -138,7 +138,7 @@ the [capability acceptance outline](https://github.com/craigholland/lighthouse/i
 
 For MVP-05A additionally run `tests.test_delivery_reliability_contracts` with the
 communication/role tests. These fakes prove policy and Service scope sequencing,
-not PostgreSQL locks, Redis reconstruction or recipient idempotency. The shared
+not PostgreSQL locks, journal recovery or recipient idempotency. The shared
 wire checker also validates the new outcome-presence and retry RPC contracts.
 MVP-05B demonstrates the [bounded reliability outline](https://github.com/craigholland/lighthouse/issues/87).
 
