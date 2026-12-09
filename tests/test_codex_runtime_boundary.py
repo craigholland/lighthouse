@@ -40,6 +40,21 @@ def _launch_settings(config):
     return {key: tomllib.loads(f"x={raw}")["x"] for key, raw in entries}
 
 
+class AppServerErrorTests(unittest.IsolatedAsyncioTestCase):
+    async def test_rejected_host_response_has_fixed_sanitized_error(self):
+        output = Mock(readline=AsyncMock(side_effect=[
+            b'{"id":1,"error":{"message":"synthetic private provider diagnostic"}}', b"",
+        ]))
+        app = AppServer(Mock(stdout=output))
+        try:
+            with patch.object(app, "_send", new=AsyncMock()):
+                with self.assertRaises(AppServerUnavailable) as failure:
+                    await app.call("thread/read", {})
+            self.assertEqual(str(failure.exception), "Codex App Server rejected the request")
+        finally:
+            await app.reader
+
+
 class HostEvidenceTests(unittest.TestCase):
     """Separate user-input evidence from invented acknowledgement or replies."""
 
@@ -57,7 +72,8 @@ class HostEvidenceTests(unittest.TestCase):
         self.assertEqual(settings["approval_policy"], "never")
         self.assertEqual(settings["sandbox_mode"], "read-only")
         self.assertEqual(settings["shell_environment_policy.inherit"], "none")
-        self.assertEqual(settings["shell_environment_policy.exclude"], [HOST_TOKEN_ENV])
+        self.assertEqual(settings["shell_environment_policy.exclude"], [HOST_TOKEN_ENV, "LIGHTHOUSE_CODEX_RUNTIME_SESSION"])
+        self.assertEqual(HOST_TOKEN_ENV, "LIGHTHOUSE_RUNTIME_SESSION")
         self.assertEqual(settings["mcp_servers.lighthouse.env_vars"], [HOST_TOKEN_ENV])
         self.assertNotIn("mcp_servers.lighthouse.env", settings)
 
@@ -94,7 +110,7 @@ class HostEvidenceTests(unittest.TestCase):
                     **unix, "windows.sandbox": "mxc", "shell_environment_policy.set": {"SYSTEMROOT": r"C:\Windows"},
                 })
                 self.assertEqual(windows["shell_environment_policy.inherit"], "none")
-                self.assertEqual(windows["shell_environment_policy.exclude"], [HOST_TOKEN_ENV])
+                self.assertEqual(windows["shell_environment_policy.exclude"], [HOST_TOKEN_ENV, "LIGHTHOUSE_CODEX_RUNTIME_SESSION"])
 
     def test_redirected_git_metadata_is_rejected(self):
         with TemporaryDirectory() as directory:
@@ -422,6 +438,15 @@ class RetriedHostEvidenceTests(unittest.IsolatedAsyncioTestCase):
 
 class StdioCatalogTests(unittest.IsolatedAsyncioTestCase):
     """Discover the actual official SDK 2.3 child catalog without data or model I/O."""
+
+    async def test_bridge_rejects_legacy_only_authority(self):
+        from src.backend.domain.errors import messages as error_messages
+        from src.backend.infrastructure.adapters.codex_stdio_bridge import _run
+
+        with patch.dict(os.environ, {"LIGHTHOUSE_CODEX_RUNTIME_SESSION": "synthetic-old"}, clear=True):
+            with self.assertRaises(ValueError) as failure:
+                await _run("127.0.0.1:1", "unused")
+        self.assertEqual(str(failure.exception), error_messages.SESSION_REQUIRED)
 
     async def test_bridge_discovery_uses_only_the_six_bound_tools(self):
         with TemporaryDirectory(prefix="lighthouse-mcp-catalog-") as directory:

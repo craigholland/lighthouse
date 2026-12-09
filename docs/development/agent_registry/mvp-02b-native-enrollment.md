@@ -31,7 +31,7 @@ listener. Node deployment and independent Node service authentication are later 
 
 | Private process configuration | Backend | Desktop Rust |
 | --- | --- | --- |
-| `LIGHTHOUSE_ENROLLMENT_PORT` | Optional, default `8001`; listener binds only `127.0.0.1` | Same loopback port |
+| `LIGHTHOUSE_ENROLLMENT_PORT` | Optional, default `50051`; listener binds only `127.0.0.1` | Same loopback port |
 | `LIGHTHOUSE_ENROLLMENT_TLS_CERT_FILE` / `LIGHTHOUSE_ENROLLMENT_TLS_KEY_FILE` | Certificate chain and protected server key; certificate valid for `localhost` | Not used |
 | `LIGHTHOUSE_ENROLLMENT_CA_FILE` | Not used | Explicit trusted CA chain; no TLS verification bypass |
 | `LIGHTHOUSE_ENROLLMENT_TOKEN_FILE` | File with one installation-specific, randomly generated ASCII bearer (32–256 characters) | Same credential from its protected local copy |

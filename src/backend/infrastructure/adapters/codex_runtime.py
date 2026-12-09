@@ -23,9 +23,9 @@ from src.backend.domain.errors.messaging import AppServerUnavailable, DeliveryUn
 from src.backend.domain.runtime_observation import ObservationSource, OperationalState
 from src.backend.infrastructure.adapters.codex_app_server import AppServer, app_server
 from src.backend.infrastructure.adapters.node_proof import read_configuration_file
+from src.backend.infrastructure.adapters.runtime_delivery import deliver_to_host
 from src.backend.infrastructure.adapters.runtime_node_client import HOST_TOKEN_ENV, RuntimeNodeClient, node_channel
 from src.backend.services.api.communication_wire import identity, read_message, write_offer
-from src.backend.services.lighthouse_node.delivery_service import deliver_to_host
 
 
 _PREFIX = "LIGHTHOUSE_INPUT "
@@ -108,7 +108,7 @@ def _configuration(config: Configuration, workspace_policy: dict | None = None) 
         "sandbox_mode": "workspace-write" if config.allow_workspace_write else "read-only",
         "approval_policy": "never",
         "shell_environment_policy.inherit": "none",
-        "shell_environment_policy.exclude": [HOST_TOKEN_ENV],
+        "shell_environment_policy.exclude": [HOST_TOKEN_ENV, "LIGHTHOUSE_CODEX_RUNTIME_SESSION"],
         "mcp_servers.lighthouse.command": sys.executable,
         "mcp_servers.lighthouse.args": [
             "-m", "src.backend.infrastructure.adapters.codex_stdio_bridge",
@@ -193,7 +193,7 @@ async def _read_thread(app: AppServer, thread_uid: str) -> dict:
     record = await app.call("thread/read", {"threadId": thread_uid, "includeTurns": False})
     thread = record.get("thread")
     if not isinstance(thread, dict) or thread.get("id") != thread_uid:
-        raise AppServerUnavailable("Codex context identity could not be confirmed")
+        raise AppServerUnavailable(error_messages.CODEX_CONTEXT_UNCONFIRMED)
     return thread
 
 
@@ -344,7 +344,7 @@ async def _serve(client: RuntimeNodeClient, token: str, config: Configuration) -
             _verify_workspace_policy(response, workspace_policy)
         thread_uid = response.get("thread", {}).get("id")
         if not isinstance(thread_uid, str) or not thread_uid or (config.thread_id and thread_uid != config.thread_id):
-            raise AppServerUnavailable("Dedicated Codex context identity could not be established")
+            raise AppServerUnavailable(error_messages.CODEX_CONTEXT_NOT_ESTABLISHED)
         print(f"Dedicated Codex context: {thread_uid}", flush=True)
         fresh = config.thread_id is None
         loop = asyncio.get_running_loop()
@@ -388,7 +388,7 @@ async def _serve(client: RuntimeNodeClient, token: str, config: Configuration) -
                         offer_count=offer.offer_count, outcome=outcome,
                     ), token)
                     if outcome == common_wire.HANDOFF_OUTCOME_UNCERTAIN and offer.offer_count == 1:
-                        raise AppServerUnavailable("Host input acceptance is uncertain; the original attempt remains pending")
+                        raise AppServerUnavailable(error_messages.CODEX_INPUT_UNCONFIRMED)
                     continue
                 if await client.confirm_delivery(str(receipt.message_uid), str(receipt.correlation_uid), token):
                     print(f"Confirmed input acceptance: {offer.message.uid}", flush=True)

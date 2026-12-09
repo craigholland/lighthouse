@@ -6,7 +6,7 @@ to implement a domain model, service, interface, or integration.
 
 The mandatory [Record Identity Standard](Craig-Architecture.md#record-identity-standard)
 requires independent immutable UUID primary keys named `uid`, UUID foreign keys
-named `<entity>_uid`, application-owned UUIDv4 generation and separate natural-key
+named `<entity>_uid`, application-owned UUIDv7 generation and separate natural-key
 uniqueness. External/transient identifiers retain their own semantics. The Python
 supplement and Lighthouse bindings define the native/storage representations.
 

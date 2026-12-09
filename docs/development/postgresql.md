@@ -105,7 +105,7 @@ reconnect through the existing account flow when required.
 ## Schema and mapping
 
 All columns below are non-null. UUIDs have no database defaults: services generate
-independent `uuid4()` primary keys and preserve them. External IDs use BIGINT,
+independent `uuid7()` primary keys and preserve them. External IDs use BIGINT,
 retaining exact signed-64-bit integer values. Text columns are PostgreSQL TEXT.
 
 | Table | Columns and constraints |

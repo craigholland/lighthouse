@@ -76,7 +76,7 @@ These concepts do not each require a table, Service or public API.
 
 Agent may group multiple Runtimes. Each Runtime occupies at most one role across the installation, and each role has at most one occupant. Reconnect, disconnection, Session expiry and suspension do not release occupancy.
 
-Application-generated immutable UUIDv4 identities use `uid` and `<entity>_uid` foreign keys. Addresses, provider/model names, process IDs and credentials are not identities. Machine and Node identities persist across ordinary restart; Runtime migration is deferred.
+Application-generated immutable UUIDv7 identities use `uid` and `<entity>_uid` foreign keys. Addresses, provider/model names, process IDs and credentials are not identities. Machine and Node identities persist across ordinary restart; Runtime migration is deferred.
 
 ### 2.1 Principal verbs
 
@@ -513,7 +513,7 @@ supplies concrete persistence, adapters, listeners and the working demonstration
 | domain/role_assignment.py; ProjectParticipationService.create_role/assign/snapshot | Retained occupancy; Backend write/audit transaction; reject either occupied side and new inactive/disabled participation. No implicit reassignment or Agent lifecycle. |
 | lighthouse_node/messaging_service.py: prepare_message/submit_message | Derive sender; prepare UUID/time without persistence; retain complete value before submit; fresh authority and exact duplicate equality; confirmed commit precedes queue hint/positive result. Owner inbox acceptance also establishes DELIVERED. |
 | MessagingService.acknowledge/owner_read | Validate current-key historical Runtime/Message/correlation evidence or explicit Owner viewing. Preserve closed assignment attribution and established timestamps without restoring former role authority. |
-| lighthouse_node/delivery_service.py: take_next; deliver_to_host | Commit Runtime/assignment/correlation metadata before returning an outward-polled offer; native host function validates correlated gateway evidence outside SQL. Initially never repeat an attempted handoff; MVP-05 completes retries/recovery. |
+| lighthouse_node/delivery_service.py: take_next; infrastructure/adapters/runtime_delivery.py: deliver_to_host | Commit Runtime/assignment/correlation metadata before returning an outward-polled offer; native host function validates correlated gateway evidence outside SQL. Initially never repeat an attempted handoff; MVP-05 completes retries/recovery. |
 | ConversationService.owner_history/runtime_history/sent_status/project_context | Bounded retained snapshots/status and role directory, with internal attribution only for Owner inspection. Full streaming/catch-up remains MVP-07. |
 | contracts/project_participation.py; contracts/communications.py | Current administrative reads, Backend-only role writes, Node-owned journal, Redis UID hints and supported RuntimeGateway. All SQL ports share the worker's TransactionManager; repositories do not commit. |
 | common.communication.v1; backend.participation.v1; backend.communications.v1; node.messaging.v1 | Concrete shared values, Owner administration/proxy and Runtime messaging. Node Owner RPC requires the Backend service credential; Runtime RPC uses current Session bearer metadata. No request Boolean grants authority. |
@@ -874,7 +874,7 @@ Session token enters prompts, tool arguments, history, logs or source control.
 | Consumed source | Contract / responsibility |
 | --- | --- |
 | `infrastructure/adapters/claude_context.py` | `context_reference(session_uid) -> str` names an already verified actual SDK context as `claude:<UUID>`; `input_text(DeliveryOffer) -> str` preserves the immutable Message/correlation and omits offer_count; `retained_receipt(offer, session_uid, history) -> HostReceipt or None` supplies only exact positive user-input evidence. |
-| `services/contracts/communications.py::RuntimeGateway.accept` and `lighthouse_node/delivery_service.py::deliver_to_host` | Reuse the existing native delivery contract without another Service/Protocol/Domain entity. The host boundary owns SDK I/O; no SQL scope spans it. |
+| `services/contracts/communications.py::RuntimeGateway.accept` and `infrastructure/adapters/runtime_delivery.py::deliver_to_host` | Reuse the existing native delivery contract without another Service/Protocol/Domain entity. The host boundary owns SDK I/O; no SQL scope spans it. |
 | `infrastructure/adapters/runtime_node_client.py::RuntimeNodeClient` | Reuse authenticate, heartbeat, observation, take_next, acknowledgement/outgoing messaging and disconnect over verified Node TLS. Runtime identity survives fresh authentication. |
 | `services/api/communication_tools.py::install_tools` | Register the same six role-safe MCP schemas/handlers on the official MCP Server, supplied through the SDK's supported in-process MCP configuration. Tool callbacks delegate to RuntimeNodeClient; no credentials are model arguments or CLI configuration strings. |
 
@@ -1473,6 +1473,50 @@ SDK task beyond the former 75-second pilot limit within the approved aggregate
 budget. Focused SDK fakes cover cancellation before/after acceptance and a later
 failure retaining established milestones. Verify the actual consumer and safe
 gate before the timed run; record costs, cleanup and unsupported cases honestly.
+
+### 7.21 AR-09A persistent UUIDv7 generation
+
+AR-09 (#163; A #185 / B #186) selects Python's standard `uuid.uuid7()` for
+new persistent application identities. Native `UUID`, PostgreSQL UUID columns, canonical wire strings,
+immutable `uid`/`<entity>_uid` references and permanent Project associations stay
+unchanged. This is a generation convention, not a restriction on accepted UUID
+versions or a source of authoritative event time.
+
+| Existing owner | Generators selected for UUIDv7 |
+| --- | --- |
+| `services/repo_account_service.py` | New RepoAccount UID. |
+| `services/repo_account_registration.py` | New AuthorizationBinding UID; reconnection retains the existing binding UID. |
+| `services/project_service.py` | New Project UID and lifecycle audit UIDs. |
+| `services/registry_service.py` | New Machine, Node, Agent, Runtime and administrative audit UIDs. |
+| `services/runtime_credential_service.py` | RuntimeCredential record and credential-operation audit UIDs; never key material or download tokens. |
+| `services/project_participation_service.py` | ProjectRole, RoleAssignment and administrative audit UIDs. |
+| `services/lighthouse_node/availability_service.py` | Node-mode administrative audit UIDs. |
+| `services/lighthouse_node/messaging_service.py` | Prepared Message UID, allocated once and retained unchanged through Submit/retry. |
+
+Keep authentication challenge UIDs, delivery correlation UIDs, opaque protected
+credential-store references and LM Studio local context handles on their current
+generators. Their retention does not turn them into independent persistent
+records. External/provider identifiers and supplied foreign references are not
+reallocated. Direct Submit still accepts a complete valid Message without
+Prepare, including an existing version-4 UID; conflicting immutable reuse is
+rejected and an exact retry retains its original UID/value.
+
+B reconciles the Lighthouse-owned identity standards/bindings, current V3
+description, PostgreSQL guide and manual restore audit example. The retained V2.5
+specification and `_archive/` stay unchanged. Update version-specific generator
+assertions and selected fixtures; do not mechanically replace unrelated test
+UUIDs. No Alembic revision, database UUID default/extension, ID service, UID
+conversion or migration of Owner data is required. Dummy fixtures may be recreated
+within their owned environment; existing records and references are not rewritten.
+
+Acceptance uses the installed Python 3.15+ `uuid7` without a dependency change.
+Exercise the selected Service creation paths, stable update/reconnect readback,
+representative actual PostgreSQL identity/foreign-key persistence and canonical
+wire round trips. Preserve a direct version-4 Message submission and exact retry
+case. Continue ordering by accepted timestamps and commit-ordered journal
+revisions, never UUID sort order or embedded UUID time. A inventories the owners
+and verifies library availability; B supplies changed-generator and operational
+evidence with disposable records. Existing provider acceptance need not be rerun.
 
 ## 8. Bounded MVP acceptance
 

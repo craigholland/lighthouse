@@ -27,9 +27,9 @@ from src.backend.infrastructure.adapters.claude_context import context_reference
 from src.backend.infrastructure.adapters.node_proof import read_configuration_file
 from src.backend.infrastructure.adapters.runtime_tool_errors import tool_failure
 from src.backend.infrastructure.adapters.runtime_node_client import RuntimeNodeClient, node_channel
+from src.backend.infrastructure.adapters.runtime_delivery import deliver_to_host
 from src.backend.services.api.communication_tools import install_tools
 from src.backend.services.api.communication_wire import identity, read_message
-from src.backend.services.lighthouse_node.delivery_service import deliver_to_host
 
 
 _ROOT = Path(__file__).resolve().parents[4]

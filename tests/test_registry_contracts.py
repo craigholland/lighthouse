@@ -2,6 +2,7 @@
 
 import unittest
 from contextlib import contextmanager
+from datetime import UTC, datetime
 from uuid import UUID
 from unittest.mock import Mock
 
@@ -38,14 +39,18 @@ class RegistryContractTests(unittest.TestCase):
 
         audit = Mock()
         audit.append.side_effect = lambda record: self.assertEqual(state["depth"], 1)
-        service = RegistryService(repository, Transactions(), audit)
+        now = datetime(2002, 3, 4, 5, 6, 7, tzinfo=UTC)
+        service = RegistryService(repository, Transactions(), audit, clock=lambda: now)
         owner = OwnerAuthority()
         first = service.initialize_local_installation(LocalInstallationCreate(machine_name="KEVEN"), owner=owner)
         agent = service.register_agent(AgentRegistration(name="Codex"), owner=owner).agents[0]
         runtime = service.register_runtime(RuntimeRegistration(agent_uid=agent.uid, name="Codex A", integration_key="codex"), owner=owner).runtimes[0]
         self.assertEqual(runtime.node_uid, first.installation.node.uid)
         self.assertIsNone(runtime.credential_ref)
-        self.assertEqual(audit.append.call_count, 3)
+        records = [call.args[0] for call in audit.append.call_args_list]
+        self.assertEqual([(record.action, record.created_datetime) for record in records], [
+            ("installation.register", now), ("agent.register", now), ("runtime.register", now),
+        ])
         self.assertEqual(state["depth"], 0)
 
     def test_two_contexts_share_an_agent_but_keep_runtime_identity(self):

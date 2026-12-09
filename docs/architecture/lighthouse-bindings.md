@@ -13,7 +13,7 @@ paths and current implementation below are project-specific.
 | Application errors | `domain/errors/`; human-readable Python failure text is in `domain/errors/messages.py`. Preserve exception types and machine-readable codes. `PersistenceError` is the single sanitized operational storage error, with an uncertain-outcome flag. |
 | Application Protocols | `services/contracts/`, documenting behavior and failures. Explicit constructor/function injection. |
 | Service input/output | Frozen validated Pydantic models in `services/models/`, translated explicitly to/from native values. |
-| Persistent identities | Independent immutable `uid: UUID`, application `uuid4()`, PostgreSQL native UUID; `<entity>_uid` FKs. External provider IDs remain signed-64-bit native integers/BIGINT. |
+| Persistent identities | Independent immutable `uid: UUID`, application `uuid7()`, PostgreSQL native UUID; `<entity>_uid` FKs. External provider IDs remain signed-64-bit native integers/BIGINT. |
 | Runtime persistence | PostgreSQL 17, database `lighthousedb`, schema `public`, SQLAlchemy 2.x hybrid ORM/Core and Psycopg 3 only. No database selection or SQLite fallback. |
 | Schema ownership | Version-controlled Alembic revisions, explicitly invoked. Application import/startup/construction/access never creates schema. |
 | ORM records | `infrastructure/database/models/`; Project, Repo Account/binding, registry/public credential/audit, ProjectRole/RoleAssignment and Message journal mappings. No ORM output across the infrastructure boundary. |
@@ -46,6 +46,26 @@ MVP-03 supplies Node composition and proof queries; MVP-06 completes
 Project lifecycle. Backend/Node/Admin/migration PostgreSQL logins are separate
 schema/grant responsibilities. The native pilot does not provision live logins. Runtime lock
 and development-only generator dependencies remain separately pinned.
+
+## Shared Runtime transport ownership (AR-10)
+
+AR-10A (#187) selects one host-only helper move for B #188; it does not move
+Node eligibility, authority or persistence into a Runtime adapter.
+
+| Consumed symbol | Current owner and selected disposition |
+| --- | --- |
+| `deliver_to_host` | Move its unchanged receipt UID/correlation check from `services/lighthouse_node/delivery_service.py` to `infrastructure/adapters/runtime_delivery.py`. Codex and Claude host loops consume it; Node's DeliveryService does not. |
+| `RuntimeGateway` | Retain the consuming Protocol in `services/contracts/communications.py`, with provider-independent positive evidence, exact-input/context, uncertainty and failure guarantees. |
+| `install_tools` and wire translators/size options | Retain `services/api/communication_tools.py` and `communication_wire.py` as shared outer transport boundaries. Node/Backend listeners, Runtime bridges/adapters and fixture clients consume their existing SDK/generated-wire representations. Do not move these representations into Domain or application contracts. |
+
+B updates every actual helper import, with no forwarding alias or generic
+transport framework. Preserve the helper's executable body, six tool names and
+schemas, request/response limits, error mapping and Node authority. Check the
+changed import graph, exact/mismatched receipt behavior and unchanged uncertainty;
+reuse existing provider acceptance for this equivalent move. The supported
+provider-specific recipes remain in specification Sections 7.3, 7.11–7.12 and
+7.17–7.20 and their owning adapter/operator guidance. No package move claims
+independent host deployment or changes optional dependency locks.
 
 ## Current persistence implementation
 

@@ -6,6 +6,7 @@ from contextlib import asynccontextmanager
 import json
 from pathlib import Path
 
+from src.backend.domain.errors import messages as error_messages
 from src.backend.domain.errors.messaging import AppServerUnavailable
 
 
@@ -23,7 +24,7 @@ async def app_server(executable: Path, cwd: Path, environment: Mapping[str, str]
             stderr=asyncio.subprocess.DEVNULL, limit=_FRAME_LIMIT,
         )
     except OSError:
-        raise AppServerUnavailable("Codex App Server could not start") from None
+        raise AppServerUnavailable(error_messages.CODEX_APP_START_FAILED) from None
     client = AppServer(process)
     try:
         await client.initialize()
@@ -63,17 +64,17 @@ class AppServer:
         """Write one structured RPC frame without ever printing its payload."""
         data = json.dumps(frame, ensure_ascii=False, separators=(",", ":")).encode("utf-8") + b"\n"
         if len(data) > _FRAME_LIMIT:
-            raise AppServerUnavailable("Codex request exceeds the frame limit")
+            raise AppServerUnavailable(error_messages.CODEX_FRAME_TOO_LARGE)
         try:
             self._process.stdin.write(data)
             await asyncio.wait_for(self._process.stdin.drain(), timeout=_TIMEOUT)
         except (OSError, TimeoutError):
-            raise AppServerUnavailable("Codex App Server request outcome is unknown") from None
+            raise AppServerUnavailable(error_messages.CODEX_REQUEST_UNCONFIRMED) from None
 
     async def call(self, method: str, params: dict) -> dict:
         """Call the official method once; timeout is uncertainty, not a retry."""
         if self.reader.done() or self.blocked:
-            raise AppServerUnavailable("Codex App Server is unavailable or needs operator attention")
+            raise AppServerUnavailable(error_messages.CODEX_APP_UNAVAILABLE)
         self._next += 1
         key = self._next
         future = asyncio.get_running_loop().create_future()
@@ -82,7 +83,7 @@ class AppServer:
             await self._send({"method": method, "id": key, "params": params})
             return await asyncio.wait_for(future, timeout=_TIMEOUT)
         except TimeoutError:
-            raise AppServerUnavailable("Codex App Server request outcome is unknown") from None
+            raise AppServerUnavailable(error_messages.CODEX_REQUEST_UNCONFIRMED) from None
         finally:
             self._pending.pop(key, None)
 
@@ -120,11 +121,11 @@ class AppServer:
                         if isinstance(result, dict) and "error" not in frame:
                             future.set_result(result)
                         else:
-                            future.set_exception(AppServerUnavailable("Codex App Server rejected the request"))
+                            future.set_exception(AppServerUnavailable(error_messages.CODEX_REQUEST_REJECTED))
         except (OSError, ValueError, TypeError, AttributeError):
             self.blocked = True
         finally:
             self.blocked = True
             for future in self._pending.values():
                 if not future.done():
-                    future.set_exception(AppServerUnavailable("Codex App Server input boundary closed"))
+                    future.set_exception(AppServerUnavailable(error_messages.CODEX_INPUT_CLOSED))

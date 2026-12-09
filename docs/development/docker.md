@@ -202,7 +202,8 @@ health GETs, never native RPCs or protected storage readiness.
 For the native desktop, include `-f compose.desktop.yaml` after the existing
 Compose files. This adds a TLS listener to the existing Backend process; it
 does not give Caddy, Node or the WebView the native Owner credential. The
-container listens on port 50051 and publishes only on 127.0.0.1. Set
+container listens on port 50051 and publishes only on 127.0.0.1, matching the
+standalone native Backend and Tauri defaults. Set
 `LIGHTHOUSE_DESKTOP_PORT` to a different unused host port for an isolated run.
 
 Supply absolute paths to the server certificate for localhost, its private key

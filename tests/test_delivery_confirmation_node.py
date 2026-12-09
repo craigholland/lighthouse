@@ -266,6 +266,7 @@ class DeliveryConfirmationNodeTests(PostgresTestCase):
                     to_owner = common.MessageDraft(project_uid=str(project), recipient=common.Participant(owner=common.Owner()),
                                                    content="Exact submit")
                     prepared = await client.call("PrepareMessage", wire.PrepareMessageRequest(draft=to_owner), token)
+                    self.assertEqual(UUID(prepared.message.uid).version, 7)
                     submit = wire.SubmitMessageRequest(message=prepared.message)
                     submit_rpc = client._messages.SubmitMessage
                     writes = []
@@ -327,6 +328,23 @@ class DeliveryConfirmationNodeTests(PostgresTestCase):
                         for recorded in (submit, refused_request):
                             self.assertEqual(connection.scalar(text("SELECT count(*) FROM messages WHERE uid=:uid"),
                                                                {"uid": recorded.message.uid}), 1)
+
+                    # Submit a caller-created v4 Message without calling Prepare for it.
+                    client._messages.SubmitMessage = submit_rpc
+                    legacy_uid = uuid4()
+                    legacy = common.Message(
+                        uid=str(legacy_uid), project_uid=str(project),
+                        sender=common.Participant(project_role_uid=str(limited[3])),
+                        recipient=common.Participant(owner=common.Owner()), content="Direct v4 input",
+                    )
+                    legacy.created_datetime.FromDatetime(datetime.now(UTC))
+                    direct = wire.SubmitMessageRequest(message=legacy)
+                    accepted = await client.call("SubmitMessage", direct, token)
+                    self.assertEqual(accepted.envelope.message, legacy)
+                    self.assertEqual(await client.call("SubmitMessage", direct, token), accepted)
+                    with self.connection() as connection:
+                        self.assertEqual(connection.scalar(text("SELECT count(*) FROM messages WHERE uid=:uid"),
+                                                           {"uid": legacy_uid}), 1)
 
                     heartbeat = client._participation.Heartbeat
                     started, renewed, host_finish = asyncio.Event(), asyncio.Event(), asyncio.Event()

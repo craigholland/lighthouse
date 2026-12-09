@@ -11,9 +11,9 @@ Caddy, host settings, or any existing desktop conversation.
   CA-verified Node service. The [Node pilot](mvp-03b-node-pilot.md) documents
   the private networks, explicit loopback ingress overlay and TLS resources.
   Do not run the ordinary stack beside a fixture that would collide with it.
-- Keep the native enrollment listener and Tauri on the same unused
-  `LIGHTHOUSE_ENROLLMENT_PORT=50051`; leave the Node HTTP port on 8001. Give the
-  native Backend the same disposable database and Node proof target/CA/service
+- Use the native Backend and Tauri default port 50051 or set matching overrides.
+  Leave Node HTTP on 8001. Give the native Backend the same disposable database
+  and Node proof target/CA/service
   bearer needed for verified Owner communications. Use a disposable dev-Vite
   proxy to the fixture's metadata HTTP port; verify the expected labeled Project
   is shown before creating roles or sending a message. Do not use the ordinary 8000
@@ -280,7 +280,7 @@ synthetic Runtime credential in the source after backup so resurrection is obser
    can omit older pending work and is insufficient for this complete review.
 4. In a private operator console, connect to the restored database as the existing
    `lighthouse_admin` maintenance principal. In one explicit transaction, append
-   one `public.administrative_audits` row: application-generated UUIDv4 `uid`,
+   one `public.administrative_audits` row: application-generated UUIDv7 `uid`,
    action `historical_restore`, actor `Owner`, restored Node UID as `resource_uid`,
    timezone-aware UTC `created_datetime`, and safe `detail` identifying the backup
    boundary, restored schema/source revision, completed credential invalidation

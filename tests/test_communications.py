@@ -20,8 +20,9 @@ from src.backend.domain.project import ProjectState
 from src.backend.domain.registry import Node
 from src.backend.domain.runtime_credential import RuntimeCredential
 from src.backend.domain.runtime_participation import ConnectionState, NodeConfiguration, RuntimeAuthority
+from src.backend.infrastructure.adapters.runtime_delivery import deliver_to_host
 from src.backend.services.lighthouse_node.conversation_service import ConversationService
-from src.backend.services.lighthouse_node.delivery_service import DeliveryService, deliver_to_host
+from src.backend.services.lighthouse_node.delivery_service import DeliveryService
 from src.backend.services.lighthouse_node.messaging_service import MessagingService
 from src.backend.services.models.communications import MessageDraft, ReceiptInput
 from src.backend.services.models.runtime_participation import RuntimeAccessView
@@ -246,8 +247,11 @@ class CommunicationTests(unittest.TestCase):
         self.messaging.submit_message(message, owner=self.owner)
         offer = self.delivery.take_next(token="a")
         self.assertIsNone(deliver_to_host(offer, SimpleNamespace(accept=lambda value:None)))
-        with self.assertRaises(MessageInvariantError):
-            deliver_to_host(offer, SimpleNamespace(accept=lambda value:HostReceipt(uuid4(), value.correlation_uid, ReceiptMilestone.DELIVERED)))
+        receipt = HostReceipt(message.uid, offer.correlation_uid, ReceiptMilestone.DELIVERED)
+        self.assertIs(deliver_to_host(offer, SimpleNamespace(accept=lambda value: receipt)), receipt)
+        for mismatch in (replace(receipt, message_uid=uuid4()), replace(receipt, correlation_uid=uuid4())):
+            with self.subTest(mismatch=mismatch), self.assertRaises(MessageInvariantError):
+                deliver_to_host(offer, SimpleNamespace(accept=lambda value: mismatch))
 
 
 if __name__ == "__main__":
