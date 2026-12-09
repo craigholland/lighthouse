@@ -49,10 +49,10 @@ The [source handoff](agent-registry-nodes-communication-spec-v3.md#75-mvp-03a-mi
 and [Docker handoff](../docker.md#mvp-03b-node-composition-handoff) remain the
 authoritative behavior and deployment boundaries.
 
-The standalone native enrollment pilot and Node HTTP both default to host port
-8001. To run them together, set `LIGHTHOUSE_ENROLLMENT_PORT` to the same unused port
-(such as 50051) in both the native Backend and Tauri process environments. Leave
-Node HTTP on 8001.
+The standalone native Backend and Tauri client default to port 50051. Node
+uses 50052 for TLS gRPC and 8001 for MCP/health HTTPS. If you override the
+native Backend port, set the same `LIGHTHOUSE_ENROLLMENT_PORT` in the Tauri
+process environment.
 
 ## Reproduce on KEVEN
 

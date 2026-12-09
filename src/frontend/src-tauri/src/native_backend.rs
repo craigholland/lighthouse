@@ -93,7 +93,7 @@ impl NativeClient {
     /// Keep provider-backed desktop calls bounded without inheriting enrollment's short budget.
     pub(super) async fn connect_with_timeout(timeout: Duration) -> Result<Self, String> {
         let port = env::var("LIGHTHOUSE_ENROLLMENT_PORT")
-            .unwrap_or_else(|_| "8001".into())
+            .unwrap_or_else(|_| "50051".into())
             .parse::<u16>()
             .ok()
             .filter(|port| *port > 0)

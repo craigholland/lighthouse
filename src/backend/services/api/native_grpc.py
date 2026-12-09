@@ -462,7 +462,7 @@ def serve_from_config(database: Database, environment: Mapping[str, str], *, des
         raise ValueError(error_messages.ENROLL_CONFIG_INCOMPLETE)
     certificate, key, token = (_config_file(path, limit) for path, limit in
                                zip(paths, (65_536, 65_536, 258), strict=True))
-    port = int(environment.get("LIGHTHOUSE_ENROLLMENT_PORT", "8001"))
+    port = int(environment.get("LIGHTHOUSE_ENROLLMENT_PORT", "50051"))
     if not 1 <= port <= 65535:
         raise ValueError(error_messages.ENROLL_PORT_INVALID)
     host = environment.get("LIGHTHOUSE_ENROLLMENT_HOST", "127.0.0.1")
