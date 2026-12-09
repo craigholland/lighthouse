@@ -11,12 +11,13 @@ from mcp.server.stdio import stdio_server
 from src.backend.domain.errors import messages as error_messages
 from src.backend.domain.errors.messaging import SubmissionUncertainError
 from src.backend.infrastructure.adapters.node_proof import read_configuration_file
+from src.backend.infrastructure.adapters.prepared_messages import PreparedMessages
 from src.backend.infrastructure.adapters.runtime_tool_errors import tool_failure
 from src.backend.infrastructure.adapters.runtime_node_client import HOST_TOKEN_ENV, RuntimeNodeClient, node_channel
 from src.backend.services.api.communication_tools import install_tools
 
 
-async def _run(target: str, ca_file: str) -> None:
+async def _run(target: str, ca_file: str, *, prepared_references: bool = False) -> None:
     """Share the adapter's Session without initiating a second authentication."""
     token = os.environ.get(HOST_TOKEN_ENV, "")
     if not token:
@@ -33,9 +34,10 @@ async def _run(target: str, ca_file: str) -> None:
                 return tool_failure(method, error)
 
         server = Server("Lighthouse Runtime")
-        install_tools(server, execute)
-        async with stdio_server() as (reader, writer):
-            await server.run(reader, writer, server.create_initialization_options())
+        with PreparedMessages() as prepared:
+            install_tools(server, execute, prepared_scope=(lambda: prepared) if prepared_references else None)
+            async with stdio_server() as (reader, writer):
+                await server.run(reader, writer, server.create_initialization_options())
 
 
 def main() -> None:
@@ -43,9 +45,10 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--target", required=True)
     parser.add_argument("--ca-file", required=True)
+    parser.add_argument("--prepared-message-references", action="store_true")
     args = parser.parse_args()
     try:
-        asyncio.run(_run(args.target, args.ca_file))
+        asyncio.run(_run(args.target, args.ca_file, prepared_references=args.prepared_message_references))
     except (OSError, ValueError, grpc.RpcError):
         raise SystemExit(error_messages.STDIO_AUTHORITY_UNAVAILABLE) from None
 

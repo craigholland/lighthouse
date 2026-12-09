@@ -1274,7 +1274,7 @@ context and turn, discarded when the turn ends, and never checkpointed or shared
 across Runtimes. Do not automatically send, repair recipient/reply fields, replay
 after restart or alter explicit READ and final-response requirements. The model
 must still supply the intended recipient and reply link during Prepare. Other
-Runtime integrations retain their existing tools.
+Runtime tool projections follow §7.24 without changing the canonical Node tools.
 
 **Context and recovery.** Bind one private checkpoint to the exact Runtime,
 model, stable host-context reference and current provider continuation. These
@@ -1588,6 +1588,26 @@ retained evidence without a new turn. Dot only posts authorized new input, with
 the correlation as the stable event ID and the immutable Message UID in the
 payload; callback custody is not a receipt. LM Studio does not dispatch
 uncertain input it cannot recover. READ remains explicit and correlated.
+
+### 7.24 Adapter-owned prepared Message references
+
+Codex, Claude and Dot retain the existing six tool names. Their host projection
+accepts exactly one of a complete `message` or the UID `message_uid` returned
+by that host's successful Prepare. References submit the exact retained value
+to the existing Node RPC; they carry no authority or delivery evidence. Node
+MCP and stdio by default stay full-Message-only; Codex separately opts its
+dedicated bridge in. LM Studio retains its already consumed reference alias
+and canonical internal stdio client. Direct valid full-Message Submit and the
+optional Prepare path remain unchanged.
+
+The private helper limits a scope to 16 candidates, 256 KiB encoded data and
+300 seconds from Prepare. Codex owns its dedicated bridge scope, Claude its
+owned SDK turn (including after early acceptance), Dot its exact verified
+subscription and Node Session, and LM Studio its model turn. Scope closure,
+replacement and expiry invalidate references; late Prepare cannot populate a
+replacement scope. Unknown references never submit or reprepare. Recheck the
+captured scope just before dispatch, preserve earlier uncertain results across
+exact retries, and never let a late completion change the replacement scope.
 
 ## 8. Bounded MVP acceptance
 

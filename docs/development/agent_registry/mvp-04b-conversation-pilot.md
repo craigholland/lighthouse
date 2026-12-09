@@ -160,6 +160,13 @@ Never-attempted pending work remains subject to current authority and FIFO.
 Definitively NOT_ACCEPTED work still follows backoff, attempt budgets and the
 adapter's reoffer policy; Codex and Claude inspect history without resending on
 evidence-only offers.
+
+For the private Dot prepared-reference check, keep the existing tunnel and app
+connection. Serve the revised adapter catalog before refreshing that app's
+metadata. Confirm this chat can call the UID form of the existing Submit tool;
+local SDK discovery alone is not plugin evidence. Keep the exact verified
+subscription and Node Session live across Prepare and Submit, then unsubscribe
+and stop the owned fixture. Do not create ingress or replace keys.
 Node eligibility does not guarantee new model input. Uncertain old-context attempts stay
 review-required, including after Owner Retry, and cannot be sent into the new
 context. Missing history is not non-acceptance. A replacement Message requires an
