@@ -1,0 +1,132 @@
+{
+  "metadata": {
+    "document_id": "KEYDESK-4",
+    "document_type": "validation_plan_and_decision_criteria",
+    "schema_version": "0.3.0",
+    "lifecycle_status": "completed",
+    "organization_ref": "Library cooperative",
+    "product_ref": "Key Desk",
+    "created_at": "2026-01-10T10:00:00Z",
+    "updated_at": "2026-01-12T12:00:00Z",
+    "supersedes": [],
+    "superseded_by": null,
+    "related_documents": [
+      {
+        "document_type": "product_opportunity_assessment",
+        "document_id": "KEYDESK-1"
+      },
+      {
+        "document_type": "product_vision_and_pr_faq",
+        "document_id": "KEYDESK-2"
+      },
+      {
+        "document_type": "mvp_scope_and_non_goals",
+        "document_id": "KEYDESK-3"
+      }
+    ]
+  },
+  "validation_objectives": {
+    "primary_objective": {
+      "value": "Learn whether volunteers can identify the holder at shift change.",
+      "source": [
+        {
+          "type": "owner_supplied_document",
+          "reference": "Fictional library lead, January 12 decision: one staffed pilot desk, paper fallback, three correct handoffs"
+        }
+      ],
+      "status": "owner_confirmed_decision"
+    }
+  },
+  "validation_criteria": {
+    "criteria": {
+      "value": [
+        {
+          "id": "VC-CRT-001",
+          "objective": {
+            "value": "Identify the holder without calling the previous shift.",
+            "source": [
+              {
+                "type": "owner_conversation",
+                "reference": "Fictional library lead, January 10 walkthrough: intended behavior at shift change"
+              }
+            ],
+            "status": "owner_stated"
+          },
+          "evaluation_method": {
+            "value": "Observe three staffed handoffs and record who is named.",
+            "source": [
+              {
+                "type": "owner_conversation",
+                "reference": "Fictional library lead, January 10 walkthrough: intended behavior at shift change"
+              }
+            ],
+            "status": "owner_stated"
+          },
+          "success_criteria": {
+            "value": "At all three handoffs the volunteer correctly names the holder without calling.",
+            "source": [
+              {
+                "type": "owner_supplied_document",
+                "reference": "Fictional library lead, January 12 decision: one staffed pilot desk, paper fallback, three correct handoffs"
+              }
+            ],
+            "status": "owner_confirmed_decision"
+          },
+          "related_record_refs": {
+            "value": [
+              "OPA-ASM-001",
+              "PV-BHV-001",
+              "MS-SCP-001"
+            ],
+            "source": [
+              {
+                "type": "runtime_analysis",
+                "reference": "Fictional CPO comparison of the paper register and desk walkthrough, January 10"
+              }
+            ],
+            "status": "assessed"
+          },
+          "outcome": {
+            "value": null,
+            "source": [],
+            "status": "unresolved"
+          },
+          "findings": {
+            "value": null,
+            "source": [],
+            "status": "unresolved"
+          }
+        }
+      ],
+      "source": [
+        {
+          "type": "runtime_analysis",
+          "reference": "Fictional CPO comparison of the paper register and desk walkthrough, January 10"
+        }
+      ],
+      "status": "assessed"
+    }
+  },
+  "evaluation_and_next_steps": {
+    "evaluation_summary": {
+      "value": null,
+      "source": [],
+      "status": "unresolved"
+    },
+    "cpo_recommendation": {
+      "value": null,
+      "source": [],
+      "status": "unresolved"
+    },
+    "recommendation_rationale": {
+      "value": null,
+      "source": [],
+      "status": "unresolved"
+    },
+    "owner_decision": {
+      "value": null,
+      "source": [],
+      "status": "unresolved"
+    }
+  }
+}

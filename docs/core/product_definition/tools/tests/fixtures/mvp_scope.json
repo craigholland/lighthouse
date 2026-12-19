@@ -1,0 +1,200 @@
+{
+  "metadata": {
+    "document_id": "KEYDESK-3",
+    "document_type": "mvp_scope_and_non_goals",
+    "schema_version": "0.3.0",
+    "lifecycle_status": "completed",
+    "organization_ref": "Library cooperative",
+    "product_ref": "Key Desk",
+    "created_at": "2026-01-10T10:00:00Z",
+    "updated_at": "2026-01-12T12:00:00Z",
+    "supersedes": [],
+    "superseded_by": null,
+    "related_documents": [
+      {
+        "document_type": "product_opportunity_assessment",
+        "document_id": "KEYDESK-1"
+      },
+      {
+        "document_type": "product_vision_and_pr_faq",
+        "document_id": "KEYDESK-2"
+      }
+    ]
+  },
+  "mvp_identity_and_context": {
+    "mvp_name": {
+      "value": "One-desk pilot",
+      "source": [
+        {
+          "type": "owner_supplied_document",
+          "reference": "Fictional library lead, January 12 decision: one staffed pilot desk, paper fallback, three correct handoffs"
+        }
+      ],
+      "status": "owner_confirmed_decision"
+    },
+    "release_intent": {
+      "value": "internal_pilot",
+      "source": [
+        {
+          "type": "owner_supplied_document",
+          "reference": "Fictional library lead, January 12 decision: one staffed pilot desk, paper fallback, three correct handoffs"
+        }
+      ],
+      "status": "owner_confirmed_decision"
+    }
+  },
+  "mvp_objectives": {
+    "primary_objective": {
+      "value": "Make a pending offer and a confirmed key receipt distinguishable at one staffed desk.",
+      "source": [
+        {
+          "type": "owner_supplied_document",
+          "reference": "Fictional library lead, January 12 decision: one staffed pilot desk, paper fallback, three correct handoffs"
+        }
+      ],
+      "status": "owner_confirmed_decision"
+    },
+    "vision_alignment": {
+      "value": null,
+      "source": [],
+      "status": "unresolved"
+    }
+  },
+  "mvp_scope_selection": {
+    "scope_decisions": {
+      "value": [
+        {
+          "id": "MS-SCP-001",
+          "source_feature_ref": {
+            "value": "PV-FTR-001",
+            "source": [
+              {
+                "type": "runtime_analysis",
+                "reference": "Fictional CPO comparison of the paper register and desk walkthrough, January 10"
+              }
+            ],
+            "status": "assessed"
+          },
+          "disposition": {
+            "value": "included",
+            "source": [
+              {
+                "type": "owner_supplied_document",
+                "reference": "Fictional library lead, January 12 decision: one staffed pilot desk, paper fallback, three correct handoffs"
+              }
+            ],
+            "status": "owner_confirmed_decision"
+          },
+          "rationale": {
+            "value": "A receipt settles an ambiguous handoff.",
+            "source": [
+              {
+                "type": "runtime_analysis",
+                "reference": "Fictional CPO comparison of the paper register and desk walkthrough, January 10"
+              }
+            ],
+            "status": "assessed"
+          }
+        }
+      ],
+      "source": [
+        {
+          "type": "runtime_analysis",
+          "reference": "Fictional CPO comparison of the paper register and desk walkthrough, January 10"
+        }
+      ],
+      "status": "assessed"
+    }
+  },
+  "scope_rationale_and_coherence": {
+    "scope_summary": {
+      "value": null,
+      "source": [],
+      "status": "unresolved"
+    },
+    "minimum_coherent_experience": {
+      "value": "Offer the key, see the pending transfer and confirm receipt.",
+      "source": [
+        {
+          "type": "runtime_analysis",
+          "reference": "Fictional CPO comparison of the paper register and desk walkthrough, January 10"
+        }
+      ],
+      "status": "assessed"
+    },
+    "scope_rationale": {
+      "value": null,
+      "source": [],
+      "status": "unresolved"
+    }
+  },
+  "mvp_completion_criteria": {
+    "completion_definition": {
+      "value": "The displayed holder changes only upon receipt.",
+      "source": [
+        {
+          "type": "runtime_analysis",
+          "reference": "Fictional CPO comparison of the paper register and desk walkthrough, January 10"
+        }
+      ],
+      "status": "assessed"
+    },
+    "completion_conditions": {
+      "value": [
+        "A pending offer leaves the original holder visible.",
+        "A confirmed receipt shows the recipient as holder."
+      ],
+      "source": [
+        {
+          "type": "runtime_analysis",
+          "reference": "Fictional CPO comparison of the paper register and desk walkthrough, January 10"
+        }
+      ],
+      "status": "assessed"
+    }
+  },
+  "scope_review_and_owner_approval": {
+    "scope_recommendation": {
+      "value": "Pilot at one staffed desk.",
+      "source": [
+        {
+          "type": "runtime_analysis",
+          "reference": "Fictional CPO comparison of the paper register and desk walkthrough, January 10"
+        }
+      ],
+      "status": "assessed"
+    },
+    "scope_decision": {
+      "value": "approved_with_conditions",
+      "source": [
+        {
+          "type": "owner_supplied_document",
+          "reference": "Fictional library lead, January 12 decision: one staffed pilot desk, paper fallback, three correct handoffs"
+        }
+      ],
+      "status": "owner_confirmed_decision"
+    },
+    "decision_rationale": {
+      "value": "A staffed desk can recover from an outage.",
+      "source": [
+        {
+          "type": "owner_supplied_document",
+          "reference": "Fictional library lead, January 12 decision: one staffed pilot desk, paper fallback, three correct handoffs"
+        }
+      ],
+      "status": "owner_confirmed_decision"
+    },
+    "approval_conditions": {
+      "value": [
+        "Keep the paper register available throughout the pilot."
+      ],
+      "source": [
+        {
+          "type": "owner_supplied_document",
+          "reference": "Fictional library lead, January 12 decision: one staffed pilot desk, paper fallback, three correct handoffs"
+        }
+      ],
+      "status": "owner_confirmed_decision"
+    }
+  }
+}

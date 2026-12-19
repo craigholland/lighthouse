@@ -1,0 +1,2756 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:lighthouse:core:product-definition:product-vision:0.3.0",
+  "title": "Lighthouse Product Definition — Product Vision & PR/FAQ",
+  "description": "Machine-readable contract for CPO-02, Product Vision & PR/FAQ. The document captures the Owner's intended Product vision at the level of detail they choose to develop, independently of MVP scope decisions.",
+  "$comment": "Register common.schema.json under urn:lighthouse:core:product-definition:common:1.2.0 when resolving external references. Enable date-time format checking. Semantic validation must verify record ID uniqueness and stability, cross-document and intra-document reference existence, discovery coverage consistency, Owner-reserved decision handling, and any conditional completeness rules not expressible through JSON Schema.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "metadata": {
+      "$ref": "#/$defs/metadata"
+    },
+    "product_identity_and_positioning": {
+      "type": "object",
+      "title": "Product Identity & Positioning",
+      "description": "Establish the identity and concise positioning of the proposed Product.",
+      "additionalProperties": false,
+      "properties": {
+        "product_name": {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/ownerDecisionTextField",
+          "description": "Owner-reserved. The established or proposed Product name. A Runtime proposal remains proposed until confirmed by the Owner."
+        },
+        "working_name": {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/textField",
+          "description": "Optional temporary name or codename."
+        },
+        "product_category": {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/ownerDecisionTextField",
+          "description": "Owner-reserved. The Product category or classification. The Runtime may recommend a category for Owner confirmation."
+        },
+        "short_description": {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/narrativeField",
+          "description": "Concise explanation of what the Product is."
+        },
+        "elevator_pitch": {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/narrativeField",
+          "description": "Brief explanation of the Product and its primary value."
+        },
+        "positioning_statement": {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/ownerDecisionNarrativeField",
+          "description": "Conditional. Proposed positioning relative to the intended audience and relevant alternatives; Owner confirmation is required for an adopted positioning decision."
+        }
+      },
+      "required": [
+        "product_name",
+        "product_category",
+        "short_description",
+        "elevator_pitch"
+      ]
+    },
+    "product_vision": {
+      "type": "object",
+      "title": "Product Vision",
+      "description": "Describe the longer-term aspiration for the Product, not a delivery schedule or release commitment.",
+      "additionalProperties": false,
+      "properties": {
+        "vision_statement": {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/ownerDecisionNarrativeField",
+          "description": "Owner-reserved. The overarching vision for the Product."
+        },
+        "intended_future_state": {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/ownerDecisionNarrativeField",
+          "description": "Owner-reserved. The future state or experience the Product is intended to create."
+        },
+        "long_term_aspirations": {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/ownerDecisionStringListField",
+          "description": "Conditional. Broader ambitions for the Product."
+        },
+        "product_ambition": {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/ownerDecisionNarrativeField",
+          "description": "Conditional. The overall scale or nature of what the Owner ultimately hopes to accomplish."
+        }
+      },
+      "required": [
+        "vision_statement",
+        "intended_future_state"
+      ]
+    },
+    "product_overview_and_concept": {
+      "type": "object",
+      "title": "Product Overview & Concept",
+      "description": "Provide a substantive conceptual explanation of what the Product does and how it operates.",
+      "additionalProperties": false,
+      "properties": {
+        "product_overview": {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/narrativeField"
+        },
+        "primary_purpose": {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/narrativeField"
+        },
+        "proposed_solution": {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/narrativeField"
+        },
+        "operating_concept": {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/narrativeField"
+        },
+        "defining_characteristics": {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/stringListField",
+          "description": "Conditional. Important characteristics that define the Product."
+        },
+        "interaction_model": {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/narrativeField",
+          "description": "Conditional. General model through which Users interact with the Product."
+        },
+        "conceptual_boundaries": {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/stringListField",
+          "description": "Conditional. Important distinctions concerning what the Product is and is not."
+        }
+      },
+      "required": [
+        "product_overview",
+        "primary_purpose",
+        "proposed_solution",
+        "operating_concept"
+      ]
+    },
+    "intended_audience_and_use_context": {
+      "type": "object",
+      "title": "Intended Audience & Use Context",
+      "description": "Reuse audience groups established in CPO-01 and describe the contexts in which they use or interact with the Product.",
+      "additionalProperties": false,
+      "properties": {
+        "audience_group_refs": {
+          "allOf": [
+            {
+              "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/fieldEnvelope"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "value": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "pattern": "^OPA-AUD-[0-9]{3,}$"
+                  },
+                  "uniqueItems": true
+                }
+              }
+            }
+          ],
+          "description": "Required. References to audience group records established in the Product Opportunity Assessment. An empty list is permitted when audience mapping remains unresolved."
+        },
+        "audience_use_contexts": {
+          "allOf": [
+            {
+              "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/fieldEnvelope"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "value": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/audienceUseContext"
+                  }
+                }
+              }
+            }
+          ],
+          "description": "Required collection. Describes relevant use contexts for established audience groups."
+        },
+        "usage_environments": {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/stringListField",
+          "description": "Conditional. Relevant physical, digital, organizational or operational environments."
+        },
+        "user_expectations": {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/stringListField",
+          "description": "Conditional. Expectations the Product should satisfy."
+        }
+      },
+      "required": [
+        "audience_group_refs",
+        "audience_use_contexts"
+      ]
+    },
+    "problem_solution_narrative": {
+      "type": "object",
+      "title": "Problem-Solution Narrative",
+      "description": "Explain the intended transformation from the current experience to the proposed Product experience.",
+      "additionalProperties": false,
+      "properties": {
+        "current_state_summary": {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/narrativeField"
+        },
+        "proposed_state_summary": {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/narrativeField"
+        },
+        "transformation_narrative": {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/narrativeField"
+        },
+        "remaining_limitations": {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/stringListField",
+          "description": "Conditional. Known problems or limitations the Product is not expected to resolve."
+        }
+      },
+      "required": [
+        "current_state_summary",
+        "proposed_state_summary",
+        "transformation_narrative"
+      ]
+    },
+    "value_proposition_and_benefits": {
+      "type": "object",
+      "title": "Value Proposition & Benefits",
+      "description": "Describe the value the Product intends to provide to its audience and the Owner or Organization.",
+      "additionalProperties": false,
+      "properties": {
+        "primary_value_proposition": {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/ownerDecisionNarrativeField",
+          "description": "Owner-reserved. The principal value the Product intends to provide."
+        },
+        "supporting_value_propositions": {
+          "allOf": [
+            {
+              "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/fieldEnvelope"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "value": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/supportingValueProposition"
+                  }
+                }
+              }
+            }
+          ],
+          "description": "Conditional. Additional value propositions, potentially specific to audience groups."
+        },
+        "benefits": {
+          "allOf": [
+            {
+              "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/fieldEnvelope"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "value": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/benefit"
+                  }
+                }
+              }
+            }
+          ],
+          "description": "Required collection. Specific benefits provided by the Product."
+        },
+        "value_qualifications": {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/stringListField",
+          "description": "Conditional. Important qualifications, limitations or circumstances affecting expected value."
+        }
+      },
+      "required": [
+        "primary_value_proposition",
+        "benefits"
+      ]
+    },
+    "capabilities_functionality_and_experience": {
+      "type": "object",
+      "title": "Capabilities, Functionality & Experience",
+      "description": "Capture the Product's envisioned capabilities and as much functional detail as the Owner wishes to develop. Capabilities, features and behaviors are independent collections connected through stable references; they are not rigidly nested. This section does not determine MVP inclusion.",
+      "additionalProperties": false,
+      "properties": {
+        "capabilities": {
+          "allOf": [
+            {
+              "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/fieldEnvelope"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "value": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/capability"
+                  }
+                }
+              }
+            }
+          ],
+          "description": "Required collection. Major things the Product can accomplish. May be empty with unresolved status if the vision has not yet established capabilities."
+        },
+        "features": {
+          "allOf": [
+            {
+              "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/fieldEnvelope"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "value": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/feature"
+                  }
+                }
+              }
+            }
+          ],
+          "description": "Conditional collection. Specific functionality supporting one or more capabilities."
+        },
+        "behaviors": {
+          "allOf": [
+            {
+              "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/fieldEnvelope"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "value": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/behavior"
+                  }
+                }
+              }
+            }
+          ],
+          "description": "Conditional collection. Expected Product responses under particular circumstances."
+        },
+        "workflows": {
+          "allOf": [
+            {
+              "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/fieldEnvelope"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "value": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/workflow"
+                  }
+                }
+              }
+            }
+          ],
+          "description": "Conditional collection. Sequences of activities through which actors accomplish objectives."
+        },
+        "use_cases": {
+          "allOf": [
+            {
+              "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/fieldEnvelope"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "value": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/useCase"
+                  }
+                }
+              }
+            }
+          ],
+          "description": "Conditional collection. Situations in which Product functionality is used."
+        },
+        "interaction_patterns": {
+          "allOf": [
+            {
+              "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/fieldEnvelope"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "value": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/interactionPattern"
+                  }
+                }
+              }
+            }
+          ],
+          "description": "Conditional collection. Reusable ways Users interact with the Product and receive responses."
+        },
+        "capability_relationships": {
+          "allOf": [
+            {
+              "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/fieldEnvelope"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "value": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/capabilityRelationship"
+                  }
+                }
+              }
+            }
+          ],
+          "description": "Conditional collection. Explicit relationships between capabilities."
+        }
+      },
+      "required": [
+        "capabilities"
+      ]
+    },
+    "product_principles_and_experience_philosophy": {
+      "type": "object",
+      "title": "Product Principles & Experience Philosophy",
+      "description": "Capture the principles that guide Product design, behavior and User experience.",
+      "additionalProperties": false,
+      "properties": {
+        "experience_philosophy": {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/ownerDecisionNarrativeField",
+          "description": "Owner-reserved. Overall philosophy governing the intended Product experience."
+        },
+        "principles": {
+          "allOf": [
+            {
+              "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/fieldEnvelope"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "value": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/principle"
+                  }
+                }
+              }
+            }
+          ],
+          "description": "Conditional collection. Individual principles guiding Product design and behavior."
+        },
+        "design_tradeoffs": {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/stringListField",
+          "description": "Conditional. Deliberate compromises or trade-offs inherent in the Product philosophy."
+        }
+      },
+      "required": [
+        "experience_philosophy"
+      ]
+    },
+    "positioning_and_differentiation": {
+      "type": "object",
+      "title": "Positioning & Differentiation",
+      "description": "Build on Product Analogues and Alternatives established in CPO-01 without duplicating their research records.",
+      "additionalProperties": false,
+      "properties": {
+        "positioning_summary": {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/narrativeField"
+        },
+        "analogue_refs": {
+          "allOf": [
+            {
+              "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/fieldEnvelope"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "value": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "pattern": "^OPA-ANA-[0-9]{3,}$"
+                  },
+                  "uniqueItems": true
+                }
+              }
+            }
+          ],
+          "description": "Conditional references to Product Analogue records established in CPO-01."
+        },
+        "alternative_refs": {
+          "allOf": [
+            {
+              "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/fieldEnvelope"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "value": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "pattern": "^OPA-ALT-[0-9]{3,}$"
+                  },
+                  "uniqueItems": true
+                }
+              }
+            }
+          ],
+          "description": "Conditional references to Product Alternative records established in CPO-01."
+        },
+        "differentiation_claims": {
+          "allOf": [
+            {
+              "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/fieldEnvelope"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "value": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/differentiationClaim"
+                  }
+                }
+              }
+            }
+          ],
+          "description": "Conditional collection. Specific claims about meaningful differences or advantages."
+        },
+        "known_tradeoffs": {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/stringListField",
+          "description": "Conditional. Known disadvantages or compromises relative to alternatives."
+        }
+      },
+      "required": [
+        "positioning_summary"
+      ]
+    },
+    "press_release_and_faq": {
+      "type": "object",
+      "title": "Press Release & Frequently Asked Questions",
+      "description": "Provide a conditional hypothetical press release and standard internal FAQ, with an optional external FAQ.",
+      "additionalProperties": false,
+      "properties": {
+        "press_release_applicability": {
+          "allOf": [
+            {
+              "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/ownerDecisionEnumField"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "value": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "enum": [
+                    "applicable",
+                    "not_applicable",
+                    "undetermined",
+                    null
+                  ]
+                }
+              }
+            },
+            {
+              "if": {
+                "type": "object",
+                "properties": {
+                  "value": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "value"
+                ]
+              },
+              "then": {
+                "type": "object",
+                "properties": {
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "proposed",
+                      "owner_confirmed_decision"
+                    ]
+                  }
+                }
+              }
+            }
+          ],
+          "description": "Required Owner-reserved decision about whether a hypothetical press release is appropriate for this Product."
+        },
+        "press_release": {
+          "$ref": "#/$defs/pressRelease"
+        },
+        "external_faq": {
+          "allOf": [
+            {
+              "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/fieldEnvelope"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "value": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/faq"
+                  }
+                }
+              }
+            }
+          ],
+          "description": "Conditional collection for prospective Users, customers, beneficiaries and external stakeholders."
+        },
+        "internal_faq": {
+          "allOf": [
+            {
+              "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/fieldEnvelope"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "value": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/faq"
+                  }
+                }
+              }
+            }
+          ],
+          "description": "Required collection for the Owner, Organization and people involved in developing, operating or supporting the Product."
+        }
+      },
+      "required": [
+        "press_release_applicability",
+        "internal_faq"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "type": "object",
+            "properties": {
+              "press_release_applicability": {
+                "type": "object",
+                "properties": {
+                  "value": {
+                    "type": "string",
+                    "const": "applicable"
+                  },
+                  "status": {
+                    "type": "string",
+                    "const": "owner_confirmed_decision"
+                  }
+                },
+                "required": [
+                  "value",
+                  "status"
+                ]
+              }
+            },
+            "required": [
+              "press_release_applicability"
+            ]
+          },
+          "then": {
+            "type": "object",
+            "required": [
+              "press_release"
+            ]
+          },
+          "else": {
+            "type": "object",
+            "not": {
+              "type": "object",
+              "required": [
+                "press_release"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "discovery_coverage_and_detail": {
+      "type": "object",
+      "title": "Discovery Coverage & Detail",
+      "description": "Record the Owner's preferred discovery pace and the breadth and depth explored across individual Product areas. This is not a rigid mode selection or a completeness score.",
+      "additionalProperties": false,
+      "properties": {
+        "discovery_pace_preference": {
+          "allOf": [
+            {
+              "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/ownerDecisionEnumField"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "value": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "enum": [
+                    "rapid_prototype",
+                    "balanced",
+                    "comprehensive",
+                    null
+                  ]
+                }
+              }
+            }
+          ],
+          "description": "Required. Owner's preferred pace and depth of discovery. Null with unresolved status means not yet established."
+        },
+        "discovery_coverage": {
+          "allOf": [
+            {
+              "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/coverageFieldEnvelope"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "value": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/discoveryCoverage"
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "type": "object",
+                "properties": {
+                  "status": {
+                    "const": "verified"
+                  }
+                },
+                "required": [
+                  "status"
+                ]
+              },
+              "then": {
+                "type": "object",
+                "properties": {
+                  "value": {
+                    "minItems": 1
+                  }
+                }
+              }
+            }
+          ],
+          "description": "Required investigation-coverage collection. Its status describes whether the coverage map has been assessed for the documented scope, not the status of each individual area."
+        }
+      },
+      "required": [
+        "discovery_pace_preference",
+        "discovery_coverage"
+      ]
+    }
+  },
+  "required": [
+    "metadata",
+    "product_identity_and_positioning",
+    "product_vision",
+    "product_overview_and_concept",
+    "intended_audience_and_use_context",
+    "problem_solution_narrative",
+    "value_proposition_and_benefits",
+    "capabilities_functionality_and_experience",
+    "product_principles_and_experience_philosophy",
+    "positioning_and_differentiation",
+    "press_release_and_faq",
+    "discovery_coverage_and_detail"
+  ],
+  "$defs": {
+    "metadata": {
+      "allOf": [
+        {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/metadata"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "document_type": {
+              "const": "product_vision_and_pr_faq"
+            },
+            "schema_version": {
+              "const": "0.3.0"
+            },
+            "related_documents": {
+              "type": "array",
+              "minItems": 1,
+              "contains": {
+                "type": "object",
+                "properties": {
+                  "document_type": {
+                    "type": "string",
+                    "const": "product_opportunity_assessment"
+                  },
+                  "document_id": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "document_type",
+                  "document_id"
+                ]
+              }
+            }
+          },
+          "required": [
+            "related_documents"
+          ]
+        }
+      ],
+      "description": "Shared document metadata constrained to the Product Vision & PR/FAQ document type and schema version."
+    },
+    "enumField": {
+      "allOf": [
+        {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/fieldEnvelope"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        }
+      ],
+      "description": "A nullable string or enum value with common source and status metadata. Deliverable-specific definitions constrain its allowed values."
+    },
+    "integerField": {
+      "allOf": [
+        {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/fieldEnvelope"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": [
+                "integer",
+                "null"
+              ]
+            }
+          }
+        }
+      ],
+      "description": "An integer value with common source and status metadata."
+    },
+    "referenceListField": {
+      "allOf": [
+        {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/fieldEnvelope"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              },
+              "uniqueItems": true
+            }
+          }
+        }
+      ],
+      "description": "A list of stable record references with common source and status metadata."
+    },
+    "audienceUseContextId": {
+      "allOf": [
+        {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/recordId"
+        },
+        {
+          "type": "string",
+          "pattern": "^PV-CTX-[0-9]{3,}$"
+        }
+      ],
+      "description": "Stable CPO-02 audience use context identifier using the PV-CTX- prefix."
+    },
+    "supportingValuePropositionId": {
+      "allOf": [
+        {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/recordId"
+        },
+        {
+          "type": "string",
+          "pattern": "^PV-SVP-[0-9]{3,}$"
+        }
+      ],
+      "description": "Stable CPO-02 supporting value proposition identifier using the PV-SVP- prefix."
+    },
+    "benefitId": {
+      "allOf": [
+        {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/recordId"
+        },
+        {
+          "type": "string",
+          "pattern": "^PV-BEN-[0-9]{3,}$"
+        }
+      ],
+      "description": "Stable CPO-02 benefit identifier using the PV-BEN- prefix."
+    },
+    "capabilityId": {
+      "allOf": [
+        {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/recordId"
+        },
+        {
+          "type": "string",
+          "pattern": "^PV-CAP-[0-9]{3,}$"
+        }
+      ],
+      "description": "Stable CPO-02 capability identifier using the PV-CAP- prefix."
+    },
+    "featureId": {
+      "allOf": [
+        {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/recordId"
+        },
+        {
+          "type": "string",
+          "pattern": "^PV-FTR-[0-9]{3,}$"
+        }
+      ],
+      "description": "Stable CPO-02 feature identifier using the PV-FTR- prefix."
+    },
+    "behaviorId": {
+      "allOf": [
+        {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/recordId"
+        },
+        {
+          "type": "string",
+          "pattern": "^PV-BHV-[0-9]{3,}$"
+        }
+      ],
+      "description": "Stable CPO-02 behavior identifier using the PV-BHV- prefix."
+    },
+    "workflowId": {
+      "allOf": [
+        {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/recordId"
+        },
+        {
+          "type": "string",
+          "pattern": "^PV-WKF-[0-9]{3,}$"
+        }
+      ],
+      "description": "Stable CPO-02 workflow identifier using the PV-WKF- prefix."
+    },
+    "workflowStepId": {
+      "allOf": [
+        {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/recordId"
+        },
+        {
+          "type": "string",
+          "pattern": "^PV-STP-[0-9]{3,}$"
+        }
+      ],
+      "description": "Stable CPO-02 workflow step identifier using the PV-STP- prefix."
+    },
+    "useCaseId": {
+      "allOf": [
+        {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/recordId"
+        },
+        {
+          "type": "string",
+          "pattern": "^PV-USE-[0-9]{3,}$"
+        }
+      ],
+      "description": "Stable CPO-02 use case identifier using the PV-USE- prefix."
+    },
+    "interactionPatternId": {
+      "allOf": [
+        {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/recordId"
+        },
+        {
+          "type": "string",
+          "pattern": "^PV-INT-[0-9]{3,}$"
+        }
+      ],
+      "description": "Stable CPO-02 interaction pattern identifier using the PV-INT- prefix."
+    },
+    "capabilityRelationshipId": {
+      "allOf": [
+        {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/recordId"
+        },
+        {
+          "type": "string",
+          "pattern": "^PV-REL-[0-9]{3,}$"
+        }
+      ],
+      "description": "Stable CPO-02 capability relationship identifier using the PV-REL- prefix."
+    },
+    "principleId": {
+      "allOf": [
+        {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/recordId"
+        },
+        {
+          "type": "string",
+          "pattern": "^PV-PRI-[0-9]{3,}$"
+        }
+      ],
+      "description": "Stable CPO-02 Product principle identifier using the PV-PRI- prefix."
+    },
+    "differentiationClaimId": {
+      "allOf": [
+        {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/recordId"
+        },
+        {
+          "type": "string",
+          "pattern": "^PV-DIF-[0-9]{3,}$"
+        }
+      ],
+      "description": "Stable CPO-02 differentiation claim identifier using the PV-DIF- prefix."
+    },
+    "faqId": {
+      "allOf": [
+        {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/recordId"
+        },
+        {
+          "type": "string",
+          "pattern": "^PV-FAQ-[0-9]{3,}$"
+        }
+      ],
+      "description": "Stable CPO-02 FAQ entry identifier using the PV-FAQ- prefix."
+    },
+    "discoveryCoverageId": {
+      "allOf": [
+        {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/recordId"
+        },
+        {
+          "type": "string",
+          "pattern": "^PV-COV-[0-9]{3,}$"
+        }
+      ],
+      "description": "Stable CPO-02 discovery coverage record identifier using the PV-COV- prefix."
+    },
+    "audienceGroupReferenceListField": {
+      "allOf": [
+        {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/fieldEnvelope"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "^OPA-AUD-[0-9]{3,}$"
+              },
+              "uniqueItems": true
+            }
+          }
+        }
+      ],
+      "description": "CPO-01 audience group references."
+    },
+    "analogueReferenceListField": {
+      "allOf": [
+        {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/fieldEnvelope"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "^OPA-ANA-[0-9]{3,}$"
+              },
+              "uniqueItems": true
+            }
+          }
+        }
+      ],
+      "description": "CPO-01 Product Analogue references."
+    },
+    "alternativeReferenceListField": {
+      "allOf": [
+        {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/fieldEnvelope"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "^OPA-ALT-[0-9]{3,}$"
+              },
+              "uniqueItems": true
+            }
+          }
+        }
+      ],
+      "description": "CPO-01 Product Alternative references."
+    },
+    "evidenceReferenceListField": {
+      "allOf": [
+        {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/fieldEnvelope"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "^OPA-EVD-[0-9]{3,}$"
+              },
+              "uniqueItems": true
+            }
+          }
+        }
+      ],
+      "description": "CPO-01 supporting evidence references."
+    },
+    "capabilityReferenceListField": {
+      "allOf": [
+        {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/fieldEnvelope"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "^PV-CAP-[0-9]{3,}$"
+              },
+              "uniqueItems": true
+            }
+          }
+        }
+      ],
+      "description": "CPO-02 capability references."
+    },
+    "featureReferenceListField": {
+      "allOf": [
+        {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/fieldEnvelope"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "^PV-FTR-[0-9]{3,}$"
+              },
+              "uniqueItems": true
+            }
+          }
+        }
+      ],
+      "description": "CPO-02 feature references."
+    },
+    "behaviorReferenceListField": {
+      "allOf": [
+        {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/fieldEnvelope"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "^PV-BHV-[0-9]{3,}$"
+              },
+              "uniqueItems": true
+            }
+          }
+        }
+      ],
+      "description": "CPO-02 behavior references."
+    },
+    "audienceGroupReferenceField": {
+      "allOf": [
+        {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/textField"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "string",
+              "pattern": "^OPA-AUD-[0-9]{3,}$"
+            }
+          }
+        }
+      ],
+      "description": "Reference to an audience group established in CPO-01."
+    },
+    "capabilityReferenceField": {
+      "allOf": [
+        {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/textField"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "string",
+              "pattern": "^PV-CAP-[0-9]{3,}$"
+            }
+          }
+        }
+      ],
+      "description": "Reference to a capability record within this Product Vision document."
+    },
+    "enumListField": {
+      "allOf": [
+        {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/fieldEnvelope"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "uniqueItems": true
+            }
+          }
+        }
+      ],
+      "description": "A list of enum values with common source and status metadata. Deliverable-specific definitions constrain allowed values."
+    },
+    "audienceUseContext": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/audienceUseContextId"
+        },
+        "audience_group_refs": {
+          "allOf": [
+            {
+              "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/fieldEnvelope"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "value": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "pattern": "^OPA-AUD-[0-9]{3,}$"
+                  },
+                  "uniqueItems": true,
+                  "minItems": 1
+                }
+              }
+            }
+          ]
+        },
+        "context_description": {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/narrativeField"
+        },
+        "user_goals": {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/stringListField"
+        },
+        "frequency_or_occurrence": {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/narrativeField"
+        },
+        "relevant_considerations": {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/stringListField"
+        }
+      },
+      "required": [
+        "id",
+        "audience_group_refs",
+        "context_description",
+        "user_goals",
+        "frequency_or_occurrence",
+        "relevant_considerations"
+      ],
+      "description": "A use context associated with one or more CPO-01 audience groups."
+    },
+    "supportingValueProposition": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/supportingValuePropositionId"
+        },
+        "audience_group_refs": {
+          "allOf": [
+            {
+              "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/fieldEnvelope"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "value": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "pattern": "^OPA-AUD-[0-9]{3,}$"
+                  },
+                  "uniqueItems": true,
+                  "minItems": 1
+                }
+              }
+            }
+          ]
+        },
+        "proposition": {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/narrativeField"
+        },
+        "rationale": {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/narrativeField"
+        }
+      },
+      "required": [
+        "id",
+        "audience_group_refs",
+        "proposition",
+        "rationale"
+      ]
+    },
+    "benefit": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/benefitId"
+        },
+        "benefit_type": {
+          "allOf": [
+            {
+              "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/fieldEnvelope"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "value": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "enum": [
+                    "functional",
+                    "operational",
+                    "experiential",
+                    "strategic",
+                    "other",
+                    null
+                  ]
+                }
+              }
+            }
+          ]
+        },
+        "description": {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/narrativeField"
+        },
+        "audience_group_refs": {
+          "allOf": [
+            {
+              "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/fieldEnvelope"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "value": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "pattern": "^OPA-AUD-[0-9]{3,}$"
+                  },
+                  "uniqueItems": true
+                }
+              }
+            }
+          ]
+        },
+        "capability_refs": {
+          "allOf": [
+            {
+              "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/fieldEnvelope"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "value": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "pattern": "^PV-CAP-[0-9]{3,}$"
+                  },
+                  "uniqueItems": true
+                }
+              }
+            }
+          ]
+        },
+        "supporting_evidence_refs": {
+          "allOf": [
+            {
+              "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/fieldEnvelope"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "value": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "pattern": "^OPA-EVD-[0-9]{3,}$"
+                  },
+                  "uniqueItems": true
+                }
+              }
+            }
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "benefit_type",
+        "description",
+        "audience_group_refs",
+        "capability_refs",
+        "supporting_evidence_refs"
+      ]
+    },
+    "capability": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/capabilityId"
+        },
+        "name": {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/textField"
+        },
+        "description": {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/narrativeField"
+        },
+        "intended_benefit": {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/narrativeField"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "description",
+        "intended_benefit"
+      ],
+      "description": "A major thing the Product can accomplish. Features are maintained in an independent collection and refer to one or more capabilities."
+    },
+    "feature": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/featureId"
+        },
+        "capability_refs": {
+          "allOf": [
+            {
+              "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/fieldEnvelope"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "value": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "pattern": "^PV-CAP-[0-9]{3,}$"
+                  },
+                  "uniqueItems": true,
+                  "minItems": 1
+                }
+              }
+            }
+          ]
+        },
+        "name": {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/textField"
+        },
+        "description": {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/narrativeField"
+        },
+        "interaction_notes": {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/narrativeField"
+        }
+      },
+      "required": [
+        "id",
+        "capability_refs",
+        "name",
+        "description",
+        "interaction_notes"
+      ],
+      "description": "Specific functionality supporting one or more capabilities. Features are independent records rather than nested under a single capability."
+    },
+    "behavior": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/behaviorId"
+        },
+        "feature_refs": {
+          "allOf": [
+            {
+              "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/fieldEnvelope"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "value": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "pattern": "^PV-FTR-[0-9]{3,}$"
+                  },
+                  "uniqueItems": true,
+                  "minItems": 1
+                }
+              }
+            }
+          ]
+        },
+        "description": {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/narrativeField"
+        },
+        "trigger_or_context": {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/narrativeField"
+        },
+        "expected_response": {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/narrativeField"
+        },
+        "expected_outcome": {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/narrativeField"
+        }
+      },
+      "required": [
+        "id",
+        "feature_refs",
+        "description",
+        "trigger_or_context",
+        "expected_response",
+        "expected_outcome"
+      ],
+      "description": "Expected Product behavior associated with one or more features."
+    },
+    "workflowStep": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/workflowStepId"
+        },
+        "step_number": {
+          "allOf": [
+            {
+              "allOf": [
+                {
+                  "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/fieldEnvelope"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "value": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "value": {
+                  "minimum": 1
+                }
+              }
+            }
+          ]
+        },
+        "actor": {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/textField"
+        },
+        "action": {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/narrativeField"
+        },
+        "product_response": {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/narrativeField"
+        },
+        "expected_result": {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/narrativeField"
+        }
+      },
+      "required": [
+        "id",
+        "step_number",
+        "actor",
+        "action",
+        "product_response",
+        "expected_result"
+      ]
+    },
+    "workflow": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/workflowId"
+        },
+        "name": {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/textField"
+        },
+        "purpose": {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/narrativeField"
+        },
+        "audience_group_refs": {
+          "allOf": [
+            {
+              "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/fieldEnvelope"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "value": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "pattern": "^OPA-AUD-[0-9]{3,}$"
+                  },
+                  "uniqueItems": true
+                }
+              }
+            }
+          ]
+        },
+        "trigger": {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/narrativeField"
+        },
+        "preconditions": {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/stringListField"
+        },
+        "steps": {
+          "allOf": [
+            {
+              "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/fieldEnvelope"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "value": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/workflowStep"
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "expected_outcome": {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/narrativeField"
+        },
+        "capability_refs": {
+          "allOf": [
+            {
+              "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/fieldEnvelope"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "value": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "pattern": "^PV-CAP-[0-9]{3,}$"
+                  },
+                  "uniqueItems": true
+                }
+              }
+            }
+          ]
+        },
+        "feature_refs": {
+          "allOf": [
+            {
+              "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/fieldEnvelope"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "value": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "pattern": "^PV-FTR-[0-9]{3,}$"
+                  },
+                  "uniqueItems": true
+                }
+              }
+            }
+          ]
+        },
+        "alternate_paths": {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/stringListField"
+        },
+        "exception_scenarios": {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/stringListField"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "purpose",
+        "audience_group_refs",
+        "trigger",
+        "preconditions",
+        "steps",
+        "expected_outcome",
+        "capability_refs",
+        "feature_refs",
+        "alternate_paths",
+        "exception_scenarios"
+      ]
+    },
+    "useCase": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/useCaseId"
+        },
+        "title": {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/textField"
+        },
+        "audience_group_refs": {
+          "allOf": [
+            {
+              "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/fieldEnvelope"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "value": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "pattern": "^OPA-AUD-[0-9]{3,}$"
+                  },
+                  "uniqueItems": true
+                }
+              }
+            }
+          ]
+        },
+        "context": {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/narrativeField"
+        },
+        "user_goal": {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/narrativeField"
+        },
+        "scenario_description": {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/narrativeField"
+        },
+        "expected_outcome": {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/narrativeField"
+        },
+        "capability_refs": {
+          "allOf": [
+            {
+              "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/fieldEnvelope"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "value": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "pattern": "^PV-CAP-[0-9]{3,}$"
+                  },
+                  "uniqueItems": true
+                }
+              }
+            }
+          ]
+        },
+        "feature_refs": {
+          "allOf": [
+            {
+              "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/fieldEnvelope"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "value": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "pattern": "^PV-FTR-[0-9]{3,}$"
+                  },
+                  "uniqueItems": true
+                }
+              }
+            }
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "audience_group_refs",
+        "context",
+        "user_goal",
+        "scenario_description",
+        "expected_outcome",
+        "capability_refs",
+        "feature_refs"
+      ]
+    },
+    "interactionPattern": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/interactionPatternId"
+        },
+        "name": {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/textField"
+        },
+        "description": {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/narrativeField"
+        },
+        "user_action": {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/narrativeField"
+        },
+        "product_response": {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/narrativeField"
+        },
+        "feedback_or_indication": {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/narrativeField"
+        },
+        "related_feature_refs": {
+          "allOf": [
+            {
+              "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/fieldEnvelope"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "value": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "pattern": "^PV-FTR-[0-9]{3,}$"
+                  },
+                  "uniqueItems": true
+                }
+              }
+            }
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "description",
+        "user_action",
+        "product_response",
+        "feedback_or_indication",
+        "related_feature_refs"
+      ]
+    },
+    "capabilityRelationship": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/capabilityRelationshipId"
+        },
+        "source_capability_ref": {
+          "$ref": "#/$defs/capabilityReferenceField"
+        },
+        "relationship_type": {
+          "allOf": [
+            {
+              "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/fieldEnvelope"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "value": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "enum": [
+                    "depends_on",
+                    "enables",
+                    "supports",
+                    "complements",
+                    "alternative_to",
+                    "related_to",
+                    null
+                  ]
+                }
+              }
+            }
+          ]
+        },
+        "target_capability_ref": {
+          "$ref": "#/$defs/capabilityReferenceField"
+        },
+        "description": {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/narrativeField"
+        }
+      },
+      "required": [
+        "id",
+        "source_capability_ref",
+        "relationship_type",
+        "target_capability_ref",
+        "description"
+      ]
+    },
+    "principle": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/principleId"
+        },
+        "name": {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/textField"
+        },
+        "principle_type": {
+          "allOf": [
+            {
+              "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/fieldEnvelope"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "value": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "enum": [
+                    "design",
+                    "interaction",
+                    "usability",
+                    "accessibility",
+                    "behavioral",
+                    "operational",
+                    "other",
+                    null
+                  ]
+                }
+              }
+            }
+          ]
+        },
+        "statement": {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/ownerDecisionNarrativeField"
+        },
+        "rationale": {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/narrativeField"
+        },
+        "implications": {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/stringListField"
+        },
+        "tradeoffs": {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/stringListField"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "principle_type",
+        "statement",
+        "rationale",
+        "implications",
+        "tradeoffs"
+      ]
+    },
+    "differentiationClaim": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/differentiationClaimId"
+        },
+        "claim": {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/narrativeField"
+        },
+        "relevance_to_audience": {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/narrativeField"
+        },
+        "supporting_evidence_refs": {
+          "allOf": [
+            {
+              "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/fieldEnvelope"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "value": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "pattern": "^OPA-EVD-[0-9]{3,}$"
+                  },
+                  "uniqueItems": true
+                }
+              }
+            }
+          ]
+        },
+        "qualifications": {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/stringListField"
+        }
+      },
+      "required": [
+        "id",
+        "claim",
+        "relevance_to_audience",
+        "supporting_evidence_refs",
+        "qualifications"
+      ]
+    },
+    "pressRelease": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "headline": {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/textField"
+        },
+        "subheadline": {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/textField"
+        },
+        "announcement": {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/narrativeField"
+        },
+        "problem": {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/narrativeField"
+        },
+        "solution": {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/narrativeField"
+        },
+        "key_benefits": {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/stringListField"
+        },
+        "audience_group_refs": {
+          "allOf": [
+            {
+              "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/fieldEnvelope"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "value": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "pattern": "^OPA-AUD-[0-9]{3,}$"
+                  },
+                  "uniqueItems": true
+                }
+              }
+            }
+          ]
+        },
+        "illustrative_quote": {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/narrativeField"
+        },
+        "availability": {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/narrativeField"
+        }
+      },
+      "required": [
+        "headline",
+        "announcement",
+        "problem",
+        "solution",
+        "key_benefits",
+        "audience_group_refs"
+      ],
+      "description": "Hypothetical press release. Subheadline, illustrative quotation and availability are optional. Any illustrative quotation must not be represented as an actual endorsement or testimonial."
+    },
+    "faq": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/faqId"
+        },
+        "question": {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/nonEmptyTextField"
+        },
+        "answer": {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/narrativeField"
+        },
+        "audience_group_refs": {
+          "allOf": [
+            {
+              "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/fieldEnvelope"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "value": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "pattern": "^OPA-AUD-[0-9]{3,}$"
+                  },
+                  "uniqueItems": true
+                }
+              }
+            }
+          ]
+        },
+        "supporting_evidence_refs": {
+          "allOf": [
+            {
+              "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/fieldEnvelope"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "value": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "pattern": "^OPA-EVD-[0-9]{3,}$"
+                  },
+                  "uniqueItems": true
+                }
+              }
+            }
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "question",
+        "answer",
+        "audience_group_refs",
+        "supporting_evidence_refs"
+      ],
+      "description": "FAQ entry. Answers may honestly remain unresolved or unknown."
+    },
+    "discoveryCoverage": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/discoveryCoverageId"
+        },
+        "area_type": {
+          "allOf": [
+            {
+              "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/fieldEnvelope"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "value": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "enum": [
+                    "section",
+                    "capability",
+                    "feature",
+                    "behavior",
+                    "workflow",
+                    "use_case",
+                    "interaction_pattern",
+                    "principle",
+                    "other",
+                    null
+                  ]
+                }
+              }
+            }
+          ]
+        },
+        "area_ref": {
+          "allOf": [
+            {
+              "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/textField"
+            },
+            {
+              "if": {
+                "type": "object",
+                "properties": {
+                  "value": {
+                    "type": "null"
+                  }
+                },
+                "required": [
+                  "value"
+                ]
+              },
+              "then": {
+                "type": "object",
+                "properties": {
+                  "status": {
+                    "type": "string",
+                    "const": "unresolved"
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "area_name": {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/textField"
+        },
+        "exploration_status": {
+          "allOf": [
+            {
+              "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/fieldEnvelope"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "value": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "enum": [
+                    "not_explored",
+                    "partially_explored",
+                    "explored",
+                    null
+                  ]
+                }
+              }
+            }
+          ]
+        },
+        "detail_level": {
+          "allOf": [
+            {
+              "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/fieldEnvelope"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "value": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "enum": [
+                    "not_assessed",
+                    "conceptual",
+                    "functional",
+                    "detailed",
+                    null
+                  ]
+                }
+              }
+            }
+          ]
+        },
+        "vision_disposition": {
+          "allOf": [
+            {
+              "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/ownerDecisionEnumField"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "value": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "enum": [
+                    "included",
+                    "intentionally_deferred",
+                    "explicitly_excluded",
+                    "determined_unnecessary",
+                    "not_applicable",
+                    null
+                  ]
+                }
+              }
+            },
+            {
+              "if": {
+                "type": "object",
+                "properties": {
+                  "value": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "value"
+                ]
+              },
+              "then": {
+                "type": "object",
+                "properties": {
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "proposed",
+                      "owner_confirmed_decision"
+                    ]
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "notes": {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.2.0#/$defs/narrativeField"
+        }
+      },
+      "required": [
+        "id",
+        "area_type",
+        "area_ref",
+        "area_name",
+        "exploration_status",
+        "detail_level",
+        "vision_disposition",
+        "notes"
+      ],
+      "description": "Records exploration breadth, detail level and Owner intent for an individual Product area. area_ref is a section key or stable record identifier, depending on area_type.",
+      "allOf": [
+        {
+          "if": {
+            "type": "object",
+            "properties": {
+              "area_type": {
+                "type": "object",
+                "properties": {
+                  "value": {
+                    "type": "string",
+                    "const": "section"
+                  }
+                },
+                "required": [
+                  "value"
+                ]
+              }
+            },
+            "required": [
+              "area_type"
+            ]
+          },
+          "then": {
+            "type": "object",
+            "properties": {
+              "area_ref": {
+                "type": "object",
+                "properties": {
+                  "value": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "enum": [
+                      "product_identity_and_positioning",
+                      "product_vision",
+                      "product_overview_and_concept",
+                      "intended_audience_and_use_context",
+                      "problem_solution_narrative",
+                      "value_proposition_and_benefits",
+                      "capabilities_functionality_and_experience",
+                      "product_principles_and_experience_philosophy",
+                      "positioning_and_differentiation",
+                      "press_release_and_faq",
+                      "discovery_coverage_and_detail",
+                      null
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "type": "object",
+            "properties": {
+              "area_type": {
+                "type": "object",
+                "properties": {
+                  "value": {
+                    "type": "string",
+                    "const": "capability"
+                  }
+                },
+                "required": [
+                  "value"
+                ]
+              }
+            },
+            "required": [
+              "area_type"
+            ]
+          },
+          "then": {
+            "type": "object",
+            "properties": {
+              "area_ref": {
+                "type": "object",
+                "properties": {
+                  "value": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "pattern": "^PV-CAP-[0-9]{3,}$"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "type": "object",
+            "properties": {
+              "area_type": {
+                "type": "object",
+                "properties": {
+                  "value": {
+                    "type": "string",
+                    "const": "feature"
+                  }
+                },
+                "required": [
+                  "value"
+                ]
+              }
+            },
+            "required": [
+              "area_type"
+            ]
+          },
+          "then": {
+            "type": "object",
+            "properties": {
+              "area_ref": {
+                "type": "object",
+                "properties": {
+                  "value": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "pattern": "^PV-FTR-[0-9]{3,}$"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "type": "object",
+            "properties": {
+              "area_type": {
+                "type": "object",
+                "properties": {
+                  "value": {
+                    "type": "string",
+                    "const": "behavior"
+                  }
+                },
+                "required": [
+                  "value"
+                ]
+              }
+            },
+            "required": [
+              "area_type"
+            ]
+          },
+          "then": {
+            "type": "object",
+            "properties": {
+              "area_ref": {
+                "type": "object",
+                "properties": {
+                  "value": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "pattern": "^PV-BHV-[0-9]{3,}$"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "type": "object",
+            "properties": {
+              "area_type": {
+                "type": "object",
+                "properties": {
+                  "value": {
+                    "type": "string",
+                    "const": "workflow"
+                  }
+                },
+                "required": [
+                  "value"
+                ]
+              }
+            },
+            "required": [
+              "area_type"
+            ]
+          },
+          "then": {
+            "type": "object",
+            "properties": {
+              "area_ref": {
+                "type": "object",
+                "properties": {
+                  "value": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "pattern": "^PV-WKF-[0-9]{3,}$"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "type": "object",
+            "properties": {
+              "area_type": {
+                "type": "object",
+                "properties": {
+                  "value": {
+                    "type": "string",
+                    "const": "use_case"
+                  }
+                },
+                "required": [
+                  "value"
+                ]
+              }
+            },
+            "required": [
+              "area_type"
+            ]
+          },
+          "then": {
+            "type": "object",
+            "properties": {
+              "area_ref": {
+                "type": "object",
+                "properties": {
+                  "value": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "pattern": "^PV-USE-[0-9]{3,}$"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "type": "object",
+            "properties": {
+              "area_type": {
+                "type": "object",
+                "properties": {
+                  "value": {
+                    "type": "string",
+                    "const": "interaction_pattern"
+                  }
+                },
+                "required": [
+                  "value"
+                ]
+              }
+            },
+            "required": [
+              "area_type"
+            ]
+          },
+          "then": {
+            "type": "object",
+            "properties": {
+              "area_ref": {
+                "type": "object",
+                "properties": {
+                  "value": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "pattern": "^PV-INT-[0-9]{3,}$"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "type": "object",
+            "properties": {
+              "area_type": {
+                "type": "object",
+                "properties": {
+                  "value": {
+                    "type": "string",
+                    "const": "principle"
+                  }
+                },
+                "required": [
+                  "value"
+                ]
+              }
+            },
+            "required": [
+              "area_type"
+            ]
+          },
+          "then": {
+            "type": "object",
+            "properties": {
+              "area_ref": {
+                "type": "object",
+                "properties": {
+                  "value": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "pattern": "^PV-PRI-[0-9]{3,}$"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "type": "object",
+            "properties": {
+              "area_type": {
+                "type": "object",
+                "properties": {
+                  "value": {
+                    "type": "string",
+                    "const": "other"
+                  }
+                },
+                "required": [
+                  "value"
+                ]
+              }
+            },
+            "required": [
+              "area_type"
+            ]
+          },
+          "then": {
+            "type": "object",
+            "properties": {
+              "area_ref": {
+                "type": "object",
+                "properties": {
+                  "value": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "minLength": 1
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

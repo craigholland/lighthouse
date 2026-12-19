@@ -1,3 +1,4 @@
+import { version } from '../../src-tauri/tauri.conf.json';
 import type { ProjectState } from '../api/desktopContracts';
 import type { Project } from '../api/projects';
 import type { Ref } from 'react';
@@ -80,6 +81,6 @@ export function Workspace({ projectFilter, setProjectFilter, projects, loading, 
       </div>
       </fieldset>
     </nav>
-    <div className="workspace-footer"><span className="size-1.5 rounded-full bg-teal-400" />Local workspace<span className="ml-auto text-slate-600">0.1</span></div>
+    <div className="workspace-footer"><span className="size-1.5 rounded-full bg-teal-400" />Local workspace<span className="ml-auto text-slate-600">{version}</span></div>
   </aside>;
 }

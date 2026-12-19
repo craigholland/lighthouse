@@ -215,7 +215,7 @@ class _PrivateAccess:
 
 def _app(events, client, token, transport_token):
     """Serve only the six existing tool RPCs and the supported event extension."""
-    server = Server("Lighthouse Dot", version="0.1.0")
+    server = Server("Lighthouse Dot", version="0.4.0")
     server.middleware.append(_advertise)
 
     async def execute(method, request):

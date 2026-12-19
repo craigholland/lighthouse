@@ -57,7 +57,7 @@ class AppServer:
 
     async def initialize(self) -> None:
         """Complete documented App Server stdio handshake."""
-        await self.call("initialize", {"clientInfo": {"name": "lighthouse", "version": "0.1.0"}})
+        await self.call("initialize", {"clientInfo": {"name": "lighthouse", "version": "0.4.0"}})
         await self._send({"method": "initialized"})
 
     async def _send(self, frame: dict) -> None:

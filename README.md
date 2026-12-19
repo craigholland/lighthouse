@@ -16,6 +16,15 @@ dataclasses. Desktop metadata reads and protected GitHub/account/Project
 workflows use Tauri IPC and TLS native gRPC. Backend HTTP retains only health
 routes. Tokens stay outside the database and frontend.
 
+## Product Definition
+
+The [CPO methodology](docs/core/product_definition/README.md) guides an Owner and a
+Chief Product Officer through Opportunity, Product Vision, MVP Scope and a
+Validation Plan. Start with the [operating guide](docs/core/product_definition/guide.md).
+The [local tools](docs/core/product_definition/tools/README.md) validate records,
+show decisions and refresh publication blocks without starting Lighthouse services.
+Keep work for a specific Product in its own repository’s `docs/` directory.
+
 ## Agent Registry enrollment pilot
 
 [MVP-01A / #96](https://github.com/craigholland/lighthouse/issues/96) establishes
@@ -100,6 +109,7 @@ local contract. PRs target `development`; Craig retains merge authority.
 | [src/frontend/](src/frontend/) | React UI and Tauri shell; [contract](src/frontend/__ai__.md). |
 | [migrations/](migrations/) | Reviewed Alembic schema history. |
 | [tests/](tests/) | Domain/service fakes, actual PostgreSQL/API integration and protected local-store checks. |
+| [docs/core/product_definition/](docs/core/product_definition/) | CPO guidance, schemas, templates, tools and worked examples. |
 | [docs/development/](docs/development/) | Operator/developer guides and [verification contract](docs/development/__ai__.md#verification-contract). |
 
 Services own short explicit transactions. Repositories share an injected Session
