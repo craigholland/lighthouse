@@ -1,0 +1,471 @@
+{
+  "metadata": {
+    "document_id": "KEYDESK-2",
+    "document_type": "product_vision_and_pr_faq",
+    "schema_version": "0.3.0",
+    "lifecycle_status": "completed",
+    "organization_ref": "Library cooperative",
+    "product_ref": "Key Desk",
+    "created_at": "2026-01-10T10:00:00Z",
+    "updated_at": "2026-01-12T12:00:00Z",
+    "supersedes": [],
+    "superseded_by": null,
+    "related_documents": [
+      {
+        "document_type": "product_opportunity_assessment",
+        "document_id": "KEYDESK-1"
+      }
+    ]
+  },
+  "product_identity_and_positioning": {
+    "product_name": {
+      "value": "Key Desk",
+      "source": [
+        {
+          "type": "owner_supplied_document",
+          "reference": "Fictional library lead, January 12 decision: one staffed pilot desk, paper fallback, three correct handoffs"
+        }
+      ],
+      "status": "owner_confirmed_decision"
+    },
+    "product_category": {
+      "value": "Shift-handoff tool for volunteer-run desks",
+      "source": [
+        {
+          "type": "owner_supplied_document",
+          "reference": "Fictional library lead, January 12 Product description: handoff purpose, paper fallback and lasting receipt rule."
+        }
+      ],
+      "status": "owner_confirmed_decision"
+    },
+    "short_description": {
+      "value": "Key Desk shows who holds a shared key and changes the holder only when the next person confirms receipt.",
+      "source": [
+        {
+          "type": "owner_supplied_document",
+          "reference": "Fictional library lead, January 12 Product description: handoff purpose, paper fallback and lasting receipt rule."
+        }
+      ],
+      "status": "owner_stated"
+    },
+    "elevator_pitch": {
+      "value": "At a volunteer-run desk the key moves at every shift change, but the record doesn’t always move with it. Key Desk keeps the last confirmed holder visible until the person taking the key confirms they have it, so the next volunteer always knows whom to ask.",
+      "source": [
+        {
+          "type": "owner_supplied_document",
+          "reference": "Fictional library lead, January 12 Product description: handoff purpose, paper fallback and lasting receipt rule."
+        }
+      ],
+      "status": "owner_stated"
+    },
+    "working_name": {
+      "value": "Key Desk",
+      "source": [
+        {
+          "type": "owner_supplied_document",
+          "reference": "Fictional library lead, January 12 decision: one staffed pilot desk, paper fallback, three correct handoffs"
+        }
+      ],
+      "status": "owner_stated"
+    }
+  },
+  "product_vision": {
+    "vision_statement": {
+      "value": "Make the last acknowledged key handoff visible across library shifts.",
+      "source": [
+        {
+          "type": "owner_supplied_document",
+          "reference": "Fictional library lead, January 12 decision: one staffed pilot desk, paper fallback, three correct handoffs"
+        }
+      ],
+      "status": "owner_confirmed_decision"
+    },
+    "intended_future_state": {
+      "value": null,
+      "source": [],
+      "status": "unresolved"
+    },
+    "long_term_aspirations": {
+      "value": [
+        "First, test acknowledged handoffs at one staffed desk with paper available.",
+        "Next, an observed unstaffed exchange may establish what a safe extension would need; no unstaffed release is approved.",
+        "Later, other library branches may share the approach if each proposed rollout earns a separate scope and risk decision."
+      ],
+      "source": [
+        {
+          "type": "owner_supplied_document",
+          "reference": "Fictional library lead, January 12 growth discussion: confirm the learning sequence, with no expansion approved."
+        }
+      ],
+      "status": "owner_confirmed_decision"
+    },
+    "product_ambition": {
+      "value": "Make shared-key handoffs understandable across library shifts and, where evidence supports it, across branches.",
+      "source": [
+        {
+          "type": "owner_supplied_document",
+          "reference": "Fictional library lead, January 12 growth discussion: confirm the learning sequence, with no expansion approved."
+        }
+      ],
+      "status": "owner_confirmed_decision"
+    }
+  },
+  "product_overview_and_concept": {
+    "product_overview": {
+      "value": "Key Desk is a simple handoff record kept at the library desk. When a volunteer hands over the shared key, the offer appears as pending; only when the person taking it confirms receipt does the display change. Between those two moments the previous holder stays visible, so nobody is shown holding a key they haven’t received.",
+      "source": [
+        {
+          "type": "owner_supplied_document",
+          "reference": "Fictional library lead, January 12 Product description: handoff purpose, paper fallback and lasting receipt rule."
+        }
+      ],
+      "status": "owner_stated"
+    },
+    "primary_purpose": {
+      "value": "Let the volunteer starting a shift find the key holder without calling the previous shift.",
+      "source": [
+        {
+          "type": "owner_supplied_document",
+          "reference": "Fictional library lead, January 12 Product description: handoff purpose, paper fallback and lasting receipt rule."
+        }
+      ],
+      "status": "owner_stated"
+    },
+    "proposed_solution": {
+      "value": "Record each handoff in two steps, an offer and a confirmed receipt, and show the last confirmed holder.",
+      "source": [
+        {
+          "type": "owner_supplied_document",
+          "reference": "Fictional library lead, January 12 Product description: handoff purpose, paper fallback and lasting receipt rule."
+        }
+      ],
+      "status": "owner_stated"
+    },
+    "operating_concept": {
+      "value": "Key Desk runs at the desk alongside the paper register, which stays available as the fallback whenever the display can’t be trusted.",
+      "source": [
+        {
+          "type": "owner_supplied_document",
+          "reference": "Fictional library lead, January 12 Product description: handoff purpose, paper fallback and lasting receipt rule."
+        }
+      ],
+      "status": "owner_stated"
+    }
+  },
+  "intended_audience_and_use_context": {
+    "audience_group_refs": {
+      "value": [],
+      "source": [],
+      "status": "unresolved"
+    },
+    "audience_use_contexts": {
+      "value": [],
+      "source": [],
+      "status": "unresolved"
+    }
+  },
+  "problem_solution_narrative": {
+    "current_state_summary": {
+      "value": "The desk’s paper register records handoffs and keeps working during outages, but it can’t show whether a key that was offered actually arrived, so an incoming volunteer may have to call the previous shift.",
+      "source": [
+        {
+          "type": "owner_supplied_document",
+          "reference": "Fictional library lead, January 12 Product description: handoff purpose, paper fallback and lasting receipt rule."
+        }
+      ],
+      "status": "owner_stated"
+    },
+    "proposed_state_summary": {
+      "value": "The incoming volunteer reads the last confirmed holder from Key Desk and knows whom to ask.",
+      "source": [
+        {
+          "type": "owner_supplied_document",
+          "reference": "Fictional library lead, January 12 Product description: handoff purpose, paper fallback and lasting receipt rule."
+        }
+      ],
+      "status": "owner_stated"
+    },
+    "transformation_narrative": {
+      "value": "Separating an offer from a confirmed receipt turns an ambiguous handoff into a settled one, while the paper register remains the fallback.",
+      "source": [
+        {
+          "type": "owner_supplied_document",
+          "reference": "Fictional library lead, January 12 Product description: handoff purpose, paper fallback and lasting receipt rule."
+        }
+      ],
+      "status": "owner_stated"
+    }
+  },
+  "value_proposition_and_benefits": {
+    "primary_value_proposition": {
+      "value": "The incoming volunteer knows whom to ask for the key.",
+      "source": [
+        {
+          "type": "owner_supplied_document",
+          "reference": "Fictional library lead, January 12 decision: one staffed pilot desk, paper fallback, three correct handoffs"
+        }
+      ],
+      "status": "owner_confirmed_decision"
+    },
+    "benefits": {
+      "value": [],
+      "source": [],
+      "status": "unresolved"
+    }
+  },
+  "capabilities_functionality_and_experience": {
+    "capabilities": {
+      "value": [
+        {
+          "id": "PV-CAP-001",
+          "name": {
+            "value": "Acknowledged handoff",
+            "source": [
+              {
+                "type": "runtime_analysis",
+                "reference": "Fictional CPO comparison of the paper register and desk walkthrough, January 10"
+              }
+            ],
+            "status": "assessed"
+          },
+          "description": {
+            "value": "Retain the last acknowledged holder.",
+            "source": [
+              {
+                "type": "owner_conversation",
+                "reference": "Fictional library lead, January 10 walkthrough: intended behavior at shift change"
+              }
+            ],
+            "status": "owner_stated"
+          },
+          "intended_benefit": {
+            "value": "The incoming volunteer knows whom to ask.",
+            "source": [
+              {
+                "type": "owner_conversation",
+                "reference": "Fictional library lead, January 10 walkthrough: intended behavior at shift change"
+              }
+            ],
+            "status": "owner_stated"
+          }
+        }
+      ],
+      "source": [
+        {
+          "type": "runtime_analysis",
+          "reference": "Fictional CPO comparison of the paper register and desk walkthrough, January 10"
+        }
+      ],
+      "status": "assessed"
+    },
+    "features": {
+      "value": [
+        {
+          "id": "PV-FTR-001",
+          "capability_refs": {
+            "value": [
+              "PV-CAP-001"
+            ],
+            "source": [
+              {
+                "type": "runtime_analysis",
+                "reference": "Fictional CPO comparison of the paper register and desk walkthrough, January 10"
+              }
+            ],
+            "status": "assessed"
+          },
+          "name": {
+            "value": "Confirm a key receipt",
+            "source": [
+              {
+                "type": "runtime_analysis",
+                "reference": "Fictional CPO comparison of the paper register and desk walkthrough, January 10"
+              }
+            ],
+            "status": "assessed"
+          },
+          "description": {
+            "value": "The receiving volunteer confirms taking the key.",
+            "source": [
+              {
+                "type": "owner_conversation",
+                "reference": "Fictional library lead, January 10 walkthrough: intended behavior at shift change"
+              }
+            ],
+            "status": "owner_stated"
+          },
+          "interaction_notes": {
+            "value": "An offer alone must leave the previous holder visible.",
+            "source": [
+              {
+                "type": "owner_conversation",
+                "reference": "Fictional library lead, January 10 walkthrough: intended behavior at shift change"
+              }
+            ],
+            "status": "owner_stated"
+          }
+        }
+      ],
+      "source": [
+        {
+          "type": "runtime_analysis",
+          "reference": "Fictional CPO comparison of the paper register and desk walkthrough, January 10"
+        }
+      ],
+      "status": "assessed"
+    },
+    "behaviors": {
+      "value": [
+        {
+          "id": "PV-BHV-001",
+          "feature_refs": {
+            "value": [
+              "PV-FTR-001"
+            ],
+            "source": [
+              {
+                "type": "runtime_analysis",
+                "reference": "Fictional CPO comparison of the paper register and desk walkthrough, January 10"
+              }
+            ],
+            "status": "assessed"
+          },
+          "description": {
+            "value": "Keep the previous holder until receipt.",
+            "source": [
+              {
+                "type": "owner_conversation",
+                "reference": "Fictional library lead, January 10 walkthrough: intended behavior at shift change"
+              }
+            ],
+            "status": "owner_stated"
+          },
+          "trigger_or_context": {
+            "value": "A volunteer offers the key.",
+            "source": [
+              {
+                "type": "owner_conversation",
+                "reference": "Fictional library lead, January 10 walkthrough: intended behavior at shift change"
+              }
+            ],
+            "status": "owner_stated"
+          },
+          "expected_response": {
+            "value": "Show the offer as pending.",
+            "source": [
+              {
+                "type": "owner_conversation",
+                "reference": "Fictional library lead, January 10 walkthrough: intended behavior at shift change"
+              }
+            ],
+            "status": "owner_stated"
+          },
+          "expected_outcome": {
+            "value": "Only a confirmed receipt changes the displayed holder.",
+            "source": [
+              {
+                "type": "owner_conversation",
+                "reference": "Fictional library lead, January 10 walkthrough: intended behavior at shift change"
+              }
+            ],
+            "status": "owner_stated"
+          }
+        }
+      ],
+      "source": [
+        {
+          "type": "runtime_analysis",
+          "reference": "Fictional CPO comparison of the paper register and desk walkthrough, January 10"
+        }
+      ],
+      "status": "assessed"
+    }
+  },
+  "product_principles_and_experience_philosophy": {
+    "experience_philosophy": {
+      "value": "Never show someone as holding a key they haven’t confirmed receiving.",
+      "source": [
+        {
+          "type": "owner_supplied_document",
+          "reference": "Fictional library lead, January 12 Product description: handoff purpose, paper fallback and lasting receipt rule."
+        }
+      ],
+      "status": "owner_confirmed_decision"
+    }
+  },
+  "positioning_and_differentiation": {
+    "positioning_summary": {
+      "value": "A paper register records that a key was handed over but not whether it arrived; Key Desk distinguishes an offer from a confirmed receipt.",
+      "source": [
+        {
+          "type": "runtime_analysis",
+          "reference": "Fictional CPO synthesis of the library lead’s handoff description and paper-register comparison, January 12."
+        }
+      ],
+      "status": "assessed"
+    }
+  },
+  "press_release_and_faq": {
+    "press_release_applicability": {
+      "value": null,
+      "source": [],
+      "status": "unresolved"
+    },
+    "internal_faq": {
+      "value": [
+        {
+          "id": "PV-FAQ-001",
+          "question": {
+            "value": "What happens if Key Desk is unavailable?",
+            "source": [
+              {
+                "type": "runtime_analysis",
+                "reference": "Fictional CPO synthesis of the library lead’s handoff description and paper-register comparison, January 12."
+              }
+            ],
+            "status": "assessed"
+          },
+          "answer": {
+            "value": "Volunteers use the paper register, which stays at the desk throughout the pilot.",
+            "source": [
+              {
+                "type": "owner_supplied_document",
+                "reference": "Fictional library lead, January 12 Product description: handoff purpose, paper fallback and lasting receipt rule."
+              }
+            ],
+            "status": "owner_stated"
+          },
+          "audience_group_refs": {
+            "value": [],
+            "source": [],
+            "status": "unresolved"
+          },
+          "supporting_evidence_refs": {
+            "value": [],
+            "source": [],
+            "status": "unresolved"
+          }
+        }
+      ],
+      "source": [
+        {
+          "type": "runtime_analysis",
+          "reference": "Fictional CPO synthesis of the library lead’s handoff description and paper-register comparison, January 12."
+        }
+      ],
+      "status": "assessed"
+    }
+  },
+  "discovery_coverage_and_detail": {
+    "discovery_pace_preference": {
+      "value": null,
+      "source": [],
+      "status": "unresolved"
+    },
+    "discovery_coverage": {
+      "value": [],
+      "source": [],
+      "status": "unresolved"
+    }
+  }
+}

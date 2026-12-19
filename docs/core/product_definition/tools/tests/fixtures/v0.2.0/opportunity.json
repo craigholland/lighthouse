@@ -1,0 +1,353 @@
+{
+  "metadata": {
+    "document_id": "KEYDESK-1",
+    "document_type": "product_opportunity_assessment",
+    "schema_version": "0.2.0",
+    "lifecycle_status": "completed",
+    "organization_ref": "Library cooperative",
+    "product_ref": "Key Desk",
+    "created_at": "2026-01-10T10:00:00Z",
+    "updated_at": "2026-01-12T12:00:00Z",
+    "supersedes": [],
+    "superseded_by": null,
+    "related_documents": []
+  },
+  "owner_objectives": {
+    "primary_objective": {
+      "value": "Let the next desk volunteer find the key holder without calling the last shift.",
+      "source": [
+        {
+          "type": "owner_supplied_document",
+          "reference": "Fictional library lead, January 12 decision: one staffed pilot desk, paper fallback, three correct handoffs"
+        }
+      ],
+      "status": "owner_confirmed_decision"
+    },
+    "objective_categories": {
+      "value": [
+        "internal"
+      ],
+      "source": [
+        {
+          "type": "owner_supplied_document",
+          "reference": "Fictional library lead, January 12 decision: one staffed pilot desk, paper fallback, three correct handoffs"
+        }
+      ],
+      "status": "owner_confirmed_decision"
+    },
+    "desired_outcomes": {
+      "value": [],
+      "source": [],
+      "status": "unresolved"
+    }
+  },
+  "problem_and_opportunity": {
+    "problem_statement": {
+      "value": null,
+      "source": [],
+      "status": "unresolved"
+    },
+    "current_context": {
+      "value": null,
+      "source": [],
+      "status": "unresolved"
+    },
+    "problem_impact": {
+      "value": null,
+      "source": [],
+      "status": "unresolved"
+    }
+  },
+  "intended_audience": {
+    "audience_summary": {
+      "value": null,
+      "source": [],
+      "status": "unresolved"
+    },
+    "audience_groups": {
+      "value": [],
+      "source": [],
+      "status": "unresolved"
+    }
+  },
+  "existing_landscape": {
+    "product_alternatives": {
+      "value": [],
+      "source": [],
+      "status": "unresolved"
+    },
+    "landscape_summary": {
+      "value": "A paper register works during outages; an incoming volunteer may still need to call the previous shift.",
+      "source": [
+        {
+          "type": "runtime_analysis",
+          "reference": "Fictional CPO comparison of the paper register and desk walkthrough, January 10"
+        }
+      ],
+      "status": "assessed"
+    }
+  },
+  "opportunity_rationale": {
+    "expected_value_to_audience": {
+      "value": "Take over a desk shift knowing who has the shared key.",
+      "source": [
+        {
+          "type": "owner_supplied_document",
+          "reference": "Fictional library lead, January 12 decision: one staffed pilot desk, paper fallback, three correct handoffs"
+        }
+      ],
+      "status": "owner_confirmed_decision"
+    },
+    "expected_value_to_owner_or_organization": {
+      "value": null,
+      "source": [],
+      "status": "unresolved"
+    },
+    "opportunity_rationale": {
+      "value": null,
+      "source": [],
+      "status": "unresolved"
+    }
+  },
+  "sustainability_and_adoption": {
+    "sustainability_approach": {
+      "value": null,
+      "source": [],
+      "status": "unresolved"
+    }
+  },
+  "opportunity_size_and_significance": {
+    "opportunity_scope": {
+      "value": [],
+      "source": [],
+      "status": "unresolved"
+    },
+    "significance_assessment": {
+      "value": null,
+      "source": [],
+      "status": "unresolved"
+    }
+  },
+  "preliminary_resources_and_feasibility": {
+    "preliminary_resource_summary": {
+      "value": null,
+      "source": [],
+      "status": "unresolved"
+    },
+    "preliminary_effort_level": {
+      "value": null,
+      "source": [],
+      "status": "unresolved"
+    },
+    "preliminary_feasibility": {
+      "value": null,
+      "source": [],
+      "status": "unresolved"
+    },
+    "prototype_poc_status": {
+      "value": null,
+      "source": [],
+      "status": "unresolved"
+    },
+    "constraints": {
+      "value": [
+        "Keep the paper register at the desk during the pilot."
+      ],
+      "source": [
+        {
+          "type": "runtime_analysis",
+          "reference": "Fictional CPO comparison of the paper register and desk walkthrough, January 10"
+        }
+      ],
+      "status": "assessed"
+    }
+  },
+  "risks_assumptions_and_unknowns": {
+    "risks": {
+      "value": [
+        {
+          "id": "OPA-RSK-001",
+          "risk_description": {
+            "value": "An outage could hide the holder.",
+            "source": [
+              {
+                "type": "runtime_analysis",
+                "reference": "Fictional CPO comparison of the paper register and desk walkthrough, January 10"
+              }
+            ],
+            "status": "assessed"
+          },
+          "potential_impact": {
+            "value": null,
+            "source": [],
+            "status": "unresolved"
+          },
+          "significance": {
+            "value": null,
+            "source": [],
+            "status": "unresolved"
+          },
+          "potential_response": {
+            "value": "Keep the paper register at the desk.",
+            "source": [
+              {
+                "type": "runtime_analysis",
+                "reference": "Fictional CPO comparison of the paper register and desk walkthrough, January 10"
+              }
+            ],
+            "status": "assessed"
+          },
+          "owner_accepted": {
+            "value": true,
+            "source": [
+              {
+                "type": "owner_supplied_document",
+                "reference": "Fictional library lead, January 12 decision: one staffed pilot desk, paper fallback, three correct handoffs"
+              }
+            ],
+            "status": "owner_confirmed_decision"
+          }
+        }
+      ],
+      "source": [
+        {
+          "type": "owner_conversation",
+          "reference": "Fictional library lead, January 10 walkthrough of pilot risks, assumptions and unresolved questions"
+        }
+      ],
+      "status": "verified"
+    },
+    "assumptions": {
+      "value": [
+        {
+          "id": "OPA-ASM-001",
+          "assumption": {
+            "value": "Volunteers can name the holder without calling the last shift.",
+            "source": [
+              {
+                "type": "runtime_analysis",
+                "reference": "Fictional CPO comparison of the paper register and desk walkthrough, January 10"
+              }
+            ],
+            "status": "assessed"
+          },
+          "importance": {
+            "value": "high",
+            "source": [
+              {
+                "type": "runtime_analysis",
+                "reference": "Fictional CPO comparison of the paper register and desk walkthrough, January 10"
+              }
+            ],
+            "status": "assessed"
+          },
+          "validation_needed": {
+            "value": true,
+            "source": [
+              {
+                "type": "runtime_analysis",
+                "reference": "Fictional CPO comparison of the paper register and desk walkthrough, January 10"
+              }
+            ],
+            "status": "assessed"
+          }
+        }
+      ],
+      "source": [
+        {
+          "type": "owner_conversation",
+          "reference": "Fictional library lead, January 10 walkthrough of pilot risks, assumptions and unresolved questions"
+        }
+      ],
+      "status": "verified"
+    },
+    "unresolved_questions": {
+      "value": [
+        {
+          "id": "OPA-QST-001",
+          "question": {
+            "value": "Can an unstaffed branch use the fallback?",
+            "source": [
+              {
+                "type": "runtime_analysis",
+                "reference": "Fictional CPO comparison of the paper register and desk walkthrough, January 10"
+              }
+            ],
+            "status": "assessed"
+          },
+          "why_it_matters": {
+            "value": "Expansion would remove the staffed fallback. The branch coordinator must observe an unstaffed exchange before deciding.",
+            "source": [
+              {
+                "type": "runtime_analysis",
+                "reference": "Fictional CPO comparison of the paper register and desk walkthrough, January 10"
+              }
+            ],
+            "status": "assessed"
+          },
+          "likely_resolution": {
+            "value": "future_evaluation",
+            "source": [
+              {
+                "type": "runtime_analysis",
+                "reference": "Fictional CPO comparison of the paper register and desk walkthrough, January 10"
+              }
+            ],
+            "status": "assessed"
+          }
+        }
+      ],
+      "source": [
+        {
+          "type": "owner_conversation",
+          "reference": "Fictional library lead, January 10 walkthrough of pilot risks, assumptions and unresolved questions"
+        }
+      ],
+      "status": "verified"
+    }
+  },
+  "product_opportunity_hypothesis": {
+    "primary_opportunity_hypothesis": {
+      "value": null,
+      "source": [],
+      "status": "unresolved"
+    }
+  },
+  "assessment_and_recommendation": {
+    "assessment_summary": {
+      "value": null,
+      "source": [],
+      "status": "unresolved"
+    },
+    "recommendation": {
+      "value": "proceed",
+      "source": [
+        {
+          "type": "runtime_analysis",
+          "reference": "Fictional CPO comparison of the paper register and desk walkthrough, January 10"
+        }
+      ],
+      "status": "assessed"
+    },
+    "recommendation_rationale": {
+      "value": "One desk can pilot an explicit handoff while retaining the paper register.",
+      "source": [
+        {
+          "type": "runtime_analysis",
+          "reference": "Fictional CPO comparison of the paper register and desk walkthrough, January 10"
+        }
+      ],
+      "status": "assessed"
+    },
+    "owner_decision": {
+      "value": "proceed",
+      "source": [
+        {
+          "type": "owner_supplied_document",
+          "reference": "Fictional library lead, January 12 decision: one staffed pilot desk, paper fallback, three correct handoffs"
+        }
+      ],
+      "status": "owner_confirmed_decision"
+    }
+  }
+}
