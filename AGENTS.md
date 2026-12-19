@@ -1,5 +1,12 @@
 # Lighthouse agent instructions
 
+## Product Definition
+
+For CPO work, start with [Product Definition](docs/core/product_definition/README.md)
+and its [operating guide](docs/core/product_definition/guide.md). Keep each
+Product’s records and publications in that Product’s own documentation repository.
+The examples under Lighthouse Core are test fixtures.
+
 ## Owner-authorized Runtime Reliability - Tranche 2
 
 Craig merged Tranche 1 (#248–#251) and released #235/#236, with A/B

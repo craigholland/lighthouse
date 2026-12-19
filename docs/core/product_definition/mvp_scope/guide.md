@@ -1,0 +1,9 @@
+# Establish the first delivery
+
+Choose the smallest coherent experience that advances the Owner's objective. Explain what the selected features accomplish together, the tradeoff that makes this boundary worthwhile and what would make the pilot too small to learn anything. Define observable completion conditions for delivery separately from whether the Product eventually succeeds.
+
+Select only whole features from the specifically related Vision. Each shortlisted feature has one stable `MS-SCP-` record with a `source_feature_ref`, disposition and rationale. Use `included`, `deferred` or `excluded_from_mvp`. An unlisted feature is outside this MVP by default and has no explicit deferral or exclusion decision. List material omissions once. If a feature is too broad, revise the owning Vision before selecting a smaller whole feature.
+
+Read selected features alongside their capabilities, behaviors, constraints, interactions and dependencies. Preserve conditions that change what delivering a selected feature means. Surface an included feature whose Owner-confirmed Vision disposition conflicts with selection, or a capability dependency that lacks an included supporting feature. Ask for a resolution proportionate to the consequence.
+
+Record the CPO's scope recommendation and the Owner's scope decision separately. Obtain an explicit decision on the named shortlist and its conditions. `approved_with_conditions` requires explicit, confirmed conditions. When the Owner changes the shortlist while approving it, apply the change to the dispositions, state the revised shortlist back and record `approved`. Use conditions only for requirements that remain to be met. Use the actual decision field for current standing, including revision or deferral. Preserve the Owner’s rationale when available. Approval binds only the defined scope. See the [revision reference](reference.md) when the Vision or an approved scope changes.

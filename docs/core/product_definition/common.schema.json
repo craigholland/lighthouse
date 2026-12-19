@@ -1,0 +1,629 @@
+
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:lighthouse:core:product-definition:common:1.2.0",
+  "title": "Lighthouse Product Definition — Shared Schema Definitions",
+  "description": "Reusable machine-readable definitions shared by the Product Definition deliverable schemas. Individual deliverable schemas reference these definitions and add their own field constraints, enumerations, record types and document-specific identifiers.",
+  "$comment": "Validators must register this schema under its $id when resolving URN references. Enable JSON Schema format assertion/checking for date-time fields. Cross-record uniqueness, timestamp ordering, cross-document reference existence and identifier stability require semantic validation beyond JSON Schema.",
+  "$defs": {
+    "informationStatus": {
+      "type": "string",
+      "enum": [
+        "verified",
+        "unverified",
+        "owner_stated",
+        "assumption",
+        "unresolved",
+        "proposed",
+        "assessed",
+        "owner_confirmed_decision"
+      ],
+      "description": "How established the information is or its current decision standing. Source and Status are independent dimensions. owner_stated is directly expressed design intent or preference, attributed to the Owner. It confers neither factual verification nor reserved approval."
+    },
+    "sourceType": {
+      "type": "string",
+      "enum": [
+        "owner_conversation",
+        "owner_supplied_document",
+        "existing_documentation",
+        "external_research",
+        "runtime_analysis",
+        "runtime_derivation",
+        "other"
+      ],
+      "description": "The origin or production method of information."
+    },
+    "sourceReference": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "$ref": "#/$defs/sourceType"
+        },
+        "reference": {
+          "type": ["string", "null"],
+          "description": "URL, document identifier, conversation reference, file path or other locator when available."
+        },
+        "description": {
+          "type": ["string", "null"],
+          "description": "Brief description of the source or supporting material. For coverage collections, describe the scope investigated."
+        },
+        "title": {
+          "type": ["string", "null"],
+          "description": "Human-readable source title when available."
+        },
+        "accessed_at": {
+          "type": ["string", "null"],
+          "format": "date-time",
+          "description": "Date and time the source was accessed, when applicable."
+        }
+      },
+      "required": ["type"],
+      "anyOf": [
+        {
+          "type": "object",
+          "required": ["reference"],
+          "properties": {
+            "reference": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["description"],
+          "properties": {
+            "description": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["title"],
+          "properties": {
+            "title": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        }
+      ]
+    },
+    "ownerAttribution": {
+      "contains": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "enum": [
+              "owner_conversation",
+              "owner_supplied_document"
+            ]
+          }
+        },
+        "required": [
+          "type"
+        ]
+      }
+    },
+    "fieldEnvelope": {
+      "type": "object",
+      "properties": {
+        "value": {},
+        "source": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/sourceReference"
+          }
+        },
+        "status": {
+          "$ref": "#/$defs/informationStatus"
+        }
+      },
+      "required": ["value", "source", "status"],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "type": "object",
+            "properties": {
+              "status": {
+                "const": "unresolved"
+              }
+            },
+            "required": ["status"]
+          },
+          "then": {},
+          "else": {
+            "type": "object",
+            "properties": {
+              "source": {
+                "minItems": 1
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "owner_stated"
+              }
+            },
+            "required": [
+              "status"
+            ]
+          },
+          "then": {
+            "properties": {
+              "value": {"not": {"type": "null"}},
+              "source": {"$ref": "#/$defs/ownerAttribution"}
+            }
+          }
+        }
+      ],
+      "description": "Common value/source/status structure. An unresolved field may have no source; every other status requires at least one source reference."
+    },
+    "textField": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/fieldEnvelope"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": ["string", "null"]
+            }
+          }
+        }
+      ],
+      "description": "A short text value with shared source and status metadata."
+    },
+    "nonEmptyTextField": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/fieldEnvelope"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        }
+      ],
+      "description": "A non-empty text value with common source and status metadata."
+    },
+    "narrativeField": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/fieldEnvelope"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": ["string", "null"]
+            }
+          }
+        }
+      ],
+      "description": "A narrative text value with shared source and status metadata."
+    },
+    "stringListField": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/fieldEnvelope"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "uniqueItems": true
+            }
+          }
+        }
+      ],
+      "description": "A list of unique strings with shared source and status metadata. An unknown or not-yet-investigated list is represented by an empty array and an appropriate status, not null."
+    },
+    "booleanField": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/fieldEnvelope"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": ["boolean", "null"]
+            }
+          }
+        }
+      ],
+      "description": "A Boolean value with shared source and status metadata."
+    },
+    "recordId": {
+      "type": "string",
+      "pattern": "^[A-Z][A-Z0-9]*-[A-Z][A-Z0-9]*-[0-9]{3,}$",
+      "description": "Stable record identifier in the general form <DELIVERABLE>-<RECORD_TYPE>-<SEQUENCE>, for example OPA-ASM-001. Each deliverable schema must define its own allowed prefixes. IDs must remain stable across revisions and must not be reused after removal. Uniqueness and cross-revision stability require semantic validation."
+    },
+    "documentLifecycleStatus": {
+      "type": "string",
+      "enum": [
+        "draft",
+        "in_progress",
+        "ready_for_owner_review",
+        "completed",
+        "superseded"
+      ],
+      "description": "draft: created but substantive work has not begun; in_progress: discovery or drafting is underway; ready_for_owner_review: ready for Owner review; completed: finalized after applicable review; superseded: replaced by a later document."
+    },
+    "metadata": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "document_id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Stable identifier for this document."
+        },
+        "document_type": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*$",
+          "description": "Machine-readable document type. Each deliverable schema must constrain this to its own document type."
+        },
+        "schema_version": {
+          "type": "string",
+          "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$",
+          "description": "Semantic version of the individual deliverable schema, in major.minor.patch form. Each deliverable schema must constrain this to its own current version."
+        },
+        "lifecycle_status": {
+          "$ref": "#/$defs/documentLifecycleStatus"
+        },
+        "organization_ref": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Identifier of the owning Organization."
+        },
+        "product_ref": {
+          "type": ["string", "null"],
+          "description": "Identifier of the associated Product. Null is permitted while the proposed Product has not yet been registered."
+        },
+        "related_documents": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "document_type": {
+                "type": "string",
+                "minLength": 1
+              },
+              "document_id": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "document_type",
+              "document_id"
+            ],
+            "additionalProperties": false
+          },
+          "uniqueItems": true,
+          "description": "Related Product Definition documents identified by document type and stable document ID. Deliverables may require particular relationships; existence and reference integrity require semantic validation."
+        },
+        "created_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updated_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "supersedes": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uniqueItems": true,
+          "description": "Document IDs of earlier documents replaced or consolidated by this document."
+        },
+        "superseded_by": {
+          "type": ["string", "null"],
+          "description": "Document ID of the document that superseded this one, when applicable."
+        }
+      },
+      "required": [
+        "document_id",
+        "document_type",
+        "schema_version",
+        "lifecycle_status",
+        "organization_ref",
+        "product_ref",
+        "created_at",
+        "updated_at",
+        "supersedes",
+        "superseded_by"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "type": "object",
+            "properties": {
+              "lifecycle_status": {
+                "const": "superseded"
+              }
+            },
+            "required": ["lifecycle_status"]
+          },
+          "then": {
+            "type": "object",
+            "properties": {
+              "superseded_by": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "type": "object",
+            "properties": {
+              "superseded_by": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": ["superseded_by"]
+          },
+          "then": {
+            "type": "object",
+            "properties": {
+              "lifecycle_status": {
+                "const": "superseded"
+              }
+            }
+          }
+        }
+      ],
+      "description": "Shared document metadata. Deliverable schemas constrain document_type and schema_version to their own values. Timestamp ordering and cross-document reference existence require semantic validation."
+    },
+    "coverageStatus": {
+      "type": "string",
+      "enum": [
+        "verified",
+        "unresolved"
+      ],
+      "description": "For investigation-coverage collections: verified means the stated scope was investigated and the collection reflects the findings; unresolved means that scope has not yet been sufficiently investigated."
+    },
+    "coverageFieldEnvelope": {
+      "type": "object",
+      "properties": {
+        "value": {},
+        "source": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/sourceReference"
+          }
+        },
+        "status": {
+          "$ref": "#/$defs/coverageStatus"
+        }
+      },
+      "required": ["value", "source", "status"],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "type": "object",
+            "properties": {
+              "status": {
+                "const": "verified"
+              }
+            },
+            "required": ["status"]
+          },
+          "then": {
+            "type": "object",
+            "properties": {
+              "source": {
+                "minItems": 1
+              }
+            }
+          }
+        }
+      ],
+      "description": "Envelope for investigation-coverage collections. The collection's status describes the scope investigated, not the status of each individual record. A verified empty collection means the stated scope was investigated and no entries were identified."
+    },
+    "ownerDecisionStatus": {
+      "type": "string",
+      "enum": [
+        "proposed",
+        "owner_confirmed_decision",
+        "unresolved"
+      ],
+      "description": "Status vocabulary for information reserved for Owner confirmation."
+    },
+    "ownerDecisionField": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/fieldEnvelope"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "status": {
+              "$ref": "#/$defs/ownerDecisionStatus"
+            }
+          }
+        },
+        {
+          "if": {
+            "type": "object",
+            "properties": {
+              "value": {
+                "type": "null"
+              }
+            },
+            "required": ["value"]
+          },
+          "then": {
+            "type": "object",
+            "properties": {
+              "status": {
+                "const": "unresolved"
+              }
+            }
+          }
+        }
+      ],
+      "description": "Base envelope for Owner-reserved decisions. Runtime proposals use proposed; explicit Owner decisions use owner_confirmed_decision; a missing decision uses unresolved."
+    },
+    "ownerDecisionTextField": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/ownerDecisionField"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": ["string", "null"]
+            }
+          }
+        }
+      ]
+    },
+    "ownerDecisionNarrativeField": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/ownerDecisionField"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": ["string", "null"]
+            }
+          }
+        }
+      ]
+    },
+    "ownerDecisionStringListField": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/ownerDecisionField"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "uniqueItems": true
+            }
+          }
+        }
+      ]
+    },
+    "ownerDecisionEnumField": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/ownerDecisionField"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": ["string", "null"]
+            }
+          }
+        }
+      ],
+      "description": "Generic Owner-reserved string/enum field. The individual deliverable schema supplies the allowed enum values."
+    },
+    "ownerDecisionEnumListField": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/ownerDecisionField"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "uniqueItems": true
+            }
+          }
+        }
+      ],
+      "description": "Generic Owner-reserved enum-list field. The individual deliverable schema supplies the allowed enum values."
+    },
+    "ownerDecisionBooleanField": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/fieldEnvelope"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": ["boolean", "null"]
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "owner_confirmed_decision",
+                "unresolved"
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "type": "object",
+            "properties": {
+              "value": {
+                "type": "boolean"
+              }
+            },
+            "required": ["value"]
+          },
+          "then": {
+            "type": "object",
+            "properties": {
+              "status": {
+                "const": "owner_confirmed_decision"
+              }
+            }
+          },
+          "else": {
+            "type": "object",
+            "properties": {
+              "status": {
+                "const": "unresolved"
+              }
+            }
+          }
+        }
+      ],
+      "description": "Owner-confirmed Boolean decision. A non-null Boolean must be an explicit Owner decision; null represents an unresolved decision."
+    }
+  }
+}

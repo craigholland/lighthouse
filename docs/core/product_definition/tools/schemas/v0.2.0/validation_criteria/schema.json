@@ -1,0 +1,1019 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:lighthouse:core:product-definition:validation-criteria:0.2.0",
+  "title": "Lighthouse Product Definition — Validation Plan & Decision Criteria",
+  "description": "Machine-readable contract for CPO-04. Defines practical validation objectives and criteria and records subsequent findings, CPO recommendations and Owner decisions. The initial plan may be complete before evaluation begins.",
+  "$comment": "Register common.schema.json under urn:lighthouse:core:product-definition:common:1.1.0 when resolving external references. Enable date-time format checking. Semantic validation must verify related-document existence, document type and identity, consistency of related-document relationships, record reference existence in the specifically related documents, unique criterion IDs, timestamp ordering, supersession references and identifier stability across revisions where prior versions are available. For each stable VC-CRT- criterion ID, Backend semantic validation must compare success_criteria.value across available document revisions, identify the first revision with a non-null outcome.value and the success criteria established immediately before that outcome, and flag success-criteria changes in that first-outcome revision or any later revision after an outcome has already been recorded, even if the current outcome is unresolved again. Each review warning must identify the criterion ID, previous and current success criteria, relevant previous/current and first-outcome revisions, and whether an outcome had already been recorded in an earlier revision. Changes before any outcome do not automatically trigger this warning. These are review warnings, not automatic document rejections; preserve historical criteria and outcomes using existing revision and supersession conventions. In the specifically related CPO-01 document, inspect risks_assumptions_and_unknowns.assumptions.value[] records: when importance.value is high and validation_needed.value is true, warn if the assumption id is absent from every CPO-04 validation_criteria.criteria.value[].related_record_refs.value collection. Identify the assumption ID, recorded importance, validation-needed value and absent criterion reference. This is a review warning, not schema rejection or a requirement for a dedicated criterion per assumption; do not duplicate assumptions.",
+  "type": "object",
+  "properties": {
+    "metadata": {
+      "$ref": "#/$defs/metadata"
+    },
+    "validation_objectives": {
+      "title": "Validation Objectives",
+      "description": "Establish what the Owner wants to learn through Product validation.",
+      "type": "object",
+      "properties": {
+        "primary_objective": {
+          "$ref": "#/$defs/ownerNarrativeField",
+          "description": "Owner-reserved principal validation objective, derived from the preceding deliverables."
+        },
+        "supporting_objectives": {
+          "$ref": "#/$defs/ownerSupportingObjectivesField"
+        }
+      },
+      "required": [
+        "primary_objective"
+      ],
+      "additionalProperties": false
+    },
+    "validation_criteria": {
+      "title": "Validation Criteria",
+      "description": "Maintain a focused collection of practical criteria; record results in the same records when available.",
+      "type": "object",
+      "properties": {
+        "criteria": {
+          "allOf": [
+            {
+              "$ref": "urn:lighthouse:core:product-definition:common:1.1.0#/$defs/fieldEnvelope"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "value": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/criterion"
+                  }
+                }
+              },
+              "required": [
+                "value"
+              ]
+            }
+          ],
+          "description": "Required collection. May be empty with unresolved status while the plan is being developed. No arbitrary minimum beyond one criterion for a review-ready or completed plan."
+        }
+      },
+      "required": [
+        "criteria"
+      ],
+      "additionalProperties": false
+    },
+    "evaluation_and_next_steps": {
+      "title": "Evaluation & Next Steps",
+      "description": "Summarize evidence and record the independent CPO recommendation and the actual Owner decision. These may remain unresolved until evaluation occurs.",
+      "type": "object",
+      "properties": {
+        "evaluation_summary": {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.1.0#/$defs/narrativeField",
+          "description": "Overall assessment of the available findings; distinguish uncertainty from demonstrated results."
+        },
+        "cpo_recommendation": {
+          "$ref": "#/$defs/recommendationField"
+        },
+        "recommendation_rationale": {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.1.0#/$defs/narrativeField",
+          "description": "Reasoning supporting the CPO recommendation, including relevant findings and limitations."
+        },
+        "owner_decision": {
+          "$ref": "#/$defs/ownerDecisionField"
+        },
+        "decision_rationale": {
+          "$ref": "#/$defs/ownerNarrativeField",
+          "description": "Optional Owner-provided reasoning for the decision or proposed wording awaiting confirmation."
+        }
+      },
+      "required": [
+        "evaluation_summary",
+        "cpo_recommendation",
+        "recommendation_rationale",
+        "owner_decision"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "type": "object",
+            "properties": {
+              "cpo_recommendation": {
+                "type": "object",
+                "properties": {
+                  "value": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "value"
+                ]
+              }
+            },
+            "required": [
+              "cpo_recommendation"
+            ]
+          },
+          "then": {
+            "type": "object",
+            "properties": {
+              "evaluation_summary": {
+                "type": "object",
+                "properties": {
+                  "value": {
+                    "type": "string",
+                    "minLength": 1,
+                    "pattern": "\\S"
+                  }
+                },
+                "required": [
+                  "value"
+                ]
+              },
+              "recommendation_rationale": {
+                "type": "object",
+                "properties": {
+                  "value": {
+                    "type": "string",
+                    "minLength": 1,
+                    "pattern": "\\S"
+                  }
+                },
+                "required": [
+                  "value"
+                ]
+              }
+            },
+            "required": [
+              "evaluation_summary",
+              "recommendation_rationale"
+            ]
+          }
+        }
+      ]
+    }
+  },
+  "required": [
+    "metadata",
+    "validation_objectives",
+    "validation_criteria",
+    "evaluation_and_next_steps"
+  ],
+  "additionalProperties": false,
+  "allOf": [
+    {
+      "if": {
+        "type": "object",
+        "properties": {
+          "metadata": {
+            "type": "object",
+            "properties": {
+              "lifecycle_status": {
+                "type": "string",
+                "const": "ready_for_owner_review"
+              }
+            },
+            "required": [
+              "lifecycle_status"
+            ]
+          }
+        },
+        "required": [
+          "metadata"
+        ]
+      },
+      "then": {
+        "type": "object",
+        "properties": {
+          "validation_objectives": {
+            "type": "object",
+            "properties": {
+              "primary_objective": {
+                "type": "object",
+                "properties": {
+                  "value": {
+                    "type": "string",
+                    "minLength": 1,
+                    "pattern": "\\S"
+                  },
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "proposed",
+                      "owner_confirmed_decision"
+                    ]
+                  }
+                },
+                "required": [
+                  "value",
+                  "status"
+                ]
+              }
+            },
+            "required": [
+              "primary_objective"
+            ]
+          },
+          "validation_criteria": {
+            "type": "object",
+            "properties": {
+              "criteria": {
+                "type": "object",
+                "properties": {
+                  "value": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "objective": {
+                          "type": "object",
+                          "properties": {
+                            "value": {
+                              "type": "string",
+                              "minLength": 1,
+                              "pattern": "\\S"
+                            },
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "verified",
+                                "unverified",
+                                "assumption",
+                                "proposed",
+                                "assessed",
+                                "owner_confirmed_decision"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "value",
+                            "status"
+                          ]
+                        },
+                        "evaluation_method": {
+                          "type": "object",
+                          "properties": {
+                            "value": {
+                              "type": "string",
+                              "minLength": 1,
+                              "pattern": "\\S"
+                            },
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "verified",
+                                "unverified",
+                                "assumption",
+                                "proposed",
+                                "assessed",
+                                "owner_confirmed_decision"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "value",
+                            "status"
+                          ]
+                        },
+                        "success_criteria": {
+                          "type": "object",
+                          "properties": {
+                            "value": {
+                              "type": "string",
+                              "minLength": 1,
+                              "pattern": "\\S"
+                            },
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "proposed",
+                                "owner_confirmed_decision"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "value",
+                            "status"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "objective",
+                        "evaluation_method",
+                        "success_criteria"
+                      ]
+                    }
+                  },
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "verified",
+                      "unverified",
+                      "assumption",
+                      "proposed",
+                      "assessed",
+                      "owner_confirmed_decision"
+                    ]
+                  }
+                },
+                "required": [
+                  "value",
+                  "status"
+                ]
+              }
+            },
+            "required": [
+              "criteria"
+            ]
+          }
+        },
+        "required": [
+          "validation_objectives",
+          "validation_criteria"
+        ]
+      }
+    },
+    {
+      "if": {
+        "type": "object",
+        "properties": {
+          "metadata": {
+            "type": "object",
+            "properties": {
+              "lifecycle_status": {
+                "type": "string",
+                "const": "completed"
+              }
+            },
+            "required": [
+              "lifecycle_status"
+            ]
+          }
+        },
+        "required": [
+          "metadata"
+        ]
+      },
+      "then": {
+        "type": "object",
+        "properties": {
+          "validation_objectives": {
+            "type": "object",
+            "properties": {
+              "primary_objective": {
+                "type": "object",
+                "properties": {
+                  "value": {
+                    "type": "string",
+                    "minLength": 1,
+                    "pattern": "\\S"
+                  },
+                  "status": {
+                    "type": "string",
+                    "const": "owner_confirmed_decision"
+                  }
+                },
+                "required": [
+                  "value",
+                  "status"
+                ]
+              }
+            },
+            "required": [
+              "primary_objective"
+            ]
+          },
+          "validation_criteria": {
+            "type": "object",
+            "properties": {
+              "criteria": {
+                "type": "object",
+                "properties": {
+                  "value": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "objective": {
+                          "type": "object",
+                          "properties": {
+                            "value": {
+                              "type": "string",
+                              "minLength": 1,
+                              "pattern": "\\S"
+                            },
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "verified",
+                                "unverified",
+                                "assumption",
+                                "proposed",
+                                "assessed",
+                                "owner_confirmed_decision"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "value",
+                            "status"
+                          ]
+                        },
+                        "evaluation_method": {
+                          "type": "object",
+                          "properties": {
+                            "value": {
+                              "type": "string",
+                              "minLength": 1,
+                              "pattern": "\\S"
+                            },
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "verified",
+                                "unverified",
+                                "assumption",
+                                "proposed",
+                                "assessed",
+                                "owner_confirmed_decision"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "value",
+                            "status"
+                          ]
+                        },
+                        "success_criteria": {
+                          "type": "object",
+                          "properties": {
+                            "value": {
+                              "type": "string",
+                              "minLength": 1,
+                              "pattern": "\\S"
+                            },
+                            "status": {
+                              "type": "string",
+                              "const": "owner_confirmed_decision"
+                            }
+                          },
+                          "required": [
+                            "value",
+                            "status"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "objective",
+                        "evaluation_method",
+                        "success_criteria"
+                      ]
+                    }
+                  },
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "verified",
+                      "unverified",
+                      "assumption",
+                      "proposed",
+                      "assessed",
+                      "owner_confirmed_decision"
+                    ]
+                  }
+                },
+                "required": [
+                  "value",
+                  "status"
+                ]
+              }
+            },
+            "required": [
+              "criteria"
+            ]
+          }
+        },
+        "required": [
+          "validation_objectives",
+          "validation_criteria"
+        ]
+      }
+    }
+  ],
+  "$defs": {
+    "metadata": {
+      "allOf": [
+        {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.1.0#/$defs/metadata"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "document_type": {
+              "type": "string",
+              "const": "validation_plan_and_decision_criteria"
+            },
+            "schema_version": {
+              "type": "string",
+              "const": "0.2.0"
+            },
+            "related_documents": {
+              "type": "array",
+              "minItems": 3,
+              "allOf": [
+                {
+                  "contains": {
+                    "type": "object",
+                    "properties": {
+                      "document_type": {
+                        "type": "string",
+                        "const": "product_opportunity_assessment"
+                      },
+                      "document_id": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "required": [
+                      "document_type",
+                      "document_id"
+                    ]
+                  },
+                  "minContains": 1,
+                  "maxContains": 1
+                },
+                {
+                  "contains": {
+                    "type": "object",
+                    "properties": {
+                      "document_type": {
+                        "type": "string",
+                        "const": "product_vision_and_pr_faq"
+                      },
+                      "document_id": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "required": [
+                      "document_type",
+                      "document_id"
+                    ]
+                  },
+                  "minContains": 1,
+                  "maxContains": 1
+                },
+                {
+                  "contains": {
+                    "type": "object",
+                    "properties": {
+                      "document_type": {
+                        "type": "string",
+                        "const": "mvp_scope_and_non_goals"
+                      },
+                      "document_id": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "required": [
+                      "document_type",
+                      "document_id"
+                    ]
+                  },
+                  "minContains": 1,
+                  "maxContains": 1
+                }
+              ]
+            }
+          },
+          "required": [
+            "related_documents"
+          ]
+        }
+      ],
+      "description": "Shared metadata pinned to CPO-04 and exactly one of each preceding Product Definition deliverable. Additional related document types may be recorded."
+    },
+    "ownerNarrativeField": {
+      "allOf": [
+        {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.1.0#/$defs/ownerDecisionNarrativeField"
+        },
+        {
+          "if": {
+            "type": "object",
+            "properties": {
+              "value": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "value"
+            ]
+          },
+          "then": {
+            "type": "object",
+            "properties": {
+              "value": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "\\S"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "proposed",
+                  "owner_confirmed_decision"
+                ]
+              }
+            },
+            "required": [
+              "value",
+              "status"
+            ]
+          }
+        }
+      ],
+      "description": "Owner-reserved narrative. A non-null value must be non-blank and proposed or Owner-confirmed; null means unresolved."
+    },
+    "ownerSupportingObjectivesField": {
+      "allOf": [
+        {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.1.0#/$defs/ownerDecisionStringListField"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "\\S"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "type": "object",
+            "properties": {
+              "value": {
+                "type": "array",
+                "minItems": 1
+              }
+            },
+            "required": [
+              "value"
+            ]
+          },
+          "then": {
+            "type": "object",
+            "properties": {
+              "status": {
+                "type": "string",
+                "enum": [
+                  "proposed",
+                  "owner_confirmed_decision"
+                ]
+              }
+            },
+            "required": [
+              "status"
+            ]
+          }
+        }
+      ],
+      "description": "Owner-reserved supporting objectives. An empty list is permissible; a populated list is proposed or Owner-confirmed."
+    },
+    "relatedRecordReferenceListField": {
+      "allOf": [
+        {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.1.0#/$defs/stringListField"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^(?:OPA-(?:ALT|ANA|ASM|AUD|EVD|HYP|QST|RES|RSK)|PV-(?:BEN|BHV|CAP|COV|CTX|DIF|FAQ|FTR|INT|PRI|REL|STP|SVP|USE|WKF)|MS-SCP)-[0-9]{3,}$"
+              }
+            }
+          }
+        }
+      ],
+      "description": "References to existing records in the specifically related CPO-01, CPO-02 or CPO-03 documents. An empty array is allowed when no individual record is relevant or the mapping is unresolved. Resolve references through semantic validation."
+    },
+    "outcomeField": {
+      "allOf": [
+        {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.1.0#/$defs/fieldEnvelope"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "enum": [
+                "satisfied",
+                "partially_satisfied",
+                "not_satisfied",
+                "inconclusive",
+                null
+              ]
+            }
+          },
+          "required": [
+            "value"
+          ]
+        },
+        {
+          "if": {
+            "type": "object",
+            "properties": {
+              "value": {
+                "type": "null"
+              }
+            },
+            "required": [
+              "value"
+            ]
+          },
+          "then": {
+            "type": "object",
+            "properties": {
+              "status": {
+                "type": "string",
+                "const": "unresolved"
+              }
+            },
+            "required": [
+              "status"
+            ]
+          },
+          "else": {
+            "type": "object",
+            "properties": {
+              "status": {
+                "type": "string",
+                "enum": [
+                  "assessed",
+                  "owner_confirmed_decision"
+                ]
+              }
+            },
+            "required": [
+              "status"
+            ]
+          }
+        }
+      ],
+      "description": "Result of evaluating an individual criterion against its established success criteria. A non-null result may be a Runtime assessment with Status assessed or an Owner-confirmed evaluation verdict with Status owner_confirmed_decision. Null requires unresolved; inconclusive records an evaluation with insufficient evidence. This result is separate from the Owner's subsequent Product direction decision."
+    },
+    "recommendationField": {
+      "allOf": [
+        {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.1.0#/$defs/fieldEnvelope"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "enum": [
+                "continue",
+                "expand",
+                "revise",
+                "discontinue",
+                "defer",
+                null
+              ]
+            }
+          },
+          "required": [
+            "value"
+          ]
+        },
+        {
+          "if": {
+            "type": "object",
+            "properties": {
+              "value": {
+                "type": "null"
+              }
+            },
+            "required": [
+              "value"
+            ]
+          },
+          "then": {
+            "type": "object",
+            "properties": {
+              "status": {
+                "type": "string",
+                "const": "unresolved"
+              }
+            },
+            "required": [
+              "status"
+            ]
+          },
+          "else": {
+            "type": "object",
+            "properties": {
+              "status": {
+                "type": "string",
+                "const": "assessed"
+              }
+            },
+            "required": [
+              "status"
+            ]
+          }
+        }
+      ],
+      "description": "Independent CPO assessment recommending the next direction. Null with unresolved status when no recommendation is established."
+    },
+    "ownerDecisionField": {
+      "allOf": [
+        {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.1.0#/$defs/ownerDecisionEnumField"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "enum": [
+                "continue",
+                "expand",
+                "revise",
+                "discontinue",
+                "defer",
+                null
+              ]
+            }
+          },
+          "required": [
+            "value"
+          ]
+        },
+        {
+          "if": {
+            "type": "object",
+            "properties": {
+              "value": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "value"
+            ]
+          },
+          "then": {
+            "type": "object",
+            "properties": {
+              "status": {
+                "type": "string",
+                "const": "owner_confirmed_decision"
+              }
+            },
+            "required": [
+              "status"
+            ]
+          },
+          "else": {
+            "type": "object",
+            "properties": {
+              "status": {
+                "type": "string",
+                "const": "unresolved"
+              }
+            },
+            "required": [
+              "status"
+            ]
+          }
+        }
+      ],
+      "description": "The actual direction explicitly selected by the Owner. Record proposed directions as CPO recommendations, not as Owner decisions. Null with unresolved status when no decision has been made."
+    },
+    "criterion": {
+      "description": "A single practical validation criterion, including its planned evaluation and eventual outcome. No separate hypothesis, experiment or evidence record is required.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "allOf": [
+            {
+              "$ref": "urn:lighthouse:core:product-definition:common:1.1.0#/$defs/recordId"
+            },
+            {
+              "type": "string",
+              "pattern": "^VC-CRT-[0-9]{3,}$"
+            }
+          ],
+          "description": "Stable criterion identifier; do not reuse retired identifiers."
+        },
+        "objective": {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.1.0#/$defs/narrativeField",
+          "description": "The specific question or objective to evaluate, grounded in the established Product Definition."
+        },
+        "evaluation_method": {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.1.0#/$defs/narrativeField",
+          "description": "A proportionate practical method for obtaining evidence, including timing, context or participants when useful. May be performed before, during or after development."
+        },
+        "success_criteria": {
+          "$ref": "#/$defs/ownerNarrativeField",
+          "description": "Owner-reserved qualitative or quantitative definition of a satisfactory outcome. Establish before evaluation whenever practical."
+        },
+        "related_record_refs": {
+          "$ref": "#/$defs/relatedRecordReferenceListField"
+        },
+        "outcome": {
+          "$ref": "#/$defs/outcomeField"
+        },
+        "findings": {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.1.0#/$defs/narrativeField",
+          "description": "Brief account of what was learned, including relevant observations, evidence and limitations. Cite supporting evidence in Source references. Null with unresolved status before findings are available."
+        }
+      },
+      "required": [
+        "id",
+        "objective",
+        "evaluation_method",
+        "success_criteria",
+        "related_record_refs",
+        "outcome",
+        "findings"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "type": "object",
+            "properties": {
+              "outcome": {
+                "type": "object",
+                "properties": {
+                  "value": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "value"
+                ]
+              }
+            },
+            "required": [
+              "outcome"
+            ]
+          },
+          "then": {
+            "type": "object",
+            "properties": {
+              "findings": {
+                "type": "object",
+                "properties": {
+                  "value": {
+                    "type": "string",
+                    "minLength": 1,
+                    "pattern": "\\S"
+                  },
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "verified",
+                      "unverified",
+                      "assumption",
+                      "proposed",
+                      "assessed",
+                      "owner_confirmed_decision"
+                    ]
+                  }
+                },
+                "required": [
+                  "value",
+                  "status"
+                ]
+              }
+            },
+            "required": [
+              "findings"
+            ]
+          }
+        }
+      ]
+    }
+  }
+}

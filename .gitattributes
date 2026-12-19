@@ -4,3 +4,6 @@ tests/**/*.sh text eol=lf
 
 # Buf's formatter uses LF; keep authored Protobuf identical on Windows checkouts.
 *.proto text eol=lf
+
+# Product Definition publications identify the exact bytes of their source records.
+docs/core/product_definition/** text eol=lf

@@ -1,0 +1,796 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:lighthouse:core:product-definition:mvp-scope:0.2.0",
+  "title": "Lighthouse Product Definition — MVP Scope & Non-Goals",
+  "description": "Machine-readable contract for CPO-03, MVP Scope & Non-Goals. The document selects a focused set of existing CPO-02 Product Vision features to form a coherent initial release. It does not define new Product functionality or requirements.",
+  "$comment": "Register common.schema.json under urn:lighthouse:core:product-definition:common:1.1.0 when resolving external references. Enable date-time format checking. Semantic validation must verify related-document existence and types; resolve each source_feature_ref in the specifically related CPO-02 document; enforce unique scope decision record IDs and unique source_feature_ref values within the scope decision collection; validate cross-document and cross-record references; and verify identifier stability across revisions where prior versions are available. Flag included features whose own or associated capability's Owner-confirmed CPO-02 Discovery Coverage disposition is intentionally_deferred, explicitly_excluded or determined_unnecessary for resolution. Recorded depends_on capability relationships without an included feature from the target capability produce a CPO review warning, not an automatic schema rejection.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "metadata": {
+      "$ref": "#/$defs/metadata"
+    },
+    "mvp_identity_and_context": {
+      "type": "object",
+      "title": "MVP Identity & Context",
+      "description": "Identify the initial release and its relationship to the authoritative Product Vision.",
+      "additionalProperties": false,
+      "properties": {
+        "mvp_name": {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.1.0#/$defs/ownerDecisionTextField",
+          "description": "Owner-reserved name or designation for this MVP. A Runtime proposal remains proposed until confirmed by the Owner."
+        },
+        "release_intent": {
+          "$ref": "#/$defs/releaseIntentField",
+          "description": "Owner-reserved classification of the intended initial release."
+        }
+      },
+      "required": [
+        "mvp_name",
+        "release_intent"
+      ]
+    },
+    "mvp_objectives": {
+      "type": "object",
+      "title": "MVP Objectives",
+      "description": "Establish what the selected initial scope is intended to demonstrate or accomplish, grounded in the established Product Vision and Owner objectives.",
+      "additionalProperties": false,
+      "properties": {
+        "primary_objective": {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.1.0#/$defs/ownerDecisionNarrativeField",
+          "description": "Owner-reserved primary objective for the MVP."
+        },
+        "supporting_objectives": {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.1.0#/$defs/ownerDecisionStringListField",
+          "description": "Conditional Owner-reserved supporting objectives for the initial release."
+        },
+        "vision_alignment": {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.1.0#/$defs/narrativeField",
+          "description": "Runtime assessment of how the proposed MVP subset represents and advances the established Product Vision."
+        }
+      },
+      "required": [
+        "primary_objective",
+        "vision_alignment"
+      ]
+    },
+    "mvp_scope_selection": {
+      "type": "object",
+      "title": "MVP Scope Selection",
+      "description": "Maintain decisions only for the small shortlist of existing CPO-02 features considered foundational to the initial Product. This is not an exhaustive inventory of every Product Vision feature.",
+      "additionalProperties": false,
+      "properties": {
+        "scope_decisions": {
+          "allOf": [
+            {
+              "$ref": "urn:lighthouse:core:product-definition:common:1.1.0#/$defs/fieldEnvelope"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "value": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/scopeDecision"
+                  }
+                }
+              }
+            }
+          ],
+          "description": "Required collection of scope decisions for selected candidate features. It may be empty with unresolved status while selection has not yet begun. Each entry references an existing CPO-02 PV-FTR record."
+        }
+      },
+      "required": [
+        "scope_decisions"
+      ]
+    },
+    "scope_rationale_and_coherence": {
+      "type": "object",
+      "title": "Scope Rationale & Coherence",
+      "description": "Explain why the selected features collectively form a minimum coherent representation of the Product's intended value and character.",
+      "additionalProperties": false,
+      "properties": {
+        "scope_summary": {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.1.0#/$defs/narrativeField",
+          "description": "Concise summary of the proposed MVP subset."
+        },
+        "minimum_coherent_experience": {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.1.0#/$defs/narrativeField",
+          "description": "Explain how the selected features work together to demonstrate the Product's identity, intended value and defining experience."
+        },
+        "scope_rationale": {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.1.0#/$defs/narrativeField",
+          "description": "Explain why these particular features were selected for the initial release."
+        },
+        "scope_tradeoffs": {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.1.0#/$defs/stringListField",
+          "description": "Conditional list of significant compromises resulting from the selected scope."
+        }
+      },
+      "required": [
+        "scope_summary",
+        "minimum_coherent_experience",
+        "scope_rationale"
+      ]
+    },
+    "mvp_completion_criteria": {
+      "type": "object",
+      "title": "MVP Completion Criteria",
+      "description": "Establish when the selected CPO-02 features have been delivered as defined. Do not duplicate or introduce new Product functionality, behaviors or acceptance requirements.",
+      "additionalProperties": false,
+      "properties": {
+        "completion_definition": {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.1.0#/$defs/narrativeField",
+          "description": "Definition of what constitutes delivery of the approved MVP scope, including the expectation that included features are delivered according to their CPO-02 definitions."
+        },
+        "completion_conditions": {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.1.0#/$defs/stringListField",
+          "description": "Conditional general delivery-level conditions. These must not add or redefine Product functionality or requirements already established in CPO-02."
+        }
+      },
+      "required": [
+        "completion_definition"
+      ]
+    },
+    "scope_review_and_owner_approval": {
+      "type": "object",
+      "title": "Scope Review & Owner Approval",
+      "description": "Record the CPO's assessment and the Owner's decision concerning the proposed MVP baseline.",
+      "additionalProperties": false,
+      "properties": {
+        "scope_recommendation": {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.1.0#/$defs/narrativeField",
+          "description": "CPO Runtime's assessment and recommendation concerning the proposed MVP scope."
+        },
+        "scope_decision": {
+          "$ref": "#/$defs/scopeApprovalDecisionField",
+          "description": "Owner-reserved decision concerning the proposed MVP baseline. Null with unresolved status means no decision has been established."
+        },
+        "decision_rationale": {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.1.0#/$defs/ownerDecisionNarrativeField",
+          "description": "Owner-provided rationale for the scope decision, or a Runtime proposal awaiting Owner confirmation."
+        },
+        "approval_conditions": {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.1.0#/$defs/ownerDecisionStringListField",
+          "description": "Conditional Owner-reserved conditions attached to approval. Conditions must refer to established scope or delivery matters and must not introduce new Product definitions."
+        }
+      },
+      "required": [
+        "scope_recommendation",
+        "scope_decision"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "type": "object",
+            "properties": {
+              "scope_decision": {
+                "type": "object",
+                "properties": {
+                  "value": {
+                    "const": "approved_with_conditions"
+                  },
+                  "status": {
+                    "const": "owner_confirmed_decision"
+                  }
+                },
+                "required": [
+                  "value",
+                  "status"
+                ]
+              }
+            },
+            "required": [
+              "scope_decision"
+            ]
+          },
+          "then": {
+            "type": "object",
+            "required": [
+              "approval_conditions"
+            ],
+            "properties": {
+              "approval_conditions": {
+                "allOf": [
+                  {
+                    "$ref": "urn:lighthouse:core:product-definition:common:1.1.0#/$defs/ownerDecisionStringListField"
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "value": {
+                        "minItems": 1
+                      },
+                      "status": {
+                        "const": "owner_confirmed_decision"
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        }
+      ]
+    }
+  },
+  "required": [
+    "metadata",
+    "mvp_identity_and_context",
+    "mvp_objectives",
+    "mvp_scope_selection",
+    "scope_rationale_and_coherence",
+    "mvp_completion_criteria",
+    "scope_review_and_owner_approval"
+  ],
+  "allOf": [
+    {
+      "if": {
+        "type": "object",
+        "properties": {
+          "scope_review_and_owner_approval": {
+            "type": "object",
+            "properties": {
+              "scope_decision": {
+                "type": "object",
+                "properties": {
+                  "value": {
+                    "enum": [
+                      "approved",
+                      "approved_with_conditions"
+                    ]
+                  },
+                  "status": {
+                    "const": "owner_confirmed_decision"
+                  }
+                },
+                "required": [
+                  "value",
+                  "status"
+                ]
+              }
+            },
+            "required": [
+              "scope_decision"
+            ]
+          }
+        },
+        "required": [
+          "scope_review_and_owner_approval"
+        ]
+      },
+      "then": {
+        "type": "object",
+        "properties": {
+          "mvp_scope_selection": {
+            "type": "object",
+            "properties": {
+              "scope_decisions": {
+                "type": "object",
+                "properties": {
+                  "value": {
+                    "type": "array",
+                    "minItems": 1,
+                    "contains": {
+                      "type": "object",
+                      "properties": {
+                        "disposition": {
+                          "type": "object",
+                          "properties": {
+                            "value": {
+                              "const": "included"
+                            },
+                            "status": {
+                              "const": "owner_confirmed_decision"
+                            }
+                          },
+                          "required": [
+                            "value",
+                            "status"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "disposition"
+                      ]
+                    },
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "disposition": {
+                          "type": "object",
+                          "properties": {
+                            "value": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "const": "owner_confirmed_decision"
+                            }
+                          },
+                          "required": [
+                            "value",
+                            "status"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "disposition"
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "value"
+                ]
+              }
+            },
+            "required": [
+              "scope_decisions"
+            ]
+          }
+        },
+        "required": [
+          "mvp_scope_selection"
+        ]
+      }
+    },
+    {
+      "if": {
+        "type": "object",
+        "properties": {
+          "metadata": {
+            "type": "object",
+            "properties": {
+              "lifecycle_status": {
+                "type": "string",
+                "const": "ready_for_owner_review"
+              }
+            },
+            "required": [
+              "lifecycle_status"
+            ]
+          }
+        },
+        "required": [
+          "metadata"
+        ]
+      },
+      "then": {
+        "type": "object",
+        "properties": {
+          "scope_review_and_owner_approval": {
+            "type": "object",
+            "properties": {
+              "scope_recommendation": {
+                "type": "object",
+                "properties": {
+                  "value": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "value"
+                ]
+              }
+            },
+            "required": [
+              "scope_recommendation"
+            ]
+          },
+          "mvp_scope_selection": {
+            "type": "object",
+            "properties": {
+              "scope_decisions": {
+                "type": "object",
+                "properties": {
+                  "value": {
+                    "type": "array",
+                    "contains": {
+                      "type": "object",
+                      "properties": {
+                        "disposition": {
+                          "type": "object",
+                          "properties": {
+                            "value": {
+                              "type": "string",
+                              "enum": [
+                                "included",
+                                "deferred",
+                                "excluded_from_mvp"
+                              ]
+                            },
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "proposed",
+                                "owner_confirmed_decision"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "value",
+                            "status"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "disposition"
+                      ]
+                    },
+                    "minContains": 1
+                  }
+                },
+                "required": [
+                  "value"
+                ]
+              }
+            },
+            "required": [
+              "scope_decisions"
+            ]
+          }
+        },
+        "required": [
+          "scope_review_and_owner_approval",
+          "mvp_scope_selection"
+        ]
+      }
+    },
+    {
+      "if": {
+        "type": "object",
+        "properties": {
+          "metadata": {
+            "type": "object",
+            "properties": {
+              "lifecycle_status": {
+                "type": "string",
+                "const": "completed"
+              }
+            },
+            "required": [
+              "lifecycle_status"
+            ]
+          }
+        },
+        "required": [
+          "metadata"
+        ]
+      },
+      "then": {
+        "type": "object",
+        "properties": {
+          "scope_review_and_owner_approval": {
+            "type": "object",
+            "properties": {
+              "scope_decision": {
+                "type": "object",
+                "properties": {
+                  "value": {
+                    "type": "string"
+                  },
+                  "status": {
+                    "type": "string",
+                    "const": "owner_confirmed_decision"
+                  }
+                },
+                "required": [
+                  "value",
+                  "status"
+                ]
+              }
+            },
+            "required": [
+              "scope_decision"
+            ]
+          }
+        },
+        "required": [
+          "scope_review_and_owner_approval"
+        ]
+      }
+    }
+  ],
+  "$defs": {
+    "metadata": {
+      "allOf": [
+        {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.1.0#/$defs/metadata"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "document_type": {
+              "const": "mvp_scope_and_non_goals"
+            },
+            "schema_version": {
+              "const": "0.2.0"
+            },
+            "related_documents": {
+              "type": "array",
+              "minItems": 2,
+              "allOf": [
+                {
+                  "contains": {
+                    "type": "object",
+                    "properties": {
+                      "document_type": {
+                        "const": "product_opportunity_assessment",
+                        "type": "string"
+                      },
+                      "document_id": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "required": [
+                      "document_type",
+                      "document_id"
+                    ]
+                  },
+                  "minContains": 1,
+                  "maxContains": 1
+                },
+                {
+                  "contains": {
+                    "type": "object",
+                    "properties": {
+                      "document_type": {
+                        "const": "product_vision_and_pr_faq",
+                        "type": "string"
+                      },
+                      "document_id": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "required": [
+                      "document_type",
+                      "document_id"
+                    ]
+                  },
+                  "minContains": 1,
+                  "maxContains": 1
+                }
+              ]
+            }
+          },
+          "required": [
+            "related_documents"
+          ]
+        }
+      ],
+      "description": "Shared document metadata constrained to CPO-03 and requiring references to both the Product Opportunity Assessment and Product Vision & PR/FAQ."
+    },
+    "scopeDecisionId": {
+      "allOf": [
+        {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.1.0#/$defs/recordId"
+        },
+        {
+          "type": "string",
+          "pattern": "^MS-SCP-[0-9]{3,}$"
+        }
+      ],
+      "description": "Stable CPO-03 scope decision identifier using the MS-SCP- prefix."
+    },
+    "featureReferenceField": {
+      "allOf": [
+        {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.1.0#/$defs/textField"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^PV-FTR-[0-9]{3,}$"
+            }
+          }
+        }
+      ],
+      "description": "Reference to an existing feature record in the specifically related CPO-02 Product Vision document."
+    },
+    "scopeDispositionField": {
+      "allOf": [
+        {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.1.0#/$defs/ownerDecisionEnumField"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "enum": [
+                "included",
+                "deferred",
+                "excluded_from_mvp",
+                null
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "type": "object",
+            "properties": {
+              "value": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "value"
+            ]
+          },
+          "then": {
+            "type": "object",
+            "properties": {
+              "status": {
+                "enum": [
+                  "proposed",
+                  "owner_confirmed_decision"
+                ]
+              }
+            }
+          },
+          "else": {
+            "type": "object",
+            "properties": {
+              "status": {
+                "const": "unresolved"
+              }
+            }
+          }
+        }
+      ],
+      "description": "Owner-reserved disposition of a shortlisted CPO-02 feature. A null value with unresolved status means no disposition has been established."
+    },
+    "scopeDecision": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/scopeDecisionId"
+        },
+        "source_feature_ref": {
+          "$ref": "#/$defs/featureReferenceField"
+        },
+        "disposition": {
+          "$ref": "#/$defs/scopeDispositionField"
+        },
+        "rationale": {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.1.0#/$defs/narrativeField"
+        }
+      },
+      "required": [
+        "id",
+        "source_feature_ref",
+        "disposition",
+        "rationale"
+      ],
+      "description": "A decision record for one feature deliberately shortlisted from CPO-02. CPO-03 must not duplicate the feature description or create a new feature definition."
+    },
+    "releaseIntentField": {
+      "allOf": [
+        {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.1.0#/$defs/ownerDecisionEnumField"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "enum": [
+                "prototype",
+                "internal_pilot",
+                "limited_release",
+                "public_release",
+                "other",
+                null
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "type": "object",
+            "properties": {
+              "value": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "value"
+            ]
+          },
+          "then": {
+            "type": "object",
+            "properties": {
+              "status": {
+                "enum": [
+                  "proposed",
+                  "owner_confirmed_decision"
+                ]
+              }
+            }
+          },
+          "else": {
+            "type": "object",
+            "properties": {
+              "status": {
+                "const": "unresolved"
+              }
+            }
+          }
+        }
+      ],
+      "description": "Owner-reserved classification of the intended initial release."
+    },
+    "scopeApprovalDecisionField": {
+      "allOf": [
+        {
+          "$ref": "urn:lighthouse:core:product-definition:common:1.1.0#/$defs/ownerDecisionEnumField"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "value": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "enum": [
+                "approved",
+                "approved_with_conditions",
+                "revise_and_resubmit",
+                "deferred",
+                null
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "type": "object",
+            "properties": {
+              "value": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "value"
+            ]
+          },
+          "then": {
+            "type": "object",
+            "properties": {
+              "status": {
+                "enum": [
+                  "proposed",
+                  "owner_confirmed_decision"
+                ]
+              }
+            }
+          },
+          "else": {
+            "type": "object",
+            "properties": {
+              "status": {
+                "const": "unresolved"
+              }
+            }
+          }
+        }
+      ],
+      "description": "Owner-reserved decision concerning the proposed MVP baseline. Null with unresolved status means no decision has been established."
+    }
+  }
+}

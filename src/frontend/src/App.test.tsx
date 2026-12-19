@@ -1,6 +1,7 @@
 import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { version } from '../package.json';
 import App from './App';
 import { getProject, listProjects, ProjectApiError, type Project } from './api/projects';
 import { alpha, beta } from './test/projects';
@@ -18,6 +19,12 @@ beforeEach(() => {
 });
 
 describe('Workspace', () => {
+  it('shows the packaged workspace version in the sidebar', async () => {
+    render(<App />);
+    await screen.findByRole('heading', { name: alpha.name });
+    expect(screen.getByRole('complementary', { name: 'Workspace' })).toHaveTextContent(version);
+  });
+
   it('loads the project list and displays persisted project details', async () => {
     render(<App />);
     expect(await screen.findByRole('heading', { name: alpha.name })).toBeInTheDocument();
